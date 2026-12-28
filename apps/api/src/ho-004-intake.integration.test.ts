@@ -4,6 +4,7 @@ import { noActiveVersionError } from '@fixora/platform-policy';
 import { type ApiClient, classifyFailure, createApiClient } from '@fixora/api-client';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { confirmSafetyStatements } from './test-support/diagnosis-actors.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 
@@ -343,6 +344,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
     test('the submit stays the final record: after a deny at the check, an allow at the submit is the one stored row', async () => {
       scriptDecision('deny');
       const { client, caseId, version } = await draft();
+      await confirmSafetyStatements(a(), caseId);
       await check(client, caseId);
       scriptDecision('allow');
       const sent = await client.call('submitDiagnosticCase', {

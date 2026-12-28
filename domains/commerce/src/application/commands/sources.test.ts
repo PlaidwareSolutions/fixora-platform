@@ -212,9 +212,9 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then
-    // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -356,10 +356,23 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
   test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
     expect(naming(/\bretryDeclinedRefund\s*\(/)).toEqual(['commands/refund-retry.ts']);
     // G-COM-005-13: a refund also fails when a person withdraws one that was never sent
+    // G-COM-002-23: and one that counted again, once a read of the provider's record that a person asked
+    // for shows it as not paid. It fails, and nothing is sent
     expect(naming(/\bfailRefund\s*\(/)).toEqual([
+      'commands/refund-attempts.ts',
       'commands/refund-retry.ts',
       'commands/refund-withdraw.ts',
     ]);
+    expect(naming(/\bfailCountedRefundAgain\b/)).toEqual([
+      'commands/advance.ts',
+      'commands/refund-attempts.ts',
+    ]);
+    expect(
+      find('commands/advance.ts').text.match(/failCountedRefundAgain\(runtime, tx, /g),
+    ).toHaveLength(1);
+    expect(find('commands/advance.ts').text).toMatch(
+      /read\.finding === 'DECLINED' &&\s*\(await failCountedRefundAgain\(/,
+    );
     expect(find('commands/refund-withdraw.ts').text).toMatch(
       /withdrawUnsentRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );

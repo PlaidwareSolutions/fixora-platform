@@ -157,6 +157,17 @@ export async function scriptSafety(
 }
 
 /**
+ * G-HO-004-1: from now on every household is asked one more safety question, whose yes is a danger
+ * (the set in force has statements only; which questions are asked is OD-W2-04). `caseId` is any case;
+ * `null` goes back to the set in force. All other wording stays the server's own.
+ */
+export async function askSafetyQuestion(caseId: string | null): Promise<void> {
+  await post('/diagnosis/safety-question', { case_id: caseId });
+}
+/** The question of `askSafetyQuestion` (`apps/api/src/test-support/safety-question.ts`). */
+export const SAFETY_QUESTION = 'Test question: is the danger there now?';
+
+/**
  * FIX-HO-005: the loopback storage the E2E uploads go to. `expireStorageLinks` ends every link
  * issued so far (the next upload to one is refused with a 403 without CORS headers, as R2 does);
  * `refuseStorage(n)` refuses the next n uploads; `storedObjects` counts what the store holds (sizes

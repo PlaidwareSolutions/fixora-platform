@@ -184,6 +184,7 @@ getReferral
 getRefund
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getScopeHistory
 getScopeHistoryAsTechnician
 getSegment

@@ -13,6 +13,7 @@ import {
   DENY_CHECK,
   registerVersions,
   setUpDiagnosisActors,
+  confirmSafetyStatements,
 } from './test-support/diagnosis-actors.js';
 import {
   type CallResult,
@@ -290,7 +291,13 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       ok(
         await j.cmd('recordIntakeAnswer', '/intake-answers', {
           question_key: q.question_key,
-          answer: q.question_key === 'placeholder_issue_description' ? ANSWER : 'no',
+          // the safety statements are confirmed as the homeowner app does; anything else needs a person
+          answer:
+            q.question_key === 'placeholder_issue_description'
+              ? ANSWER
+              : q.section === 'safety'
+                ? true
+                : 'no',
         }),
         `answer ${q.question_key}`,
       );
@@ -1050,6 +1057,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       'create',
     );
     j.caseId = String(made.data.diagnostic_case_id);
+    await confirmSafetyStatements(a(), j.caseId);
     j.version = Number(made.data.version);
     const video = { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' };
     const upload = () =>

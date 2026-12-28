@@ -148,12 +148,13 @@ describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-
     },
   );
 
-  it('the eight operations exist in the contract with the paths and methods the screens call', () => {
+  it('the nine operations exist in the contract with the paths and methods the screens call', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const expected: [string, string, string][] = [
       ['listHumanReviewQueue', 'get', '/api/v1/manage/diagnostic-reviews:'],
       ['listHeldCases', 'get', '/api/v1/manage/diagnostics/held:'],
       ['getDiagnosticEvidence', 'get', '/api/v1/manage/diagnostics/{diagnosticId}/evidence:'],
+      ['getSafetyAnswers', 'get', '/api/v1/manage/diagnostics/{diagnosticId}/safety-answers:'],
       [
         'routeHeldCaseToReview',
         'post',
