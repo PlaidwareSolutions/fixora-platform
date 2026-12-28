@@ -137,24 +137,22 @@ export function createSegment(
 
 type Versioned = Pick<GrowthCampaignResponse, 'id' | 'version'>;
 
+/** A version whose outcome is not known is sent again as it was, so it is never added twice. */
 export function createCampaignVersion(
   deps: CommandDeps,
   campaign: Versioned,
   audienceDefinitionId: string,
   reason: string,
 ): Promise<CampaignResult<GrowthCampaignResponse>> {
-  const body = {
+  const scope = `${CAMPAIGNS_SCOPE}:version:${campaign.id}`;
+  const body = deps.drafts.openBody(scope, {
     audience_definition_id: audienceDefinitionId,
     expected_version: campaign.version,
     reason,
-  };
+  });
   const params = { campaignId: campaign.id };
-  return submit(
-    deps,
-    campaignRefusalOf,
-    `${CAMPAIGNS_SCOPE}:version:${campaign.id}`,
-    body,
-    (intent) => deps.api.call('createCampaignVersion', { params, body, ...keyed(intent) }),
+  return submit(deps, campaignRefusalOf, scope, body, (intent) =>
+    deps.api.call('createCampaignVersion', { params, body, ...keyed(intent) }),
   );
 }
 
