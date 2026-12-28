@@ -12,6 +12,10 @@ export interface Failure {
   readonly retryAfterMs?: number | undefined;
 }
 
+/** What is left of a failure once the person has settled the conflict it told of. */
+export const withoutConflict = <F extends Failure>(failure: F | undefined): F | undefined =>
+  failure?.state === 'conflict' ? undefined : failure;
+
 export interface OutState {
   readonly consentChecked: boolean;
   readonly consentGranted: boolean;

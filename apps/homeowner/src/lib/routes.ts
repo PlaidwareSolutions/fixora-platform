@@ -46,6 +46,15 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-003: the property dashboard (the picker when the household has several homes). */
   property: '/property',
   propertyFor: (propertyId: string) => `/property?property=${encodeURIComponent(propertyId)}`,
+  /** Correct the address of a home (the owner's Flutter app; `updatePropertyAddress`). */
+  propertyAddress: (propertyId: string) =>
+    `/property/address?property=${encodeURIComponent(propertyId)}`,
+  /** The equipment step, opened from a home that is already set up: it returns to the list. */
+  propertyAddEquipment: (propertyId: string) =>
+    `/property/onboard/equipment?property=${encodeURIComponent(propertyId)}&back=list`,
+  /** Correct the model and serial number of one item. */
+  propertyEquipmentEdit: (propertyId: string, equipmentId: string) =>
+    `/property/equipment/${encodeURIComponent(equipmentId)}/edit?property=${encodeURIComponent(propertyId)}`,
   /** FIX-HO-003: the read-only equipment list of one property. */
   propertyEquipmentList: (propertyId: string) =>
     `/property/equipment?property=${encodeURIComponent(propertyId)}`,

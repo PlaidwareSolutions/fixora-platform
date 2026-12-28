@@ -471,6 +471,35 @@ test.describe
     ]);
   });
 
+  test('changing the address of a home with an open visit is warned about, not blocked', async ({
+    page,
+  }) => {
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    await signIn(page, owner);
+    const url = `${WEB_ORIGIN}/property/address?property=${propertyId}`;
+    await page.goto(url);
+    await expect(page.getByRole('button', { name: 'Save the address' })).toBeEnabled();
+    await expect(page.getByTestId('open-visit')).toHaveCount(0);
+
+    const made = data<{ diagnostic_case_id: string }>(
+      await api(owner, 'POST', '/diagnostics', { property_id: propertyId }),
+      201,
+      'createDiagnosticCase',
+    );
+    await seedVisit({
+      requester: owner,
+      propertyId,
+      withRegion: true,
+      diagnosticCaseId: made.diagnostic_case_id,
+    });
+    await page.goto(url);
+    await checked(page, async () => {
+      await expect(page.getByTestId('open-visit')).toContainText('A visit is booked at this home.');
+    });
+    await expect(page.getByRole('button', { name: 'Save the address' })).toBeEnabled();
+  });
+
   test('the calendar opens on the visit, passes the checks and leads to it; the saved file holds its window and stays on the device', async ({
     page,
   }) => {

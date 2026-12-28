@@ -1,4 +1,4 @@
-import type { PropertyAddressRequest } from '@fixora/api-client';
+import type { PropertyAddressRequest, PropertyResponse } from '@fixora/api-client';
 
 /**
  * The address form's data rules (FIX-HO-002 D2, D13): format and completeness only. Which ZIP is
@@ -24,6 +24,22 @@ export const EMPTY_ADDRESS: AddressFields = Object.freeze({
   region: '',
   postal: '',
 });
+
+/** The form's fields of a saved address; empty where nothing is recorded. */
+export function addressFields(address: PropertyResponse['address']): AddressFields {
+  if (address === null) return EMPTY_ADDRESS;
+  return {
+    line1: address.line1,
+    line2: address.line2 ?? '',
+    city: address.city,
+    region: address.region_code,
+    postal: address.postal_code,
+  };
+}
+
+/** Whether two values of a field are the same; only the state is sent in capitals whatever is typed. */
+export const sameAddressPart = (a: string, b: string, field: keyof AddressFields): boolean =>
+  field === 'region' ? a.trim().toUpperCase() === b.trim().toUpperCase() : a.trim() === b.trim();
 
 export type AddressErrors = Partial<Record<keyof AddressFields, string>>;
 
