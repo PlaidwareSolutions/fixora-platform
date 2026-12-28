@@ -79,14 +79,18 @@ async function submittedCase(
     `${D}/${caseId}/intake-questions`,
     w.owner,
   );
-  for (const { question_key } of questions.data.questions as { question_key: string }[]) {
+  for (const { question_key, section } of questions.data.questions as {
+    question_key: string;
+    section: string;
+  }[]) {
     const answered = await w.step(
       journey,
       'recordIntakeAnswer',
       'POST',
       `${D}/${caseId}/intake-answers`,
       w.owner,
-      { expected_version: version, question_key, answer: 'no' },
+      // the safety statements are confirmed, as in the app; without that a person has to look first
+      { expected_version: version, question_key, answer: section === 'safety' ? true : 'no' },
     );
     version = Number(answered.data.version);
   }

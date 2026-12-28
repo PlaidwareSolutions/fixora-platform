@@ -96,6 +96,7 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getSegment
 getUser
 getWaitlistDemand

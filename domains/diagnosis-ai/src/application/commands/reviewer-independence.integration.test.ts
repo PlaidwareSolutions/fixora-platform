@@ -32,6 +32,7 @@ import {
   openTestDatabase,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * Amendment A-57, on a real PostgreSQL through the commands: whoever starts or decides a review is
@@ -124,7 +125,9 @@ describe('A-57: a reviewer is independent of the case', { timeout: 60_000 }, () 
       hasEquipment: () => Promise.resolve(true),
     };
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, { actor: user(userId), body: {}, propertyContext }),
+      app.commands
+        .createDiagnosticCase(tx, { actor: user(userId), body: {}, propertyContext })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const submitted = await inTx((tx) =>

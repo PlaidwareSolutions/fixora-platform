@@ -2544,20 +2544,28 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     test('an answer that is not exactly that refund counts for nothing, and replaces an earlier finding', async () => {
       const fake = createScriptedPaymentProvider();
       const operationId = await declinedRefund(fake, 're_mine');
-      for (const answered of [
-        shows('PENDING', 're_mine'),
-        shows('SUCCEEDED', 're_mine', null),
-        shows('SUCCEEDED', 're_mine', USD(ASKED + 1n)),
-        shows('SUCCEEDED', 're_mine', USD(ASKED - 1n)),
-        shows('DECLINED', 're_mine', USD(ASKED - 1n)),
-        shows('SUCCEEDED', 're_other'),
-        shows('SUCCEEDED', 're_mine', USD(ASKED), 'CAPTURE'),
-        succeed({ found: false as const }),
-        scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
-      ]) {
+      for (const [answered, showed] of [
+        [shows('PENDING', 're_mine'), 'PENDING'],
+        [shows('SUCCEEDED', 're_mine', null), 'UNREADABLE'],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED + 1n)), 'PAID_OTHERWISE'],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED - 1n)), 'PAID_OTHERWISE'],
+        [shows('DECLINED', 're_mine', USD(ASKED - 1n)), null],
+        [shows('SUCCEEDED', 're_other'), 'PAID_OTHERWISE'],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED), 'CAPTURE'), 'UNREADABLE'],
+        [succeed({ found: false as const }), null],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), null],
+        [scriptedFailure(PROVIDER_INVALID_RESPONSE, 'getPaymentStatus'), 'UNREADABLE'],
+      ] as const) {
         fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_mine'), answered);
-        expect(await ask(fake, operationId)).toMatchObject({ finding: 'SUCCEEDED' });
-        expect(await ask(fake, operationId)).toMatchObject({ kind: 'READ', finding: 'NOTHING' });
+        expect(await ask(fake, operationId)).toMatchObject({
+          finding: 'SUCCEEDED',
+          showed: null,
+        });
+        expect(await ask(fake, operationId)).toMatchObject({
+          kind: 'READ',
+          finding: 'NOTHING',
+          showed,
+        });
         expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
       }
     });
@@ -2596,6 +2604,24 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         fake.scripts.getPaymentStatus.script(answered);
         await ask(fake, operationId);
         expect(await lastShown()).toBe(expected);
+      }
+    });
+
+    test('only "not paid" about the same provider refund takes back "paid"', async () => {
+      const fake = createScriptedPaymentProvider();
+      // its own answer named no provider refund, so it is found by its operation id
+      const operationId = await declinedRefund(fake, null);
+      const steps = [
+        [shows('SUCCEEDED', 're_a'), 'SUCCEEDED'],
+        [shows('DECLINED', 're_b'), 'SUCCEEDED'],
+        [shows('DECLINED', 're_a'), 'DECLINED'],
+        [shows('SUCCEEDED', 're_b'), 'SUCCEEDED'],
+        [shows('DECLINED', 're_a'), 'SUCCEEDED'],
+      ] as const;
+      for (const [answered, expected] of steps) {
+        fake.scripts.getPaymentStatus.script(answered);
+        await ask(fake, operationId);
+        expect(await db().transaction((tx) => closedCallLastShown(tx, operationId))).toBe(expected);
       }
     });
 

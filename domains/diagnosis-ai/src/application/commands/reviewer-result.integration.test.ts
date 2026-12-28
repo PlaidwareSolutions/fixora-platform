@@ -42,6 +42,7 @@ import { placeholderCaptureWording } from '../../domain/value-objects/capture-re
 import { placeholderResultWording } from '../../domain/value-objects/result-wording.js';
 import { placeholderStatusWording } from '../../domain/value-objects/status-wording.js';
 import { placeholderIntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-007 (amendments A-20 to A-22; founder decision of round 4, decision 2), on a real
@@ -164,11 +165,13 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     consent.grant(userId);
     const ctx = property();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const assetIds: string[] = [];
@@ -697,6 +700,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(Object.keys(byId.get(denied.caseId) ?? {}).sort()).toEqual([
       'diagnostic_case_id',
       'hold_reasons',
+      'safety_answer_attention',
       'status',
       'updated_at',
       'uploads_in_progress_count',
@@ -856,11 +860,13 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       const userId = newId();
       const ctx = property();
       const created = await inTx((tx) =>
-        app.commands.createDiagnosticCase(tx, {
-          actor: user(userId),
-          body: {},
-          propertyContext: ctx,
-        }),
+        app.commands
+          .createDiagnosticCase(tx, {
+            actor: user(userId),
+            body: {},
+            propertyContext: ctx,
+          })
+          .then(confirmed(tx)),
       );
       const caseId = created.data.diagnostic_case_id;
       const error = await refusal(

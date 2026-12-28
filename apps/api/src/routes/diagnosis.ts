@@ -808,6 +808,23 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
           }),
         ),
     }),
+    // G-HO-004-1: what the household answered to the safety questions, for the reviewer of the case
+    route({
+      method: 'GET',
+      path: '/manage/diagnostics/:diagnosticId/safety-answers',
+      staff: true,
+      operationId: 'getSafetyAnswers',
+      permission: DIAGNOSTIC_EVIDENCE_READ,
+      resource: onCase,
+      errors: [...READ_ERRORS, error('DIAGNOSIS_CASE_NOT_UNDER_REVIEW')],
+      handle: async (request) =>
+        ok(
+          await queries.getSafetyAnswers({
+            caseId: caseId(request),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
     route({
       method: 'GET',
       path: '/manage/diagnostics/:diagnosticId/trace',

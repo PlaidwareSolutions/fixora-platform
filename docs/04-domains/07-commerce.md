@@ -989,7 +989,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **No declined card is announced,** because no card was declined.
 - **Fixora does not cancel the hold.** Staff cancel it at the provider, or wait until it lapses.
 - **Later reports** about that hold move nothing and open an alert.
-- **A reported charge of a hold Fixora never recorded.** Fixora charges only a hold it recorded, so somebody or something else charged the card. The payment gets one open item at once (`PROVIDER_ANSWER_CONFLICT`), also when the report names only the hold. While that report exists the payment cannot end this way, no new card is held for the job, and the last open item about it cannot be closed (`REQUEST_STUCK`), also after the payment ended. No command settles it yet (register G-COM-005-15).
+- **A reported charge of a hold Fixora never recorded.** Fixora charges only a hold it recorded, so somebody or something else charged the card. The payment gets one open item at once (`PROVIDER_ANSWER_CONFLICT`), also when the report names only the hold. While that report exists the payment cannot end this way, no new card is held for the job, and the last open item about it cannot be closed (`REQUEST_STUCK`), also after the payment ended. No command settles it yet (register G-COM-005-15). **Since 2026-12-25 a dispute that names the hold counts the same** (G-COM-005-27), because only a charge can be disputed. A dispute opens no item on this payment: when it comes after the payment ended, a person finds it only as an item about an unmatched dispute, about a day later.
 - **A read that comes back after the ending.** A colleague's `READ`, asked later than the confirmed one, can answer after the payment ended. When it does not show the hold gone, it is no proof that it is: no new card is held, and a person gets an open item (`PROVIDER_OUTCOME_UNKNOWN`). Closing it after a look at the provider lets a new card through.
 - **Section 8 and section 15.** As in the amendments above. The audit record names the read and who confirmed it.
 - **Not covered.** A hold the provider reported without a reference, two different holds for one request (also when the call's own answer names the second one as still pending), and a raise of a hold: a person keeps the item. A second hold reported without naming the request or the first hold is not seen, so the payment can end beside it (register G-COM-005-15, before live keys). When the wrong hold is reported as charged only after a new card was held, nothing stops the charge of that new card (register G-COM-005-24, before live keys).
@@ -1059,6 +1059,19 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **A refund that ended and took nothing no longer counts** when it was never sent, or its only try was refused by the provider, no report about it says anything other than declined, and the provider's own record never showed it paid. Before, a report that said "declined" made it count for good.
 - **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. No command frees such an amount yet (G-COM-002-29).
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
+
+# Amendment 2026-12-28: a refund asked for before the news is not sent after it (G-COM-002-23; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-002-23-refund-news-plan.md`. No state, arrow, event, permission or table changes. It replaces the last sentence of the third point of the amendment "a refund is always sent".
+
+- **News about an ended refund** is a report that says anything but "declined" about it, or an item about it that does not say it took nothing.
+- **While the news is open** no other refund of the payment is asked for or sent. A report counts as soon as it is recorded, also before the scheduled check has looked at it.
+- **Once a person dealt with it,** a refund that was asked for before is not sent: its request is closed and a person gets `PROVIDER_CALL_NOT_SENT`. Staff ask for it again if it is still meant. One asked for afterwards is sent.
+- **The same when the first refund was recorded as paid** by a confirmed read (G-COM-005-13).
+- **The same when a refund recorded as paid** is later reported for another amount.
+- **A read that shows the refund** as paid for another amount or under another reference, or an answer that cannot be read, opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before. Only money shown as gone back makes a refund that was sent again count once more; a later read that shows it as not paid undoes that.
+- **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows the refund as paid (it is confirmed) or as not paid.
+- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
 
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 
