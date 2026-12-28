@@ -10,6 +10,7 @@ import {
   workOfAssignment,
 } from '../../domain/value-objects/visit-work.js';
 import { NOT_CHECKED_CODES } from '../commands/end-visit-commands.js';
+import { readFact } from '../commands/read-fact.js';
 import { type FulfillmentRuntime, readId } from '../commands/runtime.js';
 import { isUnderWay } from '../commands/takeover-commands.js';
 import { LIST_LIMIT } from './queries.js';
@@ -76,15 +77,6 @@ export function stepOf(visitState: AppointmentState | null, work: VisitWork): Vi
   return work === 'STARTED' ? 'NO_STEP_YET' : 'READ_AGAIN';
 }
 
-async function orNull<T>(read: () => Promise<readonly T[]>): Promise<readonly T[] | null> {
-  try {
-    const value: unknown = await read();
-    return Array.isArray(value) ? (value as readonly T[]) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** `read` opens a transaction; the two outside facts are read with none open (ADR-0011 P1). */
 export async function listVisitsForStaff(
   runtime: FulfillmentRuntime,
@@ -111,19 +103,31 @@ export async function listVisitsForStaff(
   const active =
     technicianIds.length === 0
       ? []
-      : await orNull(async () => {
-          if (runtime.jobParties === undefined) throw new Error('no source');
-          return runtime.jobParties.activeTechniciansAmong(technicianIds);
-        });
-  if (active === null) notRead.add('TECHNICIAN_STATUS');
+      : await readFact(
+          runtime.logger,
+          'active technicians',
+          () => {
+            if (runtime.jobParties === undefined) throw new Error('no source');
+            return runtime.jobParties.activeTechniciansAmong(technicianIds);
+          },
+          (value): value is readonly string[] => Array.isArray(value),
+        );
+  if (active === undefined) notRead.add('TECHNICIAN_STATUS');
   const work =
-    found.length === 0 ? [] : await orNull(() => input.readWork(found.map((job) => job.requestId)));
-  if (work === null) notRead.add('WORK_STATE');
+    found.length === 0
+      ? []
+      : await readFact(
+          runtime.logger,
+          'state of the work',
+          () => input.readWork(found.map((job) => job.requestId)),
+          (value): value is readonly AssignmentWork[] => Array.isArray(value),
+        );
+  if (work === undefined) notRead.add('WORK_STATE');
 
   const visits: VisitForStaffDto[] = [];
   for (const job of found) {
-    const technicianActive = active === null ? null : active.includes(job.technicianId);
-    const jobWork = workOfAssignment(work, job.assignmentId);
+    const technicianActive = active === undefined ? null : active.includes(job.technicianId);
+    const jobWork = workOfAssignment(work ?? null, job.assignmentId);
     if (technicianActive !== false && jobWork !== 'STOP_CONFIRMED') continue;
     visits.push(
       Object.freeze({

@@ -121,6 +121,8 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
     readonly step?: unknown;
     /** `null`: Service Execution cannot be read. By default the job has no work order. */
     readonly work?: VisitWork | null;
+    /** The second read, the last step of the command; the same as `work` when absent. */
+    readonly workAgain?: VisitWork | null;
     readonly reason?: string;
     readonly staff?: string;
     readonly version?: unknown;
@@ -129,6 +131,7 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
   }
   const end = async (j: Job, call: Call = {}) => {
     const version = 'version' in call ? call.version : await versionOf(j);
+    let reads = 0;
     return inTx((tx) =>
       (call.app ?? app).commands.endVisitUnderWay(tx, {
         actor: user(call.staff ?? STAFF),
@@ -137,12 +140,14 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         expectedVersion: version,
         nextStep: call.step ?? 'REPLACE',
         reasonCode: call.reason ?? 'TECHNICIAN_UNAVAILABLE',
-        work:
-          call.work === null
-            ? null
-            : call.work === undefined
-              ? []
-              : [{ assignmentId: j.assignmentId, work: call.work }],
+        readWork: () => {
+          const work = reads === 0 || call.workAgain === undefined ? call.work : call.workAgain;
+          reads += 1;
+          if (work === null) return Promise.reject(new Error('service execution is down'));
+          return Promise.resolve(
+            work === undefined ? [] : [{ assignmentId: j.assignmentId, work }],
+          );
+        },
       }),
     );
   };
@@ -401,12 +406,54 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         const j = await job('ARRIVED');
         parties.down.add(fact);
         await refused(j, {}, UNREADABLE);
-        await refused(j, { step: 'CLOSE', work: 'STOP_CONFIRMED' }, UNREADABLE);
+        // closing has no exemption: nobody waits at a home for it (review MEDIUM-1)
+        for (const reason of STAFF_TAKEOVER_REASONS) {
+          await refused(j, { step: 'CLOSE', work: 'STOP_CONFIRMED', reason }, UNREADABLE);
+        }
         const done = await end(j, { reason: 'SAFETY_CONCERN' });
         expect(done.data.not_checked).toEqual(['INDEPENDENCE_NOT_CHECKED']);
         expect(await rowsOf(j)).toEqual(REPLACED);
       },
     );
+
+    test("a missing check leaves the name of its fact in the log, and nobody's id", async () => {
+      const j = await job('ARRIVED');
+      const staff = randomUUID();
+      const from = world.logs.length;
+      for (const fact of [...FACTS, 'activeTechniciansAmong'] as const) parties.down.add(fact);
+      await refused(j, { staff }, UNREADABLE);
+      parties.down.delete('technician');
+      await end(j, { staff, work: null, reason: 'SAFETY_CONCERN' });
+      await app.queries.listVisitsForStaff({
+        userId: staff,
+        readWork: () => Promise.reject(new Error('down')),
+      });
+      const told = world.logs.slice(from).filter((line) => 'fact' in line && line.level === 'warn');
+      expect([...new Set(told.map((line) => (line as { fact?: unknown }).fact))].sort()).toEqual([
+        'active technicians',
+        'companies of the staff member',
+        'homes of the staff member',
+        'state of the work',
+        'technician of the job',
+        'technician row of the staff member in the company',
+      ]);
+      const text = JSON.stringify(told);
+      for (const id of [staff, j.userId, j.requester, j.technicianId, j.requestId]) {
+        expect(text).not.toContain(id);
+      }
+    });
+
+    test('a start that is committed while the visit is being ended refuses it, and nothing is written', async () => {
+      const j = await job('ARRIVED');
+      for (const reason of ['TECHNICIAN_UNAVAILABLE', 'SAFETY_CONCERN']) {
+        const call = { work: 'NOT_STARTED', workAgain: 'STARTED', reason } as const;
+        await refused(j, call, PRECONDITION, 'WORK_STARTED');
+      }
+      // the first read counted; a second one that fails changes nothing
+      const done = await end(j, { work: 'NOT_STARTED', workAgain: null });
+      expect(done.data.not_checked).toEqual([]);
+      expect(await rowsOf(j)).toEqual(REPLACED);
+    });
 
     test('a wired port that is missing, and an unknown technician row, are "not readable"', async () => {
       const j = await job('EN_ROUTE');

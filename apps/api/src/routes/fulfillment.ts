@@ -1343,7 +1343,6 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           throw requestInvalid(['next_step']);
         }
         if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
-        const work = await workOfRequests([requestId]).catch(() => null);
         const result = await commands.endVisitUnderWay(transactionOf(request), {
           actor: actingUser(request),
           operationId: crypto.randomUUID(),
@@ -1351,7 +1350,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           expectedVersion: version,
           nextStep: body.next_step,
           reasonCode: body.reason_code,
-          work,
+          readWork: () => workOfRequests([requestId]),
         });
         return ok(result.data);
       },

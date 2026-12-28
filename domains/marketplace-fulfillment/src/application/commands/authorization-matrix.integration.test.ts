@@ -366,7 +366,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             expectedVersion: version,
             nextStep: 'REPLACE',
             reasonCode: 'CUSTOMER_REQUEST',
-            work: [],
+            readWork: () => Promise.resolve([]),
           }),
         );
       },

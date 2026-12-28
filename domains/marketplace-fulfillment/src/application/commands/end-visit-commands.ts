@@ -30,6 +30,7 @@ import {
   requestInvalid,
   userActor,
 } from './runtime.js';
+import { readFact } from './read-fact.js';
 import { independenceOf } from './staff-independence.js';
 import {
   type TakeOverServiceRequestResult,
@@ -54,12 +55,15 @@ import {
  * event or work order is touched here.
  *
  * Two facts come from outside: whether the person is independent of the job, and whether the work has
- * started. Known and against: always refused. Not readable: refused and retryable, except for the safety
- * reason. Then the visit ends, and the use of the exemption is kept for a second person
- * (`ListVisitsForStaff`). `CLOSE` always needs the confirmed stop: without that fact there is `REPLACE`.
+ * started. Known and against: always refused. Not readable: refused and retryable, with nothing
+ * written. The one exception is `REPLACE` for the safety reason: that visit ends, and the use of the
+ * exemption is kept for a second person (`ListVisitsForStaff`). `CLOSE` has no exception: nobody waits
+ * at a home for it, and it ends the whole request.
  *
- * The race with the start of the work: Service Execution refuses a start once the assignment has ended.
- * If both commit at the same moment, both stand: the work order is under way with an ended assignment,
+ * The race with the start of the work: Service Execution refuses a start once the assignment has ended,
+ * and the state of the work is read a second time as the last step, so a start that was committed in
+ * between refuses the ending (`WORK_STARTED`, nothing written). What is left is a start that commits in
+ * the instant after that read. Then both stand: the work order is under way with an ended assignment,
  * which staff can close, and a payment asks Service Execution itself.
  */
 export const END_VISIT_NEXT_STEPS = Object.freeze(['REPLACE', 'CLOSE'] as const);
@@ -82,14 +86,16 @@ export interface EndVisitUnderWayInput {
   readonly nextStep: unknown;
   /** A code of the takeover list (founder round 34 item 4); never free text. */
   readonly reasonCode: string;
-  /** What Service Execution says about the work of this request, read by the route; `null`: not readable. */
-  readonly work: readonly AssignmentWork[] | null;
+  /** What Service Execution says about the work of this request, handed over by the route (ADR-0011 S4). */
+  readonly readWork: () => Promise<readonly AssignmentWork[]>;
 }
 
 export interface EndVisitUnderWayResult extends TakeOverServiceRequestResult {
   /** The checks that were passed over for safety; empty in every other case. */
   readonly not_checked: readonly string[];
 }
+
+const isWorkList = (value: unknown): value is readonly AssignmentWork[] => Array.isArray(value);
 
 /** Refuses a step that does not fit the state of the work. `NOT_KNOWN` is the caller's. */
 function requireStepFits(step: EndVisitNextStep, work: VisitWork): void {
@@ -119,7 +125,8 @@ export async function endVisitUnderWay(
   if (!isCode(input.reasonCode) || !STAFF_TAKEOVER_REASONS.includes(input.reasonCode)) {
     throw requestInvalid(['reasonCode']);
   }
-  const forSafety = input.reasonCode === SAFETY_REASON;
+  // the only case in which a check that cannot be made does not stop the ending
+  const mayPassOver = step === 'REPLACE' && input.reasonCode === SAFETY_REASON;
   return observed(runtime, operation, requestId, async () => {
     if (
       !(await claimOperation(
@@ -149,19 +156,24 @@ export async function endVisitUnderWay(
     );
 
     const notChecked: string[] = [];
-    const independence = await independenceOf(runtime.jobParties, actor.userId, {
-      request,
-      technicianId: active.technicianId,
-    });
+    const independence = await independenceOf(
+      { parties: runtime.jobParties, logger: runtime.logger },
+      actor.userId,
+      { request, technicianId: active.technicianId },
+    );
     if (independence === 'TIED') throw actorNotPermitted();
     if (independence === 'NOT_KNOWN') {
-      if (!forSafety) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+      if (!mayPassOver) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
       notChecked.push(INDEPENDENCE_NOT_CHECKED);
     }
-    const work = workOfAssignment(input.work, active.id);
+    const readWork = async (): Promise<VisitWork> =>
+      workOfAssignment(
+        (await readFact(runtime.logger, 'state of the work', input.readWork, isWorkList)) ?? null,
+        active.id,
+      );
+    const work = await readWork();
     if (work === 'NOT_KNOWN') {
-      // closing needs the confirmed stop itself; for safety REPLACE ends the visit without this fact
-      if (!forSafety || step === 'CLOSE') throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+      if (!mayPassOver) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
       notChecked.push(WORK_STATE_NOT_CHECKED);
     } else {
       requireStepFits(step, work);
@@ -186,11 +198,12 @@ export async function endVisitUnderWay(
         attemptedAt: runtime.clock(),
       });
     }
-    return {
-      outcome: 'changed',
-      aggregateId: requestId,
-      data: await answer(runtime, tx, requestId),
-    };
+    const data = await answer(runtime, tx, requestId);
+    if (step === 'REPLACE' && work !== 'NOT_KNOWN') {
+      // a start committed meanwhile refuses the ending; an unreadable second read refuses nothing
+      requireStepFits(step, await readWork());
+    }
+    return { outcome: 'changed', aggregateId: requestId, data };
   });
 }
 

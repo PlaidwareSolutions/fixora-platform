@@ -264,34 +264,59 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
     expect((await request(second)).state).toBe('SCHEDULED');
   });
 
-  test('a start that commits while the ending is being written: both stand, and staff find and close the work order', async () => {
-    const j = await readyToStart();
+  /** Holds one row, runs `first` until it waits for that row, then `second`, then lets go. */
+  async function whileWaiting<T, U>(
+    row: { readonly table: string; readonly id: string },
+    first: () => Promise<T>,
+    second: () => Promise<U>,
+  ): Promise<[T, U]> {
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let locked = (): void => undefined;
     const got = new Promise<void>((resolve) => (locked = resolve));
     const holder = a().database.transaction(async (tx) => {
-      await tx.query('SELECT 1 FROM fulfillment.service_requests WHERE id = $1 FOR UPDATE', [
-        j.requestId,
-      ]);
+      await tx.query(`SELECT 1 FROM ${row.table} WHERE id = $1 FOR UPDATE`, [row.id]);
       locked();
       await held;
     });
     await got;
-    const ending = end(j, 'REPLACE');
-    // the ending has read "not started" and waits for the request row
+    const waiting = first();
     for (let attempt = 0; ; attempt += 1) {
-      const [row] = await sql<{ n: string }>(
+      const [count] = await sql<{ n: string }>(
         "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
       );
-      if (Number(row?.n) >= 1) break;
-      if (attempt > 200) throw new Error('the ending never waited');
+      if (Number(count?.n) >= 1) break;
+      if (attempt > 200) throw new Error('the first command never waited');
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    done(await start(j));
+    const answer = await second();
     release();
     await holder;
-    done(await ending);
+    return [await waiting, answer];
+  }
+
+  test('a start that commits while the ending is being written refuses the ending', async () => {
+    const j = await readyToStart();
+    const before = await request(j);
+    const [ending, started] = await whileWaiting(
+      { table: 'fulfillment.service_requests', id: j.requestId },
+      () => end(j, 'REPLACE'),
+      () => start(j),
+    );
+    done(started);
+    expect(brief(ending)).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET', 'WORK_STARTED']);
+    expect(await request(j)).toEqual(before);
+  });
+
+  test('a start that commits right after the ending: both stand, and staff find and close the work order', async () => {
+    const j = await readyToStart();
+    const [started, ending] = await whileWaiting(
+      { table: 'service.work_orders', id: j.workOrderId },
+      () => start(j),
+      () => end(j, 'REPLACE'),
+    );
+    done(ending);
+    done(started);
     expect([(await request(j)).state, (await workOrder(j)).state]).toEqual([
       'MANUAL_DISPATCH',
       'IN_PROGRESS',

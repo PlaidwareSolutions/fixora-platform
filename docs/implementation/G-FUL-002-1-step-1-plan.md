@@ -21,7 +21,10 @@ Step 1 of the proposal in #980. Review tier: HIGH. The behaviour is written in t
 ## Limits, on purpose
 
 - **After the work started there is still no path.** That is step 3 and the urgent one. The list says `NO_STEP_YET`.
-- **The start of the work and the ending can commit in the same moment.** They are writes of two domains. Both then stand; the work order is on the list of work orders whose assignment ended, and staff close it. `apps/api/src/end-visit.integration.test.ts` shows it.
+- **The start of the work and the ending can commit in the same moment.** They are writes of two domains. The command reads the state of the work again as its last step, which leaves one instant. In that instant both stand; the work order is on the list of work orders whose assignment ended, and staff close it. `apps/api/src/end-visit.integration.test.ts` shows it.
+- **A money hold that exists stays where it is.** This step does not free it. It cannot be charged after the visit ended, unless the work was completed. When another technician takes the job, a second hold can follow while the first still blocks money on the homeowner's card, until the first one lapses. The later steps that free holds (#910, #912) must not free one when the work had started or when nobody can tell; step 2 keeps that fact.
+- **After `REPLACE` the homeowner's own times may be over.** Nobody can add new times to the request. The homeowner then cancels it and books again.
+- **Before real payments** three things must exist: step 3 (an ending after the start), the rule about the hold, and an alert to staff when work starts on a visit that has ended.
 - An unchecked ending stays on the list. Marking it as looked at is a later step.
 - The rules about who may act on a job are looked at for the neighbouring commands in step 1b.
 - The staff screen does not offer the command yet. Staff use the script (`docs/runbooks/staff-script.md`).
@@ -33,7 +36,7 @@ After #781, because both change the API contract file. #1024 changes the same sp
 
 ## Tests
 
-- `end-visit.integration.test.ts` in Fulfillment (PostgreSQL, the real outbox): every starting state, each tie, each fact that cannot be read, with and without the safety reason, both write orders against setting out, arriving, a second staff member and the homeowner's cancellation, a repeated call, and the list.
-- `end-visit.integration.test.ts` in the API: real work orders, moved by their own routes: before and after the start of the work, the start in the same moment, a confirmed stop, a suspended and a deactivated technician.
+- `end-visit.integration.test.ts` in Fulfillment (PostgreSQL, the real outbox): every starting state, each tie, each fact that cannot be read, with and without the safety reason and for both next steps, the fact's name in the log, both write orders against setting out, arriving, a second staff member and the homeowner's cancellation, a repeated call, and the list.
+- `end-visit.integration.test.ts` in the API: real work orders, moved by their own routes: before and after the start of the work, a start committed before and right after the ending, a confirmed stop, a suspended and a deactivated technician.
 - `visit-work.integration.test.ts` (Service Execution) and `facade.integration.test.ts` (Supply): the two reads.
 - The route matrix: both routes against all 13 kinds of caller.
