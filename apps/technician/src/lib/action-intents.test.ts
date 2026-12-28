@@ -282,7 +282,7 @@ describe('no tap is queued offline any more (FIX-TECH-016 Part 2, G-TECH-016-3 o
     expect(storedSubjects(storage.raw())).toEqual(['a2', 't1']);
     expect(storage.raw()).not.toContain(KEY_A);
     const resolved = memoryStorage(wave4());
-    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2', A);
+    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2', A, KEY_B);
     expect(storedSubjects(resolved.raw())).toEqual([]);
   });
   it('a Wave 4 tap made offline that WAS sent is an ordinary unresolved send of its owner (same key, same body)', () => {
