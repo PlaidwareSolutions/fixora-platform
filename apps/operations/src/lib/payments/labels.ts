@@ -123,7 +123,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
   PROVIDER_ANSWER_CONFLICT: kind(
     'Two answers of the provider disagree',
-    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent, and closing this item lets staff send it again.',
+    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent. Closing this item lets staff send it again, and closing one about a refund can also let the company’s payout go. Whoever closes it cannot do either.',
   ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',
@@ -166,7 +166,10 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   UNMATCHED_AUTHORIZATION: kind('A card hold was reported that matches no payment', LOOKED),
   UNMATCHED_CAPTURE: kind('A charge was reported that matches no payment', LOOKED),
-  UNMATCHED_REFUND: kind('A refund was reported that matches no payment', LOOKED),
+  UNMATCHED_REFUND: kind(
+    'A refund was reported that matches no payment',
+    'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
+  ),
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
