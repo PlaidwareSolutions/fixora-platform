@@ -9,7 +9,7 @@ import { complaint } from './complaints/fixtures';
 import { openReviewCase } from './credentials/case-link';
 import { placeBlock } from './credentials/credential-api';
 import { openDispatchCase } from './dispatch/case-link';
-import { assignTechnician, offerJob } from './dispatch/dispatch-api';
+import { assignTechnician, escalate, offerJob } from './dispatch/dispatch-api';
 import { openIncident } from './incidents/incident-api';
 import { scriptedProvider, testServices } from './test-services';
 
@@ -201,6 +201,41 @@ describe.each(REPEATABLE)(
       net.mode = 'up';
       expect(await send(deps)).toEqual({ ok: true, data: made(A), replayed: false });
     });
+  },
+);
+
+type Tried = Promise<{ ok: boolean; refusal?: { earlierUnknown?: unknown } }>;
+it.each<[string, (d: Deps) => Tried, (d: Deps) => Tried, (d: Deps) => Tried]>([
+  [
+    'a staff block',
+    (d) => placeBlock(d, 's', 'technician', A, 'r'),
+    (d) => placeBlock(d, 's', 'technician', A, 'reworded'),
+    (d) => placeBlock(d, 's', 'technician', B, 'r'),
+  ],
+  [
+    'an escalation',
+    (d) => escalate(d, 's', A, 'FIXTURE'),
+    (d) => escalate(d, 's', A, 'REWORDED'),
+    (d) => assignTechnician(d, 's', A, B),
+  ],
+  [
+    'an assignment',
+    (d) => assignTechnician(d, 's', A, A),
+    (d) => assignTechnician(d, 's', A, A),
+    (d) => assignTechnician(d, 's', A, B),
+  ],
+])(
+  '%s: the hint of an unclear try stays when the reason is reworded, and is never about another',
+  async (_name, first, reworded, other) => {
+    let refused = false;
+    const { deps, net, up } = await replaying(() => (refused ? no('ANY') : ok({})));
+    net.mode = 'lost';
+    await first(deps);
+    up();
+    refused = true;
+    expect((await reworded(deps)).refusal?.earlierUnknown).toBe(true);
+    expect((await other(deps)).refusal?.earlierUnknown).toBeUndefined();
+    expect((await first(deps)).refusal?.earlierUnknown).toBe(true);
   },
 );
 

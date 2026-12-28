@@ -121,6 +121,16 @@ const OWN_COPY: Readonly<Record<EcosystemRefusalId, RefusalCopy>> = Object.freez
   },
 });
 
+/** `write_conflict` after an earlier try without a clear answer: that try may be what wrote it. */
+const CONFLICT_AFTER_TRY: RefusalCopy = Object.freeze({
+  title: OWN_COPY.write_conflict.title,
+  body: 'This try wrote nothing. An earlier try had no clear answer and may have written it. The page was read again: check it as it is now before trying again.',
+});
+
+/** The copy of a command's refusal. */
+export const ecosystemRefusalCopy = ({ id, earlierSettled }: EcosystemRefusal): RefusalCopy =>
+  id === 'write_conflict' && earlierSettled === true ? CONFLICT_AFTER_TRY : ecosystemCopy(id);
+
 export function ecosystemCopy(id: EcosystemRefusalId | BaseRefusalId): RefusalCopy {
   return (
     (OWN_COPY as Readonly<Record<string, RefusalCopy>>)[id] ??

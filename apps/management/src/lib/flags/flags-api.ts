@@ -58,6 +58,8 @@ export function proposeRollout(
     flagRefusalOf,
     refusedWith('FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED'),
     `${FLAGS_SCOPE}:propose:${flagKey}`,
+    // a rollback asks for the version before the current one, so the version names what is asked for
+    proposal.kind === 'change' ? proposal : { ...proposal, version },
     body,
     (intent) =>
       deps.api.call('proposeFeatureFlagRollout', { params: { flagKey }, body, ...keyed(intent) }),
