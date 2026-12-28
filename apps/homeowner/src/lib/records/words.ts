@@ -6,7 +6,7 @@
  * this list included (FD-13 statements 2 and 3; OD-W7-05, OD-W7-10).
  *
  * The wording is INTERIM (FD-13 statement 4; OD-W7-13 option A): shown in test environments only,
- * labelled on every screen, and refused by a production build (`release.ts`). Counsel's wording
+ * labelled on every screen with the founder's own label (round 16), and refused by a production build (`release.ts`). Counsel's wording
  * replaces this file (hand-off H-1). Nothing here states or implies that anything is covered, not
  * covered or claimable; dates are labelled as entered (D-5); the source is the household's, never
  * "you" (FIX-HOME-009 H-1, D-4).
@@ -15,8 +15,7 @@
 export const INTERIM_LABEL = 'INTERIM — pending counsel review';
 
 export const RECORD_WORDS = Object.freeze({
-  interimNote:
-    'The words on this page are interim and are shown in test environments only. They are not for release.',
+  interimNote: 'The final wording of this page is being prepared.',
   notAvailable: 'This page is not available yet.',
   pageHeading: 'Maintenance and warranty records',
   pageIntro:

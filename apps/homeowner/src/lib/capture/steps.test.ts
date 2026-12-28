@@ -14,7 +14,7 @@ const LIMITS = {
   max_assets_per_case: 2,
   max_duration_seconds: null,
 };
-const KEY = 'people_in_frame_confirmed';
+const KEY = 'people_in_frame_agreed';
 const requirements = (limits: typeof LIMITS | null = LIMITS) => ({
   media_limits: limits,
   people_in_frame: { confirmation_key: KEY, text: 't' },

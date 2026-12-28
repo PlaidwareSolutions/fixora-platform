@@ -5,13 +5,14 @@ import { COMMAND_WORDS } from '../../lib/payment/commands';
 import { formatAmount } from '../../lib/payment/money';
 import type { AuthorizedScopeView, HoldRaise, PaymentView } from '../../lib/payment/read';
 import {
-  NOT_FOR_RELEASE,
+  BEING_PREPARED,
   type Offer,
   RAISE_COPY,
   STATUS_COPY,
   copyKey,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
+import { Placeholder } from '../placeholder';
 
 /**
  * The payment page's presentation (FIX-HO-013 D-4, D-5, D-10, D-15). Everything shown comes from
@@ -29,10 +30,10 @@ const when = (instant: string): string =>
     timeZone: 'UTC',
   }) + ' UTC';
 
-export function NotForRelease() {
+export function DraftWording() {
   return (
-    <p role="note" data-testid="payment-not-for-release">
-      {NOT_FOR_RELEASE}
+    <p className="help">
+      {BEING_PREPARED} <Placeholder status="not-for-release" testId="payment-not-for-release" />
     </p>
   );
 }

@@ -4,7 +4,7 @@ import type { IntakeQuestionSetResponse } from '@fixora/api-client';
  * Answer handling of the intake screen (FIX-HO-004 D6, D7). Values live in component memory only.
  * A text question holds a string, a yes/no question holds `'yes'`, `'no'` or `''` (not chosen). The
  * wire value is a string or a boolean; nothing here reads an answer to decide anything about
- * safety, only whether a required question was left empty.
+ * safety, only whether a required question was left empty or a statement was not confirmed.
  */
 export type Question = IntakeQuestionSetResponse['questions'][number];
 export type Section = Question['section'];
@@ -73,7 +73,17 @@ export function changesOf(
   return out;
 }
 
-/** Required questions of a section left empty: the UX check; the server decides what it accepts. */
+/**
+ * A statement to read and confirm, by the server's key (`..._understood_...`). A No there says that
+ * it was not understood, so the page asks to read it again. A No to any other question is an answer.
+ */
+export const isStatement = (question: Question): boolean =>
+  question.answer_type === 'yes_no' && /(?:^|_)understood_/.test(question.question_key);
+
+/**
+ * Required questions of a section left empty, or statements answered No: the UX check; the server
+ * decides what it accepts.
+ */
 export function missingRequired(
   questions: readonly Question[],
   section: Section,
@@ -85,7 +95,8 @@ export function missingRequired(
       (question) =>
         question.section === section &&
         question.required &&
-        toWire(question, currentValue(question, draft, saved)) === undefined,
+        (toWire(question, currentValue(question, draft, saved)) === undefined ||
+          (isStatement(question) && currentValue(question, draft, saved) === 'no')),
     )
     .map((question) => question.question_key);
 }
