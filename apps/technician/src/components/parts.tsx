@@ -41,7 +41,12 @@ import {
 } from '../lib/parts';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { accountRefusalOf, isReadRefusal } from '../lib/refusal';
+import {
+  type AccountRefusal,
+  accountRefusalOf,
+  isAccountRefusal,
+  isReadRefusal,
+} from '../lib/refusal';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
@@ -1219,6 +1224,22 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      equipmentRef.current = { kind: 'not_read' };
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
     const intent = held();
@@ -1242,6 +1263,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         },
         show: (next) => {
           if (!mounted.current) return;
+          if (next.phase === 'error' && isAccountRefusal(next.state)) {
+            refused(next);
+            return;
+          }
           setScreen(next);
           setRefreshing(false);
         },
@@ -1259,9 +1284,12 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         refusal,
       );
       if (gate === undefined) return;
-      const settled = settlePart(await sendPart(api, gate.session, intent));
+      const outcomeOf = await sendPart(api, gate.session, intent);
       // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
+      const settled = settlePart(outcomeOf);
+      const heard = accountRefusalOf(outcomeOf);
+      if (heard !== undefined) refused(heard);
       if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (!resolvesPart(settled)) {
         announce({
@@ -1284,11 +1312,11 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         setDraft((current) => (isEmptyDraft(current) ? draftOfSent(sent) : current));
       }
       announce({ kind: 'settled', settled });
-      reread();
+      if (heard === undefined) reread();
     } finally {
       sendingRef.current = false;
     }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, refused, reread]);
 
   useEffect(() => {
     const token = gate.begin();

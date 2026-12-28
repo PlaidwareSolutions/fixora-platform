@@ -37,7 +37,12 @@ import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isAccountRefusal, isReadRefusal } from '../lib/refusal';
+import {
+  type AccountRefusal,
+  accountRefusalOf,
+  isAccountRefusal,
+  isReadRefusal,
+} from '../lib/refusal';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
@@ -980,6 +985,20 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     [announce, reread, reporter],
   );
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
+   * it, `hidesBrief`), and a read still out brings nothing back. The words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
     const intent = held();
@@ -1002,6 +1021,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         },
         show: (next) => {
           if (!mounted.current) return;
+          if (next.phase === 'error' && isAccountRefusal(next.state)) {
+            refused(next);
+            return;
+          }
           setScreen(next);
           setRefreshing(false);
         },
@@ -1021,9 +1044,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (gate === undefined) return;
       if (intent.action === 'accept') {
         // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
-        const accepted = settleAccept(await sendAccept(api, gate.session, intent));
+        const acceptance = await sendAccept(api, gate.session, intent);
         // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
+        const accepted = settleAccept(acceptance);
+        const heard = accountRefusalOf(acceptance);
+        if (heard !== undefined) refused(heard);
         if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
         if (accepted.kind === 'accept_unconfirmed' || accepted.kind === 'accept_not_delivered') {
           announce({
@@ -1038,12 +1064,15 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         }
         announce({ kind: 'settled', settled: accepted });
         // read again: the server now says whether a finding may be recorded (the form appears)
-        reread();
+        if (heard === undefined) reread();
         return;
       }
-      const settled = settleFinding(await sendFinding(api, gate.session, intent));
+      const outcomeOf = await sendFinding(api, gate.session, intent);
       // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
+      const settled = settleFinding(outcomeOf);
+      const heard = accountRefusalOf(outcomeOf);
+      if (heard !== undefined) refused(heard);
       if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         announce({
@@ -1068,11 +1097,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       announce({ kind: 'settled', settled });
       // the findings are read again so the page shows the server's record and what it accepts now
-      reread();
+      if (heard === undefined) reread();
     } finally {
       sendingRef.current = false;
     }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, refused, reread]);
 
   useEffect(() => {
     const token = gate.begin();

@@ -290,6 +290,37 @@ test.describe('Scope (mocked states)', () => {
     expect(reads).toBeGreaterThan(1);
   });
 
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let sent = false;
+    await mock(page, {
+      scope: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, scopeBody()),
+      confirm: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('scope-none')).toBeVisible();
+  });
+
   test('a stale version (mocked): what Fixora holds now beside the unsent words, kept in the form to re-apply by hand; nothing resent', async ({
     page,
     signInAs,

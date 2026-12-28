@@ -36,7 +36,7 @@ import {
 } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isReadRefusal } from '../lib/refusal';
+import { type AccountRefusal, accountRefusalOf, isReadRefusal } from '../lib/refusal';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
 import { whenHere } from '../lib/time';
 import { type UploadLink, putObject, xhrTransport } from '../lib/uploader';
@@ -812,6 +812,21 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
     setReadTick((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** Runs the steps of one attempt from where it stands, until it is attached or a step fails. */
   const run = useCallback(
     async (start: Attempt) => {
@@ -839,6 +854,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       // G-CMD-RETRY-PERSON-1: and still the person the screen was bound to (asked after every await)
       const live = (): boolean => mounted.current && !controller.signal.aborted && bound.current();
       const recovering = start.failed !== undefined;
+      let heard: AccountRefusal | undefined;
       let current: Attempt = start;
       try {
         for (;;) {
@@ -857,6 +873,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
             };
             const asked = await requestSlot(api, bound, view.workOrderId, facts);
             if (!live()) return;
+            heard = accountRefusalOf(asked);
             const failed = problemOf(asked);
             if (failed !== undefined || !asked.ok) {
               current = withFailure(current, failed ?? { problem: 'unknown', fields: [] });
@@ -918,6 +935,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
           const attached = await attachPhoto(api, bound, view.workOrderId, evidenceId);
           // an attach already sent may still complete at Fixora; nothing is reported after leaving
           if (!live()) return;
+          heard = accountRefusalOf(attached);
           const failed = problemOf(attached);
           if (
             failed === undefined &&
@@ -962,11 +980,12 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
           setPhase('idle');
           setProgress(null);
           focusSoon();
-          reread();
+          if (heard === undefined) reread();
+          else refused(heard);
         }
       }
     },
-    [api, bound, reporter, focusSoon, reread],
+    [api, bound, reporter, focusSoon, refused, reread],
   );
 
   useEffect(() => {

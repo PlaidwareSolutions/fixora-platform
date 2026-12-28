@@ -268,6 +268,28 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
   });
 
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      record: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    });
+    await openAndWrite(page);
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    await page.getByTestId('save-finding').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    // the server's findings read still answers, but nothing is read again until the person asks
+    await page.waitForTimeout(500);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+  });
+
   test('a save refused and the job gone from the list: nothing of the brief stays, the words do', async ({
     page,
     signInAs,

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
@@ -15,6 +15,7 @@ import {
   isKnownReason,
   reasonWords,
 } from '../lib/credentials';
+import { type AccountRefusal, accountRefusalOf } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { dayOf } from '../lib/time';
 import { codeWords } from '../lib/words';
@@ -178,17 +179,29 @@ export function CredentialStatusPanel({
   technicianId,
   contractorName,
   full,
+  onRefused,
 }: {
   readonly technicianId: string;
   readonly contractorName: string | undefined;
   /** `/credentials` shows the list of credentials; Today shows the alerts and the answer. */
   readonly full: boolean;
+  /** The account is refused: nothing of any company is shown any more, not this one only. */
+  readonly onRefused?: ((refusal: AccountRefusal) => void) | undefined;
 }) {
   const { api } = useServices();
   const { result, retry } = useLoad(
     (correlationId) => loadCredentialStatus(api, technicianId, correlationId),
     `credential-status-${technicianId}`,
   );
+  const refusal =
+    result.phase === 'error' ? accountRefusalOf({ ok: false, failure: result.failure }) : undefined;
+  const refusedState = refusal?.state;
+  const refusedReference = refusal?.reference;
+  useEffect(() => {
+    if (refusedState !== undefined && refusedReference !== undefined) {
+      onRefused?.({ state: refusedState, reference: refusedReference });
+    }
+  }, [refusedState, refusedReference, onRefused]);
   const id = `credentials-${technicianId}`;
   // the live region speaks only after "Check with Fixora again", never on the first read
   const [asked, setAsked] = useState(false);
@@ -221,6 +234,7 @@ export function CredentialStatusPanel({
             state={result.state}
             reference={result.failure.correlationId}
             onRetry={again}
+            alwaysRetry
           />
         </div>
       );
@@ -269,9 +283,11 @@ export function CredentialStatusPanel({
 export function CredentialPanels({
   context,
   full,
+  onRefused,
 }: {
   readonly context: TechnicianContext;
   readonly full: boolean;
+  readonly onRefused?: (refusal: AccountRefusal) => void;
 }) {
   if (context.kind === 'none') return null;
   return (
@@ -282,6 +298,7 @@ export function CredentialPanels({
           technicianId={profile.technician.id}
           contractorName={profile.contractorName}
           full={full}
+          onRefused={onRefused}
         />
       ))}
     </>
@@ -298,10 +315,29 @@ export function CredentialsScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'credentials-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        alwaysRetry
+      />
     );
   }
   if (result.data.kind === 'none') {
@@ -311,5 +347,5 @@ export function CredentialsScreen() {
       </section>
     );
   }
-  return <CredentialPanels context={result.data} full />;
+  return <CredentialPanels context={result.data} full onRefused={setRefused} />;
 }

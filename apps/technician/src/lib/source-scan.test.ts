@@ -71,6 +71,26 @@ function withoutRefusal(text: string): string {
   return text.replace(block, '');
 }
 
+/**
+ * A send that hears an account refusal takes the job off the page itself, outside `apply`: exactly one
+ * block per screen, and only after the reads still out were ended and the view held was dropped, with
+ * nothing on the page but the error. Checked here, then taken out so the read pins count the rest.
+ */
+function withoutAccountRefusal(text: string): string {
+  const block =
+    /const refused = useCallback\(\s*\(refusal: AccountRefusal\) => \{\s*if \(!mounted\.current\) return;\s*gate\.begin\(\);\s*(viewRef\.current = undefined;)?(?:[^{}]|\{[^{}]*\})*?(?:setScreen|applyRead)\(\{ phase: 'error', \.\.\.refusal \}\);\s*setRefreshing\(false\);\s*\},/g;
+  const found = text.match(block) ?? [];
+  if (found.length !== 1)
+    throw new Error(`expected one account refusal block, found ${String(found.length)}`);
+  // the findings screen keeps no view through a failed read, so it has none to drop
+  if (
+    /rereadFailed|pollFailed/.test(text) &&
+    !found.join('').includes('viewRef.current = undefined;')
+  )
+    throw new Error('the view held for a failed read is not dropped');
+  return text.replace(block, '');
+}
+
 /** The text of every `name(...)` call in `text`, parentheses balanced. */
 function callSpans(text: string, name: string): string[] {
   const spans: string[] = [];
@@ -572,7 +592,7 @@ describe('FIX-TECH-007 findings source scans', () => {
     // every store read is the signed-in person's own (review M1)
     const screen = code(join(SRC, 'components/findings.tsx'));
     // review M3: a read's screen is applied only through the latest-read gate (and the reload)
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -723,7 +743,7 @@ describe('FIX-TECH-008 scope source scans', () => {
       /clearFindingIntentsOnSignOut\(session\);\s*clearScopeIntentsOnSignOut\(session\);/,
     );
     const screen = code(join(SRC, 'components/scope.tsx'));
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -879,7 +899,7 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
     expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
     // the third: a poll the server refuses takes the view away (nothing refused stays on a page)
-    expect(withoutRefusal(screen).match(/\bapplyRead\(/g)).toHaveLength(3);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bapplyRead\(/g)).toHaveLength(3);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
     );
@@ -974,7 +994,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(save).toMatch(/equipment_id: fitted === null \? null : fitted\.id,/);
     // one read: the list is read inside the load effect after the parts, checked against the gate,
     // and lands in the same single apply (no setScreen of its own)
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen.match(/loadEquipment\(/g)).toHaveLength(1);
     expect(screen).toMatch(
       /\(\) => loadEquipment\(api, requestId, correlationId\),\s*isExpiredAnswer,\s*\);\s*if \(!latest\(\)\) return;/,
@@ -1053,7 +1073,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     );
     expect(context.match(/clearPartIntentsOnSignOut\(session\)/g)).toHaveLength(1);
     const screen = code(join(SRC, 'components/parts.tsx'));
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -1145,7 +1165,7 @@ describe('FIX-TECH-010 evidence source scans', () => {
     expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
     expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('requestSlot('));
     expect(screen).not.toMatch(/setInterval\(|setTimeout\(/);
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );

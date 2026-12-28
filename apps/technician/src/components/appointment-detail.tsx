@@ -1127,6 +1127,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const refusedRef = useRef<
     { readonly state: ClientState; readonly reference: string } | undefined
   >(undefined);
+  /**
+   * Which reading of the visit holds. Every attempt starts a new one and an account refusal ends it: a
+   * step or a read begun under an earlier one never puts the visit back on the page.
+   */
+  const readingRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   /** Each opening of the reschedule step; an older opening's times never fill a newer one. */
@@ -1143,12 +1148,25 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const refuse = useCallback(
     (refusal: { readonly state: ClientState; readonly reference: string }) => {
       refusedRef.current = refusal;
+      readingRef.current += 1;
       appointmentRef.current = undefined;
+      if (!live.current) return;
       setArea(undefined);
       setTrade(undefined);
-      show({ phase: 'error', ...refusal });
+      setDetail((held) => {
+        // a step already confirmed stays said, without the visit
+        const done = held.phase === 'settled' ? doneOf(held.settled) : undefined;
+        if (held.phase === 'settled' && held.settled.kind === 'done_not_shown') return held;
+        return done === undefined
+          ? { phase: 'error', ...refusal }
+          : {
+              phase: 'settled',
+              appointment: undefined,
+              settled: { kind: 'done_not_shown', done },
+            };
+      });
     },
-    [show],
+    [],
   );
 
   /** Reads the visit again from the start: what an earlier read said of the job is not kept. */
@@ -1164,6 +1182,9 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const intent = store.get(appointment.id, ownerRef.current);
       if (intent === undefined || sendingRef.current) return;
       sendingRef.current = true;
+      const reading = readingRef.current;
+      /** The account was refused, or the visit is being read again, since this step was begun. */
+      const overtaken = (): boolean => readingRef.current !== reading;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
@@ -1174,6 +1195,12 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           createCorrelation().correlationId,
           {
             failed: (failure) => {
+              if (overtaken()) return;
+              const refusal = accountRefusalOf({ ok: false, failure });
+              if (refusal !== undefined) {
+                refuse(refusal);
+                return;
+              }
               show({
                 phase: 'error',
                 state: classifyFailure(failure),
@@ -1188,16 +1215,23 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           },
         );
         if (gate === undefined) return;
+        // overtaken before anything went out: nothing is sent; the step is still kept, and the next
+        // read of the visit offers to check it
+        if (overtaken()) return;
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
+        let refusal: ReturnType<typeof accountRefusalOf>;
         if (action === 'reschedule') {
-          settled = settleReschedule(
-            await sendReschedule(api, gate.session, appointment.id, intent),
-          );
+          const outcome = await sendReschedule(api, gate.session, appointment.id, intent);
+          refusal = accountRefusalOf(outcome);
+          settled = settleReschedule(outcome);
         } else if (action === 'cancel') {
-          settled = settleCancel(await sendCancel(api, gate.session, appointment.id, intent));
+          const outcome = await sendCancel(api, gate.session, appointment.id, intent);
+          refusal = accountRefusalOf(outcome);
+          settled = settleCancel(outcome);
         } else {
           const outcome = await sendProgress(api, gate.session, appointment.id, intent);
+          refusal = accountRefusalOf(outcome);
           settled = action === 'en_route' ? settleEnRoute(outcome) : settleArrived(outcome);
         }
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
@@ -1205,15 +1239,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         let current: AppointmentView | undefined = appointment;
         /** The server refused to show the visit after the step: only that the step was done is said. */
         let hidden = false;
-        if (settled.kind === 'reread' || isProgressRefusal(settled)) {
+        if (settled.kind === 'reread' || (refusal === undefined && isProgressRefusal(settled))) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
           const again = await loadAppointment(
             api,
             appointment.id,
             createCorrelation().correlationId,
           );
+          refusal = accountRefusalOf(again);
           current = again.ok ? again.data : undefined;
-          if (current !== undefined) appointmentRef.current = current;
+          if (current !== undefined && !overtaken()) appointmentRef.current = current;
           settled =
             settled.kind === 'reread'
               ? { kind: 'changed', appointment: current }
@@ -1233,23 +1268,26 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             createCorrelation().correlationId,
           );
           if (again.ok) settled = { kind: settled.kind, appointment: again.data };
-          else hidden = isReadRefusal(classifyFailure(again.failure));
+          else {
+            hidden = isReadRefusal(classifyFailure(again.failure));
+            refusal = accountRefusalOf(again);
+          }
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
         if (resolvesIntent(settled)) store.resolve(appointment.id, ownerRef.current);
-        if (settled.kind === 'rescheduled') {
-          appointmentRef.current = settled.appointment;
-          reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
-        } else if (settled.kind === 'cancelled') {
-          appointmentRef.current = settled.appointment;
-          reporter.report({ kind: 'funnel', name: 'appointment_cancel_confirmed', route });
-        } else if (settled.kind === 'en_route' || settled.kind === 'arrived') {
-          appointmentRef.current = settled.appointment;
-          reporter.report({ kind: 'funnel', name: `appointment_${settled.kind}_confirmed`, route });
-        }
         const done = doneOf(settled);
-        if (done !== undefined && (hidden || refusedRef.current !== undefined)) {
+        if (done === 'rescheduled') {
+          reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
+        } else if (done === 'cancelled') {
+          reporter.report({ kind: 'funnel', name: 'appointment_cancel_confirmed', route });
+        } else if (done !== undefined) {
+          reporter.report({ kind: 'funnel', name: `appointment_${done}_confirmed`, route });
+        }
+        // the account refusal this step heard itself counts like one a read beside it heard
+        if (refusal !== undefined && !overtaken()) refuse(refusal);
+        if (refusedRef.current !== undefined || (hidden && !overtaken())) {
+          if (done === undefined) return; // the refusal is on the page and stays
           appointmentRef.current = undefined;
           setArea(undefined);
           setTrade(undefined);
@@ -1258,18 +1296,27 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             appointment: undefined,
             settled: { kind: 'done_not_shown', done },
           });
-        } else if (refusedRef.current !== undefined) {
-          show({ phase: 'error', ...refusedRef.current });
+        } else if (overtaken()) {
+          // the visit was read again while the step ran: only a read asked after it says how it stands
+          if (live.current) startOver();
         } else if (settled.kind === 'unconfirmed') {
           show({ phase: 'unconfirmed', appointment, action });
         } else {
+          if (
+            settled.kind === 'rescheduled' ||
+            settled.kind === 'cancelled' ||
+            settled.kind === 'en_route' ||
+            settled.kind === 'arrived'
+          ) {
+            appointmentRef.current = settled.appointment;
+          }
           show({ phase: 'settled', appointment: current, settled });
         }
       } finally {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, show, startOver, store],
+    [api, bound, reporter, refuse, show, startOver, store],
   );
 
   // first load: read the appointment; a stored unresolved intent is shown as "not confirmed" and never resent by itself (D7)
@@ -1279,6 +1326,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     let mine = true;
     const isLive = (): boolean => mine && live.current;
     refusedRef.current = undefined;
+    readingRef.current += 1;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
@@ -1289,6 +1337,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        const refusal = accountRefusalOf(answer);
+        if (refusal !== undefined) {
+          refuse(refusal);
+          return;
+        }
         show(
           state === 'forbidden'
             ? { phase: 'settled', appointment: undefined, settled: { kind: 'forbidden' } }
@@ -1303,7 +1356,9 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (!owner.ok) {
         const state = classifyFailure(owner.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-        show({ phase: 'error', state, reference: owner.failure.correlationId });
+        const refusal = accountRefusalOf(owner);
+        if (refusal !== undefined) refuse(refusal);
+        else show({ phase: 'error', state, reference: owner.failure.correlationId });
         return;
       }
       ownerRef.current = owner.data;
@@ -1386,6 +1441,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         return;
       }
       const isOpen = openings.open();
+      const reading = readingRef.current;
       show({ phase: 'ready', appointment, form, newTime: { kind: 'loading' } });
       void loadNewTime(
         api,
@@ -1393,13 +1449,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         appointment,
         createCorrelation().correlationId,
       ).then((newTime) => {
-        // only the opening that asked takes the answer, never one opened after it
-        if (!live.current || !isOpen()) return;
+        if (!live.current) return;
+        // an account refusal holds for the visit even when the step that asked was closed meanwhile
         if (newTime.kind === 'refused') {
+          if (readingRef.current !== reading) return;
           openings.close();
           refuse({ state: newTime.state, reference: newTime.reference });
           return;
         }
+        // only the opening that asked takes the times, never one opened after it
+        if (!isOpen()) return;
         setDetail((held) =>
           held.phase === 'ready' &&
           held.form === 'reschedule' &&

@@ -739,6 +739,11 @@ test.describe('reschedule and cancel: only when the response allows, with the in
 
 test.describe('a visit the server does not show any more after a step', () => {
   const CARD = /77406|Plumbing|Jan 5/;
+  const cancelNow = async (page: Page): Promise<void> => {
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('I have a scheduling conflict').check();
+    await page.getByTestId('send-cancel').click();
+  };
 
   for (const [code, status, kept] of [
     ['FULFILLMENT_ACTOR_NOT_PERMITTED', 403, false],
@@ -783,6 +788,152 @@ test.describe('a visit the server does not show any more after a step', () => {
       await checkAccessibility();
     });
   }
+
+  for (const step of ['cancel', 'en_route'] as const) {
+    test(`the account refused by the ${step} itself: the visit goes, whatever the assignment said`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const refuse: Handler = (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      await mock(page, {
+        one: (route) =>
+          answer(route, 200, {
+            data: read('CONFIRMED', { allowed_actions: ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE'] }),
+          }),
+        cancel: refuse,
+      });
+      await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT}/en-route`, (route) =>
+        route.request().method() === 'POST' ? refuse(route) : route.fallback(),
+      );
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
+      if (step === 'cancel') await cancelNow(page);
+      else await page.getByTestId('en-route').click();
+      await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+      expect(await page.locator('main').innerText()).not.toMatch(CARD);
+    });
+  }
+
+  for (const [answered, retried] of [
+    ['confirmed', false],
+    ['confirmed', true],
+    ['lost', false],
+    ['lost', true],
+  ] as const) {
+    test(`the account refused by the assignment while a cancel is on its way (${answered}${retried ? ', "Try again" meanwhile' : ''}): the visit does not come back by itself`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const gate: { assignment?: () => void; cancel?: () => void } = {};
+      let reads = 0;
+      await mock(page, {
+        one: (route) => {
+          reads += 1;
+          return reads === 1
+            ? answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) })
+            : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+        },
+        assignment: async (route) => {
+          await new Promise<void>((resolve) => (gate.assignment = resolve));
+          await answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+        },
+        cancel: async (route) => {
+          if (gate.cancel === undefined)
+            await new Promise<void>((resolve) => (gate.cancel = resolve));
+          if (answered === 'lost') return route.abort('failed');
+          return answer(route, 200, { data: { appointment: appointment('CANCELLED') } });
+        },
+      });
+      // the mock's own read after a confirmed step is not this account's: it is refused
+      await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT}`, (route) =>
+        reads > 0 && route.request().method() === 'GET'
+          ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+          : route.fallback(),
+      );
+      await page.goto(`/schedule/${APPT}`);
+      await cancelNow(page);
+      await expect(page.locator('[data-state="sending"]')).toBeVisible();
+      await expect.poll(() => gate.cancel !== undefined).toBe(true);
+      gate.assignment?.();
+      const refused = page.locator('[data-state="account_restricted"]');
+      await expect(refused).toBeVisible();
+      await expect(page.getByTestId('appointment')).toHaveCount(0);
+      if (retried) {
+        const again = page.waitForResponse(
+          (r) => r.url().endsWith(`/appointments/${APPT}`) && r.request().method() === 'GET',
+        );
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await again;
+        await expect(refused).toBeVisible();
+      }
+      gate.cancel?.();
+      if (answered === 'confirmed') {
+        await expect(page.locator('[data-state="done_not_shown"]')).toContainText(
+          'Cancelled. Fixora confirmed it.',
+        );
+        expect(await storedIntents(page)).toEqual([]);
+      } else {
+        await page.waitForTimeout(3_000);
+        await expect(refused).toBeVisible();
+        // not known yet: the step is kept, to be checked when the visit is shown again
+        expect(await storedIntents(page)).toHaveLength(1);
+      }
+      await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+      expect(await page.locator('main').innerText()).not.toMatch(CARD);
+    });
+  }
+
+  test('the account refused by the assignment after a confirmed cancel: the confirmation stays, the visit does not', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => answer(route, 200, { data: { appointment: appointment('CANCELLED') } }),
+      assignment: async (route) => {
+        await held;
+        await answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await cancelNow(page);
+    await expect(page.locator('[data-state="cancelled"]')).toBeVisible();
+    release();
+    await expect(page.locator('[data-state="done_not_shown"]')).toContainText(
+      'Cancelled. Fixora confirmed it.',
+    );
+    expect(await page.locator('main').innerText()).not.toMatch(CARD);
+  });
+
+  test('the account refused by the times to choose after that step was closed: the visit goes too', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let release: (() => void) | undefined;
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+    });
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      await new Promise<void>((resolve) => (release = resolve));
+      return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
+    await page.getByTestId('reschedule').click();
+    await expect.poll(() => release !== undefined).toBe(true);
+    await page.getByRole('button', { name: 'Keep the appointment as it is' }).click();
+    await expect(page.getByTestId('reschedule')).toBeVisible();
+    release?.();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    expect(await page.locator('main').innerText()).not.toMatch(CARD);
+  });
 
   test('the account refused by a read beside the visit: the assignment, then the times to choose', async ({
     page,
@@ -877,6 +1028,26 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
     await expect(page.getByTestId('save')).toBeDisabled();
     await checkAccessibility();
+  });
+
+  test('the account refused by the save of the times: no window stays on the page; "Try again" reads them', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+      availabilitySet: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    });
+    await page.goto('/availability');
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-05T18:00');
+    await page.getByTestId('save').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('held-window')).toHaveCount(0);
+    await expect(page.getByTestId('save')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
   });
 
   test('every keyboard stop inside a date and time field shows the focus, the calendar button included', async ({

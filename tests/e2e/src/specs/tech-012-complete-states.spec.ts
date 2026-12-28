@@ -394,6 +394,37 @@ test.describe('Complete work (mocked states)', () => {
     expect(completes(seen)).toHaveLength(1);
   });
 
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let sent = false;
+    await mock(page, {
+      read: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, statement()),
+      complete: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    await expect(page.getByTestId('completion-open')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('completion-status-text')).toBeVisible();
+  });
+
   test('leaving the screen during the send stops the attempt: no re-read or answer follows', async ({
     page,
     signInAs,

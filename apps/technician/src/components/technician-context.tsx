@@ -9,6 +9,7 @@ import {
   loadTechnicianContext,
 } from '../lib/context';
 import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
+import type { AccountRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
 import { useLoad } from '../lib/use-load';
@@ -300,6 +301,8 @@ export function TechnicianContextScreen() {
     'technician-context',
   );
   const [refused, setRefused] = useState<Refusal | undefined>(undefined);
+  /** A panel heard that the account is refused: no company of the person is shown any more. */
+  const [accountRefused, setAccountRefused] = useState<AccountRefusal>();
   const noticeRef = useRef<HTMLElement>(null);
   const onRefused = useCallback(
     (refusal: Refusal) => {
@@ -319,6 +322,22 @@ export function TechnicianContextScreen() {
   useEffect(() => {
     if (viewed && refused !== undefined) noticeRef.current?.focus();
   }, [viewed, refused]);
+  if (accountRefused !== undefined) {
+    return (
+      <>
+        <StateView
+          state={accountRefused.state}
+          reference={accountRefused.reference}
+          onRetry={() => {
+            setAccountRefused(undefined);
+            retry();
+          }}
+          alwaysRetry
+        />
+        <Shortcuts />
+      </>
+    );
+  }
   // on a phone these rows are the only way to four sections, so no state of the read hides them
   if (result.phase === 'loading') {
     return (
@@ -331,7 +350,12 @@ export function TechnicianContextScreen() {
   if (result.phase === 'error') {
     return (
       <>
-        <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+        <StateView
+          state={result.state}
+          reference={result.failure.correlationId}
+          onRetry={retry}
+          alwaysRetry
+        />
         <Shortcuts />
       </>
     );
@@ -355,7 +379,7 @@ export function TechnicianContextScreen() {
       <div className="split">
         <div>
           {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
-          <CredentialPanels context={result.data} full={false} />
+          <CredentialPanels context={result.data} full={false} onRefused={setAccountRefused} />
         </div>
         <div>
           <ContextView

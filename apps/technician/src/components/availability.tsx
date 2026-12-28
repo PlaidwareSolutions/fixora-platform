@@ -21,6 +21,7 @@ import {
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
+import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/refusal';
 import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
 import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
@@ -388,12 +389,15 @@ export function AvailabilityEditor({
   technicianId,
   ownerId,
   onOwnerChanged = () => undefined,
+  onRefused,
 }: {
   readonly technicianId: string;
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them; the owner of the stored save. */
   readonly ownerId: string | undefined;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
+  /** The account is refused, by a read or a save: no company's times are shown any more. */
+  readonly onRefused?: (refusal: AccountRefusal) => void;
 }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
@@ -421,6 +425,13 @@ export function AvailabilityEditor({
     if (live.current) setEditor(next);
   }, []);
 
+  // the account is refused, whichever read or save heard it: the whole page says so, not this editor
+  useEffect(() => {
+    if (editor.phase === 'error' && isAccountRefusal(editor.state)) {
+      onRefused?.({ state: editor.state, reference: editor.reference });
+    }
+  }, [editor, onRefused]);
+
   /** Sends the stored intent; afterwards the server's own list is read and shown. */
   const run = useCallback(async () => {
     const intent = store.get(technicianId, ownerId);
@@ -437,12 +448,16 @@ export function AvailabilityEditor({
       );
       if (gate === undefined) return;
       show({ phase: 'sending' });
-      const settled: SaveSettled = settleSave(
-        await sendAvailability(api, gate.session, technicianId, intent),
-      );
+      const outcome = await sendAvailability(api, gate.session, technicianId, intent);
+      const settled: SaveSettled = settleSave(outcome);
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
       if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
+      const refusal = accountRefusalOf(outcome);
+      if (refusal !== undefined) {
+        show({ phase: 'error', ...refusal });
+        return;
+      }
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });
         return;
@@ -580,6 +595,20 @@ export function AvailabilityScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'availability-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -623,6 +652,7 @@ export function AvailabilityScreen() {
             technicianId={profile.technician.id}
             ownerId={result.data.userId}
             onOwnerChanged={retry}
+            onRefused={setRefused}
           />
         </section>
       ))}

@@ -10,7 +10,12 @@ import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isReadRefusal } from '../lib/refusal';
+import {
+  type AccountRefusal,
+  accountRefusalOf,
+  isAccountRefusal,
+  isReadRefusal,
+} from '../lib/refusal';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
 import {
   type TaskBody,
@@ -608,6 +613,21 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
     const intent = held();
@@ -628,6 +648,10 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         },
         show: (next) => {
           if (!mounted.current) return;
+          if (next.phase === 'error' && isAccountRefusal(next.state)) {
+            refused(next);
+            return;
+          }
           setScreen(next);
           setRefreshing(false);
         },
@@ -645,9 +669,12 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         refusal,
       );
       if (allowed === undefined) return;
-      const settled = settleTask(await sendTask(api, allowed.session, intent));
+      const outcomeOf = await sendTask(api, allowed.session, intent);
+      const settled = settleTask(outcomeOf);
       // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
       if (allowed.stopped()) return;
+      const heard = accountRefusalOf(outcomeOf);
+      if (heard !== undefined) refused(heard);
       if (resolvesTask(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (!resolvesTask(settled)) {
         announce({
@@ -667,11 +694,11 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         setDraft((current) => (isEmptyDraft(current) ? sent : current));
       }
       announce({ kind: 'settled', settled });
-      reread();
+      if (heard === undefined) reread();
     } finally {
       sendingRef.current = false;
     }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, refused, reread]);
 
   useEffect(() => {
     const token = gate.begin();

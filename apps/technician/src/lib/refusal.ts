@@ -1,4 +1,4 @@
-import { type ApiResult, type ClientState, classifyFailure } from '@fixora/api-client';
+import { type ApiFailure, type ClientState, classifyFailure } from '@fixora/api-client';
 
 /**
  * Whether a failed read means the server does not show this to the person (any more): what an earlier
@@ -14,10 +14,16 @@ export const isReadRefusal = (state: ClientState): boolean =>
 export const isAccountRefusal = (state: ClientState): boolean =>
   state === 'not_registered' || state === 'account_restricted';
 
-/** The account refusal a failed answer states, if it states one. */
+/** An account refusal: its state, and the support reference of the answer that said it. */
+export interface AccountRefusal {
+  readonly state: ClientState;
+  readonly reference: string;
+}
+
+/** The account refusal a failed answer states, if it states one: a read's answer or a send's. */
 export function accountRefusalOf(
-  answer: ApiResult<unknown>,
-): { readonly state: ClientState; readonly reference: string } | undefined {
+  answer: { readonly ok: true } | { readonly ok: false; readonly failure: ApiFailure },
+): AccountRefusal | undefined {
   if (answer.ok) return undefined;
   const state = classifyFailure(answer.failure);
   return isAccountRefusal(state) ? { state, reference: answer.failure.correlationId } : undefined;

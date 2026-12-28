@@ -18,6 +18,7 @@ import {
   readPriceEntry,
 } from '../lib/price-entry';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
+import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/refusal';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import {
   ROUTES,
@@ -987,6 +988,23 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      confirmingRef.current = undefined;
+      setConfirming(undefined);
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
     const intent = held();
@@ -1012,6 +1030,10 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         },
         show: (next) => {
           if (!mounted.current) return;
+          if (next.phase === 'error' && isAccountRefusal(next.state)) {
+            refused(next);
+            return;
+          }
           setScreen(next);
           setRefreshing(false);
         },
@@ -1032,6 +1054,8 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       const outcomeOf = await sendScopeIntent(api, gate.session, intent);
       // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
+      const heard = accountRefusalOf(outcomeOf);
+      if (heard !== undefined) refused(heard);
       const settled: ScopeSettled =
         intent.action === 'start' ? settleStart(outcomeOf) : settleConfirm(outcomeOf);
       if (resolvesScope(settled)) store.resolve(requestId, intent.idempotencyKey);
@@ -1070,11 +1094,11 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
       });
       // read again so the page shows the server's scope and what it accepts now
-      reread();
+      if (heard === undefined) reread();
     } finally {
       sendingRef.current = false;
     }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, refused, reread]);
 
   useEffect(() => {
     const token = gate.begin();

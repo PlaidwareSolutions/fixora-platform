@@ -25,7 +25,7 @@ import { isOnline } from '../lib/connectivity';
 import { KIND_WORDS } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isReadRefusal } from '../lib/refusal';
+import { type AccountRefusal, accountRefusalOf, isReadRefusal } from '../lib/refusal';
 import { ROUTES, evidencePath, scopePath } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -539,6 +539,22 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
     setReadTick((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      closeConfirm();
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate, closeConfirm],
+  );
+
   const run = useCallback(
     async (attempt: CompletionAttempt) => {
       if (busyRef.current) return;
@@ -557,11 +573,13 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
       setAnswer(undefined);
       setNotice(undefined);
       let settled: CompletionSettled | undefined;
+      let heard: AccountRefusal | undefined;
       try {
         sentRef.current = true;
         const outcome = await sendCompletion(api, bound, attempt, controller.signal);
         // a send already received may still complete at Fixora; nothing is reported after leaving
         if (!live()) return;
+        heard = accountRefusalOf(outcome);
         settled = settleCompletion(outcome, attempt.workOrderId);
         if (!retriesSameKey(settled)) hold(undefined);
         reporter.report({
@@ -582,11 +600,12 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
         if (mounted.current) {
           setSending(false);
           setFocus('result');
-          if (settled !== undefined && settled.kind !== 'completed') reread();
+          if (heard !== undefined) refused(heard);
+          else if (settled !== undefined && settled.kind !== 'completed') reread();
         }
       }
     },
-    [api, bound, reporter, reread, hold, setFocus],
+    [api, bound, reporter, refused, reread, hold, setFocus],
   );
 
   useEffect(() => {
