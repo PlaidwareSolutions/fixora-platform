@@ -55,6 +55,8 @@ export function createApprovedScopeAdapter(
         assignmentId: view.assignmentId,
         // FIX-COM-004 review MAJOR-1: carried as returned, so Commerce refuses a cancelled work order
         workOrderState: view.workOrderState,
+        // G-FUL-002-1 step 2: carried as returned, `NOT_KNOWN` included
+        workStart: view.workStart,
         current:
           view.current === null
             ? null

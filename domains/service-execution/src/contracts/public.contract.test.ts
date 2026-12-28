@@ -19,6 +19,7 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       'FINDING_SOURCE_TYPES',
       'SCOPE_CHANGE_STATUSES',
       'WORK_ORDER_STATES',
+      'WORK_STARTS',
       // FIX-SVC-006 (review m2): the cross-domain facade
       // FIX-TECH-013: the completed work of named technician rows (Commerce's earnings read)
       'createServiceExecutionCompletedWork',

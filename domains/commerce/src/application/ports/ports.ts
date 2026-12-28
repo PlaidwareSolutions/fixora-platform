@@ -28,6 +28,12 @@ export interface ApprovedScopeView {
    * unreadable value refuses (fail closed). Never written or compared to a payment state.
    */
   readonly workOrderState: string;
+  /**
+   * Whether work had started, also after the work order was cancelled (G-FUL-002-1 step 2), as the
+   * facade answers it. Whoever frees or gives up money must treat every value except `NOT_STARTED` as
+   * started, an unknown one included. No rule of Commerce reads it yet.
+   */
+  readonly workStart: string;
   readonly current: {
     readonly scopeVersionId: string;
     /** `null` for a version recorded without a price (OD-SVC-006-02 option B). */
