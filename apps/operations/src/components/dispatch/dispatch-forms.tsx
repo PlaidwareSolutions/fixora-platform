@@ -27,7 +27,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
 import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
-import { requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel } from './labels';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -151,7 +151,7 @@ function Decision<T>({
 
 function matchingOutcome(data: MatchingResponse, what: string): string {
   if (data.routed_to === 'MANUAL_DISPATCH') {
-    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (reason ${data.reason})`}.`;
+    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (${dispatchReason(data.reason)}, ${data.reason})`}.`;
   }
   const offer =
     data.offer === undefined ? '' : ` An offer was sent (offer ${shortRef(data.offer.id)}).`;

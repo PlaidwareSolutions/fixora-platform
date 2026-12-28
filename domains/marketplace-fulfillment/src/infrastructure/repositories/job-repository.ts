@@ -178,7 +178,8 @@ const assertStates = (states: readonly string[], operation: string): void => {
  * A request is left out while it waits out its backoff (its latest attempt is a `JOB_ERROR_*` made less
  * than `min(max, base x 2^(consecutive errors - 1))` ago). `$n` is `now`, `$n+1` the base and `$n+2` the
  * cap, in milliseconds. `id` is the request id column of the outer query, always with its table alias:
- * a bare name would be the inner table's own column, and one request would then answer for all.
+ * a bare name would be the inner table's own column, and the row with the highest attempt number of the
+ * whole table would then answer for every request.
  */
 const backoffClause = (id: string, n: number): string => `
   AND NOT EXISTS (
