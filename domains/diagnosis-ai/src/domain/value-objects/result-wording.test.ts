@@ -26,6 +26,10 @@ const TEXTS = [
 ];
 
 describe('the placeholder result wording', () => {
+  test('promises no answer from support, whose line is not open (RG-20)', () => {
+    for (const text of TEXTS) expect(text).not.toMatch(/support/i);
+  });
+
   test('is valid, frozen and marked not for release', () => {
     expect(() => {
       assertResultWording(set, 't');

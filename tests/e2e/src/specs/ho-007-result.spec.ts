@@ -82,7 +82,7 @@ test('AC-01, AC-03, AC-07: a ready result, reached by clicking from the progress
   await expect(page.getByTestId('result-recommendations')).toContainText('We have a result');
   await expect(page.getByTestId('result-confidence')).toContainText('incomplete or wrong');
   await expect(page.getByTestId('result-limitations')).toContainText(MARK);
-  await expect(page.getByTestId('result-next-step')).toContainText('contact support');
+  await expect(page.getByTestId('result-next-step')).toContainText('Read the whole result');
   await expect(page.getByTestId('result-booking')).toContainText('can be booked');
   await expect(page.getByTestId('result-reviewed')).toContainText('A person on our team');
   // the safety instruction is the first content after the heading, in document order
