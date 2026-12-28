@@ -135,7 +135,10 @@ describe('AuthenticationFacts (ADR-0014 decision 1)', () => {
     ['a verified address that is absent by name', { ...facts, verifiedEmail: undefined }],
     ['a verified address that is no address', { ...facts, verifiedEmail: 'person' }],
     ['a verified address with a space', { ...facts, verifiedEmail: 'a person@example.test' }],
-    ['a verified address of 255 characters', { ...facts, verifiedEmail: `${'a'.repeat(250)}@b.co` }],
+    [
+      'a verified address of 255 characters',
+      { ...facts, verifiedEmail: `${'a'.repeat(250)}@b.co` },
+    ],
     [
       'an address of somebody whose email is not verified',
       { ...facts, emailVerified: false, verifiedEmail: 'person@example.test' },

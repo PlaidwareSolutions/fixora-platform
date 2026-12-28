@@ -797,7 +797,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
             actor: as(actor),
             organizationId,
             membershipId,
-            body: { role_keys: ['technician'], invited_email: INVITED },
+            body: { role_keys: ['technician'] },
           }),
         );
       const [a, b] = await contend(

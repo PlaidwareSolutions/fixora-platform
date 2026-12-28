@@ -623,13 +623,7 @@ describe('FIX-ID-007 organization routes through the API', () => {
     const organizationId = await newOrganization();
     const staff = await platformAdmin();
     const key = `key-${randomUUID()}`;
-    const fingerprints = async () =>
-      (
-        await sql<{ request_hash: string }>(
-          "SELECT request_hash FROM platform.idempotency_records WHERE id::text IS NOT NULL AND actor_id LIKE '%' || $1",
-          [staff.principal.subject],
-        )
-      ).map((row) => row.request_hash);
+    const otherKey = `key-${randomUUID()}`;
     const first = await invite(staff, organizationId, ['contractor_admin'], key);
     const second = await invite(
       staff,
@@ -642,10 +636,15 @@ describe('FIX-ID-007 organization routes through the API', () => {
     expect(second.data.organization_invitation_id).toBe(first.data.organization_invitation_id);
     expect('acceptance_link' in second.data).toBe(false);
     // the same request with another key and another address has the same fingerprint
-    await invite(staff, organizationId, ['contractor_admin'], undefined, 'third@example.test');
-    const stored = await fingerprints();
+    await invite(staff, organizationId, ['contractor_admin'], otherKey, 'third@example.test');
+    const stored = await sql<{ request_hash: string; record: string }>(
+      `SELECT request_hash, row_to_json(r)::text AS record FROM platform.idempotency_records r
+        WHERE idempotency_key LIKE '%' || $1 OR idempotency_key LIKE '%' || $2`,
+      [key, otherKey],
+    );
     expect(stored).toHaveLength(2);
-    expect(new Set(stored).size).toBe(1);
+    expect(new Set(stored.map((row) => row.request_hash)).size).toBe(1);
+    for (const { record } of stored) expect(record).not.toContain('example.test');
     // everything else of the request still counts
     expect((await invite(staff, organizationId, ['technician'], key)).code).toBe(
       'IDEMPOTENCY_KEY_REUSED',
