@@ -174,8 +174,9 @@ const assertStates = (states: readonly string[], operation: string): void => {
 /**
  * A request is left out while it waits out its backoff (its latest attempt is a `JOB_ERROR_*` made less
  * than `min(max, base x 2^(consecutive errors - 1))` ago) or once it carries the terminal `JOB_FAILED`
- * marker. `$n` is `now`, `$n+1` the base and `$n+2` the cap, in milliseconds; `id` is the request id
- * column of the outer query.
+ * marker. `$n` is `now`, `$n+1` the base and `$n+2` the cap, in milliseconds. `id` is the request id
+ * column of the outer query, always with its table alias: a bare name would be the inner table's own
+ * column, and one request would then answer for all.
  */
 const backoffClause = (id: string, n: number): string => `
   AND NOT EXISTS (SELECT 1 FROM fulfillment.fulfillment_decisions t
@@ -224,9 +225,9 @@ export function createJobRepository(): JobRepository {
           readonly expires_at: Date;
         }
       >(
-        `SELECT id, service_request_id, technician_id, expires_at FROM fulfillment.job_offers
-         WHERE state = $1 AND expires_at <= $2 ${backoffClause('service_request_id', 4)}
-         ORDER BY expires_at, id LIMIT $3`,
+        `SELECT due.id, due.service_request_id, due.technician_id, due.expires_at FROM fulfillment.job_offers due
+         WHERE due.state = $1 AND due.expires_at <= $2 ${backoffClause('due.service_request_id', 4)}
+         ORDER BY due.expires_at, due.id LIMIT $3`,
         [input.offered, input.asOf, limit, ...backoffParams(input.backoff)],
       );
       return Object.freeze(
