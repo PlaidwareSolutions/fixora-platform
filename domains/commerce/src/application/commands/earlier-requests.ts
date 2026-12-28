@@ -15,7 +15,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
-import { isHoldReportedCharged, isShownDoneOnly } from './provider-record.js';
+import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundReported } from './refund-attempts.js';
 import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -148,6 +148,13 @@ export async function earlierRequestInTheWay(
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // the provider's record showed it as still pending, and does not show it as not paid yet
+      const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+      for (const item of items) {
+        if (item.status === 'OPEN' && (await mayStillBePaid(runtime, tx, intent, item))) {
+          return 'EARLIER_REQUEST_UNDECIDED';
+        }
+      }
       // a report that an ended refund was paid, not looked at yet by the sweep or by a person
       if (operation === 'refund' && (await readRefundNews(runtime, tx, intent)).unsettled) {
         return 'EARLIER_REQUEST_UNDECIDED';

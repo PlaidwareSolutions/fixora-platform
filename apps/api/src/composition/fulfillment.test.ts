@@ -38,6 +38,14 @@ const REQ = {
   tradeCode: 'PLUMBING',
   serviceRegionId: REGION,
   postalCode: '77406',
+  requesterUserId: '55555555-5555-4555-8555-555555555555',
+  propertyId: '66666666-6666-4666-8666-666666666666',
+};
+/** The user behind the technician row, and a home they may access that is not the job's. */
+const TECH_USER = '77777777-7777-4777-8777-777777777777';
+const OTHER_HOME = '88888888-8888-4888-8888-888888888888';
+const noHome: CandidatePoolDeps['identity'] = {
+  getPropertyAccess: (userId) => Promise.resolve({ userId, propertyIds: [] }),
 };
 
 interface Rows {
@@ -62,6 +70,7 @@ const rows = (over: Partial<Rows> = {}): Rows => ({
 function supplyOver(
   get: () => Rows | null,
   extra: Partial<CandidatePoolDeps['supply']> = {},
+  techUser: string | null | undefined = TECH_USER,
 ): CandidatePoolDeps['supply'] {
   return {
     techniciansForTrade: () =>
@@ -74,6 +83,7 @@ function supplyOver(
           : {
               technicianId,
               contractorId: C,
+              userId: techUser,
               skillIds: r.skillIds,
               availability: r.availability,
               coverage: coverageOfArea(r.zones, area),
@@ -111,11 +121,24 @@ function adapter(
     block?: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | Error;
     regionKnown?: boolean | Error;
     clock?: () => Date;
+    /** The user of the technician row (`null`: none yet; `undefined`: missing from the answer). */
+    techUser?: string | null | undefined;
+    homes?: readonly string[] | Error;
   } = {},
 ) {
   const clock = over.clock ?? (() => NOW);
   return createCandidatePoolAdapter({
-    supply: supplyOver(() => ('rows' in over ? (over.rows ?? null) : rows())),
+    supply: supplyOver(
+      () => ('rows' in over ? (over.rows ?? null) : rows()),
+      {},
+      'techUser' in over ? over.techUser : TECH_USER,
+    ),
+    identity: {
+      getPropertyAccess: (userId) =>
+        over.homes instanceof Error
+          ? Promise.reject(over.homes)
+          : Promise.resolve({ userId, propertyIds: over.homes ?? [OTHER_HOME] }),
+    },
     requirements: {
       requirementsFor: () =>
         over.requirements instanceof Error
@@ -233,6 +256,7 @@ describe('the Fulfillment candidate pool through the shared composition (the sin
       supply: supplyOver(() => rows(), {
         techniciansForTrade: () => Promise.reject(new Error('down')),
       }),
+      identity: noHome,
       requirements: { requirementsFor: () => Promise.resolve({} as never) },
       blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),
@@ -243,6 +267,7 @@ describe('the Fulfillment candidate pool through the shared composition (the sin
       supply: supplyOver(() => rows(), {
         evaluateTechnicianEligibility: () => Promise.reject(new Error('down')),
       }),
+      identity: noHome,
       requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
       blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),
@@ -255,6 +280,7 @@ describe('the Fulfillment candidate pool through the shared composition (the sin
     let current = rows();
     const pool = createCandidatePoolAdapter({
       supply: supplyOver(() => current),
+      identity: noHome,
       requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
       blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),
@@ -270,6 +296,7 @@ describe('the Fulfillment candidate pool through the shared composition (the sin
     expect(() =>
       createCandidatePoolAdapter({
         supply: supplyOver(() => null),
+        identity: noHome,
         requirements: { requirementsFor: () => Promise.resolve(null as never) },
         blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
         regionKnown: () => Promise.resolve(true),
@@ -314,6 +341,59 @@ describe("second review item 2: an unreadable Trust & Risk or Home Intelligence 
   });
 });
 
+describe('nobody is matched with a job of their own household ("independent" as in OD-SVC-003-04)', () => {
+  const strict = { ...REQ, rejectUnavailable: true };
+
+  test.each([
+    ['the person who asked for it', { techUser: REQ.requesterUserId }],
+    ['an owner or member of its household', { homes: [OTHER_HOME, REQ.propertyId] }],
+  ])('%s is refused with its own block, in every mode', async (_name, over) => {
+    for (const request of [REQ, strict]) {
+      const one = await adapter(over).assessOne(request, T);
+      expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['OWN_HOUSEHOLD'] });
+      expect((await adapter(over).assess(request))[0]?.finding.outcome).toBe('INELIGIBLE');
+    }
+  });
+
+  test('a person of another household, and a row without a user, are not refused', async () => {
+    for (const over of [{ homes: [OTHER_HOME] }, { homes: [] }, { techUser: null }]) {
+      expect((await adapter(over).assessOne(REQ, T))?.finding.outcome).toBe('ELIGIBLE');
+    }
+  });
+
+  test.each([
+    ['the user of the technician', { techUser: 7 as never }],
+    ['the homes of the person', { homes: new Error('down') }],
+    ['an answer that is no list', { homes: 'all' as never }],
+  ])('%s cannot be read: no answer in any mode, never eligible', async (_name, over) => {
+    for (const request of [REQ, strict]) {
+      await expect(adapter(over).assessOne(request, T)).rejects.toThrow('independence');
+      await expect(adapter(over).assess(request)).rejects.toThrow('independence');
+    }
+  });
+
+  test('a technician refused for another reason is refused without the read of their homes', async () => {
+    const down = new Error('down');
+    const one = await adapter({ rows: rows({ availability: [] }), homes: down }).assessOne(REQ, T);
+    expect(one?.finding.blocks).toEqual(['AVAILABILITY']);
+  });
+});
+
+describe('only the availability is asked (moving a visit that is already agreed)', () => {
+  const request = { ...REQ, availabilityOnly: true };
+
+  test('the homes of the person are not read, and the answer never passes as eligible', async () => {
+    const one = await adapter({ homes: new Error('down') }).assessOne(request, T);
+    expect(one?.finding).toMatchObject({ outcome: 'UNDETERMINED', blocks: [] });
+    expect(one?.availability).toEqual(rows().availability);
+  });
+
+  test('a technician refused for another reason stays refused', async () => {
+    const one = await adapter({ rows: rows({ skillIds: [] }) }).assessOne(request, T);
+    expect(one?.finding.outcome).toBe('INELIGIBLE');
+  });
+});
+
 /**
  * FIX-FUL-009 review M3: the one table Fulfillment holds of Supply's vocabulary. This suite is in
  * `@fixora/api`, which depends on both domains, so it runs again whenever either side changes.
@@ -331,6 +411,7 @@ describe("the reason table: Supply's reasons onto Fulfillment's blocks", () => {
     expect(blockOfReason('toString')).toBe('POLICY');
     const sources = createEligibilitySources({
       supply: supplyOver(() => rows()),
+      identity: noHome,
       requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
       blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),
@@ -349,6 +430,7 @@ describe("the reason table: Supply's reasons onto Fulfillment's blocks", () => {
         Promise.resolve({
           technicianId,
           contractorId: C,
+          userId: TECH_USER,
           skillIds: [SKILL],
           availability: rows().availability,
           coverage: 'MAYBE' as never,
@@ -356,6 +438,7 @@ describe("the reason table: Supply's reasons onto Fulfillment's blocks", () => {
     });
     const pool = createCandidatePoolAdapter({
       supply: odd,
+      identity: noHome,
       requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
       blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),

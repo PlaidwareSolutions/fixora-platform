@@ -223,6 +223,35 @@ export async function isShownDoneOnly(
 }
 
 /**
+ * Whether this is the item that a read of a refund opened because the provider showed it as paid or as
+ * still pending: every other `CONFIRMATION_REQUIRED` item is the one its request names.
+ */
+export const isPendingItem = (
+  intent: Pick<ProviderCallIntent, 'providerOperation' | 'reconciliationItemId'>,
+  item: Pick<ReconciliationItem, 'id' | 'kind'>,
+): boolean =>
+  intent.providerOperation === 'refund' &&
+  item.kind === 'CONFIRMATION_REQUIRED' &&
+  item.id !== intent.reconciliationItemId;
+
+/**
+ * Whether the item stays open because the refund may still be paid: the provider's record showed it as
+ * pending, and its latest read does not show it as not paid. While the item is open no other refund of
+ * the payment goes out, so closing it would let the homeowner get the money twice. The way out is to
+ * read again: "paid" is confirmed, "not paid" lets the item be closed. The caller holds the intent's
+ * lock.
+ */
+export async function mayStillBePaid(
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  item: Pick<ReconciliationItem, 'id' | 'kind'>,
+): Promise<boolean> {
+  if (!isPendingItem(intent, item) || (await isStepRecorded(runtime, tx, intent))) return false;
+  return (await latestClosedCallRead(tx, intent.operationId))?.finding === 'NOTHING';
+}
+
+/**
  * Whether the requests to charge the payment that were sent asked for different platform fees. The hold
  * shows that it was charged, not by which of them, so the split between Fixora and the contractor would
  * be a guess. One that was never sent carried no fee to the provider.

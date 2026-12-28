@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_REJECTED } from '@fixora/platform-adapters';
+import {
+  PROVIDER_INVALID_RESPONSE,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -184,6 +189,7 @@ describe('one refund, not two: news about the first one while a second one waits
       readonly settles?: true;
       /** The report names only this provider object, and no operation of Fixora. */
       readonly onlyReference?: string;
+      readonly amount?: Money;
     } = {},
   ) {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
@@ -194,7 +200,7 @@ describe('one refund, not two: news about the first one while a second one waits
         // "paid" with no amount: it cannot be compared with what was asked
         outcome: outcome === 'UNCLEAR' ? 'CONFIRMED' : outcome,
         providerReference: input.onlyReference ?? input.reference ?? newReference(),
-        amount: outcome === 'UNCLEAR' ? null : FIFTY,
+        amount: outcome === 'UNCLEAR' ? null : (input.amount ?? FIFTY),
         occurredAt: REPORTED,
         ...(input.onlyReference === undefined
           ? { operationId: input.operationId ?? of.ask.operationId }
@@ -417,7 +423,7 @@ describe('one refund, not two: news about the first one while a second one waits
 
   test.each([
     ['paid, for another amount', 'SUCCEEDED', usd(4_000n)],
-    ['still pending', 'PENDING', FIFTY],
+    ['paid, and names no amount', 'SUCCEEDED', null],
   ] as const)(
     'the provider\u2019s record shows the first one %s: the second one waits, and is not sent once a person looked',
     async (_name, status, amount) => {
@@ -452,6 +458,298 @@ describe('one refund, not two: news about the first one while a second one waits
       await notSent(second, before);
     },
   );
+
+  test('the first one was recorded as paid, then reported for another amount, the alert closed: the second one is not sent', async () => {
+    const first = await askRefund(await captured());
+    const reference = newReference();
+    fake.scripts.refund.script(answer('SUCCEEDED', reference, FIFTY));
+    expect(await app.providerCalls.advance(first.ask)).toMatchObject({ kind: 'APPLIED' });
+    const second = await askRefund(first, TEN);
+    const before = calls();
+    await report(first, 'CONFIRMED', { reference, amount: usd(6_000n) });
+    expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'WAITING' });
+    await lookedAt(first);
+    await notSent(second, before);
+  });
+
+  test('the first one was recorded as paid, and the same is reported again: the second one is sent', async () => {
+    const first = await askRefund(await captured());
+    const reference = newReference();
+    fake.scripts.refund.script(answer('SUCCEEDED', reference, FIFTY));
+    await app.providerCalls.advance(first.ask);
+    const second = await askRefund(first, TEN);
+    await report(first, 'CONFIRMED', { reference });
+    fake.scripts.refund.script(answer('SUCCEEDED', newReference(), TEN));
+    expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'APPLIED' });
+  });
+
+  test('a refund closed instead of sent leaves a record: who, why, and because of which other one', async () => {
+    const { first, second, before } = await waiting();
+    await report(first, 'CONFIRMED');
+    await lookedAt(first);
+    await notSent(second, before);
+    const audited = await rows(
+      `SELECT actor_type, after_summary FROM platform.audit_events
+        WHERE resource_id = $1 AND action = 'payment.refund.not-sent'`,
+      [first.paymentId],
+    );
+    expect(audited).toMatchObject([
+      {
+        actor_type: 'system',
+        after_summary: {
+          operation_id: second.ask.operationId,
+          refund_id: second.refundId,
+          reason_code: 'NEWS_SINCE_ASKED',
+          about_operation_id: first.ask.operationId,
+        },
+      },
+    ]);
+  });
+
+  /**
+   * A read of the provider's record that proves nothing about a declined refund which was sent again. The
+   * homeowner never gets the money twice, and always gets what is still owed. 125.50 were charged.
+   */
+  describe('a read that proves nothing', () => {
+    const MOST = usd(12_000n);
+    const SIXTY = usd(6_000n);
+
+    async function look(
+      of: Asked,
+      shown: 'PAID' | 'PAID_OTHERWISE' | 'PENDING' | 'DECLINED' | 'UNREADABLE' | 'UNAVAILABLE',
+      reference: string,
+      amount: Money,
+    ) {
+      const { version } = await paymentOf(of.paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'READ',
+          reason: 'looked at the provider',
+          expectedVersion: version,
+        }),
+      );
+      const failed = {
+        UNREADABLE: PROVIDER_INVALID_RESPONSE,
+        UNAVAILABLE: PROVIDER_UNAVAILABLE,
+      } as const;
+      fake.scripts.getPaymentStatus.script(
+        shown === 'UNREADABLE' || shown === 'UNAVAILABLE'
+          ? scriptedFailure(failed[shown], 'getPaymentStatus')
+          : succeed({
+              found: true,
+              subject: 'REFUND',
+              status: shown === 'PAID' || shown === 'PAID_OTHERWISE' ? 'SUCCEEDED' : shown,
+              providerReference: reference,
+              amount: shown === 'PAID_OTHERWISE' ? usd(amount.amountMinor - 100n) : amount,
+              occurredAt: REPORTED,
+            }),
+      );
+      return app.providerCalls.advance(followUpOf(asked), { resolverUserId: OTHER_STAFF });
+    }
+
+    /** A declined refund, sent again as a new one that waits. */
+    async function sentAgain(amount: Money, answered?: null) {
+      const reference = newReference();
+      const first = await decline(
+        await askRefund(await captured(), amount),
+        answered === null ? null : reference,
+      );
+      const { version } = await paymentOf(first.paymentId);
+      const again = await inTx((tx) =>
+        app.commands.retryDeclinedRefund(tx, {
+          actor: person(STAFF),
+          paymentId: first.paymentId,
+          refundId: first.refundId,
+          expectedVersion: version,
+          reason: 'the account works again',
+        }),
+      );
+      const second = { ...first, refundId: String(again.data.refund_id), ask: followUpOf(again) };
+      return {
+        first,
+        second,
+        reference,
+        read: (shown: Parameters<typeof look>[1]) => look(first, shown, reference, amount),
+      };
+    }
+    const paid = async (of: Asked, amount: Money) => {
+      fake.scripts.refund.script(answer('SUCCEEDED', newReference(), amount));
+      expect(await app.providerCalls.advance(of.ask)).toMatchObject({ kind: 'APPLIED' });
+    };
+    /** What is still owed can be asked for, and it is sent. */
+    const owed = async (of: Asked, amount: Money) => paid(await askRefund(of, amount), amount);
+
+    test('not readable, the replacement waiting: it is not sent, and the full amount can be asked for again', async () => {
+      const { first, second, read } = await sentAgain(MOST);
+      const before = calls();
+      expect(await read('UNREADABLE')).toMatchObject({
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
+      });
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'WAITING' });
+      await closeItems(first.paymentId);
+      await notSent(second, before);
+      await owed(first, MOST);
+      expect(await appRejection(askRefund(first, TEN))).toMatchObject(TOO_MUCH);
+    });
+
+    test('not readable, the replacement paid: another refund waits for the alert, and is then sent', async () => {
+      const { first, second, read } = await sentAgain(FIFTY);
+      await paid(second, FIFTY);
+      await read('UNREADABLE');
+      expect(await appRejection(askRefund(first, SIXTY))).toMatchObject(
+        PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
+      );
+      await closeItems(first.paymentId);
+      await owed(first, SIXTY);
+    });
+
+    const TOO_MUCH = { details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' } };
+    const WAITS = { details: { reason: 'CONFIRMATION_WAITING' } };
+
+    test.each(['waiting', 'paid'] as const)(
+      'still pending, the replacement %s: the alert stays until the record is clear',
+      async (replacement) => {
+        const amount = replacement === 'paid' ? FIFTY : MOST;
+        const { first, second, read } = await sentAgain(amount);
+        if (replacement === 'paid') await paid(second, amount);
+        const before = calls();
+        expect(await read('PENDING')).toMatchObject({
+          reconciliationKind: 'CONFIRMATION_REQUIRED',
+        });
+        // a second look opens no second alert, and an answer that says nothing changes nothing
+        for (const shown of ['PENDING', 'UNAVAILABLE'] as const) await read(shown);
+        expect(
+          (await kindsOf(first.paymentId)).filter((k) => k === 'CONFIRMATION_REQUIRED:OPEN'),
+        ).toHaveLength(1);
+        expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+        expect(await appRejection(askRefund(first, usd(100n)))).toMatchObject(
+          PRECONDITION('EARLIER_REQUEST_UNDECIDED'),
+        );
+        if (replacement === 'waiting') {
+          expect(await app.providerCalls.advance(second.ask)).toMatchObject({ kind: 'WAITING' });
+        }
+        expect(calls()).toBe(before);
+        await read('DECLINED');
+        await closeItems(first.paymentId);
+        if (replacement === 'waiting') await notSent(second, before);
+        await owed(first, replacement === 'waiting' ? MOST : SIXTY);
+      },
+    );
+
+    test('still pending, then paid: recorded, and the replacement is not sent', async () => {
+      const { first, second, read } = await sentAgain(MOST);
+      const before = calls();
+      await read('PENDING');
+      await read('PAID');
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+      const shown = await inTx((tx) => latestClosedCallRead(tx, first.ask.operationId));
+      const { version } = await paymentOf(first.paymentId);
+      await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: first.paymentId,
+          operationId: first.ask.operationId,
+          action: 'CONFIRM',
+          reason: 'looked at the provider',
+          expectedVersion: version,
+          providerReadId: shown?.id,
+        }),
+      );
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('COMPLETED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject(NOT_SENT);
+      expect(calls()).toBe(before);
+    });
+
+    test('pending again after a clear answer: the alert that is still open stays', async () => {
+      const { first, read } = await sentAgain(FIFTY);
+      for (const shown of ['PENDING', 'DECLINED', 'PENDING'] as const) await read(shown);
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+    });
+
+    test('pending while an alert about two answers is open: it gets an alert of its own', async () => {
+      const { first, read } = await sentAgain(FIFTY);
+      await read('UNREADABLE');
+      await read('PENDING');
+      expect(await kindsOf(first.paymentId)).toEqual([
+        'CONFIRMATION_REQUIRED:OPEN',
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_DECLINED:RESOLVED',
+      ]);
+    });
+
+    test('a refund the provider did not take, shown as still pending: nothing else is refunded', async () => {
+      const first = await ENDED['not taken'](await askRefund(await captured()));
+      const reference = newReference();
+      await look(first, 'PENDING', reference, FIFTY);
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+      expect(await appRejection(askRefund(first, TEN))).toMatchObject(
+        PRECONDITION('EARLIER_REQUEST_UNDECIDED'),
+      );
+      await look(first, 'DECLINED', reference, FIFTY);
+      await closeItems(first.paymentId);
+      await owed(first, MOST);
+    });
+
+    test.each(['PAID', 'PAID_OTHERWISE'] as const)(
+      'shown as %s it counts again, and shown as not paid after that it does not',
+      async (shown) => {
+        const { first, second, read } = await sentAgain(MOST);
+        const before = calls();
+        await read(shown);
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+        await read('DECLINED');
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+        await closeItems(first.paymentId);
+        await notSent(second, before);
+        await owed(first, MOST);
+      },
+    );
+
+    test.each(['PAID', 'PAID_OTHERWISE'] as const)(
+      'shown as %s, and another refund shown as not paid after that: it still counts',
+      async (shown) => {
+        const { first } = await sentAgain(MOST, null);
+        await look(first, shown, newReference(), MOST);
+        await look(first, 'DECLINED', newReference(), MOST);
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      },
+    );
+
+    test('reported as paid as well: a read that shows it as not paid does not outweigh the report', async () => {
+      const { first, read, reference } = await sentAgain(MOST);
+      await report(first, 'CONFIRMED', { reference });
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      await read('DECLINED');
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+    });
+
+    test('the record of each read says what the provider showed', async () => {
+      const { first, read } = await sentAgain(FIFTY);
+      const shown = ['UNREADABLE', 'PAID_OTHERWISE', 'PENDING', 'UNAVAILABLE', 'DECLINED'] as const;
+      for (const each of shown) await read(each);
+      const audited = (await readAuditEvents(db(), { actorId: OTHER_STAFF })).filter(
+        (r) => r.resource_id === first.paymentId && r.action === 'payment.reconcile.read-result',
+      );
+      const said = audited.map((r) => {
+        const { provider_read, provider_showed } = r.after_summary as Record<string, unknown>;
+        return [provider_read, provider_showed];
+      });
+      expect(said).toHaveLength(5);
+      expect(said).toEqual(
+        expect.arrayContaining([
+          ['NOTHING', 'UNREADABLE'],
+          ['NOTHING', 'PAID_OTHERWISE'],
+          ['NOTHING', 'PENDING'],
+          ['NOTHING', null],
+          ['DECLINED', null],
+        ]),
+      );
+    });
+  });
 
   test('two refunds took nothing and the earlier one is reported as paid: the third is not sent', async () => {
     const zero = await ENDED['not taken'](await askRefund(await captured()));
@@ -542,6 +840,22 @@ describe('one refund, not two: news about the first one while a second one waits
         expect(calls()).toBe(before);
       },
     );
+
+    test('the report names only the refund that the first one\u2019s own answer named: the send waits for it', async () => {
+      const reference = newReference();
+      const first = await decline(await askRefund(await captured()), reference);
+      const second = await askRefund(first, TEN);
+      const before = calls();
+      const reporting = await held((beforeCommit) =>
+        report(first, 'CONFIRMED', { beforeCommit, onlyReference: reference }),
+      );
+      const sending = app.providerCalls.advance(second.ask);
+      await shortly();
+      expect(calls()).toBe(before);
+      await reporting.commit();
+      expect(await sending).toMatchObject({ kind: 'WAITING' });
+      expect(calls()).toBe(before);
+    });
 
     test('the send claims first: the report opens an alert, and no third refund is asked for', async () => {
       const { first, second, before } = await waiting('declined', TEN);

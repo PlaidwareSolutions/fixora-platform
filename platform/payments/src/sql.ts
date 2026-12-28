@@ -141,7 +141,7 @@ export const INSERT_CLOSED_CALL_READ_SQL =
 export const LATEST_CLOSED_CALL_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
 export const CLOSED_CALL_LAST_SHOWN_SQL =
-  "SELECT finding FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding <> 'NOTHING' ORDER BY started_at DESC, id DESC LIMIT 1";
+  "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING'";
 
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =

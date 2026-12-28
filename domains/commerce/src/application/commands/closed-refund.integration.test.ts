@@ -467,7 +467,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     test('still pending: nothing to confirm, and a person is told', async () => {
       const of = await declined();
       fake.scripts.getPaymentStatus.script(shows(of, 'PENDING'));
-      expect(await look(of)).toMatchObject({ reconciliationKind: 'PROVIDER_ANSWER_CONFLICT' });
+      expect(await look(of)).toMatchObject({ reconciliationKind: 'CONFIRMATION_REQUIRED' });
       expect((await readOf(of))?.found).toBe('NOTHING');
     });
 
