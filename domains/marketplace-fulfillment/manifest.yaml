@@ -44,6 +44,8 @@ operations:
     - EscalateManualDispatch
     # Amendment 2026-11-24 (FIX-FUL-008)
     - TakeOverServiceRequest
+    # Amendment 2026-12-28 (G-FUL-002-1 step 1)
+    - EndVisitUnderWay
   # Section 8
   queries:
     - GetServiceRequest
@@ -60,6 +62,8 @@ operations:
     - ListCaseServiceRequests
     # Amendment 2026-12-24 (FIX-OPSW-006)
     - GetDispatchRequest
+    # Amendment 2026-12-28 (G-FUL-002-1 step 1)
+    - ListVisitsForStaff
   # Section 16
   jobs:
     - MatchServiceRequest
@@ -162,6 +166,19 @@ ports:
   - port: RegionTimeZone
     provider: home-intelligence
     operation: ListMarkets
+    kind: query
+  # G-FUL-002-1 step 1: who has a tie to a job (`JobPartiesPort`), composed by fixora-api only
+  - port: JobPartyTechnicians
+    provider: marketplace-supply
+    operation: GetTechnician
+    kind: query
+  - port: JobPartyHomes
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
+  - port: JobPartyCompanies
+    provider: customer-identity
+    operation: GetOrganizationMemberships
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

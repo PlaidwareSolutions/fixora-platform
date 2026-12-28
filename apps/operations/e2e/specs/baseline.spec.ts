@@ -157,8 +157,13 @@ async function expectReported(
 ): Promise<void> {
   const alert = page.locator('main [data-refusal]');
   await expect(alert).toHaveCount(1);
-  // the screen's own read is an alert; a section of the case may say it politely
-  await expect(alert).toHaveAttribute('role', polite ? /^(alert|status)$/ : 'alert');
+  // the screen's own read is an alert; a section of the page may say it politely, or keep what
+  // changes while it reads again (button, reference) beside its alert instead of in it
+  const said = polite
+    ? alert.and(page.locator('[role]')).or(alert.locator('[role="alert"]'))
+    : alert;
+  await expect(said).toHaveCount(1);
+  await expect(said).toHaveAttribute('role', polite ? /^(alert|status)$/ : 'alert');
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   const sent = () => seen.reports.filter((r) => r.kind === 'error' && r.name === read.report);
   await expect.poll(sent).toHaveLength(1);
