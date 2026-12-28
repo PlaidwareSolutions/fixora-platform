@@ -151,6 +151,13 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
         'fixora.customer_identity.account_erasure_requested',
         [1],
       ],
+      // G-FUL-002-1 step 3
+      ['service-execution.work-started', 'fixora.service_execution.work_started', [1]],
+      [
+        'service-execution.visit-cancelled',
+        'fixora.marketplace_fulfillment.appointment_cancelled',
+        [1],
+      ],
     ]);
     expect(consumers.map((c) => c.name)).toEqual([...SERVICE_CONSUMER_NAMES]);
     for (const name of SERVICE_CONSUMER_NAMES) {

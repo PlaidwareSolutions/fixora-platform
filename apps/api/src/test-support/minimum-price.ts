@@ -38,5 +38,12 @@ export function sampleMinimumPricePolicy(): ServicePolicyPort {
       decision.policyName === MINIMUM_JOB_PRICE_POLICY_NAME
         ? Promise.resolve(values)
         : Promise.reject(noActiveVersionError()),
+    // the one version is for everywhere and every trade, so a job whose trade is unknown has a price too
+    activeValues: (policyName: string) =>
+      Promise.resolve(
+        policyName === MINIMUM_JOB_PRICE_POLICY_NAME
+          ? [{ policyVersion: 'v1', values, scope: { levels: 0, trade: false } }]
+          : [],
+      ),
   });
 }

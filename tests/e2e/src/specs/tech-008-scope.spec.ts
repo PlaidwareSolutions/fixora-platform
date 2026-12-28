@@ -201,9 +201,9 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     const words = `Replace the trap ${String(Date.now())}`;
     await confirmOnScreen(page, words, '49.99');
     const result = page.getByTestId('scope-result');
-    await expect(result).toContainText('This price is too low for a job');
+    await expect(result).toContainText('This price is too low for this job');
     await expect(page.getByTestId('scope-below-minimum')).toContainText(
-      'The lowest total Fixora accepts for a job is $50.00.',
+      'The lowest total Fixora accepts for this job is $50.00.',
     );
     await expect(page.getByTestId('scope-below-minimum')).toContainText('(Placeholder)');
     await expect(result).toBeFocused();

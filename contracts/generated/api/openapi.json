@@ -30243,7 +30243,7 @@
       "post": {
         "operationId": "endVisitUnderWay",
         "summary": "End a visit that only staff can end",
-        "description": "EndVisitUnderWay (G-FUL-002-1 step 1): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED and the work has not started; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: staff confirmed the stop after a rejected change, so the work order is over and its visit is not; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "EndVisitUnderWay (G-FUL-002-1 steps 1 and 3): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: the work has started, or staff confirmed the stop after a rejected change; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Work that has started is ended only with work_started_seen true; staff then close its work order (closeWorkOrderAfterAssignmentEnded) before a replacement can work, and an Operations case asks a person to look at the job and its payment. Nothing is released or charged. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED (not confirmed as seen), WORK_COMPLETED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -31531,7 +31531,7 @@
       "post": {
         "operationId": "confirmScopeV2",
         "summary": "Confirm the scope with its price",
-        "description": "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts.",
+        "description": "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, or the trade of the job is not known and a minimum for a single trade is in force, or two minimums apply and neither is the more specific (one narrower by area, one by trade), the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts.",
         "security": [
           {
             "bearerAuth": []
@@ -31800,7 +31800,7 @@
       "post": {
         "operationId": "requestScopeChangeV2",
         "summary": "Request a scope change with its price",
-        "description": "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts.",
+        "description": "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, or the trade of the job is not known and a minimum for a single trade is in force, or two minimums apply and neither is the more specific (one narrower by area, one by trade), the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts.",
         "security": [
           {
             "bearerAuth": []
@@ -58004,6 +58004,10 @@
           "reason_code": {
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "work_started_seen": {
+            "type": "boolean",
+            "description": "true: the person knows that the work has started. Needed only then; the payment hold stays for a person to decide."
           }
         }
       },
@@ -58080,7 +58084,7 @@
         }
       },
       "VisitForStaffResponse": {
-        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet.",
+        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started; step_after_start then says END_VISIT_WORK_STARTED, and endVisitUnderWay with work_started_seen true ends the visit.",
         "type": "object",
         "required": [
           "service_request_id",
@@ -58133,6 +58137,10 @@
               "NOT_KNOWN"
             ]
           },
+          "work_completed": {
+            "type": "boolean",
+            "description": "true: the started work is completed. false: it is not, or it could not be read."
+          },
           "step": {
             "type": "string",
             "enum": [
@@ -58142,6 +58150,17 @@
               "READ_AGAIN",
               "NO_STEP_YET"
             ]
+          },
+          "step_after_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "END_VISIT_WORK_STARTED",
+              null
+            ],
+            "description": "What staff can do when step is NO_STEP_YET because the work has started; null in every other case. A field of its own, because a client may not know a new value of step."
           }
         }
       },

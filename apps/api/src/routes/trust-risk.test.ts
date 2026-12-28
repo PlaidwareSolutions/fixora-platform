@@ -492,6 +492,38 @@ describe('the geography scope builder (D3)', () => {
     }
   });
 
+  test('C-10: the create route hands the trade, checked with Supply, to the command beside the area', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const asked: string[] = [];
+    const list = routes(calls, {
+      geography: () => Promise.resolve({ found: true, level: 'market', path }),
+      activeTrade: (id) => {
+        asked.push(id);
+        return Promise.resolve(id === REGION);
+      },
+    });
+    const create = (scope: Record<string, unknown>) =>
+      byId(list, 'createPolicyVersion').handle(
+        request({
+          params: { policyName: 'service.minimum-job-price' },
+          body: { scope, values: { limit: 1 } },
+        }),
+      );
+    const market = { market: MARKET };
+    await create({ ...market, trade: REGION });
+    await create(market);
+    expect(calls.inputs.map((input) => (input as { scope: unknown }).scope)).toEqual([
+      { geography: path, trade: REGION },
+      { geography: path },
+    ]);
+    // a trade Supply does not hold reaches no command
+    expect(await codeOf(Promise.resolve(create({ ...market, trade: VERSION_ID })))).toBe(
+      'POLICY_SCOPE_INVALID',
+    );
+    expect(calls.log).toEqual(['create', 'create']);
+    expect(asked).toEqual([REGION, VERSION_ID]);
+  });
+
   test('a market or service region becomes its full path', async () => {
     expect(
       await policyScopeFor({ kind: 'market', id: MARKET }, () =>

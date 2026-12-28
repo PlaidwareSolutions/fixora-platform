@@ -30,9 +30,10 @@ import type { SubjectPath } from '../value-objects/subject-path.js';
  *   "first row wins".
  * - **Whole version (PE-6).** The winner's values are returned as stored, never merged.
  *
- * Stored versions have no trade (PE-2), and the database keeps one `ACTIVE` version per exact scope
- * and instant, so with stored rows only a moved ancestor can fail; the ambiguous paths are proven by
- * the unit table with synthetic trade candidates (FIX-RISK-003 hand-off H-7).
+ * A stored version may be for one trade where its policy is declared with `tradeScopes` (PE-2 as
+ * amended 2026-12-28, C-10). The database keeps one `ACTIVE` version per exact scope and instant, and
+ * PE-7 refuses an activation that would leave two versions with no winner (`scope-conflict.ts`), so
+ * `ambiguous` is the second line behind it; the unit table proves its paths.
  */
 
 /** One version as resolution reads it. */

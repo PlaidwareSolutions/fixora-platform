@@ -607,7 +607,16 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 # Amendment 2026-12-28: C-10 (the minimum job price by trade)
 
-Recorded under the founder direction of 2026-12-28, point 6 and the proposed amendment of ADR-0010. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+Recorded under the founder direction of 2026-12-28, point 6 and the amendment of ADR-0010 of the same day. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
 
 - **Policy integration (section 14).** `service.minimum-job-price` is evaluated for the geography and the trade of the service request. The trade comes from Marketplace & Supply through a port, by the code stored at the booking. A version for the trade and the area counts before one for the area alone. A placeholder hides neither.
 - **An unknown trade.** The versions for every trade apply. While one for a single trade is in force, the price is refused as `SERVICE_MINIMUM_PRICE_NOT_USABLE`.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (started work that stops before it is completed is announced)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28. The text above is unchanged and reads together with this note, which adds no command, state, permission or migration (`docs/implementation/G-FUL-002-1-step-3-plan.md`).
+
+- **Section 9, Published events.** `WORK_STOPPED_UNFINISHED` v1 is published once for each work order whose work had started and whose assignment ended before the work was completed: the work order, its service request and the instant the assignment ended. It carries no reason, person, price or address.
+- **Section 9, Published events.** `WORK_COMPLETED_IN_ENDED_VISIT` v1, with the same fields, is published once for a work order whose work was completed while its assignment ended by a takeover or a cancellation: both were written in the same instant. The work is finished and nobody else is to be sent.
+- **Consumed events (section 10).** `APPOINTMENT_CANCELLED` (Marketplace Fulfillment) and this domain's own `WORK_STARTED`. After each, the domain reads its work orders of that request and, through the Fulfillment port, whether their assignment has ended. Each reader runs after its own side was committed, so the later one always sees both facts, whichever came first. A Fulfillment that cannot answer is retried, never read as "the job goes on".
+- **What it does not do.** No work order moves. Staff close it with `CloseWorkOrderAfterAssignmentEnded`. No payment, hold or fee is touched. The hold is kept for a person to decide.

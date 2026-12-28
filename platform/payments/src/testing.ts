@@ -53,7 +53,11 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
-import { INSERT_CALL_ANSWER_AMOUNT_SQL, WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
+import {
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
+  INSERT_CLOSED_CALL_READ_SQL,
+  WEBHOOK_RECEIPT_OPERATION_PREFIX,
+} from './sql.js';
 
 export { fail, succeed };
 export {
@@ -397,6 +401,28 @@ export async function keepLateTestAnswer(
     kept.attempt,
     amount.currency,
     amount.amountMinor.toString(),
+  ]);
+}
+
+/**
+ * G-COM-002-33: a read of an ended call that showed nothing clear, kept by itself, without the step that
+ * follows it in Commerce. Without `showed` it is a row older than migration 0166: it does not say what
+ * the provider showed.
+ */
+export async function keepTestClosedCallRead(
+  tx: Transaction,
+  operationId: string,
+  showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
+): Promise<void> {
+  const { rows } = await tx.query<{ readonly now: Date }>('SELECT clock_timestamp() AS now');
+  await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
+    operationId,
+    'NOTHING',
+    null,
+    null,
+    rows[0]?.now ?? null,
+    showed,
+    showed === null ? null : 're_shown',
   ]);
 }
 

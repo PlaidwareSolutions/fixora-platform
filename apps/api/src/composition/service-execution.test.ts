@@ -175,6 +175,8 @@ describe('the Service Execution composition', () => {
     const deps = service.slice(0, service.indexOf('});'));
     expect(deps).toMatch(/propertyAccess: createServicePropertyAccessAdapter\(identityFacade\),/);
     expect(deps).toMatch(/closeReasons: PROVISIONAL_CLOSE_REASONS,/);
+    // C-10: without the trade of the job a minimum for one trade refuses every price
+    expect(deps).toMatch(/trades: createServiceTradeAdapter\(fulfillmentSupply\),/);
     expect(source).toMatch(
       /const identityFacade = createCustomerIdentityFacade\(\{ database: decisionDatabase \}\);/,
     );

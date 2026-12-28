@@ -195,6 +195,8 @@ export type {
   WorkCompletedPayloadV1,
   WorkOrderAcceptedPayloadV1,
   WorkOrderCancelledPayloadV1,
+  WorkCompletedInEndedVisitPayloadV1,
+  WorkStoppedUnfinishedPayloadV1,
   WorkOrderClosedPayloadV1,
   WorkOrderCreatedPayloadV1,
   WorkStartedPayloadV1,
