@@ -192,6 +192,30 @@ test('AC-07: an item whose number could not be saved is shown as unfinished, and
   expect(at.saved).toEqual(['FX-100', 'SN-201']);
 });
 
+test('AC-07: the unfinished item keeps the kind that fitted its system, not the one chosen before', async ({
+  page,
+  signInAs,
+}) => {
+  const step = await equipmentStep(page, await signInAs('homeowner'));
+  await expect(step.kind).toHaveValue('furnace');
+  await page.getByLabel('Kind of system').selectOption('water_heating');
+  await step.press('Add system');
+  // the new system is chosen, and a furnace does not belong to it
+  await expect(step.kind).toHaveValue('tank_water_heater');
+  await step.model.fill('FX-100');
+  await step.serial.fill('SN-BAD');
+  await step.press('Add equipment');
+  await expect(
+    page.getByRole('heading', { name: 'Finish adding: Tank water heater' }),
+  ).toBeVisible();
+  await expect(step.kind).toHaveValue('tank_water_heater');
+  await expect(step.kind).toBeDisabled();
+  await step.serial.fill('SN-200');
+  await step.press('Save the serial number');
+  await expect(page.getByTestId('unfinished')).toHaveCount(0);
+  expect(await step.items()).toEqual(['tank_water_heater FX-100 SN-200']);
+});
+
 test('AC-07: a number already saved for an unfinished item may be corrected', async ({
   page,
   signInAs,

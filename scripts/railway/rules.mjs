@@ -1823,10 +1823,6 @@ export function checkEmailSendBudget(entries, caps) {
 }
 
 /**
- * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
- * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
- */
-/**
  * FIX-HO-023 D-1: the homeowner app offers the photo of a label only where the API reads one. The app
  * cannot know it by itself, so the two switches are held together here.
  */
@@ -1844,6 +1840,10 @@ export function checkLabelPhoto(manifest) {
   ];
 }
 
+/**
+ * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
+ * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
+ */
 export function checkManifest(manifest, context) {
   const findings = (context.edge?.findings ?? []).map((item) =>
     finding(item.code, item.subject, item.message),

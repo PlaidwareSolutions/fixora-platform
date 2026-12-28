@@ -666,6 +666,10 @@
         },
         {
           "file": "deploy/railway/production.json",
+          "path": "services[homeowner-web].variables.PUBLIC_LABEL_PHOTO"
+        },
+        {
+          "file": "deploy/railway/production.json",
           "path": "services[fixora-api].sealedVariables.LABEL_READING_PROVIDER_API_KEY"
         }
       ]
@@ -903,6 +907,14 @@
         {
           "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
           "text": "{CLOSE_COPY.body} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
+          "text": "<p>{PHOTO_NOTE} (Placeholder)</p>"
+        },
+        {
+          "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
+          "text": "back on the Privacy page. (Placeholder)"
         }
       ]
     },

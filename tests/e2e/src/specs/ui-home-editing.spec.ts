@@ -222,6 +222,12 @@ test('equipment: another item from the list, then its numbers are corrected one 
   const model = page.getByLabel('Model number');
   const serial = page.getByLabel('Serial number');
   const save = page.getByRole('button', { name: 'Save', exact: true });
+  // the item's own page has fields for missing numbers too (FIX-HO-023): the correction page must be open
+  const correction = page.getByRole('heading', {
+    level: 1,
+    name: 'Correct model and serial number',
+  });
+  await expect(correction).toBeVisible();
   await expect(model).toHaveValue('');
   await checkAccessibility();
   await save.click();
@@ -235,6 +241,7 @@ test('equipment: another item from the list, then its numbers are corrected one 
 
   // one number is corrected: one request, for that number only
   await edit.click();
+  await expect(correction).toBeVisible();
   await expect(model).toHaveValue('FX-100');
   await serial.fill('');
   await save.click();
@@ -306,6 +313,11 @@ test('a confirmed number, a person without the right and an archived home are sa
     await expect(page.getByRole('heading', { name: 'This home is archived' }), path).toBeVisible();
     await expect(page.locator('main form'), path).toHaveCount(0);
   }
+  // the item stays readable, with nothing that would change it: no missing number, photo or correction
+  await page.goto(`/property/equipment/${equipmentId}?property=${propertyId}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Equipment details' })).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Correct model and serial number' })).toHaveCount(0);
   await page.goto(`/property?property=${propertyId}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Your home' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Change the address' })).toHaveCount(0);
