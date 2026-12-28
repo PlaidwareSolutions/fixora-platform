@@ -6,6 +6,8 @@
 
 **Related:** FD-15 and OD-W11-09 (support hours and who answers); RG-20 (the support page has no contact); ADR-0016 (the AI provider); FD-14 (personal data); Architecture Constitution sections 8 and 11 (AI rules).
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`): AI-first support is now the direction to design for, with a person for safety, disputes and financial exceptions in every case. This document is still a proposal, not a requirement.
+
 ## 1. The idea in one example
 
 Dana's technician has not arrived. She opens Support and writes "Where is my technician?". The agent reads the state of Dana's own visit and answers "Your visit is booked for today between 1 pm and 3 pm. Your technician has not set out yet." Dana writes "I smell gas". The agent stops answering, shows the approved emergency text, and a person is told.

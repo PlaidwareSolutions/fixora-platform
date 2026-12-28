@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -185,6 +187,11 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('AC-2, AC-3: one correlation id joins the queued finding report, the replayed request, the server answer and the committed report; no report carries the words, the ids or the position', async ({
