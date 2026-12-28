@@ -5,7 +5,15 @@ import type {
   OpenComplaintRequest,
 } from '@fixora/api-client';
 
-import { type ClaimDeps, type ClaimResult, keyed, readWith, submit } from '../claims/claim-api';
+import {
+  type ClaimDeps,
+  type ClaimResult,
+  type Opened,
+  keyed,
+  readWith,
+  submit,
+  withStateNow,
+} from '../claims/claim-api';
 
 /**
  * Every call the complaint screens make (FIX-OPSW-009 Part 2 D-14), with the claim screens'
@@ -72,16 +80,17 @@ export const complaintStepBody = (expectedVersion: number): ComplaintStepRequest
   expected_version: expectedVersion,
 });
 
-export function openComplaint(
+export async function openComplaint(
   deps: ClaimDeps,
   workOrderId: string,
   subjectKind: SubjectKind,
   categoryCode: string,
-): Promise<ClaimResult<ComplaintResponse>> {
+): Promise<ClaimResult<Opened<ComplaintResponse>>> {
   const body = openComplaintBody(workOrderId, subjectKind, categoryCode);
-  return submit(deps, `${COMPLAINT_LIST_SCOPE}:open`, body, (intent) =>
+  const answer = await submit(deps, `${COMPLAINT_LIST_SCOPE}:open`, body, (intent) =>
     deps.api.call('openComplaint', { body, ...keyed(intent) }),
   );
+  return withStateNow(answer, (opened) => readComplaint(deps, opened.complaint_id));
 }
 
 /** The five complaint steps; each carries only the version read (FIX-RISK-008 D-6). */

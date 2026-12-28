@@ -67,12 +67,15 @@ function OpenIncidentForm({
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: () => {
+            onOpened(wo);
+          },
           onBlock,
           onNotice: setNotice,
         }}
         reports={INCIDENT_REPORTS}
         id="incident-open"
+        readBack
         reportAs="open_incident"
         title="Open an incident on a work order"
         statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act."

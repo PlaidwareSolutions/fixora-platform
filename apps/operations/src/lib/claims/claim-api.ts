@@ -148,15 +148,45 @@ export const decideBody = (expectedVersion: number, outcomeCode: string): Decide
   outcome_code: outcomeCode,
 });
 
-export function openClaim(
+/**
+ * What an open command answers. The server refuses no second record on a work order, so the key is
+ * kept after a lost answer and a repeat is a replay of the first one; the record may be closed since,
+ * so its state is read: `now` is `new` when this press opened it, else the state read (`unread` when
+ * it could not be).
+ */
+export interface Opened<T extends { readonly status: string }> {
+  readonly record: T;
+  readonly now: 'new' | 'unread' | T['status'];
+}
+
+export async function withStateNow<T extends { readonly status: string }>(
+  answer: ClaimResult<T>,
+  read: (opened: T) => Promise<ClaimResult<T>>,
+): Promise<ClaimResult<Opened<T>>> {
+  if (!answer.ok) return answer;
+  if (!answer.replayed) return { ...answer, data: { record: answer.data, now: 'new' } };
+  const current = await read(answer.data);
+  return {
+    ...answer,
+    data: current.ok
+      ? { record: current.data, now: current.data.status }
+      : { record: answer.data, now: 'unread' },
+  };
+}
+
+export async function openClaim(
   deps: ClaimDeps,
   workOrderId: string,
   incidentId: string,
-): Promise<ClaimResult<ClaimResponse>> {
+): Promise<ClaimResult<Opened<ClaimResponse>>> {
   const body = openBody(workOrderId, incidentId);
-  return submit(deps, `${OPEN_SCOPE}:open`, body, (intent) =>
+  const answer = await submit(deps, `${OPEN_SCOPE}:open`, body, (intent) =>
     deps.api.call('openClaim', { body, ...keyed(intent) }),
   );
+  return withStateNow(answer, async (opened) => {
+    const now = await readClaim(deps, opened.claim_id);
+    return now.ok ? { ...now, data: now.data.claim } : now;
+  });
 }
 
 export function recordEvidence(

@@ -48,7 +48,9 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
         <p role="status" data-testid="case-linked" data-how={link.how}>
           {link.how === 'opened'
             ? 'A dispatch case was opened for this request: '
-            : 'A working dispatch case already exists for this request, so none was opened: '}
+            : link.how === 'earlier'
+              ? 'This request had already opened a dispatch case. Check its state in the case: '
+              : 'A working dispatch case already exists for this request, so none was opened: '}
           {mayRead ? (
             <Link href={`/ops/cases/${link.caseId}`} data-testid="case-link">
               case {shortRef(link.caseId)}

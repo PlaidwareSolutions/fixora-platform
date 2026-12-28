@@ -1,4 +1,5 @@
 import type { ApiFailure, OpsCaseCommandResponse } from '@fixora/api-client';
+import { refusedWith, repeatable } from '@fixora/staff-shell';
 
 import { UUID } from './bodies';
 import { type DispatchDeps, type DispatchResult, keyed, submitCommand } from './dispatch-api';
@@ -28,13 +29,16 @@ export const dispatchCaseBody = (requestId: string) =>
     subject_id: requestId,
   }) as const;
 
-/** The case the request is linked to: one this command opened, or the working one the server named. */
+/**
+ * The case the request is linked to: one this command opened (`earlier`: a try of the same press had
+ * opened it; what holds of it now is in the case), or the working one the server named.
+ */
 export interface DispatchCaseLink {
-  readonly how: 'opened' | 'existing';
+  readonly how: 'opened' | 'earlier' | 'existing';
   readonly caseId: string;
 }
 
-const DUPLICATE = 'OPERATIONS_CASE_DUPLICATE';
+export const DUPLICATE = 'OPERATIONS_CASE_DUPLICATE';
 
 /** The working case a duplicate refusal names, when it is an identifier; else nothing. */
 export function existingCaseOf(failure: ApiFailure): string | undefined {
@@ -57,18 +61,18 @@ export async function openDispatchCase(
   const key = `${scope}:open-case`;
   let existing: string | undefined;
   let reference = '';
-  const answer = await submitCommand<OpsCaseCommandResponse, DispatchRefusal>(
-    deps,
-    key,
-    body,
+  const answer = await repeatable<OpsCaseCommandResponse, DispatchResult<OpsCaseCommandResponse>>(
+    deps.drafts,
+    { scope: key, body, settled: refusedWith(DUPLICATE) },
     (intent) => {
       reference = intent.correlationId;
       return deps.api.call('createOpsCase', { body, ...keyed(intent) });
     },
-    (failure) => {
-      existing = existingCaseOf(failure);
-      return dispatchRefusalOf(failure);
-    },
+    (send) =>
+      submitCommand<OpsCaseCommandResponse, DispatchRefusal>(deps, key, body, send, (failure) => {
+        existing = existingCaseOf(failure);
+        return dispatchRefusalOf(failure);
+      }),
   );
   if (answer.ok) {
     // the client does not check a success body: a case that is not an identifier is no link
@@ -76,12 +80,18 @@ export async function openDispatchCase(
     if (typeof opened !== 'string' || !UUID.test(opened)) {
       return { ok: false, refusal: { id: 'case_not_opened', effect: 'keep', reference } };
     }
-    return { ok: true, data: { how: 'opened', caseId: opened }, replayed: answer.replayed };
+    return {
+      ok: true,
+      data: { how: answer.replayed ? 'earlier' : 'opened', caseId: opened },
+      replayed: answer.replayed,
+    };
   }
   if (existing !== undefined) {
     // an answer, so this submission is over: the next click is a new one with its own key
     deps.drafts.forgetIntent(key);
     return { ok: true, data: { how: 'existing', caseId: existing }, replayed: false };
   }
-  return answer;
+  return answer.refusal.earlierUnknown === undefined
+    ? answer
+    : { ok: false, refusal: { ...answer.refusal, earlierUnknown: 'case' } };
 }

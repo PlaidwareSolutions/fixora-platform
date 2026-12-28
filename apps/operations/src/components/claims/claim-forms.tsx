@@ -79,6 +79,7 @@ export function ClaimCommand<T>({
   valid = true,
   send,
   done,
+  readBack = false,
   children,
   reports = CLAIM_REPORTS,
 }: {
@@ -91,6 +92,8 @@ export function ClaimCommand<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<ClaimResult<T>>;
   readonly done: (data: T) => string;
+  /** An answer that did not arrive reads the page again (`onRefetch`). */
+  readonly readBack?: boolean;
   readonly children?: ReactNode;
   /** The section 15 names reported; the claim names unless a complaint or incident screen says. */
   readonly reports?: ActionReportNames;
@@ -110,7 +113,10 @@ export function ClaimCommand<T>({
           onOk: (data, replayed) => {
             context.onDone(`${done(data)}${applied(replayed)}`);
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            if (readBack && refusal.effect === 'retry') context.onRefetch();
+          },
         });
       }}
     >

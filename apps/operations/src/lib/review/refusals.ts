@@ -1,4 +1,5 @@
 import { type ApiFailure, classifyFailure, isOutcomeUnknown } from '@fixora/api-client';
+import type { EarlierUnknown } from '@fixora/staff-shell';
 
 import { MULTI_FACTOR_CODE, SESSION_TOO_OLD_CODE } from '../access';
 
@@ -64,6 +65,8 @@ export interface Refusal {
    * that does not exist too, so it is no proof that the record exists.
    */
   readonly permissionMissing?: true;
+  /** An earlier press had no clear answer: "nothing was changed" is not said alone (`withEarlier`). */
+  readonly earlierUnknown?: EarlierUnknown;
 }
 
 const PERMISSION_MISSING_CODE = 'AUTH_FORBIDDEN';
