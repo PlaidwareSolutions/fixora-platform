@@ -342,7 +342,8 @@ export type ActionNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-export function noticeWords(notice: ActionNotice): string | undefined {
+/** `stale`: the last read of the work failed, so the page shows nothing newer. */
+export function noticeWords(notice: ActionNotice, stale = false): string | undefined {
   if (notice === undefined) return undefined;
   if (notice.kind === 'confirm_closed') return ACTION_WORDS.confirmClosed;
   const { result } = notice;
@@ -350,7 +351,7 @@ export function noticeWords(notice: ActionNotice): string | undefined {
     case 'recorded':
       return ACTION_WORDS.recorded[result.action];
     case 'conflict':
-      return ACTION_WORDS.conflict;
+      return stale ? ACTION_WORDS.conflictNotRead : ACTION_WORDS.conflict;
     case 'not_approved':
       return ACTION_WORDS.notApproved;
     case 'refused':
@@ -366,8 +367,14 @@ export function noticeWords(notice: ActionNotice): string | undefined {
 }
 
 /** The polite region of the controls' answers; focusable so focus can move to it after an answer. */
-export function ActionNoticeView({ notice }: { readonly notice: ActionNotice }) {
-  const words = noticeWords(notice);
+export function ActionNoticeView({
+  notice,
+  stale = false,
+}: {
+  readonly notice: ActionNotice;
+  readonly stale?: boolean;
+}) {
+  const words = noticeWords(notice, stale);
   const kind =
     notice === undefined ? undefined : notice.kind === 'result' ? notice.result.kind : notice.kind;
   return (

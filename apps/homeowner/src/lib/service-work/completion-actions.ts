@@ -227,6 +227,9 @@ export const ACTION_WORDS = Object.freeze({
   }),
   conflict:
     'Nothing was recorded. The work changed in the meantime, so this page now shows what Fixora has on record. Check it, then try again.',
+  /** The same, while the work could not be read again: the page then shows nothing newer. */
+  conflictNotRead:
+    'Nothing was recorded. The work changed in the meantime, and the newest details could not be read just now. Wait a moment, then try again.',
   confirmClosed:
     'The work changed before you confirmed, so nothing was sent. Check the page, then try again.',
   notApproved: 'Sign-off is not available in this app yet. Nothing was recorded.',
