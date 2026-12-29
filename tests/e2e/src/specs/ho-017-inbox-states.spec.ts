@@ -342,6 +342,38 @@ test('D-10: after a refusal the focus is back on the button, or on the notice wh
   await expect(item.locator('h2')).toBeFocused();
 });
 
+test('refused after a try without an answer: the page asks to check first, not that nothing was changed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { read: { status: 500, code: 'INTERNAL_UNEXPECTED' } });
+  await openInbox(page);
+  const first = page.getByTestId('inbox-item').first();
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first.locator('[data-state="unexpected"]')).toBeVisible();
+  stub.read = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first.locator('.state')).toContainText('Check before you try again');
+  await expect(first).not.toContainText('You cannot make this change');
+});
+
+test('a refused "Open" says that the record cannot be opened, not that a change is not allowed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { pages: { first: { items: [notice(N1)], next: null } } });
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}`, (route) =>
+    answer(route, 403, failure(403, 'AUTH_FORBIDDEN')),
+  );
+  await openInbox(page);
+  await page.getByTestId('inbox-open').click();
+  const said = page.getByTestId('inbox-item').locator('.state');
+  await expect(said).toContainText('You do not have access');
+  await expect(said).not.toContainText('change');
+});
+
 test('D-9: a mark-read sent offline fails in place, nothing is queued, and the retry reuses the same key', async ({
   page,
   signInAs,
@@ -497,4 +529,38 @@ test('review n2: a refused record read for Open is renewed once through the sess
   await page.getByTestId('inbox-open').click();
   await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQ}$`));
   expect(reads).toBe(2);
+});
+
+test('a list that may be out of date can be read again from its note', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  stub.list = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('inbox-stale');
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note.getByTestId('try-again-said')).toHaveText(
+    'Nothing new yet. Try again in a moment.',
+  );
+  stub.list = undefined;
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeFocused();
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+});
+
+test('a list that never came: a press of Try again is answered on the page', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { list: { status: 503, code: 'DATABASE_UNAVAILABLE' } });
+  await openInbox(page);
+  const state = page.locator('[data-state="unavailable"]');
+  await state.getByRole('button', { name: 'Try again' }).click();
+  await expect(state).toContainText('Nothing new yet. Try again in a moment.');
 });

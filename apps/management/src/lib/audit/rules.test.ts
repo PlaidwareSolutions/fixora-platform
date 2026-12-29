@@ -6,7 +6,9 @@ import {
   actorLink,
   filterOf,
   filterProblems,
+  NO_FILTER,
   instantOf,
+  isUnfiltered,
   recordLink,
   recordedParts,
 } from './rules';
@@ -112,5 +114,19 @@ describe('what an entry recorded (D-4)', () => {
       recordedParts(event({ reason_recorded: true, before_recorded: true, after_recorded: true })),
     ).toEqual(['a reason', 'the state before', 'the state after']);
     expect(recordedParts(event({ after_recorded: true }))).toEqual(['the state after']);
+  });
+});
+
+describe('whether anything is filtered', () => {
+  it('compares the four fields, so a form sent empty is no filter', () => {
+    expect(isUnfiltered(NO_FILTER)).toBe(true);
+    expect(isUnfiltered({ ...NO_FILTER })).toBe(true);
+    for (const change of [
+      { area: 'market' as const },
+      { actorId: ID },
+      { from: '2026-01-01T00:00:00.000Z' },
+      { before: '2026-01-01T00:00:00.000Z' },
+    ])
+      expect(isUnfiltered({ ...NO_FILTER, ...change })).toBe(false);
   });
 });

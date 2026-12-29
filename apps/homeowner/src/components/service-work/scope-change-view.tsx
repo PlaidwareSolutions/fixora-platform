@@ -9,7 +9,9 @@ import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
 import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
+import { useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /**
  * The change page's views (FIX-HO-012 D-3, D-4, D-7). The change is shown as the two versions in
@@ -306,12 +308,12 @@ export function noticeFor(notice: Notice, pendingId: string | null): Notice {
 
 export function DecisionNotice({
   notice,
-  stale = false,
+  reads = { failed: false, running: false },
 }: {
   readonly notice: Notice;
-  /** The last read of the change failed: the page shows nothing newer. */
-  readonly stale?: boolean;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
+  const since = useReadSince(notice, reads);
   return (
     <div aria-live="polite" data-testid="change-outcome-region">
       {notice?.kind === 'recorded' ? (
@@ -320,9 +322,7 @@ export function DecisionNotice({
         </p>
       ) : null}
       {notice?.kind === 'conflict' ? (
-        <p data-testid="change-conflict">
-          {stale ? DECISION_COPY.conflictNotRead : DECISION_COPY.conflict}
-        </p>
+        <p data-testid="change-conflict">{withNewest(DECISION_COPY.conflict, since)}</p>
       ) : null}
       {notice?.kind === 'confirm_closed' ? (
         <p data-testid="change-confirm-closed">{DECISION_COPY.confirmClosed}</p>
@@ -383,10 +383,7 @@ export function ChangeUnreadable({ onRetry }: { readonly onRetry: () => void }) 
       <h2 id="change-unreadable-heading">We could not show this change</h2>
       <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>
   );

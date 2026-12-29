@@ -1,5 +1,6 @@
 import type { KeptPage } from '../../lib/offline/kept-reads';
 import type { KeptMode } from '../../lib/offline/kept-state';
+import { TryAgain } from '../try-again';
 
 /**
  * A read kept on the device, shown while the server has not answered or cannot be reached
@@ -12,7 +13,6 @@ export const KEPT_WORDS = Object.freeze({
   checking: 'Checking with Fixora for anything newer.',
   offline:
     'You are offline or Fixora could not be reached, so this may be out of date. It is shown from this device.',
-  tryAgain: 'Try again',
 });
 
 export function KeptReadPanel({
@@ -51,9 +51,7 @@ export function KeptReadPanel({
       ))}
       {mode === 'offline' ? (
         <p>
-          <button className="secondary" type="button" onClick={onRetry}>
-            {KEPT_WORDS.tryAgain}
-          </button>
+          <TryAgain onRetry={onRetry} />
         </p>
       ) : null}
     </section>

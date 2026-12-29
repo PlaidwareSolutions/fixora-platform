@@ -11,6 +11,7 @@ import {
 } from '../../lib/service-work/read';
 import { workChanges } from '../../lib/service-work/work-status';
 import { WorkStatusCard } from './work-status';
+import { TryAgain } from '../try-again';
 
 /**
  * The scope screen's views (FIX-HO-011 D-5). The technician-confirmed scope is labelled as such and
@@ -182,10 +183,7 @@ export function ScopeUnreadable({ onRetry }: { readonly onRetry: () => void }) {
       <h2 id="scope-unreadable-heading">We could not show this work</h2>
       <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>
   );
