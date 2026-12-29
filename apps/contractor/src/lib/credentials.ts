@@ -10,7 +10,7 @@ import type { SubmitCredentialRequest, SupplyCredentialResponse } from '@fixora/
 
 /** The contract's pattern for a credential code (`SubmitCredentialRequest.credential_code`). */
 export const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
-/** The contract's pattern for a licence jurisdiction. */
+/** The contract's pattern for a license jurisdiction. */
 export const JURISDICTION_PATTERN = /^[A-Z]{2}-[A-Z0-9]{1,3}$/;
 const CONTROL = /\p{Cc}/u;
 
@@ -71,11 +71,11 @@ export function formProblems(form: CredentialForm): Partial<Record<FormField, st
   if (form.kind === 'LICENSE') {
     const number = form.licenseNumber.trim();
     if (number === '' || number.length > 128 || CONTROL.test(number)) {
-      problems.licenseNumber = 'Enter the licence number (up to 128 characters).';
+      problems.licenseNumber = 'Enter the license number (up to 128 characters).';
     }
     const authority = form.issuingAuthority.trim();
     if (authority === '' || authority.length > 200 || CONTROL.test(authority)) {
-      problems.issuingAuthority = 'Enter who issued the licence (up to 200 characters).';
+      problems.issuingAuthority = 'Enter who issued the license (up to 200 characters).';
     }
     if (!JURISDICTION_PATTERN.test(form.jurisdiction.trim())) {
       problems.jurisdiction =
