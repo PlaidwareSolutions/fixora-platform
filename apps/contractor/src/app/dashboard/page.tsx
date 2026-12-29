@@ -13,7 +13,7 @@ import { ROUTES } from '../../lib/routes';
 /** The one screen of this requirement: who the person is, and which organization they act for. */
 function Dashboard() {
   const { view, retry } = useOrganization();
-  const { reporter } = useServices();
+  const { reporter, settings } = useServices();
   const phase = view.phase;
   useEffect(() => {
     if (phase === 'ready') {
@@ -27,6 +27,15 @@ function Dashboard() {
       {/* the list reads what the administrators' pages read, so only a role offered them mounts it */}
       {view.phase === 'ready' && offersSection(view.role, ROUTES.profile) ? (
         <ToDoList key={view.organizationId} contractorId={view.organizationId} />
+      ) : null}
+      {view.phase === 'ready' &&
+      view.role === 'technician' &&
+      settings.technicianAppOrigin !== undefined ? (
+        <p>
+          <a href={settings.technicianAppOrigin} className="action-link">
+            Open the technician app
+          </a>
+        </p>
       ) : null}
     </OrganizationView>
   );

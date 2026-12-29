@@ -6,6 +6,7 @@ import {
   expect,
   mintPrincipal,
   registerFor,
+  TECHNICIAN_WEB_ORIGIN,
   test,
 } from '../harness/index.js';
 
@@ -153,6 +154,10 @@ test('AC: a technician member sees the role and is pointed to the technician app
   await signInThroughScreen(page, principal.token);
   await expect(page.getByTestId('organization-role')).toHaveText('Technician');
   await expect(page.getByText('Technician work is in the Fixora technician app.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the technician app' })).toHaveAttribute(
+    'href',
+    TECHNICIAN_WEB_ORIGIN,
+  );
   // the to-do list reads the company's records, so it is the administrator's only
   await expect(page.getByTestId('to-do')).toHaveCount(0);
 });
@@ -295,6 +300,22 @@ test('AC: the server refusing the company (not a member of it) shows no organiza
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
   await expect(page.getByTestId('shell-role')).toHaveCount(0);
+});
+
+test('a page that could not be read leads to support, also for a technician', async ({ page }) => {
+  await mockMemberships(page, [membership(ORG, 'technician')]);
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*`, (route) =>
+    answer(route, 503, {
+      error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+    }),
+  );
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await page.getByRole('link', { name: 'contact Fixora support' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+  await expect(page.getByText('The support line is not open yet.')).toBeVisible();
+  // pages a technician may not open are not offered
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
 });
 
 test('AC: sign-out ends the session here, and the next person on the tab does not inherit the organization', async ({

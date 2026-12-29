@@ -23,6 +23,7 @@ import {
   sameZones,
   zoneKey,
 } from '../lib/service-zones';
+import { everyTechnician } from '../lib/every-technician';
 import { shortId } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
@@ -67,7 +68,8 @@ export function ZoneList({
       <div className="empty">
         <span className="icon-chip" data-icon="pin" aria-hidden="true" />
         <p data-testid="zones-empty" role="status">
-          No service areas yet. Add the first one here, then save.
+          No service areas yet.
+          {options.regions.length === 0 ? '' : ' Add the first one here, then save.'}
         </p>
       </div>
     );
@@ -294,20 +296,23 @@ function ZoneEditor({
           }}
         />
       </div>
-      <div className="actions save-bar">
-        <button
-          type="button"
-          disabled={pending || !changed}
-          onClick={() => {
-            onSave(zones);
-          }}
-        >
-          Save service areas
-        </button>
-        <span className="help" role="status">
-          {changed ? 'Your changes are not saved yet.' : ''}
-        </span>
-      </div>
+      {/* nothing to choose from and nothing to remove: a Save here could never do anything */}
+      {options.regions.length === 0 && saved.zones.length === 0 ? null : (
+        <div className="actions save-bar">
+          <button
+            type="button"
+            disabled={pending || !changed}
+            onClick={() => {
+              onSave(zones);
+            }}
+          >
+            Save service areas
+          </button>
+          <span className="help" role="status">
+            {changed ? 'Your changes are not saved yet.' : ''}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -411,7 +416,13 @@ function ScopePicker({
   const id = useId();
   const { result, retry } = useLoad<TechniciansResponse>(
     (correlationId) =>
-      api.call('listTechnicians', { params: { contractorId }, query: {}, correlationId }),
+      everyTechnician((after) =>
+        api.call('listTechnicians', {
+          params: { contractorId },
+          query: after === null ? {} : { after },
+          correlationId,
+        }),
+      ),
     `zones-scope:${contractorId}`,
   );
   const technicians = result.phase === 'success' ? result.data.technicians : [];

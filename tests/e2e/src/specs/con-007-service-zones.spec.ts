@@ -399,6 +399,7 @@ test('AC: with no regions set up the screen says so and offers no form', async (
   await openZones(page);
   await expect(page.getByTestId('no-regions')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add area' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save service areas' })).toHaveCount(0);
   await checkAccessibility();
 });
 
@@ -479,6 +480,29 @@ test('changes that are not saved are not dropped without a question', async ({
   await expect(picker).toHaveValue(TECH);
   await expect(area).toHaveCount(0);
   expect(world.saves).toEqual([]);
+});
+
+test('technicians on a later page of the list can be chosen too', async ({ page }) => {
+  await mockServer(page, newWorld(), 'contractor_admin');
+  const other = '12345678-1111-4111-8111-111111111111';
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/technicians*`, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('after') === other) return route.fallback();
+    return answer(route, 200, {
+      data: {
+        contractor_id: ORG,
+        technicians: [{ id: other, contractor_id: ORG, version: 1, status: 'ACTIVE' }],
+        next_after: other,
+      },
+      meta,
+    });
+  });
+  await signIn(page);
+  await openZones(page);
+  await expect(page.getByLabel('Show service areas for').getByRole('option')).toHaveText([
+    'The company',
+    'Technician 12345678',
+    'Technician abcdef12',
+  ]);
 });
 
 test('technicians that cannot be listed are said to be missing, and can be read again', async ({
