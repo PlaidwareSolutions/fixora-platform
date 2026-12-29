@@ -1067,18 +1067,16 @@ describe('a second refund of a payment', () => {
     for (let before = 1; ; before += 1) {
       const paymentId = await captured();
       const { version } = await paymentOf(paymentId);
-      let reads = 0;
-      let writes = false;
-      let landed = false;
+      const seen = { reads: 0, writes: false, landed: false };
       const [outcome] = await Promise.allSettled([
         inTx((tx) => {
           const watched: Transaction = {
             query: async (sql, params) => {
               // from its first write on, this one holds the payment and nothing can land any more
-              writes ||= !/^\s*SELECT/i.test(sql);
-              reads += 1;
-              if (!writes && reads === before) {
-                landed = true;
+              seen.writes ||= !/^\s*SELECT/i.test(sql);
+              seen.reads += 1;
+              if (!seen.writes && seen.reads === before) {
+                seen.landed = true;
                 await askRefund(paymentId, OTHER_STAFF);
               }
               return tx.query(sql, params);
@@ -1094,7 +1092,7 @@ describe('a second refund of a payment', () => {
         }),
       ]);
       expect((await paymentOf(paymentId)).refunds).toHaveLength(1);
-      if (!landed) break;
+      if (!seen.landed) break;
       if (outcome.status !== 'rejected') throw new Error('both refunds were kept');
       const { reason } = outcome as { reason: unknown };
       refusedWith.push(isAppError(reason) ? reason.code : String(reason));
