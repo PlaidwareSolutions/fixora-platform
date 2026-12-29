@@ -80,7 +80,7 @@ export function InsuranceRows({
                 {codeWords(record.credential_code)}
               </span>
               <span className="row-note" data-testid="insurance-expiry">
-                {record.expires_at === null ? NO_EXPIRY : `expires ${dateOf(record.expires_at)}`}
+                {record.expires_at === null ? NO_EXPIRY : `Expires ${dateOf(record.expires_at)}`}
               </span>
               {reason === undefined ? null : (
                 <span className="row-note" data-testid="rejection-code" data-code={reason}>

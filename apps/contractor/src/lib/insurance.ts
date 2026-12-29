@@ -96,7 +96,7 @@ export const INSURANCE_NOTE =
   'Fixora has not published insurance requirements yet, so nothing here says whether a policy is enough. A record counts only when it shows Verified. Recording a policy or sending a document does not approve it.';
 
 /** Shown when no record is on file. */
-export const NO_INSURANCE = 'No insurance recorded.';
+export const NO_INSURANCE = 'No insurance yet. Use Record insurance below to add your policy.';
 
 /** The expiry line is the server's date, or says none is on record. */
 export const NO_EXPIRY = 'No expiry date recorded';

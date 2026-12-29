@@ -35,6 +35,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     }
     main.current?.focus({ preventScroll: true });
   }, [pathname]);
+  // removing somebody opens from Team and roles, so that entry is the one marked
+  const section = pathname === ROUTES.members ? `${ROUTES.team}/members` : pathname;
   const signedIn = status === 'signed_in' || status === 'session_expired';
   const entries = view.phase === 'ready' ? navFor(view.role) : [];
   return (
@@ -52,7 +54,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
                 <Link
                   href={entry.href}
-                  aria-current={currentEntry(pathname, entry.href, ROUTES.dashboard)}
+                  aria-current={currentEntry(section, entry.href, ROUTES.dashboard)}
                 >
                   {entry.label}
                 </Link>
