@@ -46,8 +46,9 @@ export function useCommandBook(refetch?: () => unknown) {
           },
         }),
       );
-      setPending(undefined);
-      setRereading(undefined);
+      // another step may have started, or be read again, meanwhile: only this step's own end is said
+      setPending((now) => (now === step ? undefined : now));
+      setRereading((now) => (now === step ? undefined : now));
       return outcome;
     },
     [owner],

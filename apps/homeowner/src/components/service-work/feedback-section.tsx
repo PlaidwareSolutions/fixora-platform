@@ -37,7 +37,11 @@ export const FEEDBACK_IDS = Object.freeze({
   notice: 'completion-feedback-notice',
 });
 
-export function feedbackNotice(result: FeedbackResult | undefined): string | undefined {
+/** `stale`: the last read of the request failed, so nothing newer is shown. */
+export function feedbackNotice(
+  result: FeedbackResult | undefined,
+  stale = false,
+): string | undefined {
   switch (result?.kind) {
     case undefined:
     case 'failed':
@@ -45,7 +49,7 @@ export function feedbackNotice(result: FeedbackResult | undefined): string | und
     case 'sent':
       return FEEDBACK_WORDS.sent;
     case 'conflict':
-      return FEEDBACK_WORDS.conflict;
+      return stale ? FEEDBACK_WORDS.conflictNotRead : FEEDBACK_WORDS.conflict;
     case 'refused':
       return FEEDBACK_WORDS.refused;
     case 'invalid':
@@ -66,6 +70,8 @@ export interface FeedbackViewProps {
   readonly result: FeedbackResult | undefined;
   /** Refused as out of date: the request is being read again, so nothing can be sent yet. */
   readonly rereading?: boolean;
+  /** The last read of the request failed: what is shown may be out of date. */
+  readonly stale?: boolean;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -79,13 +85,14 @@ export function FeedbackView({
   busy,
   result,
   rereading = false,
+  stale = false,
   onChoose,
   onSend,
   onClear,
 }: FeedbackViewProps) {
   const base = useId();
   if (read.kind === 'none') return null;
-  const words = feedbackNotice(result);
+  const words = feedbackNotice(result, stale);
   return (
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
@@ -258,6 +265,7 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         busy={busy || commands.pending !== undefined}
         result={result}
         rereading={commands.rereading !== undefined}
+        stale={state.stale}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));

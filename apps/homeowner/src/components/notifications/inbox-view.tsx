@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-import { noticeHeadingId } from '../../lib/notifications/focus';
+import { markReadId, noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
@@ -42,24 +42,21 @@ const sent = new Intl.DateTimeFormat('en-US', {
 /** The outcome shown in the polite region: about one notice, or about the whole list. */
 export type InboxNotice =
   | { readonly kind: 'read'; readonly id: string }
-  /** Refused as out of date: the list is being read again. */
-  | { readonly kind: 'rereading' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'unreadable_answer' }
   | { readonly kind: 'open_nowhere'; readonly id: string }
   | undefined;
 
-export function noticeWords(notice: InboxNotice): string {
+/** `stale`: the last read of the list failed, so the page shows nothing newer. */
+export function noticeWords(notice: InboxNotice, stale = false): string {
   if (notice === undefined) return '';
   switch (notice.kind) {
     case 'read':
       return MARK_READ_COPY.read;
-    case 'rereading':
-      return MARK_READ_COPY.rereading;
     case 'conflict':
-      return MARK_READ_COPY.conflict;
+      return stale ? MARK_READ_COPY.conflictNotRead : MARK_READ_COPY.conflict;
     case 'unreadable_answer':
-      return MARK_READ_COPY.unreadable;
+      return stale ? MARK_READ_COPY.unreadableNotRead : MARK_READ_COPY.unreadable;
     case 'open_nowhere':
       return INBOX_WORDS.openNowhere;
   }
@@ -91,11 +88,22 @@ export interface InboxListProps {
   readonly onCheckNew: () => void;
 }
 
-export function InboxNoticeRegion({ notice }: { readonly notice: InboxNotice }) {
+export function InboxNoticeRegion({
+  notice,
+  rereading,
+  stale,
+}: {
+  readonly notice: InboxNotice;
+  /** A notice was refused as out of date and the list is being read again: said beside any outcome. */
+  readonly rereading: boolean;
+  readonly stale: boolean;
+}) {
+  const words = noticeWords(notice, stale);
   return (
-    <p aria-live="polite" data-testid="inbox-outcome">
-      {noticeWords(notice)}
-    </p>
+    <div aria-live="polite" data-testid="inbox-outcome">
+      {words === '' ? null : <p>{words}</p>}
+      {rereading ? <p>{MARK_READ_COPY.rereading}</p> : null}
+    </div>
   );
 }
 
@@ -185,6 +193,7 @@ export function InboxItemView({
           <button
             className="secondary"
             type="button"
+            id={markReadId(item.id)}
             data-testid="inbox-mark-read"
             aria-label={`${INBOX_WORDS.markRead}: ${heading}`}
             disabled={sending}

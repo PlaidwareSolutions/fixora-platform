@@ -50,9 +50,14 @@ export function settleMarkRead(outcome: CommandOutcome<unknown>, item: InboxItem
 
 export const MARK_READ_COPY = Object.freeze({
   read: 'Fixora recorded this notice as read.',
-  rereading: 'This notice changed in the meantime. Reading your list again.',
+  rereading: 'A notice changed in the meantime. Reading your list again.',
   conflict:
     'This notice changed before your tap reached Fixora, so nothing was recorded. This page now shows what Fixora holds.',
+  /** The same, while the list could not be read again: the page then shows nothing newer. */
+  conflictNotRead:
+    'This notice changed before your tap reached Fixora, so nothing was recorded. The newest details could not be read just now. Wait a moment, then mark it as read again.',
   unreadable:
     'Fixora answered in a way this app could not read. This page now shows what Fixora holds.',
+  unreadableNotRead:
+    'Fixora answered in a way this app could not read, and the newest details could not be read just now. Wait a moment, then mark it as read again.',
 });

@@ -164,7 +164,11 @@ function InboxScreen() {
             setAnswers((current) => new Map(current).set(target.id.toLowerCase(), result.answer));
             setNotice({ kind: 'read', id: target.id });
             focus.current = { kind: 'notice', id: target.id };
-          } else if (result.kind === 'conflict') {
+            return;
+          }
+          // the pressed button was switched off while it was sent: the focus is not lost with it
+          focus.current = { kind: 'mark_read', id: target.id };
+          if (result.kind === 'conflict') {
             // the command book already re-read page one (never an overwrite)
             setNotice({ kind: 'conflict' });
           } else if (result.kind === 'unreadable') {
@@ -259,7 +263,9 @@ function InboxScreen() {
   return (
     <>
       <InboxNoticeRegion
-        notice={commands.rereading === undefined ? notice : { kind: 'rereading' }}
+        notice={notice}
+        rereading={commands.rereading !== undefined}
+        stale={state.stale}
       />
       <InboxList
         items={items}

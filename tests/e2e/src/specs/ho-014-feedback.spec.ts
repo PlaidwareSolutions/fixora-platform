@@ -66,6 +66,8 @@ interface Stub {
   readonly calls: string[];
   /** While set, reading the person's request waits for it. */
   hold?: Promise<void>;
+  /** While set, reading the person's request fails with 503. */
+  reviewDown?: boolean;
 }
 
 test.afterEach(() => {
@@ -180,6 +182,10 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   );
   await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, async (route) => {
     if (stub.hold !== undefined) await stub.hold;
+    if (stub.reviewDown === true) {
+      await answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE'));
+      return;
+    }
     await (stub.review === 'none'
       ? answer(route, 403, failure(403, 'AUTH_FORBIDDEN'))
       : answer(route, 200, reviewBody(stub)));
@@ -346,6 +352,30 @@ test('feedback refused as out of date can be sent again only with the new versio
     { expected_version: 1 },
     { expected_version: 2 },
   ]);
+});
+
+test('feedback refused as out of date and not read again: the page does not say it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  stub.reviewDown = true;
+  const send = page.getByTestId('completion-feedback-send');
+  await send.click();
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveText(
+    'Nothing new was recorded, and the newest details could not be read just now. Wait a moment, then send your feedback again.',
+  );
+  // what it says to do works: the next press reads the request again
+  delete stub.reviewDown;
+  await send.click();
+  await expect(notice).toContainText('This page now shows what Fixora holds.');
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
 });
 
 test('offline: nothing is sent and the page says it needs a connection; back online, Send sends once', async ({
