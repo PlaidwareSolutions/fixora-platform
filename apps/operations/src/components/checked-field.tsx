@@ -2,15 +2,15 @@
 export const NOT_AN_IDENTIFIER =
   'This is not a full reference. Paste it exactly as a screen shows it.';
 
+/** For a field whose link shows once a whole reference is typed: nobody has to look for a button. */
+export const OPENS_BELOW =
+  'The full reference, not the short one a list shows. When it is complete, a link to open it follows.';
+
 /**
  * A labelled text field that says, in text and tied to the field, why what is typed cannot be used
  * (FIX-OPSW-015; WCAG 3.3.1): `aria-invalid` alone tells a screen reader that something is wrong and
  * nobody what.
  */
-/** For a field whose link shows once a whole reference is typed: nobody has to look for a button. */
-export const OPENS_BELOW =
-  'The full reference, not the short one a list shows. When it is complete, a link to open it follows.';
-
 export function CheckedField({
   id,
   label,

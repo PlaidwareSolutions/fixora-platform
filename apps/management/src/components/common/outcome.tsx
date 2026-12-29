@@ -27,7 +27,7 @@ function saidOf<R extends Refusal<string>>(
 }
 
 function Good({ outcome }: { readonly outcome: Extract<Outcome<never>, { kind: 'done' }> }) {
-  const words = useAnnounced();
+  const words = useAnnounced(outcome);
   return (
     <div style={words}>
       <h2>{outcome.title}</h2>

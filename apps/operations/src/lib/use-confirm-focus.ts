@@ -8,7 +8,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
  */
 let handedOn: string | undefined;
 
-const nothingFocused = (): boolean =>
+export const nothingFocused = (): boolean =>
   document.activeElement === null || document.activeElement === document.body;
 
 /**
@@ -18,6 +18,18 @@ const nothingFocused = (): boolean =>
 export const takeFocus = (element: HTMLElement | null): void => {
   if (element !== null && nothingFocused()) element.focus();
 };
+
+/**
+ * The button is there but off for a reason that no wait ends: an accepted command emptied the fields
+ * it needs. It takes no focus, so the heading of its panel does, and the person stays where they were:
+ * the page is not moved, and the next Tab is the first field.
+ */
+function focusPanel(button: HTMLElement): void {
+  const heading = button.closest('[data-action]')?.querySelector<HTMLElement>('h3');
+  if (heading === undefined || heading === null) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
 
 /** The panel is gone for good, with its button: the refusal that says why is the nearest place. */
 function focusRefusal(): void {
@@ -32,8 +44,9 @@ function focusRefusal(): void {
  * the pressed button, and closing it removes the pressed "Go back", so without this the focus falls
  * to the top of the document and the statement is never read out. Opening moves the focus to the
  * step; closing returns it to the button, unless the person has already moved elsewhere. A disabled
- * button takes no focus, so while the button is off (`waiting`) the return waits for it; a person who
- * moves anywhere meanwhile is owed nothing more.
+ * button takes no focus, so while a command or a read is under way (`waiting`) the return waits for it;
+ * a person who moves anywhere meanwhile is owed nothing more. A button that is off after that, because
+ * its fields are empty again, gives the focus to the heading of its panel.
  *
  * A record read again at a new version is a new set of panels, so the button that is owed the focus
  * may go. With a `panel`, whose `id` is unique on the page, the panel of the same id that replaces it
@@ -101,9 +114,9 @@ export function useConfirmFocus<T extends HTMLElement>(
     }
     if (!owed.current || waiting) return;
     owed.current = false;
-    // still owed means that nothing has the focus: whatever took it since would have cleared it, and
-    // nothing but this file and the answer of a payment command moves the focus
-    trigger.current?.focus();
+    // still owed means that nothing has the focus: whatever took it since would have cleared it
+    if (trigger.current?.disabled === true) focusPanel(trigger.current);
+    else trigger.current?.focus();
   }, [confirming, waiting]);
   return { step, trigger };
 }

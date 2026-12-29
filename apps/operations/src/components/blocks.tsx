@@ -1,11 +1,11 @@
 'use client';
 
-import { StateView, useAnnounced } from '@fixora/staff-shell';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { StateView, useAnnounced, useGiven } from '@fixora/staff-shell';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { readableCode, whenText } from '../lib/words';
 import { useShell } from '../lib/shell-context';
-import { takeFocus } from '../lib/use-confirm-focus';
+import { nothingFocused } from '../lib/use-confirm-focus';
 
 /** The blocks the Operations screens are composed of. Presentation only: no block reads or decides. */
 
@@ -18,45 +18,70 @@ export function Loading({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** What the last command did, announced. */
-export function Done({ children }: { readonly children: string }) {
-  const words = useAnnounced();
-  return (
-    <p role="status" className="done" data-testid="done">
-      <span style={words}>{children}</span>
-    </p>
-  );
-}
-
 /** What the last command did, in a new object each time, so the same words twice are two answers. */
 export interface DoneMessage {
   readonly text: string;
 }
 
+/** What the last command did, announced. */
+export function Done({ message }: { readonly message: DoneMessage }) {
+  const { text } = message;
+  const words = useAnnounced(message);
+  return (
+    <p role="status" className="done" data-testid="done">
+      <span style={words}>{text}</span>
+    </p>
+  );
+}
+
+const inField = (): boolean => document.activeElement?.matches('input, select, textarea') === true;
+
 /**
- * `Done` on the page of one record. The command may have taken its own button away (a closed case
- * has none), and a person who works by keyboard would be left at the top of the document. So once the
- * record is read again and nothing has the focus, the message takes it. A button that is still there
- * has taken it back by then (`useConfirmFocus`), and nobody is moved away from where they are.
+ * `Done` on the page of one record. The command may have taken its own panel away (a closed case has
+ * none), and a person who works by keyboard would be left at the top of the document. So once the
+ * record is read again and nothing has the focus, the message takes it. A panel that is still there
+ * has it back by then, on its button or on its heading (`useConfirmFocus`), and nobody is moved.
+ *
+ * It is said once: by the focus when it takes it, else by the status, whose words are kept from a
+ * screen reader until that is known. A person who looks at the page sees them at once.
  */
 export function DoneHere({
   message,
   settled,
+  far = false,
 }: {
   readonly message: DoneMessage;
   /** The record was read again after the command. */
   readonly settled: boolean;
+  /** The message takes the focus from the button too, and from nobody who fills in a field. */
+  readonly far?: boolean;
 }) {
+  const { text } = message;
   const box = useRef<HTMLDivElement>(null);
-  const answered = useRef<DoneMessage | undefined>(undefined);
+  const words = useId();
+  const [said, setSaid] = useState<
+    { readonly answer: DoneMessage; readonly by: 'focus' | 'status' } | undefined
+  >(undefined);
+  const by = said?.answer === message ? said.by : undefined;
+  const given = useGiven(by === 'status' ? message : undefined);
   useEffect(() => {
-    if (!settled || answered.current === message) return;
-    answered.current = message;
-    takeFocus(box.current);
-  }, [message, settled]);
+    if (!settled || by !== undefined) return;
+    setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
+  }, [message, settled, by, far]);
+  useEffect(() => {
+    if (by === 'focus') box.current?.focus();
+  }, [message, by]);
   return (
-    <div ref={box} tabIndex={-1}>
-      <Done>{message.text}</Done>
+    <div
+      ref={box}
+      tabIndex={-1}
+      {...(by === 'focus' ? { role: 'group', 'aria-labelledby': words } : {})}
+    >
+      <p role={by === 'focus' ? undefined : 'status'} className="done" data-testid="done">
+        <span id={words} aria-hidden={by === 'focus' || given ? undefined : true}>
+          {text}
+        </span>
+      </p>
     </div>
   );
 }

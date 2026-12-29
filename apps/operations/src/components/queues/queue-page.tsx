@@ -35,7 +35,7 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { readableCode } from '../../lib/words';
-import { Cell, Done, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { Cell, Done, type DoneMessage, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { LiveStatus } from '../live-status';
 import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
@@ -338,7 +338,7 @@ function QueuePageForFilters({
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<QueueRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/queues' });
@@ -347,7 +347,7 @@ function QueuePageForFilters({
   const take = takeContextFor(shell, deps, queueId, {
     onDone: (message) => {
       setNotice(undefined);
-      setDone(message);
+      setDone({ text: message });
       refresh();
     },
     onRefusal: (refusal) => {
@@ -385,7 +385,7 @@ function QueuePageForFilters({
           Take is switched off; the queue is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <Done message={done} />}
       {notice === undefined ? null : (
         <QueueNotice
           refusal={notice}

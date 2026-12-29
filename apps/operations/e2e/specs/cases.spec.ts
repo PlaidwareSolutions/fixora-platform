@@ -195,6 +195,64 @@ test('a lost race reads the case again and shows its current state; nothing is r
   expect(cs.violations).toEqual([]);
 });
 
+test('after a note the person is still at the form, by mouse and by keyboard, and each answer is heard once', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await enter(page, cs);
+  const note = panel(page, 'note');
+  const done = page.getByTestId('done');
+  const write = async (text: string): Promise<void> => {
+    await note.getByLabel('Note (staff only)').fill(text);
+    await note.getByRole('button', { name: 'Review and confirm' }).click();
+  };
+  const near = async (before: number): Promise<void> => {
+    await expect(note.getByLabel('Note (staff only)')).toHaveValue('');
+    // its button is off again, as the field is empty: the focus is on the heading of the form
+    await expect(note.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+    await expect(note.getByRole('heading', { name: 'Add an internal note' })).toBeFocused();
+    await expect(note.getByLabel('Note (staff only)')).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 100);
+    // the status says the answer, as the focus did not
+    await expect(done).toHaveRole('status');
+    await expect(done.locator('span:not([aria-hidden])')).toHaveCount(1);
+  };
+  const scrolled = () => page.evaluate(() => window.scrollY);
+  await write('By mouse.');
+  const before = await scrolled();
+  expect(before).toBeGreaterThan(200);
+  await note.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.getByTestId('notes')).toContainText('By mouse.');
+  await near(before);
+  await page.keyboard.press('Tab');
+  await expect(note.getByLabel('Note (staff only)')).toBeFocused();
+
+  // the same words again are another answer: they are kept back and given again
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      seen.push(String(document.querySelector('[data-testid="done"] > *')?.ariaHidden));
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-hidden'],
+    });
+  });
+  const words = await done.innerText();
+  await write('By keyboard.');
+  const second = await scrolled();
+  await note.getByRole('button', { name: /^Confirm: / }).press('Enter');
+  await expect(page.getByTestId('notes')).toContainText('By keyboard.');
+  await near(second);
+  await expect(done).toHaveText(words);
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen).toContain('true');
+  expect(seen.at(-1)).toBe('null');
+});
+
 test('a refused note keeps its draft; a resend after the fix is accepted once', async ({
   page,
 }) => {

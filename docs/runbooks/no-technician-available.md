@@ -28,25 +28,27 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
    | The list says | What you can do |
    | --- | --- |
    | has not set any times to work | Ask the technician or their company. If they can work, enter their times on the technician's page, under "When the technician can work" |
-   | a required document is missing or out of date | Ask the company for the document. Verify it on the technician's page only when you have checked it. Never verify a document to fill a job |
+   | a required document is missing or out of date | Ask the company for the document. Verify it on the technician's page only when you have checked it. Never verify a document to fill a job (Placeholder) |
    | does not do this trade | Nothing, unless the skills on the technician's page are wrong. Correct them only when the company confirms it |
    | does not work in this area | Nothing. Look at the next person |
-   | Fixora's rules do not allow it for this job | Nothing. Do not look for a way around it. If you think it is wrong, tell your lead |
+   | Fixora's rules do not allow it for this job | Nothing. Do not look for a way around it (Placeholder). If you think it is wrong, tell your lead |
 
    If the reason of the request itself is **"The booked times are over or missing"**, no technician can be matched to it. Go to step 5.
 4. **Read the list again** ("Read the list again") after any change, and otherwise every 10 minutes (Placeholder). A list is only true at the moment it was read.
 5. **Tell the homeowner the truth.** Say only what is known:
    - "We have not found a technician for your request yet. A person at Fixora is working on it. No appointment is booked. We will contact you again today, also if nothing has changed." (Placeholder)
    - They may wait, or cancel the request themselves on its page in their app. If they want other times, they cancel and book again.
-   - Never promise a time, a technician, a price, money back or compensation.
-6. **Write it down.** On the case use "Add an internal note": what you tried, whom you asked, what you told the homeowner, and when. No card numbers, no door codes.
+   - Never promise a time, a technician, a price, money back or compensation. (Placeholder)
+6. **Write it down.** On the case use "Add an internal note": what you tried, whom you asked, what you told the homeowner, and when. No card numbers, no door codes. (Placeholder)
 7. **After 30 minutes (Placeholder), hand it on.** On the case choose "Escalate", and tell the operations lead on duty (Placeholder) yourself as well. Say the short number of the request, what you tried and what the homeowner knows. The request is yours until the lead says they have it.
 8. **At the end of your shift** never leave the request without a person. Assign the case to the colleague who takes over, and tell them.
 
 ## What you must not do
 
-- Do not assign a technician who cannot take the job in the hope that it works out. Fixora refuses it, and the homeowner would wait for nobody.
-- Do not send anybody outside Fixora, and do not give the homeowner a technician's private number, or the other way round.
+The rules marked (Placeholder) here and in the steps are good sense, not yet decided by the owner. Follow them until the owner has set them. The others are what Fixora itself does.
+
+- Do not assign a technician who cannot take the job in the hope that it works out. Fixora checks again and refuses it.
+- Do not send anybody outside Fixora, and do not give the homeowner a technician's private number, or the other way round. (Placeholder)
 - Do not tell the homeowner that the request is closed because nobody was free. Operations has no way to close a request for that reason today (see below).
 
 ## What is missing today

@@ -219,13 +219,15 @@ test('after the last step the message is heard, and a person on the keyboard is 
     exact: true,
   });
   await expect(review).toHaveText('Review and confirm');
-  // a screen reader says what changes in a status that is there: it comes first, its words after
+  // said once: the status keeps its words until it is known whether the focus will say them
   await page.evaluate(() => {
     const seen: string[] = [];
     Object.assign(window, { seen });
     new MutationObserver(() => {
       const words = document.querySelector('[data-testid="done"] > *');
-      if (words !== null) seen.push(getComputedStyle(words).visibility);
+      const live = words?.parentElement?.role === 'status';
+      if (words !== null)
+        seen.push(`${live ? 'status' : 'text'}, ${words.ariaHidden === 'true' ? 'kept' : 'given'}`);
     }).observe(document.body, { childList: true, subtree: true, attributes: true });
   });
   await review.focus();
@@ -233,13 +235,13 @@ test('after the last step the message is heard, and a person on the keyboard is 
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Closed');
-  await expect(page.getByRole('status').filter({ hasText: 'withdrawn' })).toBeVisible();
   const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  await expect.poll(async () => (await seen()).at(-1)).toBe('visible');
-  expect((await seen())[0]).toBe('hidden');
+  await expect.poll(async () => (await seen()).at(-1)).toBe('text, given');
+  expect((await seen())[0]).toBe('status, kept');
+  expect(await seen()).not.toContain('status, given');
   // the closed claim has no action left, so the pressed button is gone
   await expect(panel(page, 'claim-withdraw')).toHaveCount(0);
-  await expect(page.locator('div:has(> [data-testid="done"])')).toBeFocused();
+  await expect(page.getByRole('group', { name: 'withdrawn' })).toBeFocused();
   noViolations(cs);
 });
 
