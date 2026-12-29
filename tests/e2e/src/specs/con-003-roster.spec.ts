@@ -127,6 +127,9 @@ test('AC: an administrator sees the roster with server-reported status, and page
     seen,
   );
   await signIn(page);
+  // the dashboard reads the first technicians too: only what this page asks for is counted
+  await expect(page.getByTestId('to-do')).toHaveAttribute('data-phase', /^(complete|incomplete)$/);
+  seen.length = 0;
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Technicians' })

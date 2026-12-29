@@ -21,6 +21,8 @@ export interface ToDoFacts {
   readonly agreement?: ContractorAgreementResponse | undefined;
   readonly credentials?: readonly SupplyCredentialResponse[] | undefined;
   readonly technicians?: readonly TechnicianResponse[] | undefined;
+  /** The server has more technicians than the page that was read. */
+  readonly moreTechnicians?: boolean | undefined;
   readonly zones?: SupplyServiceZonesResponse['zones'] | undefined;
 }
 
@@ -122,6 +124,15 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
       'team',
       'Check your technicians',
       'Not all of them are active. Open one to see why.',
+    );
+  } else if (technicians !== undefined && facts.moreTechnicians === true) {
+    // the rest of the list was not read, so nothing may be said about it
+    add(
+      'technicians',
+      ROUTES.technicians,
+      'team',
+      'Check your technicians',
+      'Only the first ones were checked here. Open the list to see everyone.',
     );
   }
   return Object.freeze(list);

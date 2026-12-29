@@ -173,7 +173,11 @@ test('AC: a technician at one company and an administrator at another lands in t
   await signInThroughScreen(page, principal.token);
   await expect(page.getByTestId('organization-name')).toHaveText('Beta Heating LLC');
   await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
-  expect(companyReads.every((url) => url.endsWith(`/contractors/${ORG}`))).toBe(true);
+  // the dashboard also reads the pages of the company it chose, and never anything of the other one
+  expect(companyReads.length).toBeGreaterThan(0);
+  expect(
+    companyReads.filter((url) => !new RegExp(`/api/v1/contractors/${ORG}(/|\\?|$)`).test(url)),
+  ).toEqual([]);
 });
 
 test('AC: a membership without a contractor role shows no organization, whatever the organization', async ({

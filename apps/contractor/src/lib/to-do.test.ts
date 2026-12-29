@@ -109,4 +109,12 @@ describe('the to-do list of the dashboard', () => {
     );
     expect(keys({ ...settled, technicians: [technician('INACTIVE')] })).toEqual([]);
   });
+
+  it('does not vouch for technicians it did not read', () => {
+    const [item, ...rest] = toDosOf({ ...settled, moreTechnicians: true });
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({ key: 'technicians', href: '/technicians' });
+    expect(item?.note).toContain('Only the first ones were checked here.');
+    expect(keys({ ...settled, technicians: undefined, moreTechnicians: true })).toEqual([]);
+  });
 });

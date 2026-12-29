@@ -92,6 +92,8 @@ export function ToDoList({ contractorId }: { readonly contractorId: string }) {
     zones: zones.result.phase === 'success' ? zones.result.data.zones : undefined,
     technicians:
       technicians.result.phase === 'success' ? technicians.result.data.technicians : undefined,
+    moreTechnicians:
+      technicians.result.phase === 'success' && technicians.result.data.next_after !== null,
   });
   return (
     <ToDoView
