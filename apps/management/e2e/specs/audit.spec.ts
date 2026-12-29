@@ -97,6 +97,10 @@ test.describe('the audit history (FIX-MGMT-013)', () => {
     await page.getByRole('button', { name: 'Show the history' }).click();
     await expect(page.getByTestId('no-entries')).toContainText('Change or clear the filter above.');
     await expect(page.getByTestId('no-entries')).toBeInViewport();
+    // the form sent with nothing in it filters nothing, so there is no filter to change
+    await page.getByLabel('Area').selectOption('');
+    await page.getByRole('button', { name: 'Show the history' }).click();
+    await expect(page.getByTestId('no-entries')).toHaveText(/No entry matches\.\s*$/);
     await axe(page);
   });
 

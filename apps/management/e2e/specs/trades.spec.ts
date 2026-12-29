@@ -139,8 +139,11 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(
       panel(page, 'create-trade').getByRole('button', { name: 'Review and confirm' }),
     ).toBeDisabled();
-    // why the button is off is said beside it, until it is on
+    // why the button is off is said beside it and read with it, until it is on
     await expect(page.getByTestId('create-trade-incomplete')).toBeVisible();
+    await expect(
+      panel(page, 'create-trade').getByRole('button', { name: 'Review and confirm' }),
+    ).toHaveAccessibleDescription('To go on, fill in or change what is asked above.');
     await page.getByLabel('New trade code').fill('HVAC');
     await expect(page.getByTestId('create-trade-incomplete')).toHaveCount(0);
     expect(posts(ts)).toEqual([]);

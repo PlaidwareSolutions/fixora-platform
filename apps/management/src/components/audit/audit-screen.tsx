@@ -18,6 +18,7 @@ import {
   type AuditFilter,
   type AuditFilterDraft,
   NO_FILTER,
+  isUnfiltered,
   actorLink,
   filterOf,
   filterProblems,
@@ -359,7 +360,7 @@ function AuditList({
       {next === undefined ? null : events.length === 0 ? (
         <div data-testid="no-entries">
           <Empty icon="history" title="No entry matches.">
-            {filter === NO_FILTER ? undefined : 'Change or clear the filter above.'}
+            {isUnfiltered(filter) ? undefined : 'Change or clear the filter above.'}
           </Empty>
         </div>
       ) : (
