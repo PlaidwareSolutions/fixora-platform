@@ -2212,6 +2212,50 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       }
     });
 
+    test('G-COM-005-21: tries for different amounts asked for the same fee: only a try for the charged amount says how it is split', async () => {
+      const of = await kept(usd(20_000n));
+      const tried = async (amount: bigint, feeRateBps: number, version: number) => {
+        later(60_000);
+        world.policies.set('commerce.platform-fee', { version, values: { feeRateBps } });
+        await propose(of, amount);
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(ask);
+        return ask.operationId;
+      };
+      // 1200.5, 1200.6 and 600.3 cents: Fixora's fee is rounded down
+      await tried(12_005n, 1_000, 1);
+      await tried(6_003n, 2_000, 2);
+      const last = await tried(6_003n, 1_000, 3);
+      expect(fake.sentInputs('capture')).toMatchObject([
+        { platformFee: usd(1_200n) },
+        { platformFee: usd(1_200n) },
+        { platformFee: usd(600n) },
+      ]);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.hold,
+          amount: usd(6_003n),
+          occurredAt: AT,
+          platformFee: usd(1_200n),
+        }),
+      );
+      await look(of.paymentId, last);
+      await reconcile(of.paymentId, last, 'CONFIRM', OTHER_STAFF, await latestRead(last));
+      const after = await view(of.paymentId);
+      expect(after).toMatchObject({ state: 'CAPTURED', capture: { amount: wire(usd(6_003n)) } });
+      expect(after.fee_splits).toMatchObject([
+        {
+          platform_fee: wire(usd(1_200n)),
+          payee_amount: wire(usd(4_803n)),
+          policy_version: 2,
+        },
+      ]);
+    });
+
     test('a proposal that waits is over once the reported charge is recorded', async () => {
       const of = await kept();
       await propose(of, 1_000n);

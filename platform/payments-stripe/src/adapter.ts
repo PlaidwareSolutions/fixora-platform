@@ -328,7 +328,7 @@ function processingFeeOf(intent: Obj): Money | null {
 
 /**
  * The platform fee on a captured charge (`application_fee_amount`; G-COM-005-21), or `null` when the charge
- * does not say, or its balance transaction names another one.
+ * does not say, or its balance transaction lists its fees and does not name exactly this one.
  */
 function platformFeeOf(intent: Obj): Money | null {
   const charge = intent.latest_charge;
@@ -338,7 +338,10 @@ function platformFeeOf(intent: Obj): Money | null {
     const taken = transaction.fee_details.filter(
       (detail): detail is Obj => isRecord(detail) && detail.type === 'application_fee',
     );
-    if (taken.some((detail) => detail.amount !== charge.application_fee_amount)) return null;
+    const named = taken.length > 0 || charge.application_fee_amount === 0;
+    if (!named || taken.some((detail) => detail.amount !== charge.application_fee_amount)) {
+      return null;
+    }
   }
   return fromStripeAmount(charge.application_fee_amount, charge.currency);
 }

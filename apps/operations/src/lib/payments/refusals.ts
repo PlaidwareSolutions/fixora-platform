@@ -538,7 +538,7 @@ const BY_DETAIL: Readonly<
       FEES_DIFFER: entry(
         'keep',
         'Fixora cannot tell which fee was taken',
-        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, but not a fee that fits one of the tries. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
+        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests, or shows none although they differed. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

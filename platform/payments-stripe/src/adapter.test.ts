@@ -955,6 +955,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
   test('G-COM-005-21: a charge that names no platform fee, or two different ones, reads as none', async () => {
     const captured = object('payment_intent_captured');
     const charge = captured.latest_charge as Record<string, unknown>;
+    const transaction = charge.balance_transaction as Record<string, unknown>;
     const read = async (over: Record<string, unknown>) => {
       const p = ports([ok({ ...captured, latest_charge: { ...charge, ...over } })]);
       return p.gateway.getPaymentStatus(
@@ -966,6 +967,12 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     expect(await read({ application_fee_amount: 2_000 })).toMatchObject({ platformFee: null });
     expect(await read({ balance_transaction: 'txn_Fx0000000001' })).toMatchObject({
       platformFee: USD(2_100n),
+    });
+    // the list of fees is there and names no platform fee: only "none" fits it
+    const unnamed = { balance_transaction: { ...transaction, fee_details: [] } };
+    expect(await read(unnamed)).toMatchObject({ platformFee: null });
+    expect(await read({ ...unnamed, application_fee_amount: 0 })).toMatchObject({
+      platformFee: USD(0n),
     });
     expect(await read({ application_fee_amount: 0, balance_transaction: null })).toMatchObject({
       platformFee: USD(0n),

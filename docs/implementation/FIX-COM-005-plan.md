@@ -1215,8 +1215,8 @@ Tier HIGH, test money only; recommended option under the part-owner's standing i
 | # | Decision | Rejected |
 | --- | --- | --- |
 | F-1 | The read of a charge also keeps the platform fee that the provider's record names on it (`platform.payment_closed_call_fees`, migration 0173) | Asking again at the confirmation: a person confirms exactly the read they saw |
-| F-2 | The try that was sent and asked for exactly that fee gives the rule of the split. Two tries with the same amount split the same way | The newest try: it may have taken nothing |
+| F-2 | The try that was sent for the charged amount and asked for exactly that fee gives the rule of the split. A try for another amount says nothing, although another rate may have given the same fee | The newest try: it may have taken nothing |
 | F-3 | No fee in the record, or one that no try asked for: refused as before (`FEES_DIFFER`), also when all tries asked for the same fee | Recording the fee that was asked although the provider names another one |
-| F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction names another one | The fee on the payment intent: a later try that failed may have changed it |
+| F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction lists its fees and does not name exactly this one | The fee on the payment intent: a later try that failed may have changed it |
 
-**Tests:** `closed-charge.integration` "two tries that carried different fees" (six), `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
+**Tests:** `closed-charge.integration` "two tries that carried different fees" (seven), `kept-holds.integration` "tries for different amounts asked for the same fee ...", `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
