@@ -56,9 +56,9 @@ const STATES: readonly string[] = (() => {
   return [...block[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
 })();
 const TITLE: Record<string, string> = {
-  CREATED: 'The scope of work is not confirmed',
-  ACCEPTED: 'The scope of work is not confirmed',
-  TECH_REVIEW: 'The scope of work is not confirmed',
+  CREATED: 'The scope of work is not confirmed yet',
+  ACCEPTED: 'The scope of work is not confirmed yet',
+  TECH_REVIEW: 'The scope of work is not confirmed yet',
   SCOPE_CONFIRMED: 'The scope of work is confirmed',
   SCHEDULED: 'The scope of work is confirmed',
   EN_ROUTE: 'The scope of work is confirmed',
@@ -359,7 +359,7 @@ test('a superseded work order is never the current one: only the newest is read 
   });
   await openRequest(page);
   await expect(page.getByTestId('service-work-title')).toHaveText(
-    'The scope of work is not confirmed',
+    'The scope of work is not confirmed yet',
   );
   await expect(page.getByTestId('appointment')).toBeVisible();
   await openScope(page);

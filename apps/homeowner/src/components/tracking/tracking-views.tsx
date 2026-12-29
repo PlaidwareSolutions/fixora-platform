@@ -33,15 +33,15 @@ const APPOINTMENT_COPY: Readonly<Record<AppointmentOutcome, { title: string; tex
     scheduled: { title: 'Your appointment', text: 'Your technician is expected in this window.' },
     enroute: {
       title: 'Your technician is on the way',
-      text: "Fixora's record shows your technician has set out. This is not live tracking.",
+      text: 'Your technician marked that they set out. This is not live tracking.',
     },
     arrived: {
       title: 'Your technician has arrived',
-      text: "Fixora's record shows your technician has arrived.",
+      text: 'Your technician marked that they arrived.',
     },
     replaced: {
       title: 'This appointment was replaced',
-      text: 'A new time was set for it. The request screen shows the current state.',
+      text: 'A new time was set. Your request shows it.',
     },
     cancelled: {
       title: 'This appointment was cancelled',
@@ -50,7 +50,7 @@ const APPOINTMENT_COPY: Readonly<Record<AppointmentOutcome, { title: string; tex
     closed: { title: 'This appointment is closed', text: 'Nothing further will happen on it.' },
     neutral: {
       title: 'We could not show this appointment',
-      text: 'We could not show this appointment.',
+      text: 'Something went wrong while reading it.',
     },
   });
 
@@ -129,18 +129,17 @@ export const reasonLabel = (code: string): string =>
 const STATEMENT: Readonly<Record<Statement, string>> = Object.freeze({
   rescheduled: 'Fixora confirmed the new time.',
   cancelled: 'Fixora confirmed the cancellation.',
-  time_changed:
-    'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
-  visit_changed: 'This visit was changed since. What is shown here is what Fixora holds now.',
+  time_changed: 'The time of this visit has changed. The time shown here is the current one.',
+  visit_changed: 'This visit has changed. This page shows how it stands now.',
   reading: 'Fixora has answered. We are reading your visit again.',
   replaced: 'We are reading your visit again.',
-  unclear: 'We could not confirm your change. What is shown here is what Fixora holds now.',
+  unclear: 'We could not confirm your change. This page shows how the visit stands now.',
 });
 
-/** While what is shown may be out of date, it is not said to be what Fixora holds now. */
+/** While what is shown may be out of date, it is not said to be how the visit stands now. */
 const STALE_STATEMENT: Readonly<Partial<Record<Statement, string>>> = Object.freeze({
-  time_changed: 'The time of this visit was changed since.',
-  visit_changed: 'This visit was changed since.',
+  time_changed: 'The time of this visit has changed.',
+  visit_changed: 'This visit has changed.',
   unclear: 'We could not confirm your change.',
 });
 const statementText = (statement: Statement, stale: boolean): string =>

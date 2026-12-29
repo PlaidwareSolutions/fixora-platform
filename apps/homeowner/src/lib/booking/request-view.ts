@@ -1,7 +1,8 @@
 /**
  * What the request screen shows of a service request (FIX-HO-008 D3, D7): a field allowlist and a
  * total table from the server's state to an outcome. Only the server's state decides; an unknown
- * state is neutral, never a guess. Trade, area and version are not shown.
+ * state is neutral, never a guess. The trade is shown so that a person with
+ * two requests can tell them apart, as the services list does; area and version are not shown.
  */
 export type Outcome =
   'matching' | 'manual' | 'none' | 'cancelled' | 'assigned' | 'scheduled' | 'neutral';
@@ -10,6 +11,8 @@ export interface RequestView {
   readonly id: string;
   readonly state: string;
   readonly outcome: Outcome;
+  /** The server's code of the trade; absent when it names none. */
+  readonly tradeCode: string | undefined;
   /**
    * The request's CURRENT appointment, as the server names it (FIX-FUL-007 D-6; closes FIX-HO-009
    * H-1): the card is found from the request, never from the address. Absent when the server names
@@ -55,6 +58,8 @@ export const changes = (outcome: Outcome): boolean =>
   outcome === 'assigned' ||
   outcome === 'scheduled';
 
+/** The form the contract gives a code; anything else is not shown. */
+const TRADE_CODE = /^[A-Z0-9_]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function readCancelReasons(raw: unknown): readonly string[] {
@@ -74,7 +79,7 @@ function readClosedByFixora(raw: unknown): ClosedByFixora | undefined {
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
-  const { id, state } = record;
+  const { id, state, trade_code: trade } = record;
   if (typeof id !== 'string' || !UUID.test(id) || typeof state !== 'string') return undefined;
   const current = Object.hasOwn(record, 'current_appointment_id')
     ? record.current_appointment_id
@@ -83,6 +88,7 @@ export function readRequest(raw: unknown): RequestView | undefined {
     id,
     state,
     outcome: outcomeOf(state),
+    tradeCode: typeof trade === 'string' && TRADE_CODE.test(trade) ? trade : undefined,
     currentAppointmentId: typeof current === 'string' && UUID.test(current) ? current : undefined,
     noAppointment: current === null,
     cancelReasons: Object.hasOwn(record, 'allowed_actions')

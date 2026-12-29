@@ -352,6 +352,7 @@ test('an assigned request says no visit time is set, links to the calendar, and 
   stub.current = APPT;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('request-title')).toHaveText('Your appointment is scheduled');
+  await expect(page.getByTestId('request-trade')).toHaveText('Service: Test trade');
   await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
   await expect(none).toHaveCount(0);
   // a visit the server names is shown whatever the request's own state says, and never denied above it
@@ -580,8 +581,7 @@ function moveOn(stub: Stub, window: (typeof W)[number] | undefined): void {
     allowed_actions: ALLOWED,
   });
 }
-const TIME_CHANGED =
-  'The time of this visit was changed since. The time shown here is the one Fixora holds now.';
+const TIME_CHANGED = 'The time of this visit has changed. The time shown here is the current one.';
 
 test('a stored answer to a reschedule never confirms a time the visit no longer has', async ({
   page,
@@ -700,7 +700,7 @@ test('a stored answer to a cancel never stands above another visit', async ({ pa
   release();
   await expect(page.getByTestId('appointment-window')).toContainText('Saturday, March 2');
   await expect(page.getByTestId('appointment-status')).toHaveText(
-    'This visit was changed since. What is shown here is what Fixora holds now.',
+    'This visit has changed. This page shows how it stands now.',
   );
   await expect(page.getByText('Fixora confirmed')).toHaveCount(0);
   expect(stub.posted).toHaveLength(1);
@@ -784,9 +784,12 @@ test('leaving a refusal takes the focus along, also while the other form is open
   const reasons = page.getByTestId('cancel-reason');
   const refused = page.getByTestId('cancel-request-refused');
   const heading = page.locator('#cancel-request-heading');
-  const refusedRequest = async (status: number, code: string): Promise<void> => {
+  const refusedRequest = async (status: number, code: string): Promise<Stub> => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await install(page, { requestCancel: ['OTHER'], posts: [{ status, body: error(code) }] });
+    const stub = await install(page, {
+      requestCancel: ['OTHER'],
+      posts: [{ status, body: error(code) }],
+    });
     await open(page);
     await page.getByTestId('cancel-request-open').click();
     await page.getByLabel('Another reason').check();
@@ -794,6 +797,7 @@ test('leaving a refusal takes the focus along, also while the other form is open
     await expect(refused).toBeVisible();
     await page.getByTestId('cancel-open').click();
     await expect(page.locator('#appointment-heading')).toBeFocused();
+    return stub;
   };
   await test.step('a refused request: the form of the visit stays open', async () => {
     await refusedRequest(409, 'VERSION_CONFLICT');
@@ -803,11 +807,14 @@ test('leaving a refusal takes the focus along, also while the other form is open
     await expect(reasons).toHaveCount(2);
   });
   await test.step('no clear answer: "Try again" opens the form of the request again', async () => {
-    await refusedRequest(503, 'DATABASE_UNAVAILABLE');
+    const stub = await refusedRequest(503, 'DATABASE_UNAVAILABLE');
+    const sent = stub.posted.length;
     await refused.getByRole('button', { name: 'Try again' }).click();
     await expect(heading).toBeFocused();
     await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
     await expect(reasons).toHaveCount(1);
+    // it opens the form and sends nothing: only the person's own confirmation does
+    expect(stub.posted).toHaveLength(sent);
   });
   await test.step('a refused change of the visit: the form of the request stays open', async () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -826,6 +833,40 @@ test('leaving a refusal takes the focus along, also while the other form is open
     await expect(page.locator('#appointment-heading')).toBeFocused();
     await expect(reasons).toHaveCount(1);
   });
+});
+
+test('a new visit read while the form of the request is open leaves the focus in that form, also after a refusal of the visit', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: ['OTHER'],
+    posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
+  });
+  await open(page);
+  await page.getByTestId('cancel-open').click();
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-send').click();
+  await page.getByTestId('action-back').click();
+  await expect(page.locator('#appointment-heading')).toBeFocused();
+  await page.getByTestId('cancel-request-open').click();
+  const reason = page.getByLabel('Another reason');
+  await reason.check();
+  await expect(reason).toBeFocused();
+  // the technician sets another time: the request names a new visit, whose card is a new one
+  const before = await page.getByTestId('appointment-window').innerText();
+  stub.current = APPT2;
+  stub.appointments[APPT2] = appointment({
+    id: APPT2,
+    window_starts_at: W[1]?.starts_at,
+    window_ends_at: W[1]?.ends_at,
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment-window')).not.toHaveText(before);
+  await expect(reason).toBeFocused();
+  await expect(reason).toBeChecked();
+  expect(stub.posted).toHaveLength(1);
 });
 
 test('a refusal is read by code, neutral, changes nothing and a repeat is a new submission', async ({
