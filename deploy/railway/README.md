@@ -689,9 +689,11 @@ authenticated or mutating request.
 
 **Production** is judged by what serves, not by what `main` deployed later: the deployment of every
 public service must be the current one and SUCCESS (or SLEEPING where the app may sleep). A crashed one
-fails; a newer one of another commit, one on its way, or a missing one is no pass (exit 2). On Staging a
-staff app that somebody deployed again by hand, with whatever commit, is not noticed by this: its page
-is behind Cloudflare Access, and refusing it there would also refuse a healthy redeploy of the same commit.
+fails; a newer one of another commit, one on its way, or a missing one is no pass (exit 2). On Staging
+and Development only a crash of the running deployment fails. For a staff app, whose page is behind
+Cloudflare Access, these are not noticed there: another commit deployed by hand, an empty deployment
+list, a state the tool does not know, and a FAILED or REMOVED deployment with nothing running. Refusing
+every newer deployment would also refuse a healthy redeploy of the same commit.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
 deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only

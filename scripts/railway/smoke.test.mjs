@@ -1029,6 +1029,12 @@ describe('the Production smoke on a made-up, filled manifest (FIX-DEP-008 AC-3, 
         2,
         /REFUSED \(1\).* a newer deployment .* is BUILDING/,
       ],
+      ...['QUEUED', 'BUILDING', 'DEPLOYING'].map((state) => [
+        `is being deployed again at the same commit, ${state}`,
+        [release(service, state, SHA, 2), release(service, 'SUCCESS')],
+        2,
+        new RegExp(`REFUSED \\(1\\).* a newer deployment .* is ${state}`),
+      ]),
     ]) {
       test(`${service} ${what}: no pass, although its status is green (exit ${String(code)})`, async () => {
         const w = productionWorld({ deployments: { [service]: list } });
@@ -1545,6 +1551,36 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
       },
     });
     assert.equal(await again.run(), 0, again.text());
+    const crashedAgain = world({
+      deployments: {
+        [service]: [
+          { id: deploymentId(service, 2), status: 'CRASHED', meta: { commitHash: SHA } },
+          { id: deploymentId(service), status: 'REMOVED', meta: { commitHash: SHA } },
+        ],
+      },
+    });
+    assert.equal(await crashedAgain.run(), 1, crashedAgain.text());
+    assert.match(
+      crashedAgain.text(),
+      new RegExp(`FAIL \\(1\\) ${service}: deployment ${deploymentId(service, 2)} is CRASHED`),
+    );
+  });
+
+  test('Staging: a newer deployment of the same commit does not stand in for the one the status names (D-7)', async () => {
+    const service = 'fixora-worker';
+    const w = world({
+      deployments: {
+        [service]: [
+          { id: deploymentId(service, 2), status: 'SUCCESS', meta: { commitHash: SHA } },
+          { id: deploymentId(service), status: 'REMOVED', meta: { commitHash: SHA } },
+        ],
+      },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(
+      w.text(),
+      new RegExp(`REFUSED \\(5\\) ${service}: .* newer deployment ${deploymentId(service, 2)}`),
+    );
   });
 
   for (const service of ['fixora-worker', 'fixora-ai-worker']) {

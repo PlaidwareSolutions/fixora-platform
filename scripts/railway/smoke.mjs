@@ -1285,7 +1285,7 @@ function standingOf(entries, id, sleeps) {
  *
  * A public service's status stays green when its deployment crashes or is replaced later, and a staff app
  * cannot be asked from outside (Cloudflare Access answers for it). So for a public service deployed at the
- * commit the list is read as well: a CRASHED deployment fails everywhere, and in Production anything
+ * commit the list is read as well: a crash of the running deployment fails everywhere, and in Production anything
  * but the current, healthy one is no pass (D-7).
  *
  * Production is judged by what serves, not by what `main` deployed later (D-7): after a rollback the
@@ -1330,8 +1330,9 @@ function checkDeployments(report, io, targets, contexts, superseded, sha) {
     }
     const entries = readDeploymentList(io, targets, service.name);
     if (released) {
-      const coming = activeDeployment(entries).newer.find(
-        (entry) => COMING_DEPLOYMENT.includes(entry.status) && entry.commit !== sha,
+      // of any commit, this one too: what it replaces is not what will serve
+      const coming = activeDeployment(entries).newer.find((entry) =>
+        COMING_DEPLOYMENT.includes(entry.status),
       );
       if (coming !== undefined) {
         report.refuse(
@@ -1351,9 +1352,14 @@ function checkDeployments(report, io, targets, contexts, superseded, sha) {
       // a rollback to this commit: Railway made a new deployment of it, the status names the first
       const deployment = released && active?.commit === sha ? active.id : status.deployment;
       if (!WORKERS.includes(service.name)) {
-        const { word, current, detail } = standingOf(entries, deployment, service.sleeps);
-        if (word !== undefined && (released || current?.status === 'CRASHED')) {
+        const { word, detail } = standingOf(entries, deployment, service.sleeps);
+        if (released && word !== undefined) {
           report[word](1, service.name, detail);
+          continue;
+        }
+        // elsewhere only the running deployment's crash counts, also after a redeploy by hand
+        if (!released && active?.status === 'CRASHED') {
+          report.fail(1, service.name, `deployment ${active.id} is CRASHED`);
           continue;
         }
       }

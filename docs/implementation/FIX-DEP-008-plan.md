@@ -88,16 +88,16 @@ Production does not exist, so the proof runs on the committed Production files w
 | Unreachable is a failure (exit 1) | The API host silent; the API not ready because the database is away; a web app silent; a staff app silent; no encrypted connection; the worker down; the AI worker down |
 | What the smoke itself needs is unreachable: never a pass (exit 2) | GitHub, the Railway list, the Railway logs, the resolver |
 | The release, not `main` (D-7) | `main` moved on: passes. A service left out of the release: fails |
-| What serves (D-7) | For each of the six public services: crashed fails (exit 1); the older commit serving again, an empty deployment list, an unknown state and another commit on its way are no pass (exit 2) |
+| What serves (D-7) | For each of the six public services: crashed fails (exit 1); the older commit serving again, an empty deployment list, an unknown state and a deployment on its way (another commit or the same one) are no pass (exit 2) |
 | After a rollback (D-7) | Every service on the smoked commit again, with a newer release on `main`: passes. A service the rollback forgot: no pass. A rollback deployment that crashed: fails |
 
-Twenty-six rules broken by hand, one at a time, each failing a named test.
+Twenty-nine rules broken by hand, one at a time, each failing a named test.
 
 **Limits.**
 
 - Redis is not asked directly. The API does not use it, and the worker's readiness is on a private address, so a Redis that goes away after the release is not seen here (`docs/runbooks/redis-unavailable.md`).
 - Whether Railway writes its status on the commit for a deployment that a person starts is not known. If it does not, the smoke fails with "no status on the commit". The first Production release shows it, or the Staging rehearsal of AC-4.
-- On Staging a staff app that serves another commit than its status says is not noticed (a crashed one is). Railway's list alone does not tell a mistake from a redeploy by hand (README, "Production").
+- On Staging and Development these are not noticed for a staff app (a crash of the running deployment is): it serves another commit than its status says, its deployment list is empty, its state is unknown, or its deployment is FAILED or REMOVED with nothing running. Railway's list alone does not tell a mistake from a redeploy by hand (README, "Production").
 - After a redeploy of an older deployment it is not known which deployment Railway names on the older commit. The smoke finds the running one by its commit; the Staging rehearsal of AC-4 shows whether that is enough.
 - The hosts have to follow one name pattern, as today. Other names (OD-W11-04) make the smoke refuse, never pass.
 - The live configuration check cannot pass before the backup posture is decided (OD-W11-05), because no rule accepts one yet.
