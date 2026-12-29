@@ -37,6 +37,17 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('the last steps of a job', () => {
+  it('waits for the homeowner only until they signed off: the review opens with the sign-off', () => {
+    expect(WORK_ORDER_STATE_LABEL.COMPLETED).toBe(
+      'Work finished, waiting for the homeowner to confirm',
+    );
+    expect(WORK_ORDER_STATE_LABEL.CUSTOMER_REVIEW).toBe(
+      'Confirmed by the homeowner, not closed yet',
+    );
+  });
+});
+
 describe('the job report labels are pinned to the contract (FIX-CON-009 Part 2, P2-D3)', () => {
   it('names every end reason and every work-order state of the contract, in its order, and nothing else', () => {
     expect(reasons.length).toBe(4);

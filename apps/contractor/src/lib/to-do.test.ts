@@ -103,11 +103,31 @@ describe('the to-do list of the dashboard', () => {
     ).toHaveLength(1);
   });
 
-  it('points at the technicians while one of them is not active, and not for one who left', () => {
-    expect(keys({ ...settled, technicians: [technician('ACTIVE'), technician('REVIEW')] })).toEqual(
-      ['technicians'],
-    );
-    expect(keys({ ...settled, technicians: [technician('INACTIVE')] })).toEqual([]);
+  it('names the newest record when two of the same credential need the company', () => {
+    const [item, ...rest] = toDosOf(licences('EXPIRED', 'REJECTED'));
+    expect(rest).toEqual([]);
+    expect(item?.note).toContain('did not accept it');
+    expect(toDosOf(licences('REJECTED', 'EXPIRED'))[0]?.note).toContain('It has expired');
+  });
+
+  it('points at the technicians only where the company can do something', () => {
+    const of = (...statuses: Technician['status'][]) =>
+      keys({ ...settled, technicians: statuses.map(technician) });
+    for (const status of ['INVITED', 'PROFILE_STARTED', 'DOCUMENTS_PENDING'] as const)
+      expect(of('ACTIVE', status)).toEqual(['technicians']);
+    // Fixora does these steps, or the technician left
+    for (const status of [
+      'IDENTITY_PENDING',
+      'PAYMENT_PENDING',
+      'TRAINING_PENDING',
+      'SANDBOX_TEST',
+      'REVIEW',
+      'APPROVED',
+      'INACTIVE',
+    ] as const)
+      expect(of('ACTIVE', status)).toEqual([]);
+    for (const status of ['REJECTED', 'SUSPENDED'] as const)
+      expect(of('ACTIVE', status)).toEqual(['technicians-stopped']);
   });
 
   it('does not vouch for technicians it did not read', () => {

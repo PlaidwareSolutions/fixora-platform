@@ -39,7 +39,7 @@ type Credential = SupplyCredentialResponse;
 /** The statuses that need the company, with their words; a renewal is a new record beside the old one. */
 const NEEDS_YOU: Readonly<Partial<Record<Credential['status'], (c: Credential) => string>>> =
   Object.freeze({
-    REJECTED: () => 'Fixora did not accept it. Open it to see the reason.',
+    REJECTED: () => 'Fixora did not accept it. Check it in the list and add a new one.',
     EXPIRED: () => 'It has expired. Add the new one.',
     EXPIRING: (c: Credential) =>
       c.expires_at === null
@@ -51,18 +51,21 @@ const NEEDS_YOU: Readonly<Partial<Record<Credential['status'], (c: Credential) =
 const REPLACES: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING', 'VERIFIED']);
 
 function credentialToDos(credentials: readonly Credential[]): readonly ToDo[] {
-  const seen = new Set<string>();
+  const nameOf = ({ kind, credential_code: code }: Credential): string => `${kind}:${code}`;
+  // the server lists them by the time they were sent, so the last of a name is the newest
+  const newest = new Map(
+    credentials.filter((c) => NEEDS_YOU[c.status] !== undefined).map((c) => [nameOf(c), c]),
+  );
   return credentials.flatMap((credential) => {
     const words = NEEDS_YOU[credential.status];
-    const name = `${credential.kind}:${credential.credential_code}`;
+    const name = nameOf(credential);
     const replaced = credentials.some(
       (other) =>
         other.kind === credential.kind &&
         other.credential_code === credential.credential_code &&
         REPLACES.has(other.status),
     );
-    if (words === undefined || replaced || seen.has(name)) return [];
-    seen.add(name);
+    if (words === undefined || replaced || newest.get(name) !== credential) return [];
     const insurance = credential.kind === 'INSURANCE';
     return [
       {
@@ -75,6 +78,14 @@ function credentialToDos(credentials: readonly Credential[]): readonly ToDo[] {
     ];
   });
 }
+
+/** Where the technician or the company does the next step; Fixora does the others. */
+const COMPANY_STEP: ReadonlySet<string> = new Set([
+  'INVITED',
+  'PROFILE_STARTED',
+  'DOCUMENTS_PENDING',
+]);
+const STOPPED: ReadonlySet<string> = new Set(['REJECTED', 'SUSPENDED']);
 
 export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
   const list: ToDo[] = [];
@@ -115,17 +126,32 @@ export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
       ROUTES.technicianInvite,
       'team',
       'Invite your first technician',
-      'You have no technicians yet.',
+      'You have none yet. You can prepare the invitation now; technicians cannot sign in yet.',
     );
-  } else if (technicians?.some((t) => t.status !== 'ACTIVE' && t.status !== 'INACTIVE') === true) {
+  }
+  const some = (statuses: ReadonlySet<string>): boolean =>
+    technicians?.some((t) => statuses.has(t.status)) === true;
+  const waiting = some(COMPANY_STEP);
+  const stopped = some(STOPPED);
+  if (waiting) {
     add(
       'technicians',
       ROUTES.technicians,
       'team',
-      'Check your technicians',
-      'Not all of them are active. Open one to see why.',
+      'Finish setting up your technicians',
+      'Not all of them are ready. Open one to see what is still needed.',
     );
-  } else if (technicians !== undefined && facts.moreTechnicians === true) {
+  }
+  if (stopped) {
+    add(
+      'technicians-stopped',
+      ROUTES.technicians,
+      'team',
+      'A technician cannot take jobs',
+      'A profile was not approved, or is suspended. Open it to see what that means.',
+    );
+  }
+  if (!waiting && !stopped && technicians !== undefined && facts.moreTechnicians === true) {
     // the rest of the list was not read, so nothing may be said about it
     add(
       'technicians',

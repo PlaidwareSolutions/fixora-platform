@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ToDoView } from './to-do';
 
-const NOTHING = 'Nothing is waiting for you right now.';
+const NOTHING = 'Nothing is waiting for your company&#x27;s agreement';
 const ITEM = {
   key: 'k',
   href: '/insurance',
@@ -30,6 +30,15 @@ describe('the to-do list view', () => {
     expect(view('complete')).toContain(NOTHING);
     expect(view('loading')).not.toContain(NOTHING);
     expect(view('incomplete')).not.toContain(NOTHING);
+  });
+
+  it('says only what was checked, and where to see whether a technician can take jobs', () => {
+    const markup = view('complete');
+    expect(markup.replace(/<[^>]+>/g, '')).toContain(
+      'agreement, credentials, insurance or service areas. Open a technician to see whether they can take jobs.',
+    );
+    expect(markup).toContain('href="/technicians"');
+    expect(markup).not.toContain('waiting for you right now');
   });
 
   it('after a failed read keeps what was found, says the check is not complete and offers a retry', () => {

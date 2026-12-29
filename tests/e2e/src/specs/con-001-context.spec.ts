@@ -157,6 +157,82 @@ test('AC: a technician member sees the role and is pointed to the technician app
   await expect(page.getByTestId('to-do')).toHaveCount(0);
 });
 
+test('the to-do list never says that nothing is waiting while a read failed, and "Try again" reads it', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await mockCompany(page, 'Acme Plumbing LLC');
+  const credential = (id: string, kind: string) => ({
+    id,
+    contractor_id: ORG,
+    technician_id: null,
+    kind,
+    credential_code: `FIXTURE_${kind}`,
+    status: 'VERIFIED',
+    expires_at: null,
+    decision_reason_code: null,
+    version: 1,
+  });
+  const reads: Record<string, unknown> = {
+    agreement: {
+      contractor_id: ORG,
+      status: 'ACCEPTED',
+      active_version_label: 'v1',
+      acceptance: { version_label: 'v1', accepted_at: '2026-11-09T15:30:00.000Z' },
+    },
+    credentials: {
+      contractor_id: ORG,
+      credentials: [credential(USER, 'LICENSE'), credential(OTHER_ORG, 'INSURANCE')],
+    },
+    'service-zones': {
+      contractor_id: ORG,
+      zones: [{ trade_id: null, service_region_id: USER, postal_code: null }],
+    },
+    technicians: {
+      contractor_id: ORG,
+      technicians: [
+        {
+          id: USER,
+          contractor_id: ORG,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T10:00:00.000Z',
+          version: 2,
+          service_profile_approved: true,
+        },
+      ],
+      next_after: null,
+    },
+  };
+  let failing = true;
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/*`, (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    if (name === 'credentials' && failing) {
+      return answer(route, 503, {
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+        meta,
+      });
+    }
+    return answer(route, 200, { data: reads[name], meta });
+  });
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  const list = page.getByTestId('to-do');
+  await expect(list).toHaveAttribute('data-phase', 'incomplete');
+  await expect(list).toContainText('We could not check everything just now.');
+  await expect(list).not.toContainText('Nothing is waiting');
+  await expect(page.getByTestId('to-do-item')).toHaveCount(0);
+  failing = false;
+  await list.getByRole('button', { name: 'Try again' }).click();
+  await expect(list).toHaveAttribute('data-phase', 'complete');
+  await expect(list).toContainText('Nothing is waiting for your company');
+  await expect(list.getByRole('link', { name: 'Open a technician' })).toHaveAttribute(
+    'href',
+    '/technicians',
+  );
+  await checkAccessibility();
+});
+
 test('AC: a technician at one company and an administrator at another lands in the administrator company', async ({
   page,
 }) => {

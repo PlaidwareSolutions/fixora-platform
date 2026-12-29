@@ -7,7 +7,10 @@ import type {
   TechniciansResponse,
 } from '@fixora/api-client';
 
+import Link from 'next/link';
+
 import { useServices } from '../lib/app-context';
+import { ROUTES } from '../lib/routes';
 import { type ToDo, toDosOf } from '../lib/to-do';
 import { useLoad } from '../lib/use-server';
 import { Tile } from './tile';
@@ -45,9 +48,14 @@ export function ToDoView({
             ? 'Checking what is waiting for you.'
             : phase === 'incomplete'
               ? 'We could not check everything just now.'
-              : items.length === 0
-                ? 'Nothing is waiting for you right now.'
-                : ''}
+              : ''}
+          {phase === 'complete' && items.length === 0 ? (
+            <>
+              Nothing is waiting for your company&apos;s agreement, credentials, insurance or
+              service areas. <Link href={ROUTES.technicians}>Open a technician</Link> to see whether
+              they can take jobs.
+            </>
+          ) : null}
         </p>
         {phase === 'incomplete' ? (
           <button type="button" className="secondary" onClick={onRetry}>

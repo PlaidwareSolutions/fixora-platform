@@ -33,15 +33,16 @@ export const TECHNICIAN_STATUS_LABEL: Readonly<Record<TechnicianStatus, string>>
 
 /** What a status means for the company and who acts next; the technician app's words, about "they". */
 export const TECHNICIAN_STATUS_NOTE: Readonly<Record<TechnicianStatus, string>> = Object.freeze({
-  INVITED: 'They have not started their profile yet. They do this in the Fixora technician app.',
+  INVITED:
+    'They have not started their profile yet. They do this in the Fixora technician app, once technicians can sign in.',
   PROFILE_STARTED:
-    'Their profile is started and not yet complete. They finish it in the Fixora technician app.',
-  IDENTITY_PENDING: 'Their identity has not been confirmed yet.',
+    'Their profile is started and not yet complete. They finish it in the Fixora technician app, once technicians can sign in.',
+  IDENTITY_PENDING: 'Fixora has not confirmed their identity yet. Fixora does this step.',
   DOCUMENTS_PENDING:
     'Documents are still needed before Fixora can review the profile. You can add their credentials below.',
-  PAYMENT_PENDING: 'Payment setup has not been confirmed yet.',
-  TRAINING_PENDING: 'A training step is pending.',
-  SANDBOX_TEST: 'A practice test is pending.',
+  PAYMENT_PENDING: 'Fixora has not confirmed their payment setup yet. Fixora does this step.',
+  TRAINING_PENDING: 'Fixora has not confirmed their training yet. Fixora does this step.',
+  SANDBOX_TEST: 'Fixora has not confirmed their practice test yet. Fixora does this step.',
   REVIEW: 'Fixora is reviewing the profile. Nothing is needed from you unless Fixora contacts you.',
   APPROVED: 'The profile is approved. It is not active until Fixora activates it.',
   ACTIVE: 'The profile is active.',
@@ -64,7 +65,7 @@ export const ELIGIBILITY_REASON_WORDS: Readonly<Record<string, string>> = Object
   ELIGIBILITY_BLOCKED: 'Fixora has placed a block on their profile. Ask Fixora support about it.',
   BLOCK_STATE_UNKNOWN: 'Fixora could not confirm that their profile is free of blocks.',
   OUTSIDE_SERVICE_AREA: 'Their service area is outside the areas Fixora serves.',
-  SERVICE_AREA_UNKNOWN: 'Fixora could not confirm their service area.',
+  SERVICE_AREA_UNKNOWN: 'Fixora could not confirm their service area. Check your service areas.',
 });
 
 export const CREDENTIAL_STATUS_LABEL: Readonly<Record<CredentialStatus, string>> = Object.freeze({

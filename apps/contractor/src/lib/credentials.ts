@@ -170,4 +170,4 @@ export const UPLOAD_OFF_NOTE = UPLOAD_PROBLEM_COPY.not_available;
 
 /** The code field's hint: no list of required credentials has been published, so none is shown. */
 export const CODE_HINT =
-  'Fixora gives you this code. The list of required credentials has not been published yet, and a credential with any other code does not count toward a requirement.';
+  'Use the code Fixora gave you. If you have none, ask Fixora support. The list of required credentials has not been published yet, and a credential with any other code does not count toward a requirement.';

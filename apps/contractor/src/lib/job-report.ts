@@ -33,8 +33,9 @@ export const WORK_ORDER_STATE_LABEL: Readonly<Record<WorkOrderState, string>> = 
   EN_ROUTE: 'Technician on the way',
   ARRIVED: 'Technician arrived',
   IN_PROGRESS: 'Work in progress',
-  COMPLETED: 'Work finished',
-  CUSTOMER_REVIEW: 'Work finished, waiting for the homeowner to review it',
+  COMPLETED: 'Work finished, waiting for the homeowner to confirm',
+  // the review opens in the transaction that records the sign-off, so nobody waits for the homeowner
+  CUSTOMER_REVIEW: 'Confirmed by the homeowner, not closed yet',
   CLOSED: 'Closed',
   SCOPE_CHANGE_PENDING: 'Change to the work, waiting for the homeowner',
   CUSTOMER_APPROVED: 'Change to the work, approved by the homeowner',
