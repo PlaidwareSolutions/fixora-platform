@@ -22,7 +22,7 @@ Some staff cannot see the screen. A program reads it aloud to them, and they use
 | O7 | Operations | keyboard only, and large text | 25 |
 | M1 | Management | signing in, home, accounts | 25 |
 | M2 | Management | audit history and analytics | 25 |
-| M3 | Management | markets and trades | 20 |
+| M3 | Management | markets, trades and prices | 25 |
 | M4 | Management | policies | 20 |
 | M5 | Management | partners and feature flags | 25 |
 | M6 | Management | AI versions and campaigns | 25 |
@@ -191,34 +191,35 @@ Needs: two staff test accounts.
 | 33 | Analytics `/manage/analytics` | go into the table and read one row cell by cell | the column of each cell; why a figure is withheld | [ ] | |
 | 34 | One metric `/manage/analytics/[metricKey]` | open a metric from the page before | what is measured; the figures, or that there are none | [ ] | |
 
-### Part M3: markets and trades
+### Part M3: markets, trades and prices
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
 | 35 | Markets `/manage/markets` | open "Rename the region …", type a made-up name, as far as "Go back" | which region the form is about; what would change | [ ] | |
 | 36 | Trades and skills `/manage/trades` | open "Add a skill to …"; leave it empty and find out why the button is off | what must be filled in first | [ ] | |
+| 37 | Lowest job prices `/manage/pricing` | go into the table and read one row; press "Change the price" or "Set a price" of that row; type 100 as the amount, as far as "Go back" | that the amounts are examples; which trade and place the button and the form are about; what would change | [ ] | |
 
 ### Part M4: policies
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
-| 37 | Policies `/manage/policies` | go from heading to heading; open one policy; come back and go to "Look up a policy decision" | the groups by name; what the field wants, and that its button is dimmed while it is empty | [ ] | |
-| 38 | A policy `/manage/policies/[policyName]` | press "Show the values of v…"; then open "Create a draft version of …" and listen to its fields | which version is active, and since when; the values with their names | [ ] | |
+| 38 | Policies `/manage/policies` | go from heading to heading; open one policy; come back and go to "Look up a policy decision" | the groups by name; what the field wants, and that its button is dimmed while it is empty | [ ] | |
+| 39 | A policy `/manage/policies/[policyName]` | press "Show the values of v…"; then open "Create a draft version of …" and listen to its fields | which version is active, and since when; the values with their names | [ ] | |
 
 ### Part M5: partners and feature flags
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
-| 39 | Partners and integrations `/manage/partners` | open "Grant an entitlement to …" and listen to its fields; then "Create a partner" with the empty fields | which partner each form is about; what must be filled in first | [ ] | |
-| 40 | Feature flags `/manage/flags` | open "Propose a change of …" and go through it as far as "Go back", if it lets you | whether the flag is on or off, and where; what the change would do | [ ] | |
+| 40 | Partners and integrations `/manage/partners` | open "Grant an entitlement to …" and listen to its fields; then "Create a partner" with the empty fields | which partner each form is about; what must be filled in first | [ ] | |
+| 41 | Feature flags `/manage/flags` | open "Propose a change of …" and go through it as far as "Go back", if it lets you | whether the flag is on or off, and where; what the change would do | [ ] | |
 
 ### Part M6: AI versions and campaigns
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
-| 41 | AI versions `/manage/ai` | go from heading to heading; open "Propose a prompt or rule change" and listen to its fields | what runs now; what the change would touch | [ ] | |
-| 42 | Campaigns `/manage/campaigns` | open "Create a campaign"; leave it empty and find out why the button is off | that nothing promotional is delivered now; what must be filled in | [ ] | |
-| 43 | A campaign `/manage/campaigns/[campaignId]` | open one; find its state and its next step | the name of the campaign as the first heading; the state; the next step. The title of the window says only "Campaign": that is meant so | [ ] | |
+| 42 | AI versions `/manage/ai` | go from heading to heading; open "Propose a prompt or rule change" and listen to its fields | what runs now; what the change would touch | [ ] | |
+| 43 | Campaigns `/manage/campaigns` | open "Create a campaign"; leave it empty and find out why the button is off | that nothing promotional is delivered now; what must be filled in | [ ] | |
+| 44 | A campaign `/manage/campaigns/[campaignId]` | open one; find its state and its next step | the name of the campaign as the first heading; the state; the next step. The title of the window says only "Campaign": that is meant so | [ ] | |
 
 ### Part M7: keyboard only, and large text
 
@@ -226,10 +227,10 @@ Switch VoiceOver **off** and do not touch the mouse, as in part O7.
 
 | # | Do this | It must be so | Pass | What went wrong |
 | --- | --- | --- | --- | --- |
-| 44 | On the home press Tab once, then Enter | "Skip to content" shows first and takes you past the menu | [ ] | |
-| 45 | Go through the home, the accounts, one account, the markets and the audit history with Tab; open and close one line with Space | you always see a frame around where you are; the order follows the page; nothing holds you fast | [ ] | |
-| 46 | On the account open "Give a role" as far as "Go back", with the keyboard only | after "Review and confirm" you are at the text that says what will change; after "Go back" you are at the button again | [ ] | |
-| 47 | At 200 % look at the same five pages | nothing is cut off, nothing lies on top of something else, you never scroll sideways to read a sentence (a wide table may scroll) | [ ] | |
+| 45 | On the home press Tab once, then Enter | "Skip to content" shows first and takes you past the menu | [ ] | |
+| 46 | Go through the home, the accounts, one account, the markets and the audit history with Tab; open and close one line with Space | you always see a frame around where you are; the order follows the page; nothing holds you fast | [ ] | |
+| 47 | On the account open "Give a role" as far as "Go back", with the keyboard only | after "Review and confirm" you are at the text that says what will change; after "Go back" you are at the button again | [ ] | |
+| 48 | At 200 % look at the same five pages | nothing is cut off, nothing lies on top of something else, you never scroll sideways to read a sentence (a wide table may scroll) | [ ] | |
 
 ## The record
 
