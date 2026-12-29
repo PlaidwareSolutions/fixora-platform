@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ROUTES } from '../../lib/routes';
 import {
   type CancelRefusal,
-  cancelRefusalOf,
+  cancelRefusalAfter,
   useRequestCancel,
 } from '../../lib/tracking/use-request-cancel';
 import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
@@ -207,10 +207,12 @@ export function CancelRequest({
     onForm(next);
   };
   if (yields && open && state.phase === 'idle') setOpenHere(false);
-  const failure = state.phase === 'failed' ? state.outcome.failure : undefined;
+  const failed = state.phase === 'failed' ? state.outcome : undefined;
+  const failure = failed?.failure;
   // the choice went away while the person was making it: said, not taken from under them
   const gone = open && state.phase === 'idle' && reasons.length === 0;
-  const refusal = failure === undefined ? (gone ? 'changed' : undefined) : cancelRefusalOf(failure);
+  const refusal =
+    failed === undefined ? (gone ? 'changed' : undefined) : cancelRefusalAfter(failed);
   const since = useReadSince(failure, reads);
   return (
     <CancelRequestView
