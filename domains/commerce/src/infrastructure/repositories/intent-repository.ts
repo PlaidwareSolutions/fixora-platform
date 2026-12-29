@@ -17,6 +17,7 @@ import {
   isPositiveAmount,
   isRate,
   isRecord,
+  isProvider,
   isUuid,
   isVersionNumber,
   optional,
@@ -277,6 +278,38 @@ export function createIntentRepository(): IntentRepository {
         ],
       );
       return Object.freeze(rows.map(toIntent));
+    },
+
+    async listOpenReleases(tx: Transaction, input) {
+      const operation = 'listOpenReleases';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const after = input.afterOperationId ?? null;
+      assertThat(
+        after === null || isUuid(after),
+        operation,
+        'afterOperationId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<{ readonly operation_id: string }>(
+        `SELECT i.operation_id FROM commerce.provider_call_intents i
+           JOIN commerce.payments p ON p.id = i.payment_id
+          WHERE i.resolution IS NULL AND i.command = 'ReleaseAuthorization' AND p.provider = $3
+            AND ($1::uuid IS NULL OR (i.asked_at, i.operation_id) >
+                 (SELECT a.asked_at, a.operation_id FROM commerce.provider_call_intents a
+                   WHERE a.operation_id = $1::uuid))
+          ORDER BY i.asked_at, i.operation_id
+          LIMIT $2`,
+        [after, input.limit, input.provider],
+      );
+      return Object.freeze(rows.map((row) => row.operation_id));
     },
 
     async listReadCandidates(tx: Transaction, input) {
