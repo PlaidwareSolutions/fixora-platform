@@ -19,13 +19,24 @@ describe('requestSteps', () => {
     expect(requestSteps(facts(), true)).toEqual([
       { key: 'assigned', label: 'Technician assigned', status: 'done' },
       { key: 'planned', label: 'Visit planned', status: 'now' },
-      { key: 'en_route', label: 'Technician on the way', status: 'later' },
-      { key: 'arrived', label: 'Technician arrived', status: 'later' },
-      { key: 'confirmed', label: 'Work confirmed', status: 'later' },
-      { key: 'started', label: 'Work started', status: 'later' },
-      { key: 'finished', label: 'Work finished', status: 'later' },
+      { key: 'en_route', label: 'The technician sets out', status: 'later' },
+      { key: 'arrived', label: 'The technician reaches your home', status: 'later' },
+      { key: 'confirmed', label: 'The technician confirms the work', status: 'later' },
+      { key: 'started', label: 'The work starts', status: 'later' },
+      { key: 'finished', label: 'The technician finishes the work', status: 'later' },
       { key: 'signed_off', label: 'Sign-off by your household', status: 'later' },
     ]);
+  });
+
+  it('never words a step still to come as if it had happened', () => {
+    const later = requestSteps(
+      facts({ request: 'matching', currentAppointmentId: undefined }),
+      true,
+    )
+      .filter(({ status }) => status === 'later')
+      .map(({ label }) => label)
+      .join('. ');
+    expect(later).not.toMatch(/on the way|arrived|started|finished|confirmed|assigned/i);
   });
 
   it('starts with the search, with nothing before it', () => {

@@ -21,6 +21,16 @@ const STEPS = Object.freeze({
   signed_off: 'Sign-off by your household',
 });
 export type StepKey = keyof typeof STEPS;
+/** A step still to come is said as one, so nobody reads it as a claim that it happened. */
+const LATER: Readonly<Partial<Record<StepKey, string>>> = Object.freeze({
+  assigned: 'A technician takes the job',
+  planned: 'The visit is planned',
+  en_route: 'The technician sets out',
+  arrived: 'The technician reaches your home',
+  confirmed: 'The technician confirms the work',
+  started: 'The work starts',
+  finished: 'The technician finishes the work',
+});
 const ORDER = Object.keys(STEPS) as readonly StepKey[];
 
 export interface RequestStep {
@@ -83,7 +93,11 @@ export function requestSteps(
   // the technician may confirm the work before the visit: then it is done, not still to come
   const early = facts.work === 'confirmed' && at < ORDER.indexOf('confirmed');
   const step = (key: StepKey, status: RequestStep['status']): RequestStep =>
-    Object.freeze({ key, label: STEPS[key], status });
+    Object.freeze({
+      key,
+      label: status === 'later' ? (LATER[key] ?? STEPS[key]) : STEPS[key],
+      status,
+    });
   return Object.freeze([
     ...ORDER.slice(Math.max(0, at - 1), at).map((key) => step(key, 'done')),
     ...(early ? [step('confirmed', 'done')] : []),
