@@ -1092,6 +1092,7 @@ Two things were found this way and corrected: a report that named only the hold,
 - The table of state changes has 18 rows and 15 arrows (16 and 13 before). Retention and schema counts: 13 migrations and 33 tables of Commerce.
 - `contractor-payouts.integration`: the answer has one field more, `unfinished_jobs`. The route matrix has 38 rows (33 before), and the list of commands that start work after the commit has two more.
 - Operations: a release that the provider answered with "it was charged" now offers a check, where the page said before that no button helps. The words of `SECOND_PERSON_NEEDED` and `HOLD_NOT_RELEASED` name the new commands.
+- Architecture test: the list of reads between domains has two more, Commerce to the job's records and to its visits. The graph still has no circle.
 - API contract test: 8 money amounts in the document (5 before), all in the one approved form.
 - Operations `charge-again.test`: "charge again" is also shown after a charge that Fixora held back and never sent (`NOT_ASKED`), because the server can accept it now.
 - Homeowner `load.test`: a request that nobody works on asks for its work orders too (two calls, one before), and the list of work orders also names the earlier ones.
