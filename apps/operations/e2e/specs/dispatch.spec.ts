@@ -334,6 +334,17 @@ test('assigned here, taken over here: the page agrees with itself, without a vis
   const choice = panel(page, 'assign').getByLabel('Technician', { exact: true });
   await expect(choice).toHaveValue('other');
   await expect(choice.locator('option').first()).toContainText('taken off this request');
+  // the reference typed for them is not kept either, so nothing can be confirmed by a quick press
+  const assign = panel(page, 'assign');
+  await expect(assign.getByLabel('Technician reference')).toHaveValue('');
+  await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+  // typed again on purpose, the statement says who it is
+  await assign.getByLabel('Technician reference').fill(technicianId(1));
+  await assign.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('assign-statement')).toContainText(
+    `technician ${short}, who was taken off this request, to the request`,
+  );
+  await assign.getByRole('button', { name: 'Go back' }).click();
   await axe(page);
   // a new visit to the page reads nothing that says so, and it claims nothing
   await page.reload();

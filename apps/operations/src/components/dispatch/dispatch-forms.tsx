@@ -202,6 +202,7 @@ function AssignDecision({
   const first = open.find((c) => !takenOff(c));
   const choice = offered ? picked : (first?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
+  const again = candidates.some((c) => c.technician_id === technicianId && takenOff(c));
   return (
     <Decision
       context={context}
@@ -209,7 +210,7 @@ function AssignDecision({
       readBack
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}
@@ -362,8 +363,10 @@ export function DispatchDecision({
             `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. Assign another technician below.`
           }
           learned={(data) => {
-            // an earlier choice of the technician just taken off is not kept as the next choice
-            deps.drafts.set(`${scope}:assign-pick`, '');
+            // the technician just taken off is not kept as the next choice, neither picked nor typed
+            for (const field of ['assign-pick', 'assign-typed']) {
+              deps.drafts.set(`${scope}:${field}`, '');
+            }
             context.onTold?.((told) => ({
               takenOff: [...told.takenOff, data.ended_assignment.match_candidate_id],
             }));
