@@ -2,7 +2,15 @@ import { type Page, expect } from '@playwright/test';
 
 import { axe, expectConsoleErrors, signInWithEmailCode, signOut, stub, test } from '../fixtures';
 import { MARKET_ID } from '../geography-stub';
-import { HVAC_ID, PRICES, PRICING_ME, type PoliciesStub, pricingStub } from '../policies-stub';
+import {
+  HVAC_ID,
+  PRICES,
+  PRICING_ME,
+  PRICING_NO_APPROVE_ME,
+  type PoliciesStub,
+  priceInUse,
+  pricingStub,
+} from '../policies-stub';
 import { TRADE_ID } from '../trades-stub';
 
 /**
@@ -14,8 +22,8 @@ import { TRADE_ID } from '../trades-stub';
 const PATH = '/manage/pricing';
 const PLUMBING = `${TRADE_ID}:everywhere`;
 
-async function enter(page: Page, ps: PoliciesStub) {
-  const stubs = await stub(page, PRICING_ME);
+async function enter(page: Page, ps: PoliciesStub, me = PRICING_ME) {
+  const stubs = await stub(page, me);
   stubs.handler = ps.handler;
   await page.goto(PATH);
   await signInWithEmailCode(page);
@@ -85,7 +93,7 @@ test.describe('the lowest job prices (FIX-MGMT-008)', () => {
     // its own author is refused, with the reason
     await takeStep(page, 'Approve this price', 'Demo price list');
     await expect(page.locator('[data-refusal="separation_required"]')).toContainText(
-      'You created this version',
+      'ask another administrator to open this page and approve it',
     );
     await expect(row(page)).toContainText('Waits for approval');
     await axe(page);
@@ -206,9 +214,75 @@ test.describe('the lowest job prices (FIX-MGMT-008)', () => {
       const refusal = page.locator(`[data-refusal="${id}"]`);
       await expect(refusal).toBeVisible();
       await expect(refusal).not.toContainText('SERVER PROSE');
+      await expect(refusal).toContainText('Next: ');
+      await expect(refusal).not.toContainText(/version|scope|v3/i);
       await expect(row(page)).toContainText('Approved, not in use yet');
     };
-    await refuse('POLICY_SCOPE_CONFLICT', { rule: 'incomparable-scopes' }, 'scope_conflict');
+    await refuse(
+      'POLICY_SCOPE_CONFLICT',
+      { rule: 'incomparable-scopes', versions: ['v1', 'v3'] },
+      'scope_conflict',
+    );
     await refuse('VERSION_CONFLICT', {}, 'conflict');
+    await refuse('POLICY_TEST_VALUES_NOT_PERMITTED', {}, 'test_values');
+    await refuse('AUTH_FORBIDDEN', {}, 'forbidden');
+  });
+
+  test('a price for every trade is shown at each trade it counts for, and a market price leaves the row for everywhere', async ({
+    page,
+  }) => {
+    const ps = pricingStub();
+    priceInUse(ps, { geography: {} }, 8_000);
+    priceInUse(
+      ps,
+      { geography: { country: 'US', state: 'US-TX', market: MARKET_ID }, trade: TRADE_ID },
+      11_000,
+    );
+    await enter(page, ps);
+    await expect(row(page)).toContainText('$80.00 (Placeholder), from Every trade');
+    await expect(row(page, `${HVAC_ID}:everywhere`)).toContainText('from Every trade');
+    await expect(row(page, `${TRADE_ID}:${MARKET_ID}`)).toContainText('$110.00 (Placeholder)');
+    await expect(page.getByTestId('price-list')).not.toContainText('No lowest price');
+
+    // stopping the narrow one says which price counts then
+    await next(page, `${TRADE_ID}:${MARKET_ID}`).click();
+    await page.getByRole('heading', { name: 'Stop using this price' }).click();
+    const said = await confirmPanel(page, 'Stop using this price', 'Trial over');
+    expect(said).toContain('The price for Every trade, Everywhere then counts: $80.00');
+    expect(said).toContain('A price a customer already agreed to does not change');
+    await expect(outcome(page)).toContainText('The price is no longer in use');
+  });
+
+  test('one form is open at a time, also on the next row', async ({ page }) => {
+    const ps = pricingStub();
+    await enter(page, ps);
+    const open = page.locator('[data-action] details[open]');
+    await enterPrice(page, 'Set a lowest price', '95');
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('Make ready for approval');
+    await page.getByRole('heading', { name: 'Set a lowest price' }).click();
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('Lowest price in dollars');
+    await page.getByRole('heading', { name: 'Throw this price away' }).click();
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('Why?');
+    await next(page, `${HVAC_ID}:everywhere`).click();
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('Lowest price in dollars');
+    await next(page).click();
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('Make ready for approval');
+  });
+
+  test('who may not approve sees whose turn it is, and no form for it', async ({ page }) => {
+    const ps = pricingStub();
+    await enter(page, ps, PRICING_NO_APPROVE_ME);
+    await enterPrice(page, 'Set a lowest price', '95');
+    await takeStep(page, 'Make ready for approval');
+    await expect(row(page)).toContainText('Waits for approval');
+    await expect(row(page)).toContainText('Waits for an administrator who may do this');
+    await expect(next(page)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Approve this price' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Throw this price away' })).toBeVisible();
   });
 });

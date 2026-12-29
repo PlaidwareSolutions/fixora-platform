@@ -19,6 +19,18 @@ import { type Person, SupplyWorld } from './test-support/supply-world.js';
 const POLICY = 'service.minimum-job-price';
 const REASON = 'Demo price list';
 
+/** `true` while a version is made as an earlier release made it: that one had no check of the values. */
+let earlierRelease = false;
+const DEFINITIONS = SERVICE_POLICY_DEFINITIONS.map(({ wrongValues, ...entry }) =>
+  wrongValues === undefined
+    ? entry
+    : {
+        ...entry,
+        wrongValues: (values: Readonly<Record<string, unknown>>) =>
+          earlierRelease ? [] : wrongValues(values),
+      },
+);
+
 interface Version {
   readonly policy_version_id: string;
   readonly policy_version: string;
@@ -85,7 +97,7 @@ describe('FIX-MGMT-008: the demo price list', () => {
   beforeAll(async () => {
     api = await startIdentityApi({
       environment: 'staging',
-      declared: createDeclaredPolicies([...SERVICE_POLICY_DEFINITIONS]),
+      declared: createDeclaredPolicies(DEFINITIONS),
       serviceExecution: { policy: 'real' },
     });
     world = new SupplyWorld(a());
@@ -166,11 +178,12 @@ describe('FIX-MGMT-008: the demo price list', () => {
     return answer.error ?? { code: 'ACCEPTED' };
   }
 
-  test('zero, less than zero and a currency that is no code never leave the draft (value-not-allowed)', async () => {
+  test('zero, less than zero and a currency without prices never leave the draft (value-not-allowed)', async () => {
     for (const [values, parameter] of [
       [demoPriceValues(0), 'minimumAmountMinor'],
       [demoPriceValues(-9_500), 'minimumAmountMinor'],
       [{ ...demoPriceValues(9_500), currency: 'dollars' }, 'currency'],
+      [{ ...demoPriceValues(9_500), currency: 'EUR' }, 'currency'],
     ] as const) {
       const made = await draft('PLUMBING', values);
       const refused = await step(author, 'validate', made);
@@ -185,6 +198,47 @@ describe('FIX-MGMT-008: the demo price list', () => {
       );
       expect(stored).toMatchObject({ state: 'DRAFT', version: made.version });
       await passed(author, 'retire', made);
+    }
+  });
+
+  test('one from an earlier release is not approved or started either, blocks no price, and can be stopped', async () => {
+    const asBefore = async <T>(work: () => Promise<T>): Promise<T> => {
+      earlierRelease = true;
+      try {
+        return await work();
+      } finally {
+        earlierRelease = false;
+      }
+    };
+    for (const [values, parameter] of [
+      [demoPriceValues(0), 'minimumAmountMinor'],
+      [{ ...demoPriceValues(9_500), currency: 'EUR' }, 'currency'],
+    ] as const) {
+      const refusal = {
+        status: 422,
+        error: {
+          code: 'POLICY_VERSION_VALUES_INVALID',
+          details: { reason: 'value-not-allowed', parameters: [parameter] },
+        },
+      };
+      const ready = await asBefore(async () =>
+        passed(author, 'validate', await draft('PLUMBING', values)),
+      );
+      expect(await step(second, 'approve', ready)).toMatchObject(refusal);
+      const approved = await asBefore(() => passed(second, 'approve', ready));
+      expect(await step(second, 'activate', approved)).toMatchObject(refusal);
+      const [stored] = await world.sql(
+        'SELECT state, version FROM risk.policy_versions WHERE id = $1',
+        [approved.policy_version_id],
+      );
+      expect(stored).toMatchObject({ state: 'APPROVED', version: approved.version });
+      expect((await priceJob('PLUMBING', 9_500)).code).toBe('ACCEPTED');
+
+      // one already in use blocks every price until it is stopped, and stopping it still works
+      const active = await asBefore(() => passed(second, 'activate', approved));
+      expect((await priceJob('PLUMBING', 9_500)).code).not.toBe('ACCEPTED');
+      expect((await passed(second, 'retire', active)).state).toBe('RETIRED');
+      expect((await priceJob('PLUMBING', 9_500)).code).toBe('ACCEPTED');
     }
   });
 
@@ -228,6 +282,24 @@ describe('FIX-MGMT-008: the demo price list', () => {
     expect((await priceJob('PLUMBING', 9_500)).code).toBe('ACCEPTED');
     // the other trades keep theirs
     expect((await priceJob('HVAC', 11_999)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+  });
+
+  test('stopping a price changes no agreed price and creates no payment; the trade then has no lowest price', async () => {
+    const agreed = () =>
+      world.sql(
+        'SELECT to_jsonb(p) AS price FROM service.scope_version_prices p ORDER BY to_jsonb(p)::text',
+      );
+    const active = await start('ELECTRICAL', 11_500);
+    expect((await priceJob('ELECTRICAL', 11_500)).code).toBe('ACCEPTED');
+    expect((await priceJob('ELECTRICAL', 11_499)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    const before = await agreed();
+    expect(before.length).toBeGreaterThan(0);
+
+    expect((await passed(second, 'retire', active)).state).toBe('RETIRED');
+    expect(await agreed()).toEqual(before);
+    const [payments] = await world.sql('SELECT count(*)::int AS n FROM commerce.payments');
+    expect(payments?.n).toBe(0);
+    expect((await priceJob('ELECTRICAL', 1)).code).toBe('ACCEPTED');
   });
 
   test('Production refuses to approve or to start any price of the list', async () => {

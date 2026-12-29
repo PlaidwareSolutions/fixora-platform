@@ -76,6 +76,17 @@ export const PRICING_ME = me([
   'trade.manage',
 ]);
 
+/** The same without the right to approve. */
+export const PRICING_NO_APPROVE_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'policy-version.validate',
+  'policy-version.activate',
+  'policy-version.retire',
+  'geography.read',
+  'trade.manage',
+]);
+
 interface StubVersion {
   policy_version_id: string;
   policy_version: string;
@@ -173,6 +184,21 @@ export function pricingStub(): PoliciesStub {
   });
   stub.trades.push({ id: HVAC_ID, trade_code: 'HVAC', retired_at: null, skills: [] });
   return stub;
+}
+
+/** A price already in use when the page opens. */
+export function priceInUse(ps: PoliciesStub, scope: StubVersion['scope'], cents: number): void {
+  const versions = ps.policy(PRICES)?.versions;
+  const number = (versions?.length ?? 0) + 1;
+  versions?.push({
+    ...v1(`50000000-0000-4000-8000-00000000000${String(number)}`, 'ACTIVE', {
+      minimumAmountMinor: cents,
+      currency: 'USD',
+      placeholder: true,
+    }),
+    policy_version: `v${String(number)}`,
+    scope,
+  });
 }
 
 const DECISION = {

@@ -1,7 +1,6 @@
 'use client';
 
 import { StateView } from '@fixora/staff-shell';
-import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -15,7 +14,7 @@ import { useDraft } from '../../lib/commands/use-draft';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { type LifecycleStep, STEP_PERMISSION } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
-import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
+import type { PolicyRefusal } from '../../lib/policies/refusals';
 import { useVersionClock } from '../../lib/policies/use-version-clock';
 import { instantText } from '../../lib/policies/window';
 import {
@@ -26,13 +25,14 @@ import {
   priceView,
   rowsOf,
 } from '../../lib/pricing/price-list';
+import { priceCopy, priceRefusalCopy } from '../../lib/pricing/price-refusals';
 import { usePriceList } from '../../lib/pricing/use-price-list';
 import { useShell } from '../../lib/shell-context';
-import { openPanelKey, useOpen } from '../../lib/use-open';
+import { type OnePanel, useOpen } from '../../lib/use-open';
 import type { FormContext, Outcome } from '../common/command';
+import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
 import { Changes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
-import { OutcomeView } from '../policies/outcome-view';
 import {
   Price,
   PriceStepForm,
@@ -129,7 +129,15 @@ function PriceTable({
                 <th scope="row">{row.trade}</th>
                 <td data-label="Where">{row.place}</td>
                 <td data-label="Lowest price now">
-                  {row.current === undefined ? 'No lowest price' : <Price version={row.current} />}
+                  {row.current !== undefined ? (
+                    <Price version={row.current} />
+                  ) : row.wider !== undefined ? (
+                    <>
+                      <Price version={row.wider.version} />, from {row.wider.from}
+                    </>
+                  ) : (
+                    'No lowest price'
+                  )}
                 </td>
                 <td data-label="New price">
                   {waiting !== undefined ? (
@@ -177,23 +185,6 @@ function PriceTable({
       </table>
     </TableWrap>
   );
-}
-
-/** Opens a panel the first time it is shown: it is the one step the person is here for. */
-function OpenAtFirst({
-  panel,
-  children,
-}: {
-  readonly panel: string;
-  readonly children: ReactNode;
-}) {
-  const { drafts } = useServices();
-  const path = usePathname();
-  useState(() => {
-    drafts.set(openPanelKey(path, panel), 'yes');
-    return true;
-  });
-  return <>{children}</>;
 }
 
 /** One price used before: its amount is read when the list is opened. */
@@ -285,6 +276,7 @@ function RowChanges({
   permissions,
   onCreated,
   focusFirst,
+  one,
 }: {
   readonly row: PriceRow;
   readonly context: FormContext<PolicyRefusal>;
@@ -294,9 +286,9 @@ function RowChanges({
   readonly onCreated: (key: string) => void;
   /** The person has just pressed the row's button: its part of the page takes focus. */
   readonly focusFirst: boolean;
+  readonly one: OnePanel;
 }) {
   const { drafts } = useServices();
-  const path = usePathname();
   const heading = useRef<HTMLHeadingElement>(null);
   // each fill from an earlier price mounts the form again, so it reads what was written
   const [filled, setFilled] = useState(0);
@@ -310,6 +302,7 @@ function RowChanges({
     holds(permissions, STEP_PERMISSION[name]) ? (
       <PriceStepForm
         key={stepPanelId(name, version)}
+        one={one}
         step={name}
         context={context}
         row={row}
@@ -319,6 +312,16 @@ function RowChanges({
     ) : null;
   const first = STEP_OF[row.next];
   const [newest] = row.pending;
+  const firstId =
+    first === undefined || newest === undefined ? undefined : stepPanelId(first, newest);
+  // a next step opens when it becomes the next one, and when the row is shown with nothing open: it
+  // is the one step the person is here for; what somebody has open when the screen returns stays
+  const offered = useRef<string | undefined>(one.open === '' ? undefined : firstId);
+  const { choose } = one;
+  useEffect(() => {
+    if (firstId !== undefined && offered.current !== firstId) choose(firstId);
+    offered.current = firstId;
+  }, [firstId, choose]);
   const inUse = [row.current, row.upcoming].filter((one) => one !== undefined);
   const mayCreate = holds(permissions, POLICY_VERSION_CREATE_PERMISSION);
   return (
@@ -329,14 +332,11 @@ function RowChanges({
         </h2>
       </div>
       <Changes label={`Changes to the lowest price of ${row.trade}, ${row.place}`}>
-        {first === undefined || newest === undefined ? null : (
-          <OpenAtFirst key={stepPanelId(first, newest)} panel={stepPanelId(first, newest)}>
-            {step(first, newest)}
-          </OpenAtFirst>
-        )}
+        {first === undefined || newest === undefined ? null : step(first, newest)}
         {mayCreate ? (
           <SetPriceForm
             key={`set-${String(filled)}`}
+            one={one}
             context={context}
             row={row}
             markets={markets}
@@ -352,7 +352,7 @@ function RowChanges({
           mayCreate
             ? (typed) => {
                 fillPrice(drafts, row, typed);
-                drafts.set(openPanelKey(path, SET_PANEL_ID), 'yes');
+                choose(SET_PANEL_ID);
                 setFilled((n) => n + 1);
               }
             : undefined
@@ -365,14 +365,15 @@ function RowChanges({
 export function PricingScreen() {
   const deps = useCommandDeps();
   const shell = useShell();
-  const path = usePathname();
-  const { reporter, drafts } = useServices();
+  const { reporter } = useServices();
   const { state, refresh, reading } = usePriceList(
     holds(shell.permissions, GEOGRAPHY_READ_PERMISSION),
   );
   const versions = state.phase === 'ready' ? state.data.versions : NO_VERSIONS;
   const now = useVersionClock(versions);
   const [chosen, setChosen] = useDraft('pricing:row');
+  const [panel, setPanel] = useDraft('pricing:panel');
+  const one = useMemo((): OnePanel => ({ open: panel, choose: setPanel }), [panel, setPanel]);
   // each press mounts the row's changes again, so the panel it is for is open and in view
   const [presses, setPresses] = useState(0);
   const [outcome, setOutcome] = useState<Outcome<PolicyRefusal> | undefined>(undefined);
@@ -446,8 +447,9 @@ export function PricingScreen() {
         }
       />
       {outcome === undefined ? null : (
-        <OutcomeView
+        <OutcomeNotice
           outcome={outcome}
+          copyOf={priceRefusalCopy}
           reads={{ failed: listRefusal !== undefined, running: reading }}
         />
       )}
@@ -455,7 +457,7 @@ export function PricingScreen() {
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
-          copy={policyCopy(state.refusal.id)}
+          copy={priceCopy(state.refusal.id)}
           reference={state.refusal.reference}
         />
       ) : null}
@@ -481,8 +483,7 @@ export function PricingScreen() {
           disabled={context === undefined}
           chosen={chosen}
           onChoose={(next) => {
-            const panel = panelOf(next);
-            if (panel !== undefined) drafts.set(openPanelKey(path, panel), 'yes');
+            setPanel(panelOf(next) ?? '');
             setOutcome(undefined);
             setChosen(next.key);
             setPresses((n) => n + 1);
@@ -498,7 +499,11 @@ export function PricingScreen() {
           versions={versions}
           markets={state.data.markets}
           permissions={shell.permissions}
-          onCreated={setChosen}
+          one={one}
+          onCreated={(key) => {
+            setPanel('');
+            setChosen(key);
+          }}
         />
       )}
     </>

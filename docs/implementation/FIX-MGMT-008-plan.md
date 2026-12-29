@@ -1,6 +1,6 @@
-# FIX-MGMT-008 - Plan: the demo price list
+# FIX-MGMT-008 - Plan, Part 1: the demo price list
 
-**Requirement:** `docs/requirements/wave-9/FIX-MGMT-008.md`. **Review tier:** HIGH (money configuration). **Done means:** for the demo price list; no real price is approved.
+**Requirement:** `docs/requirements/wave-9/FIX-MGMT-008.md`. **Review tier:** HIGH (money configuration). **Part 1 of 2:** pricing, for the demo price list; no real price is approved. The requirement is DONE only with Part 2, general business configuration (G-MGMT-008-1).
 
 ## In plain words
 
@@ -19,9 +19,11 @@ The policy `service.minimum-job-price` holds a lowest price for a place (G-SVC-0
 | D-3 | Every price entered there is marked `placeholder: true`; there is no switch | The owner approved no amount. Production refuses a marked one |
 | D-4 | The page needs `trade.manage` beside the entry permission | It has a row for each trade |
 | D-5 | "Use an earlier price" fills in the form; it is a new version with a new approval | ADR-0010 PE-13 |
-| D-6 | The server refuses zero, less than zero and a currency that is no code at validation, by a check in the declaration (`wrongValues`) | Such a version would refuse every price. The policy file itself is pinned and unchanged |
+| D-6 | The server refuses zero, less than zero and a currency Fixora has no prices in when a version is validated, approved and activated, by a check in the declaration (`wrongValues`); stopping one always works | Such a version would refuse every price. The policy file itself is pinned and unchanged |
 | D-7 | Before a price starts, the page says that a later change of a running job must meet it too | That is how the check works today; whether it should is open (OD-W6-05) |
 | D-8 | Staff enter the demo amounts; nothing seeds them | ADR-0010 PE-21 |
+| D-9 | A row without a price of its own shows the wider price that counts and the row it comes from; each active trade keeps its row for everywhere | "No lowest price" beside a price that counts is wrong |
+| D-10 | One form open at a time; refusals in the words of this page, each with the next step | A manager sees prices, not versions |
 
 ## Demo amounts, by hand
 
@@ -39,7 +41,7 @@ A price for one trade everywhere cannot be active beside one for every trade in 
 
 | Box | Test |
 | --- | --- |
-| 1, 2, 4, 8 | `apps/management/e2e/specs/pricing.spec.ts`, `src/lib/pricing/price-list.test.ts` |
+| 1, 2, 4, 8 | `apps/management/e2e/specs/pricing.spec.ts`, `src/lib/pricing/price-list.test.ts`, `src/lib/pricing/price-refusals.test.ts` |
 | 2 (server), 3, 4, 5, 6, 7 | `apps/api/src/price-list.integration.test.ts` |
 | 7 (active all the same) | `apps/api/src/service-minimum-price.integration.test.ts` |
 
@@ -49,4 +51,4 @@ The API and the worker first, then Management. No data changes. An earlier relea
 
 ## Not delivered
 
-Any real price; the card fee check; general business configuration (G-MGMT-008-1); fees and memberships; a Staging run.
+Part 2, general business configuration (G-MGMT-008-1). Any real price; the card fee check; what the page needs before live money (G-MGMT-008-2); fees and memberships; a Staging run.

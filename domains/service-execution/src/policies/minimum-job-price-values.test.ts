@@ -27,6 +27,12 @@ describe('wrongMinimumJobPriceValues (FIX-MGMT-008)', () => {
     }
   });
 
+  test('a currency Fixora has no prices in is wrong, though it is a code', () => {
+    for (const currency of ['EUR', 'GBP']) {
+      expect(wrongMinimumJobPriceValues({ ...good, currency })).toEqual(['currency']);
+    }
+  });
+
   test('a value that waits for a decision is not a wrong one', () => {
     expect(wrongMinimumJobPriceValues({ ...good, minimumAmountMinor: waits })).toEqual([]);
   });

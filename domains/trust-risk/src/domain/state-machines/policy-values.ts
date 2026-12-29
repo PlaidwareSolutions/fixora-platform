@@ -19,7 +19,7 @@ import { PolicyScope } from '../value-objects/policy-scope.js';
  * undeclared ones the draft holds. A governed placeholder passes any kind: a version holding one
  * may be validated, approved and activated, and fails closed at evaluation. ISO 3166 list
  * membership of the scope is not checked (FIX-RISK-001 hand-off H-1). `value-not-allowed` is raised by
- * `ValidatePolicyVersion`, from the check a policy is declared with (`wrongValues`).
+ * the commands that validate, approve and activate, from the check a policy is declared with (`wrongValues`).
  */
 
 /** Why values are refused; the closed set of `POLICY_VERSION_VALUES_INVALID` `details.reason`. */

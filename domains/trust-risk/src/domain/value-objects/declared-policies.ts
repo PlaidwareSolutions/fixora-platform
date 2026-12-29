@@ -31,9 +31,9 @@ export interface DeclaredPolicyEntry {
   readonly tradeScopes?: true;
   /**
    * The declared parameters whose value no version may hold, although its kind is right (a minimum of
-   * zero); empty when every value is allowed. `ValidatePolicyVersion` refuses such a draft, so it never
-   * reaches approval (ADR-0010 PE-15 as amended 2026-12-29). A value that waits for a decision is not
-   * a wrong one. Absent: only the kinds are checked.
+   * zero); empty when every value is allowed. Validating, approving and activating each refuse such a
+   * version (ADR-0010 PE-15 as amended 2026-12-29); retiring it stays possible. A value that waits
+   * for a decision is not a wrong one. Absent: only the kinds are checked.
    */
   readonly wrongValues?: (values: Readonly<Record<string, unknown>>) => readonly string[];
 }

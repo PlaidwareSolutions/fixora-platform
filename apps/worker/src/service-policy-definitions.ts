@@ -22,7 +22,7 @@ export const SERVICE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object
     definition: minimumJobPricePolicy,
     contextSchema: minimumJobPriceContextSchema,
     tradeScopes: true,
-    // FIX-MGMT-008: a minimum of zero or less is refused when the draft is validated
+    // FIX-MGMT-008: a minimum of zero or less is never validated, approved or activated
     wrongValues: wrongMinimumJobPriceValues,
   },
 ]);

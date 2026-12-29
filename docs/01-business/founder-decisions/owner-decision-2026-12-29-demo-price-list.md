@@ -22,9 +22,8 @@
 
 ## Consequences (engineering reading)
 
-- **What FIX-MGMT-008 covers.** This list only: a draft, its validation, the approval by a second person, the start, and going back to an earlier price.
-- **What it does not cover, and what is not delivered.** General business configuration (`/manage/config`), fees and memberships. The first is an open item of its own, G-MGMT-008-1. Narrowing the requirement in this way is engineering's reading, not the part-owner's words.
-- **DONE** means: done for the demo price list; no real price is approved. It needs a passing test for every acceptance box.
+- **What can be built now.** The pricing half of FIX-MGMT-008, for this list: a draft, its validation, the approval by a second person, the start, and going back to an earlier price.
+- **What stays to be built.** The other half of the requirement, general business configuration (`/manage/config`): G-MGMT-008-1. The part-owner was not asked about it, and nobody approved leaving it out. FIX-MGMT-008 is not DONE without it.
 - **Who enters the amounts.** Staff do, on the screen. No migration, seed or script does.
 
 ## Unchanged
@@ -38,7 +37,7 @@
 | --- | --- | --- |
 | The real amounts, and whether each covers the card fee | Owner | Before live money |
 | Whether a running job keeps the lowest price of the day it was agreed (OD-W6-05) | Owner | Before live money |
-| General business configuration (G-MGMT-008-1) | Owner | When something needs it |
+| General business configuration (G-MGMT-008-1) | Engineering | Before FIX-MGMT-008 is DONE |
 
 ## Counsel status
 

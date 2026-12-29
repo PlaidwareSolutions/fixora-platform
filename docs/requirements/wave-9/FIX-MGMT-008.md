@@ -14,9 +14,9 @@
 
 > **Nothing to administer today (outline G-7).** No price list exists: the technician enters the price per job on the scope version (FIX-SVC-006; the technician's price entry that round 21 asked for is FIX-TECH-021, DONE, #459). The fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions through the policy authoring routes (`docs/execution/wave-6/outline.md`, "With Wave 9"), whose screens are FIX-MGMT-004 and 005 (Wave 8, round 23). The API specification lists no pricing route. Operational configuration is load-once environment configuration (FIX-PLAT-007 discrepancy 3). The founder decides the scope (OD-W9-19).
 
-> **Hold lifted 2026-12-29, for a demo price list only** (OD-W9-19; `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`). Plan: `docs/implementation/FIX-MGMT-008-plan.md`. **Scope: the demo price list; no real price is approved.** The sections below that say "set by the plan" are set there; the text above is the draft as it stood.
+> **Hold lifted 2026-12-29, for a demo price list only** (OD-W9-19; `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`). Plan: `docs/implementation/FIX-MGMT-008-plan.md`. **Part 1: the demo price list; no real price is approved.** The sections below that say "set by the plan" are set there; the text above is the draft as it stood.
 
-> **Not delivered by this requirement: general business configuration (`/manage/config`).** The catalogued objective below names it. It is an open item of its own, G-MGMT-008-1 (`docs/execution/wave-9/founder-decisions-needed.md`).
+> **Part 2, not delivered yet: general business configuration (`/manage/config`).** The title and the objective below name it, and nobody approved leaving it out. This requirement is not DONE without it (G-MGMT-008-1, `docs/execution/wave-9/founder-decisions-needed.md`).
 
 ## Business Objective
 
@@ -75,18 +75,20 @@ As FIX-MGMT-006 once a scope exists.
 
 ## Acceptance Criteria
 
-For the demo price list; no real price is approved.
+Part 1, for the demo price list; no real price is approved.
 
-- [ ] 1. The page shows each active trade's lowest price in force, its placeholder mark, and the trades with none.
-- [ ] 2. A draft is entered in dollars; zero, a negative amount and more than two decimals are refused before anything is sent, and the server refuses zero and less at validation.
+- [ ] 1. The page shows each active trade's lowest price in force, its placeholder mark, the wider price that counts where a row has none of its own, and the trades with none.
+- [ ] 2. A draft is entered in dollars; zero, a negative amount and more than two decimals are refused before anything is sent, and the server refuses zero, less, and a currency without prices at validation, approval and activation.
 - [ ] 3. Two staff identities take the three demo prices from draft to active; the author's own approval is refused outside Development.
 - [ ] 4. An earlier price comes back as a new version through the same steps.
 - [ ] 5. A price one cent below the lowest price of its trade is refused and the exact price accepted, each trade by its own.
-- [ ] 6. Starting or going back to a price changes no agreed price and creates no payment.
+- [ ] 6. Starting, stopping or going back to a price changes no agreed price and creates no payment.
 - [ ] 7. Production refuses to approve or start a placeholder, and one that is active all the same sets no minimum.
 - [ ] 8. A missing permission, an old sign-in, a changed version and a conflicting scope each show a clear message.
 
-**Not delivered:** any real or approved price; whether an amount covers the card fee; general business configuration (G-MGMT-008-1); fees, memberships, dispatch and diagnostic charges; a Staging run.
+Part 2, general business configuration: boxes set by its plan (G-MGMT-008-1).
+
+**Not delivered:** Part 2; any real or approved price; whether an amount covers the card fee; what the page needs before live money (G-MGMT-008-2); fees, memberships, dispatch and diagnostic charges; a Staging run.
 
 ## Tests
 
@@ -95,7 +97,6 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - The fee percentage and any money value (FD-12, the founder).
-- General business configuration, `/manage/config`: not delivered, G-MGMT-008-1.
 - Policy version screens (FIX-MGMT-004, 005, Wave 8).
 - Membership pricing (Constitution section 33; Wave 6 W6-C7).
 
@@ -105,7 +106,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1 (open): general business configuration. OD-W6-05 (open): the real amounts.
+OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1 (open): Part 2, general business configuration. G-MGMT-008-2 (open): before live money. OD-W6-05 (open): the real amounts.
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
 

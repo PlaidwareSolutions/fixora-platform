@@ -153,6 +153,25 @@ export function placeText(node: ScopeNode, names: ReadonlyMap<string, string>): 
   return node.state ?? node.country ?? 'Everywhere';
 }
 
+/** The price of a wider row that counts where a row has none of its own. */
+export interface WiderPrice {
+  readonly version: PricedVersion;
+  /** The row it comes from, in words: the trade alone when the place is the same. */
+  readonly from: string;
+}
+
+const LEVELS = ['country', 'state', 'market', 'service_region'] as const;
+const depth = ({ geography }: VersionSummary['scope']): number =>
+  LEVELS.filter((level) => geography[level] !== undefined).length;
+
+/** Whether every job of `scope` is also one of `wider` (ADR-0010 PE-4). */
+const covers = (wider: VersionSummary['scope'], scope: VersionSummary['scope']): boolean =>
+  (wider.trade === undefined || wider.trade === scope.trade) &&
+  LEVELS.every(
+    (level) =>
+      wider.geography[level] === undefined || wider.geography[level] === scope.geography[level],
+  );
+
 export type NextStep = 'set' | 'ready' | 'approve' | 'start' | 'wait';
 
 export interface PriceRow {
@@ -162,6 +181,8 @@ export interface PriceRow {
   readonly place: string;
   /** The version in force now. */
   readonly current: PricedVersion | undefined;
+  /** The narrowest price in force of a wider row: it counts here when `current` is absent. */
+  readonly wider: WiderPrice | undefined;
   /** Activated, and its start is still to come. */
   readonly upcoming: PricedVersion | undefined;
   /** Not in force yet, the newest first. */
@@ -186,8 +207,8 @@ export const isLive = (version: VersionSummary, now: number): boolean =>
     : version.state !== 'RETIRED';
 
 /**
- * One row for each trade and place that has or had a price, and one for each active trade with none,
- * so a trade without a lowest price is seen. Trades by name, "everywhere" before a single place, and
+ * One row for each trade and place that has or had a price, and always one for each active trade
+ * everywhere, so a trade without a lowest price is seen, also when a single place has one. Trades by name, "everywhere" before a single place, and
  * the prices for every trade last.
  */
 export function rowsOf(
@@ -196,21 +217,23 @@ export function rowsOf(
   placeNames: ReadonlyMap<string, string>,
   now: number,
 ): readonly PriceRow[] {
-  const groups = new Map<string, { node: ScopeNode; versions: PricedVersion[] }>();
+  const groups = new Map<
+    string,
+    { node: ScopeNode; scope: VersionSummary['scope']; versions: PricedVersion[] }
+  >();
   for (const version of versions) {
     // a draft that was thrown away says nothing about its place
     if (!isLive(version, now) && version.activated_at === null) continue;
     const node = nodeOf(version.scope);
     const key = rowKey(node);
-    const group = groups.get(key) ?? { node, versions: [] };
+    const group = groups.get(key) ?? { node, scope: version.scope, versions: [] };
     group.versions.push(version);
     groups.set(key, group);
   }
   for (const trade of trades) {
-    const shown = [...groups.values()].some(({ node }) => node.trade === trade.id);
-    if (trade.active && !shown) {
-      const node = { trade: trade.id };
-      groups.set(rowKey(node), { node, versions: [] });
+    const node = { trade: trade.id };
+    if (trade.active && !groups.has(rowKey(node))) {
+      groups.set(rowKey(node), { node, scope: { geography: {}, ...node }, versions: [] });
     }
   }
   const nameOf = (id: string | undefined): string => {
@@ -218,6 +241,21 @@ export function rowsOf(
     const trade = trades.find((one) => one.id === id);
     if (trade === undefined) return 'A trade whose name could not be read';
     return trade.active ? trade.label : `${trade.label} (no longer offered)`;
+  };
+  const inForce = versions.filter(
+    (one) => one.state === 'ACTIVE' && periodOf(one, now) === 'in_force',
+  );
+  const widerOf = (key: string, scope: VersionSummary['scope']): WiderPrice | undefined => {
+    // the server keeps one of them the narrowest in both trade and place (PE-7), so the sum tells it
+    const rank = (one: PricedVersion) => depth(one.scope) + Number(one.scope.trade !== undefined);
+    const [version] = inForce
+      .filter((one) => rowKey(nodeOf(one.scope)) !== key && covers(one.scope, scope))
+      .sort((a, b) => rank(b) - rank(a));
+    if (version === undefined) return undefined;
+    const node = nodeOf(version.scope);
+    const trade = nameOf(node.trade);
+    const samePlace = depth(version.scope) === depth(scope);
+    return { version, from: samePlace ? trade : `${trade}, ${placeText(node, placeNames)}` };
   };
   return [...groups.entries()]
     .map(([key, group]): PriceRow => {
@@ -232,6 +270,7 @@ export function rowsOf(
         trade: nameOf(group.node.trade),
         place: placeText(group.node, placeNames),
         current: inPeriod('in_force'),
+        wider: widerOf(key, group.scope),
         upcoming,
         pending,
         earlier: newest.filter((one) => !isLive(one, now)),

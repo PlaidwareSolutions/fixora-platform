@@ -154,6 +154,42 @@ describe('rows (FIX-MGMT-008)', () => {
     ]);
   });
 
+  test('where a row has no price of its own, the wider one that counts is named with its row', () => {
+    const everyTrade = version(1, { scope: { geography: {} } });
+    const [hvac, plumbing, every] = rows(everyTrade);
+    for (const row of [hvac, plumbing]) {
+      expect(row?.current).toBeUndefined();
+      expect(row?.wider).toEqual({ version: everyTrade, from: 'Every trade' });
+    }
+    expect(every?.wider).toBeUndefined();
+
+    // its own trade counts before every trade, and a price that waits or starts later does not count
+    const everywhere = version(2);
+    const houston = version(3, {
+      state: 'DRAFT',
+      scope: { geography: HOUSTON, trade: PLUMBING },
+    });
+    const list = rows(everyTrade, everywhere, houston, version(4, { effective_from: FUTURE }));
+    expect(list.find((r) => r.place === 'Houston')?.wider).toEqual({
+      version: everywhere,
+      from: 'Plumbing, Everywhere',
+    });
+    expect(rows(version(5, { effective_from: FUTURE, scope: { geography: {} } }))[0]?.wider).toBe(
+      undefined,
+    );
+  });
+
+  test('a trade priced in one place only still has its row for everywhere, with no price', () => {
+    const list = rows(version(1, { scope: { geography: HOUSTON, trade: PLUMBING } }));
+    expect(
+      list.map((r) => [r.trade, r.place, r.current?.policy_version, r.wider?.from, r.next]),
+    ).toEqual([
+      ['Heating and cooling', 'Everywhere', undefined, undefined, 'set'],
+      ['Plumbing', 'Everywhere', undefined, undefined, 'set'],
+      ['Plumbing', 'Houston', 'v1', undefined, 'set'],
+    ]);
+  });
+
   test('a stored scope and the one about to be sent name the same row', () => {
     const stored = nodeOf({ geography: HOUSTON, trade: PLUMBING });
     expect(stored).toEqual({ market: 'market-1', trade: PLUMBING });

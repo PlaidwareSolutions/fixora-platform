@@ -626,4 +626,4 @@ Recorded under the amendment of ADR-0010 of the same date (founder direction of 
 
 Recorded under the amendment of ADR-0010 of the same date. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
 
-- **`ValidatePolicyVersion` (section 7).** A draft whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and stays a draft. Today that is a lowest job price of zero or less, or one in a currency that is no code.
+- **`ValidatePolicyVersion`, `ApprovePolicyVersion` and `ActivatePolicyVersion` (section 7).** A version whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and keeps its state. Today that is a lowest job price of zero or less, or one in a currency Fixora has no prices in. `RetirePolicyVersion` does not ask, so such a version can always be taken out of use.

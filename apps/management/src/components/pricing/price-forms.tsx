@@ -22,7 +22,7 @@ import {
   type PoliciesResult,
   createVersion,
 } from '../../lib/policies/policies-api';
-import { type PolicyRefusal, SCOPE_REASON_TEXT } from '../../lib/policies/refusals';
+import type { PolicyRefusal } from '../../lib/policies/refusals';
 import type { ScopeNode } from '../../lib/policies/scope';
 import { instantText, windowOf } from '../../lib/policies/window';
 import {
@@ -35,6 +35,8 @@ import {
   priceView,
   rowKey,
 } from '../../lib/pricing/price-list';
+import { placeProblem } from '../../lib/pricing/price-refusals';
+import type { OnePanel } from '../../lib/use-open';
 import { Command, type FormContext, type Outcome, applied } from '../common/command';
 import { ReasonField, reasonKey } from '../policies/lifecycle-forms';
 
@@ -185,9 +187,16 @@ function wordsFor(
         statement: (
           <p>
             {where}: {price} stops{' '}
-            {version === row.upcoming ? 'before it begins' : 'from the moment you confirm'}. Unless
-            another row of the list also covers these jobs, they then have no lowest price. To use
-            the amount again, it has to be entered and approved again.
+            {version === row.upcoming ? 'before it begins' : 'from the moment you confirm'}.{' '}
+            {row.wider === undefined ? (
+              'These jobs then have no lowest price.'
+            ) : (
+              <>
+                The price for {row.wider.from} then counts: <Price version={row.wider.version} />.
+              </>
+            )}{' '}
+            A price a customer already agreed to does not change. To use the amount again, it has to
+            be entered and approved again.
           </p>
         ),
         send: (reason) => retireVersion(deps, id, expected, reason),
@@ -212,12 +221,14 @@ function wordsFor(
 }
 
 export function PriceStepForm({
+  one,
   step,
   context,
   row,
   version,
   versions,
 }: {
+  readonly one: OnePanel;
   readonly step: LifecycleStep;
   readonly context: Context;
   readonly row: PriceRow;
@@ -236,6 +247,7 @@ export function PriceStepForm({
       reportAs={words.reportAs}
       title={words.title}
       level={3}
+      one={one}
       operation={words.operation}
       reason={needsReason ? reason : null}
       statement={words.statement}
@@ -288,11 +300,13 @@ const EVERYWHERE = 'everywhere';
 
 /** Enter a price for the trade of a row: here, everywhere or in one market. */
 export function SetPriceForm({
+  one,
   context,
   row,
   markets,
   onCreated,
 }: {
+  readonly one: OnePanel;
   readonly context: Context;
   readonly row: PriceRow;
   readonly markets: readonly { readonly id: string; readonly label: string }[] | undefined;
@@ -324,11 +338,7 @@ export function SetPriceForm({
         : (markets?.find((market) => market.id === place)?.label ?? 'The market you chose');
   const others = (markets ?? []).filter((market) => market.id !== row.node.market);
   const placeRefused =
-    refused?.id === 'scope_invalid'
-      ? refused.scopeReason === undefined
-        ? 'Fixora did not accept this place.'
-        : SCOPE_REASON_TEXT[refused.scopeReason]
-      : undefined;
+    refused?.id === 'scope_invalid' ? placeProblem(refused.scopeReason) : undefined;
   const local: Context = {
     ...context,
     onOutcome: (outcome: Outcome<PolicyRefusal>) => {
@@ -346,6 +356,7 @@ export function SetPriceForm({
       reason={null}
       title={row.current === undefined ? 'Set a lowest price' : 'Change the lowest price'}
       level={3}
+      one={one}
       valid={amount.ok && start.ok}
       statement={
         amount.ok && start.ok ? (

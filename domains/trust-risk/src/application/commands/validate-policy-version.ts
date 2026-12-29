@@ -1,11 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import {
-  POLICY_NOT_DECLARED,
-  POLICY_VERSION_NOT_FOUND,
-  POLICY_VERSION_VALUES_INVALID,
-} from '../../domain/errors/risk-errors.js';
+import { POLICY_NOT_DECLARED, POLICY_VERSION_NOT_FOUND } from '../../domain/errors/risk-errors.js';
 import { permittedActor } from '../../domain/state-machines/actor-permissions.js';
 import { createPolicyVersionRepository } from '../../infrastructure/repositories/policy-version-repository.js';
 import { policyVersionReadRepository } from '../../infrastructure/repositories/policy-version-read-repository.js';
@@ -21,6 +17,7 @@ import {
   inputVersion,
   policyLifecycle,
   policyVersionDto,
+  refuseWrongValues,
   repositoryOptions,
   versionAudit,
 } from './command-support.js';
@@ -83,13 +80,7 @@ export function createValidatePolicyVersion(
           at,
           definition,
         });
-        // the kinds are right; a refusal here undoes the step with the caller's transaction
-        const wrong = policy.wrongValues?.(version.conditions) ?? [];
-        if (wrong.length > 0) {
-          throw new AppError(POLICY_VERSION_VALUES_INVALID, {
-            details: { reason: 'value-not-allowed', parameters: Object.freeze([...wrong]) },
-          });
-        }
+        refuseWrongValues(declared, version);
         await runtime.audit(
           tx,
           versionAudit(POLICY_VERSION_VALIDATE.key, record, {
