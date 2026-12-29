@@ -1067,6 +1067,17 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
               completed_at: '2026-11-25T12:00:00.000Z',
             }),
           };
+        case NOTICE_CONSUMERS.REQUEST_CLOSED_BEFORE_WORK:
+          owners.set(record, user);
+          return {
+            users: [user],
+            event: envelope(T.REQUEST_CLOSED_BEFORE_WORK, {
+              service_request_id: record,
+              state: 'CANCELLED',
+              reason_code: 'HOMEOWNER_NOT_REACHED',
+              closed_at: '2026-12-28T12:00:00.000Z',
+            }),
+          };
         case NOTICE_CONSUMERS.PRIVACY_EXPORT_READY:
           return {
             users: [user],
@@ -1214,13 +1225,13 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (15), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (16), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(15);
+      expect(CONSUMERS).toHaveLength(16);
     });
 
     test.each(CONSUMERS)(

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
@@ -69,6 +69,10 @@ export function useClaimRefusalHandler(
   };
 }
 
+/** Being confirmed or sent: what the action's form holds must not change under it. */
+export const inUse = (action: { readonly confirming: boolean; readonly busy: boolean }): boolean =>
+  action.confirming || action.busy;
+
 /** One confirmed command: the panel, the statement and the fields. */
 export function ClaimCommand<T>({
   context,
@@ -82,6 +86,7 @@ export function ClaimCommand<T>({
   readBack = false,
   children,
   reports = CLAIM_REPORTS,
+  onHeld,
 }: {
   readonly context: Pick<ClaimContext, 'onDone' | 'onNotice' | 'onBlock' | 'onRefetch'>;
   readonly id: string;
@@ -97,8 +102,14 @@ export function ClaimCommand<T>({
   readonly children?: ReactNode;
   /** The section 15 names reported; the claim names unless a complaint or incident screen says. */
   readonly reports?: ActionReportNames;
+  /** Told while the action is being confirmed or sent: the page then leaves its fields alone. */
+  readonly onHeld?: (held: boolean) => void;
 }) {
   const action = useAction<ClaimRefusal>(reports);
+  const held = inUse(action);
+  useEffect(() => {
+    onHeld?.(held);
+  }, [held, onHeld]);
   const onRefusal = useClaimRefusalHandler(context);
   return (
     <ActionPanel
