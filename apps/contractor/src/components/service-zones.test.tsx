@@ -83,6 +83,18 @@ describe('the screen resets per scope (FIX-CON-007 N-1)', () => {
   });
 });
 
+describe('nothing to choose from', () => {
+  it('does not ask for an area that cannot be added', () => {
+    const none = { regions: [], trades: [], held_retired_trades: [] };
+    const empty = renderToStaticMarkup(<ZoneList zones={[]} options={none} />);
+    expect(empty).toContain('No service areas yet.');
+    expect(empty).not.toContain('Add the first one');
+    expect(renderToStaticMarkup(<ZoneList zones={[]} options={options} />)).toContain(
+      'Add the first one here, then save.',
+    );
+  });
+});
+
 describe('the area picker', () => {
   it('offers the regions the server listed and no ZIP until a region is chosen', () => {
     const markup = renderToStaticMarkup(<ZoneAdder options={options} onAdd={() => undefined} />);

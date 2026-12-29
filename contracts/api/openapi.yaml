@@ -22234,7 +22234,7 @@ paths:
     post:
       operationId: assignTechnician
       summary: 'Assign a technician (manual dispatch)'
-      description: 'AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member is refused for themself. Permission dispatch.assign.'
+      description: 'AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the technician is refused (OD-SEC-H-S1-01, G-FUL-002-2). Permission dispatch.assign.'
       security:
         - bearerAuth: []
       parameters:
@@ -41677,7 +41677,7 @@ components:
                 description: 'The legal name of the company the technician works for.'
                 type: string
               eligible_now:
-                description: 'Whether the technician may take this job now. UNKNOWN: it could not be told; it is never a yes.'
+                description: 'Whether the technician may take this job now, and this reader may assign them. UNKNOWN: it could not be told; it is never a yes.'
                 type: string
                 enum: ['YES', 'NO', 'UNKNOWN']
               reason_codes:

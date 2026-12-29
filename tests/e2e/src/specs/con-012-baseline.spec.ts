@@ -424,6 +424,7 @@ const SCREENS: readonly Screen[] = [
     marker: { selector: 'ul[aria-label="Credentials"] > li', min: 2 },
   },
   { name: 'insurance', path: '/insurance', signedIn: true, ready: heading(/./) },
+  { name: 'support', path: '/support', signedIn: true, ready: heading('Support') },
   {
     name: 'job report',
     path: '/jobs',
