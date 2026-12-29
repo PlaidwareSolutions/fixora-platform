@@ -599,6 +599,90 @@ describe('delete (FIX-DIAG-008, ADR-0017 phase 3)', () => {
   });
 });
 
+describe('list (FIX-PROD-005 plan section 17)', () => {
+  const PREFIX = `exports/privacy/${ASSET}`;
+  const page = (keys: readonly string[], count = keys.length): string =>
+    `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
+    `<Name>fixora-staging-private</Name><Prefix>${PREFIX}/</Prefix><KeyCount>${String(count)}</KeyCount>` +
+    `<MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>` +
+    keys.map((key) => `<Contents><Key>${key}</Key><Size>5</Size></Contents>`).join('') +
+    `</ListBucketResult>`;
+  const answering = (status: number, body: string, seen: string[] = []) =>
+    createR2ObjectStore({
+      settings: settings(),
+      now: () => NOW,
+      fetch: (url) => {
+        seen.push(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url);
+        return Promise.resolve(new Response(body, { status }));
+      },
+    });
+  const codeOf = async (promise: Promise<unknown>): Promise<string> => {
+    try {
+      await promise;
+    } catch (error) {
+      return isAppError(error) ? error.code : 'NOT_AN_APP_ERROR';
+    }
+    return 'RESOLVED';
+  };
+
+  test('one signed read of the bucket, for the prefix and its slash; the keys as they are stored', async () => {
+    const seen: string[] = [];
+    const keys = [`${PREFIX}/bundle.zip`, `${PREFIX}/a-later-section.json`];
+    expect(await answering(200, page(keys), seen).list(PREFIX, CONTEXT)).toEqual(keys);
+    expect(await answering(200, page([])).list(PREFIX, CONTEXT)).toEqual([]);
+    const url = new URL(seen[0] ?? '');
+    expect(seen).toHaveLength(1);
+    expect(url.pathname).toBe('/fixora-staging-private');
+    expect(url.searchParams.get('list-type')).toBe('2');
+    expect(url.searchParams.get('prefix')).toBe(`${PREFIX}/`);
+    expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('an answer that does not say what is there is a failure, never "nothing there"', async () => {
+    const cases: readonly (readonly [number, string, string])[] = [
+      [401, '', 'PROVIDER_REJECTED'],
+      [403, '', 'PROVIDER_REJECTED'],
+      [429, '', 'PROVIDER_UNAVAILABLE'],
+      [503, '', 'PROVIDER_UNAVAILABLE'],
+      [404, '', 'PROVIDER_INVALID_RESPONSE'],
+      [200, '', 'PROVIDER_INVALID_RESPONSE'],
+      [200, '<html><KeyCount>0</KeyCount></html>', 'PROVIDER_INVALID_RESPONSE'],
+      [200, page([], 2), 'PROVIDER_INVALID_RESPONSE'],
+      [200, page([`work-orders/${ASSET}`]), 'PROVIDER_INVALID_RESPONSE'],
+    ];
+    for (const [status, body, code] of cases) {
+      expect(await codeOf(answering(status, body).list(PREFIX, CONTEXT)), body).toBe(code);
+    }
+    const failing = createR2ObjectStore({
+      settings: settings(),
+      fetch: () => Promise.reject(new Error('socket hang up')),
+    });
+    expect(await codeOf(failing.list(PREFIX, CONTEXT))).toBe('PROVIDER_UNAVAILABLE');
+  });
+
+  test('a bad prefix and a cancelled caller send nothing', async () => {
+    const seen: string[] = [];
+    const store = answering(200, page([]), seen);
+    for (const prefix of ['', '../x', `${PREFIX}/`]) {
+      await expect(store.list(prefix, CONTEXT)).rejects.toThrow(TypeError);
+    }
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await codeOf(store.list(PREFIX, { ...CONTEXT, cancellation: aborted.signal }))).toBe(
+      'PROVIDER_UNAVAILABLE',
+    );
+    expect(seen).toEqual([]);
+  });
+
+  test('the memory store lists what is under the prefix only', async () => {
+    const store = createMemoryObjectStore();
+    for (const key of [`${PREFIX}/bundle.zip`, `${PREFIX}0/bundle.zip`, KEY]) {
+      store.put(key, { contentType: 'application/zip', sizeBytes: 5 });
+    }
+    expect(await store.list(PREFIX, CONTEXT)).toEqual([`${PREFIX}/bundle.zip`]);
+  });
+});
+
 describe('r2EndpointOrigin (FIX-DIAG-009)', () => {
   test('is the origin the adapter signs for by default, and refuses anything but an account id', () => {
     expect(entry.r2EndpointOrigin(ACCOUNT)).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
