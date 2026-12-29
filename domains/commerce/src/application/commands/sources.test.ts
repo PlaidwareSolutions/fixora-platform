@@ -264,9 +264,12 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
       .map((module) => module.name);
 
   test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
-    expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
+    // a request may be ended as never arrived only if nothing at all was ever said of it (G-COM-002-16), which
+    // is asked for every kind of request
+    const everyKind = ['commands/not-taken.ts', 'commands/refund-record.ts'];
+    expect(askers('closedCallDoubts').sort()).toEqual(everyKind);
     expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
-    expect(askers('closedCallLastShown')).toEqual(['commands/refund-record.ts']);
+    expect(askers('closedCallLastShown').sort()).toEqual(everyKind);
     // whether a hold was shown as charged is asked in one place too, for every request about it
     expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
     // the other one asks whether an unclear report is there at all
@@ -279,6 +282,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
   test('everybody who may give the money back again asks it', () => {
     expect(askers('wasRefundSaidPaid').sort()).toEqual([
       'commands/earlier-requests.ts',
+      'commands/not-taken.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
       'commands/refund-unpaid.ts',
@@ -297,7 +301,7 @@ describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
     expect(advances.length).toBeGreaterThan(0);
     for (const advance of advances) {
       expect(advance[1]).toMatch(/\{\s*recordOnly: true, actor: RUN\.actor\s*\}/);
-      // never a person's READ, which may send a call the provider did not take
+      // never a person's question or order: an order may send a call the provider did not take
       expect(advance[1]).not.toMatch(/\bread\b/);
     }
   });

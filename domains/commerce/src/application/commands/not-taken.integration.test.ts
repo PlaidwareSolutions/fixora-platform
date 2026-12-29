@@ -149,8 +149,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   /** A request whose answer was lost. */
   async function lost(
     operation: Operation,
-    failure:
-      typeof PROVIDER_OUTCOME_UNKNOWN | typeof PROVIDER_UNAVAILABLE = PROVIDER_OUTCOME_UNKNOWN,
+    failure: typeof PROVIDER_OUTCOME_UNKNOWN = PROVIDER_OUTCOME_UNKNOWN,
   ): Promise<Asked> {
     const job = seedJob(world);
     const hold = `pi_${randomUUID().slice(0, 12)}`;
@@ -388,7 +387,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect(fake.scripts[operation].callCount).toBe(2);
       await age(of, WINDOW + 1);
       // the question closes it, asks what became of it, and then for the proof
-      fake.scripts.getPaymentStatus.script(NOT_FOUND, untouched(of) as never);
+      fake.scripts.getPaymentStatus.script(NOT_FOUND, untouched(of));
       if (operation === 'refund') {
         const none = succeed({ complete: true as const, refunds: [] });
         fake.scripts.listRefunds.script(none, none);
@@ -408,12 +407,12 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   test('a refund at the provider that Fixora does not know: it may be this one', async () => {
     const of = await lost('refund');
     await age(of, WINDOW + 1);
-    fake.scripts.getPaymentStatus.script(NOT_FOUND, untouched(of) as never);
+    fake.scripts.getPaymentStatus.script(NOT_FOUND, untouched(of));
     fake.scripts.listRefunds.script(
       succeed({
         complete: true as const,
         refunds: [{ providerReference: 're_unknown', amount: of.amount, status: 'SUCCEEDED' }],
-      }) as never,
+      }),
     );
     await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
       resolverUserId: STAFF,
@@ -488,7 +487,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       );
       fake.scripts.getPaymentStatus.script(
         NOT_FOUND,
-        operation === 'refund' ? (untouched(of) as never) : NOT_FOUND,
+        operation === 'refund' ? untouched(of) : NOT_FOUND,
       );
       const asked = followUpOf(await reconcile(of, 'READ', THIRD_STAFF));
       const late = runWithContext({ correlation_id: randomUUID() }, () =>
@@ -503,7 +502,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           succeed({
             complete: true as const,
             refunds: [{ providerReference: 're_unknown', amount: of.amount, status: 'SUCCEEDED' }],
-          }) as never,
+          }),
         );
       }
       release();

@@ -115,11 +115,12 @@ export async function notTakenScopeOf(
   const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
     (a) => a.id === intent.paymentAuthorizationId,
   );
-  if (hold === undefined || hold.providerReference === null) {
+  const holdReference = hold?.providerReference ?? null;
+  if (hold === undefined || holdReference === null) {
     throw new Error('notTakenScopeOf: the hold the intent names has no provider reference');
   }
   return {
-    holdReference: hold.providerReference,
+    holdReference,
     ...(intent.providerOperation === 'adjustAuthorization' ? { heldAmount: hold.amount } : {}),
   };
 }
