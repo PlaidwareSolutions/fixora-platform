@@ -32,8 +32,12 @@ export interface SubmitOptions<T> {
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
-  /** Reloads what the screen shows; called once on a version conflict, before the conflict state. */
-  readonly refetch?: () => void;
+  /**
+   * Reloads what the screen shows; called once on a version conflict, before the conflict state. When
+   * it answers a promise the conflict is said only once that is settled: a new try is then offered
+   * together with the version it needs, never with the one that was just refused.
+   */
+  readonly refetch?: () => unknown;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -63,6 +67,6 @@ export async function submitCommand<T>(options: SubmitOptions<T>): Promise<Comma
       stillCurrent: bound.current,
     },
   );
-  if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();
+  if (!outcome.ok && outcome.state === 'conflict') await options.refetch?.();
   return outcome;
 }

@@ -37,14 +37,14 @@ function fakeDatabase(state: FakeState): { database: Database; statements: strin
     query<Row extends QueryRow = QueryRow>(sql: string, params?: readonly QueryParam[]) {
       statements.push(sql.trim().replace(/\s+/g, ' '));
       const first: unknown = params?.[0];
-      const key = typeof first === 'string' ? first : '';
+      const names = Array.isArray(first) ? (first as readonly string[]) : [];
       let rows: QueryRow[] = [];
       if (sql.includes('pg_namespace')) {
         rows = [...state.comments].map(([name, comment]) => ({ name, comment }));
       } else if (sql.includes('to_regclass')) {
-        rows = [{ present: state.tables.has(key) }];
+        rows = names.filter((name) => state.tables.has(name)).map((name) => ({ name }));
       } else if (sql.includes('to_regprocedure')) {
-        rows = [{ present: state.functions.has(key) }];
+        rows = names.filter((name) => state.functions.has(name)).map((name) => ({ name }));
       }
       return Promise.resolve({ rows, rowCount: rows.length } as unknown as QueryResult<Row>);
     },
@@ -185,6 +185,30 @@ describe('createDatabaseTestAdmin', () => {
       'DROP SCHEMA "platform"',
     ]);
     expect(statements.some((s) => s.includes('CASCADE'))).toBe(false);
+  });
+
+  test('tearDown drops many tables one statement each, in order, a limited number to a transaction', async () => {
+    const tables = Array.from({ length: 95 }, (_, i) => `platform.t${String(i)}`);
+    const { database, statements } = fakeDatabase({
+      comments: marked(['platform']),
+      tables: new Set(tables),
+      functions: new Set(),
+    });
+    const drops: number[] = [];
+    const counting = {
+      ...database,
+      transaction: async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> => {
+        const before = statements.length;
+        const result = await database.transaction(fn);
+        drops.push(statements.slice(before).filter((sql) => sql.startsWith('DROP TABLE')).length);
+        return result;
+      },
+    };
+    await createDatabaseTestAdmin(counting, { tables }).tearDown();
+    expect(statements.filter((sql) => sql.startsWith('DROP TABLE'))).toEqual(
+      tables.map((table) => `DROP TABLE ${table}`),
+    );
+    expect(drops.filter((count) => count > 0)).toEqual([40, 40, 15]);
   });
 
   test('tearDown refuses to drop an object or a schema whose schema is not marked, before dropping it', async () => {
