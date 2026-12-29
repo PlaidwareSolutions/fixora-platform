@@ -716,6 +716,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'payment-closed-call-fee',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_fees',
+        'CONFIDENTIAL',
+      ],
+      [
         'payment-closed-call-read',
         'deferred',
         '@fixora/platform-payments',
@@ -1565,6 +1572,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer-amount', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-charge', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-fee', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],

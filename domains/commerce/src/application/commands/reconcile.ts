@@ -44,13 +44,13 @@ import { isAboutHold, isCaptureAttempt } from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
+  chargedFeeRule,
   holdReportedSince,
   isHoldReportedCharged,
   isShownDoneOnly,
   itemsAboutRequest,
   mayStillBePaid,
   reportDisagreesWithRead,
-  sentFeesDiffer,
   wrongHoldReference,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
@@ -755,10 +755,11 @@ async function confirmRead(
     throw notApplicable('REPORT_DISAGREES');
   }
   // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
-  if (await sentFeesDiffer(runtime, tx, intent)) throw notApplicable('FEES_DIFFER');
+  const feePolicy = await chargedFeeRule(runtime, tx, intent, read.platformFee);
+  if (feePolicy === undefined) throw notApplicable('FEES_DIFFER');
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const open = [itemId, ...others];
-  const applied = await applyFact(runtime, tx, intent, fact, {
+  const applied = await applyFact(runtime, tx, { ...intent, feePolicy }, fact, {
     source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
     confirmer: { kind: 'PERSON', userId: actor.userId },
   });

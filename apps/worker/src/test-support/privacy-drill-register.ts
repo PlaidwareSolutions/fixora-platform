@@ -474,6 +474,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'platform.payment_call_answer_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
   'platform.payment_closed_call_charges': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_fees': linked(PAYMENT, COMMERCE),
   'platform.payment_closed_call_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),

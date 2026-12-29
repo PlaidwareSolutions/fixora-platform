@@ -2881,6 +2881,45 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       }
     });
 
+    test('G-COM-005-21: the platform fee of the charge is kept with the read, and only of that very hold', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.capture.script(declinedAnswer('pi_hold'));
+      await run(fake, capture(amount, operationId));
+      const charge = (providerReference: string, platformFee: Money | null) =>
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference,
+          amount,
+          occurredAt: PROVIDER_TIME,
+          platformFee,
+        });
+      for (const [answered, expected] of [
+        [charge('pi_hold', USD(7n)), USD(7n)],
+        [charge('pi_hold', USD(0n)), USD(0n)],
+        [charge('pi_hold', null), null],
+        [charge('pi_other', USD(7n)), null],
+        [shows('DECLINED', 'pi_hold', null, 'CAPTURE'), null],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          ...SCOPE,
+          holdReference: 'pi_hold',
+        });
+        expect((await latest(operationId))?.platformFee).toEqual(expected);
+      }
+      for (const sql of [
+        'UPDATE platform.payment_closed_call_fees SET amount_minor = 1',
+        'DELETE FROM platform.payment_closed_call_fees',
+        'TRUNCATE platform.payment_closed_call_fees',
+      ]) {
+        await expect(db().transaction((tx) => tx.query(sql))).rejects.toThrow();
+      }
+    });
+
     test('FIX-COM-005 box 4: of the hold itself it also keeps "still there", and "charged" with the amount', async () => {
       const fake = createScriptedPaymentProvider();
       const amount = USD(ASKED);

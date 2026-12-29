@@ -242,6 +242,9 @@ export function readStatusAnswer(
   // G-COM-002-6: the provider's card fee is a fact about a succeeded capture only
   const processingFee = feeWithin(answer.processingFee, status, amount);
   if (processingFee !== null && subject !== 'CAPTURE') return invalid();
+  // G-COM-005-21: so is the platform fee it took
+  const platformFee = feeWithin(answer.platformFee, status, amount);
+  if (platformFee !== null && subject !== 'CAPTURE') return invalid();
   // ADR-0023 RH-9: said of a hold that ended, and of nothing else
   const ended = endedOf(
     answer.holdAlreadyEnded,
@@ -255,6 +258,7 @@ export function readStatusAnswer(
     amount,
     occurredAt: instant(answer.occurredAt),
     processingFee,
+    ...(platformFee === null ? {} : { platformFee }),
     ...(ended === null ? {} : { holdAlreadyEnded: ended }),
   });
 }

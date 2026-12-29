@@ -281,6 +281,11 @@ export type StatusAnswer =
        */
       readonly processingFee?: Money | null;
       /**
+       * G-COM-005-21: on a read of a succeeded capture, the platform fee (Fixora's application fee) that the
+       * provider's record of that charge names; `null` or absent when it does not say.
+       */
+      readonly platformFee?: Money | null;
+      /**
        * ADR-0023 RH-9: on a read of a release that `SUCCEEDED`, `true` when the provider shows the
        * hold expired by itself; absent when it does not say who ended it.
        */

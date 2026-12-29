@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Money } from '@fixora/money';
+import { type Money, applyRate, basisPoints } from '@fixora/money';
 import {
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
@@ -47,10 +47,12 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { chargedFeeRule } from './provider-record.js';
 
 /**
  * G-COM-005-12: a charge the provider made although Fixora's attempt reads declined or unknown
@@ -186,7 +188,11 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
   const shows = (
     of: Asked,
     status: 'SUCCEEDED' | 'DECLINED' | 'PENDING' = 'SUCCEEDED',
-    over: { readonly reference?: string; readonly amount?: Money | null } = {},
+    over: {
+      readonly reference?: string;
+      readonly amount?: Money | null;
+      readonly platformFee?: Money;
+    } = {},
   ) =>
     succeed({
       found: true,
@@ -195,6 +201,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       providerReference: over.reference ?? of.hold,
       amount: over.amount === undefined ? of.job.price : over.amount,
       occurredAt: REPORTED,
+      ...(over.platformFee === undefined ? {} : { platformFee: over.platformFee }),
     });
   const showsNothing = succeed({ found: false as const });
 
@@ -222,10 +229,13 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     const result = await reconcile(of, action, { actor });
     return app.providerCalls.advance(followUpOf(result), { resolverUserId: actor });
   }
-  async function seenCharged(of: Asked): Promise<string> {
+  async function seenCharged(of: Asked, platformFee?: Money): Promise<string> {
     // an open request is first asked about by its own id, where a charge leaves nothing to find
     const open = (await intentOf(of))?.resolution === null;
-    fake.scripts.getPaymentStatus.script(...(open ? [showsNothing] : []), shows(of));
+    fake.scripts.getPaymentStatus.script(
+      ...(open ? [showsNothing] : []),
+      shows(of, 'SUCCEEDED', platformFee === undefined ? {} : { platformFee }),
+    );
     await look(of);
     const read = await readOf(of);
     expect(read?.found).toBe('SUCCEEDED');
@@ -414,6 +424,59 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         }
         expect((await paymentOf(of.paymentId)).fee_splits).toEqual([]);
         expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+      });
+
+      test.each([
+        ['the first', TEST_FEE_BPS, 1],
+        ['the second', 2_000, 2],
+      ] as const)(
+        'G-COM-005-21: the provider names the fee it took, that of %s try: the charge is split by exactly that rule',
+        async (_name, bps, policyVersion) => {
+          const of = await twoTries(2_000);
+          const calls = fake.scripts.capture.callCount;
+          const taken = applyRate(of.job.price, basisPoints(bps), 'down');
+          await confirm(of, await seenCharged(of, taken));
+          await chargedOnce(of, calls);
+          const [split] = (await paymentOf(of.paymentId)).fee_splits;
+          expect(split).toMatchObject({
+            platform_fee: { amount_minor: Number(taken.amountMinor) },
+            payee_amount: { amount_minor: Number(of.job.price.amountMinor - taken.amountMinor) },
+            policy_version: policyVersion,
+          });
+        },
+      );
+
+      test('a fee that no try asked for is recorded by nobody, also when all of them asked for the same', async () => {
+        for (const bps of [2_000, TEST_FEE_BPS]) {
+          const of = await twoTries(bps);
+          const readId = await seenCharged(of, usd(1n));
+          expect(await refused(of, () => confirm(of, readId))).toEqual(
+            notApplicable('FEES_DIFFER'),
+          );
+          expect((await paymentOf(of.paymentId)).fee_splits).toEqual([]);
+        }
+      });
+
+      test('the same number in another currency is not the fee of any try', async () => {
+        const of = await twoTries(2_000);
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const ruleFor = (currency: Money['currency']) =>
+          inTx(async (tx) => {
+            const { amountMinor } = applyRate(of.job.price, basisPoints(2_000), 'down');
+            const intents = await runtime.intents.listIntentsForPayment(tx, of.paymentId);
+            const intent = intents.find((one) => one.operationId === of.ask.operationId);
+            if (intent === undefined) throw new Error('no request');
+            return chargedFeeRule(runtime, tx, intent, { amountMinor, currency });
+          });
+        expect(await ruleFor(of.job.price.currency)).toMatchObject({ rate: { bps: 2_000n } });
+        expect(await ruleFor('CAD' as never)).toBeUndefined();
+      });
+
+      test('a later read that names no fee takes the answer back', async () => {
+        const of = await twoTries(2_000);
+        await seenCharged(of, applyRate(of.job.price, basisPoints(2_000), 'down'));
+        const readId = await seenCharged(of);
+        expect(await refused(of, () => confirm(of, readId))).toEqual(notApplicable('FEES_DIFFER'));
       });
 
       test('a newer version of the rule with the same fee stops nothing', async () => {
