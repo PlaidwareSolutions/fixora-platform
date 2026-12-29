@@ -502,7 +502,7 @@ test('evidence refused once the case is no longer under review', async ({ page }
   rs.reviews = [];
   // the safety questions read again at any moment and may say the same, so the proof is the answer to
   // the evidence itself; the page then says it once for all its parts
-  const evidence = page.waitForResponse((r) => /\/evidence$/.test(new URL(r.url()).pathname));
+  const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
   await page.getByRole('button', { name: 'Show evidence' }).click();
   const answer = await evidence;
   expect(answer.status()).toBe(409);
