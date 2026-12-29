@@ -38,6 +38,7 @@ const sent = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   hour: 'numeric',
   minute: '2-digit',
+  timeZoneName: 'short',
 });
 
 /** The outcome shown in the polite region: about one notice, or about the whole list. */

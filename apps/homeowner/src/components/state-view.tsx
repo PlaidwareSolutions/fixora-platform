@@ -2,6 +2,7 @@
 
 import type { ClientState } from '@fixora/api-client';
 import Link from 'next/link';
+import { createContext, useContext } from 'react';
 
 import { ROUTES } from '../lib/routes';
 import { TryAgain } from './try-again';
@@ -77,6 +78,14 @@ const CHANGE_NOT_ALLOWED = {
 const UNEXPECTED_WITH_REFERENCE =
   'Try again. If it keeps happening, contact support with the reference below.';
 
+/**
+ * True under the panel that asks to sign in again (`Protected`): the panel has said that the session
+ * has ended, so a part that could not be read or sent for that reason only points to it.
+ */
+export const SignInAsked = createContext(false);
+
+const SIGN_IN_ABOVE = { title: 'Sign in above first', body: 'Then go on here.' };
+
 const ICON: Readonly<Partial<Record<ViewState, string>>> = {
   loading: 'sync',
   empty: 'inbox',
@@ -127,7 +136,12 @@ export function StateView({
   /** It answers a change the person sent, not the opening of a page. */
   readonly change?: boolean;
 }) {
-  const copy = change && state === 'forbidden' ? CHANGE_NOT_ALLOWED : COPY[state];
+  const signInAbove = useContext(SignInAsked) && state === 'session_expired';
+  const copy = signInAbove
+    ? SIGN_IN_ABOVE
+    : change && state === 'forbidden'
+      ? CHANGE_NOT_ALLOWED
+      : COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   const view = (
     <section
@@ -147,7 +161,7 @@ export function StateView({
           again.
         </p>
       ) : null}
-      {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
+      {onRetry !== undefined && !signInAbove && (alwaysRetry || RETRYABLE.has(state)) ? (
         <TryAgain inRegion onRetry={onRetry} />
       ) : null}
       {state !== 'loading' && reference !== undefined ? (
