@@ -35,7 +35,7 @@ export function stepsFor(state: VersionSummary['state']): readonly LifecycleStep
 
 const sameScope = (a: VersionSummary['scope'], b: VersionSummary['scope']): boolean => {
   const keys = ['country', 'state', 'market', 'service_region'] as const;
-  return keys.every((key) => a.geography[key] === b.geography[key]);
+  return a.trade === b.trade && keys.every((key) => a.geography[key] === b.geography[key]);
 };
 
 const instant = (at: string | null, open: number): number => (at === null ? open : Date.parse(at));

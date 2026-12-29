@@ -387,6 +387,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         telemetry: NOOP_TELEMETRY,
       }),
       geography: () => Promise.reject(new Error('the route-table stub reads no geography')),
+      activeTrade: () => Promise.reject(new Error('the route-table stub reads no trade')),
       isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
       overrideScope: REFUSING_OVERRIDE_SCOPE,
       incidentWorkOrder: () =>

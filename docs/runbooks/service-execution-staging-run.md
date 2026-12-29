@@ -121,7 +121,7 @@ Run phases 2 to 6 on a slow connection (the browser's 3G setting, or a weak sign
 
 | # | Who | Do | Expected |
 | --- | --- | --- | --- |
-| 1 | Technician | **Scope**: describe the work, labor `49.99`, "Confirm the scope of work", then "Yes, confirm this scope and price" | refused: "This price is too low for a job", "The lowest total Fixora accepts for a job is $50.00. Nothing was saved. ..."; the words and the amount are still there. **Only with N17 active; otherwise skip this row, or 49.99 becomes the price of the job** |
+| 1 | Technician | **Scope**: describe the work, labor `49.99`, "Confirm the scope of work", then "Yes, confirm this scope and price" | refused: "This price is too low for this job", "The lowest total Fixora accepts for this job is $50.00. Nothing was saved. ..."; the words and the amount are still there. **Only with N17 active; otherwise skip this row, or 49.99 becomes the price of the job** |
 | 2 | Technician | change the labor to `125.50`, "Confirm the scope of work", check the total, confirm | "Scope confirmed. Fixora confirmed it." |
 | 3 | Homeowner | open the scope page | "Version 1" and the words |
 | 4 | Technician | "Start work" | "Work started. Fixora confirmed it." |
@@ -249,7 +249,7 @@ Nothing below is on `main` at `efc856d6b`. When one merges before the session, c
 | #991 | The placeholder line of the price pages becomes a short "(Placeholder)" |
 | #1002, #1010, #1017 | Late or unreadable answers and a replaced visit time: re-read phase 2 rows 4 to 6 and the dispatch run's phases 7 and 8 |
 | #937, #940, #944 | Offer cards, the visits page and choosing the visit time (dispatch run, phases 6 to 8) |
-| #980 | A whole request can no longer be cancelled once the technician is on the way. No row changes: there is no cancel screen either way |
+| #980 | A whole request can no longer be cancelled once the technician is on the way. The page of the request offers the cancellation until then |
 
 ## Corrected on 2026-12-28
 

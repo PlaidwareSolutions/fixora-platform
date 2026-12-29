@@ -36,6 +36,8 @@ export type ServicePolicyValues = Readonly<
 export interface ActivePolicyValues {
   readonly policyVersion: string;
   readonly values: ServicePolicyValues | null;
+  /** How far the version is narrowed: levels of geography (0 to 4), and whether to one trade. */
+  readonly scope: { readonly levels: number; readonly trade: boolean };
 }
 
 /** A preview's answer (ADR-0010 PE-22): the outcome of the active version, with nothing recorded. */

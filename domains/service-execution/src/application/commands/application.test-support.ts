@@ -438,6 +438,7 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
               {
                 policyVersion: `v${String(world.minimumPolicyVersion)}`,
                 values: { ...world.minimumPrice },
+                scope: { levels: 0, trade: false },
               },
             ],
       ),
@@ -490,6 +491,7 @@ export function seedAssignment(
     propertyId: party.propertyId,
     requesterUserId: party.homeownerUserId,
     geography: { country: 'US', state: 'US-TX' },
+    tradeCode: 'PLUMBING',
   });
   const access = world.propertyAccess.get(party.homeownerUserId) ?? [];
   world.propertyAccess.set(party.homeownerUserId, [...access, party.propertyId]);

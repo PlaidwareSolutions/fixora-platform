@@ -30,7 +30,12 @@
         "country": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
         "state": { "type": ["string", "null"], "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$" },
         "market": { "type": ["string", "null"], "format": "uuid" },
-        "service_region": { "type": ["string", "null"], "format": "uuid" }
+        "service_region": { "type": ["string", "null"], "format": "uuid" },
+        "trade": {
+          "type": "string",
+          "format": "uuid",
+          "description": "C-10: present only when the version is for one trade (its Marketplace & Supply id); absent, the version is for every trade."
+        }
       }
     },
     "effective_from": { "type": "string", "format": "date-time" },

@@ -236,4 +236,70 @@ test.describe
     ).toEqual([]);
     await page.context().close();
   });
+
+  test('G-FUL-002-1: the homeowner cancels the whole request with a visit planned; the visit, the assignment and the request end on the server', async ({
+    browser,
+  }) => {
+    await ensureFixtureZone();
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    const visit = await seedVisit({ requester: owner, propertyId });
+    const page = await signedIn(browser, WEB_ORIGIN, owner.token);
+    await page.goto(`${WEB_ORIGIN}/diagnose/request?request=${visit.requestId}`);
+    await page.getByTestId('cancel-request-open').click();
+    await expect(page.getByTestId('cancel-terms')).toContainText('The planned visit is cancelled');
+    await page.getByLabel('I no longer need this').check();
+    await page.getByRole('button', { name: 'Cancel the whole request' }).click();
+    await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+    await expect(page.locator('#request-heading')).toBeFocused();
+    expect(
+      data<{ state: string }>(
+        await api(owner, 'GET', `/appointments/${visit.appointmentId}`),
+        200,
+        'getAppointment',
+      ).state,
+    ).toBe('CANCELLED');
+    const late = await api(
+      visit.technician,
+      'POST',
+      `/technician/appointments/${visit.appointmentId}/en-route`,
+      {},
+    );
+    expect(late.status).toBeGreaterThanOrEqual(400);
+    await page.context().close();
+  });
+
+  test('G-FUL-002-1: the technician sets out while the homeowner is choosing: the server refuses, and the page keeps the words and the focus beside the visit under way', async ({
+    browser,
+  }) => {
+    await ensureFixtureZone();
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    const visit = await seedVisit({ requester: owner, propertyId });
+    const page = await signedIn(browser, WEB_ORIGIN, owner.token);
+    await page.goto(`${WEB_ORIGIN}/diagnose/request?request=${visit.requestId}`);
+    await page.getByTestId('cancel-request-open').click();
+    await page.getByLabel('Another reason').check();
+    data(
+      await api(
+        visit.technician,
+        'POST',
+        `/technician/appointments/${visit.appointmentId}/en-route`,
+        {},
+      ),
+      200,
+      'markTechnicianEnRoute',
+    );
+    await page.getByRole('button', { name: 'Cancel the whole request' }).click();
+    await expect(page.getByTestId('cancel-request-refused')).toHaveAttribute(
+      'data-kind',
+      'under_way',
+    );
+    await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'enroute');
+    await expect(page.getByTestId('cancel-request-refused')).toContainText(
+      'only a person at Fixora can stop this visit',
+    );
+    await expect(page.locator('#cancel-request-heading')).toBeFocused();
+    await page.context().close();
+  });
 });
