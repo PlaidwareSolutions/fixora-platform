@@ -591,4 +591,4 @@ Built off, under the open decision OD-W4-09, which is with counsel; no value is 
 
 # Amendment 2026-12-29: who was taken off a request, in `GetMatchCandidates`
 
-- **Section 8, Queries.** Each candidate of `GetMatchCandidates` says in `assignment_ended_by_takeover` whether the technician's latest assignment to this request ended with `STAFF_TAKEOVER`. Assigning them again clears it. It is a mark for staff and refuses nothing.
+- **The candidate read (section 8).** Each candidate of `GetMatchCandidates` says in `assignment_ended_by_takeover` whether the technician's latest assignment to this request ended with `STAFF_TAKEOVER`. Assigning them again clears it. It is a mark for staff and refuses nothing.
