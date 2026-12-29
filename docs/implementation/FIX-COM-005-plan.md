@@ -1278,12 +1278,43 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 
 **Open, by area.**
 
-- Two refunds that were not paid can together read as more than the charge, when neither covers the other. What is really given back never is: the limit counts each time.
+- Two refunds that were not paid can together read as more than the charge, when the later one covers only a part of the earlier one. What is really given back never is: the limit counts each time.
 - When a refund that was to give back an earlier one pays less, only the two amounts on it say so. Nothing says how much is left: staff ask for the rest as a new refund.
 - A declined refund that another one covers still counts against what may be refunded, so the last part of the charge can then not be refunded here.
 - G-COM-005-13, points 1 and 4: only the sandbox run can answer point 1 (Z-63); point 4 waits for the charge's own rule (G-COM-005-16).
 - A refund that Fixora never asked for, for example one made by hand in the provider's dashboard, has no command. It stops every further refund of the payment.
-- A recorded refund that later fails at the provider: no command takes it back yet.
+- A recorded refund that later fails at the provider: built in the next part (G-COM-005-37).
 - The other part of G-COM-005-20, a charge, and a fee that is not known (G-COM-005-21) have rules of their own.
 
 Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`.
+
+## A refund that fails after it was recorded as paid can be taken back by two people (2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** For G-COM-005-37. Follows the part above.
+
+**Seen in the provider's sandbox on 2026-12-29:** a refund was answered as paid and reported as failed more than a minute later. Until now the homeowner went on reading "refunded", and the amount could never be given back again.
+
+**The rule in one line.** A report never changes the record; the provider's own record of that refund, asked for by one person and confirmed by another, does.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| RF-1 | While the last word is that a recorded refund failed, the homeowner reads that Fixora is checking it (`in_question`), never that the money went back, on every page that shows the payment | The money may not have arrived |
+| RF-2 | Meanwhile no other refund of the payment is sent, and the item about it cannot be closed by hand (`CONFIRMATION_WAITING`) before the provider was asked | Otherwise it would hide a refund that never arrived |
+| RF-3 | `READ` asks for exactly the recorded refund by its own reference. Any other answer (paid, pending, nothing, another refund) proves nothing | Absence is no proof |
+| RF-4 | Another person than the one who asked confirms it (`CONFIRM`). The database refuses the same person twice, and lets a refund leave "paid" only with such a row about exactly that record | A judgement that makes money owed again |
+| RF-5 | Refused when a report since the read says that it was paid, or a newer read exists | Only the newest fact counts |
+| RF-6 | Then it is a refund that took nothing, with every rule that exists for one: owed, asked for again under the same checks, sent again (`RetryDeclinedRefund`), named by an item, covered by a refund that replaces it. The payment stands where its other refunds leave it | One set of rules, not a second one |
+| RF-7 | It is owed since it was taken back. A refund that was paid beside it before does not cover it, and one new refund never covers two that are owed | The cover rule of RS-14 took every later refund for a replacement. Two refunds that both failed would have read as settled by one |
+| RF-8 | "Paid after all" later opens an item, counts against the limit again and stops other refunds. A new read and its confirmation record it, not by the person who took it back. Beside a full replacement it can never be recorded above the charge | Never two refunds, never more than was charged |
+| RF-9 | A dispute does not stop the record from being put right, and no refund is sent during one | The record must be true while the bank decides |
+
+**What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
+
+**Open, by area.**
+
+- If the provider never reports that a refund failed, or its report is lost, nothing here notices it (the check of all refunds of a payment would).
+- Fixora sends no event that a published `REFUND_COMPLETED` no longer holds. No other domain keeps the amount today.
+- A page that shows "refunded" and stays open does not ask again by itself. It shows the change when it is opened again.
+- What the real provider does on a connected account (Z-63).
+
+Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; the homeowner's words in `payment-view.test.tsx`.

@@ -1259,7 +1259,7 @@ AUTHORIZED -> AUTH_FAILED
   - to the person who asked for the read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
   - when the read does not show this very refund as failed (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
   - when a report since the read says that it was paid (`REPORT_DISAGREES`).
-- **What follows. No money moves.** The refund is asked for but not paid (`COMPLETED` to `REQUESTED`), and every sum leaves it out. From then on it is a refund that took nothing, as in the two amendments above: it reads as owed, an open `PROVIDER_NOT_APPLIED` item says so, a new refund is possible under the same checks, and the same rule says when another refund covers it.
+- **What follows. No money moves.** The refund is asked for but not paid (`COMPLETED` to `REQUESTED`), and every sum leaves it out. From then on it is a refund that took nothing, as in the two amendments above: it reads as owed, an open `PROVIDER_NOT_APPLIED` item says so, a new refund is possible under the same checks, and the same rule says when another refund covers it. Only refunds asked for after it was taken back do: one that was paid before was a refund of its own. No amount covers two of them.
 - **Section 5: two arrows.** The payment stands where its other refunds leave it. It stays `PARTIALLY_REFUNDED` while another refund is paid.
 
 ```text
@@ -1267,7 +1267,7 @@ REFUNDED -> PARTIALLY_REFUNDED
 PARTIALLY_REFUNDED -> CAPTURED
 ```
 
-- **A report that it was paid after all** never records it by itself. It opens a `PROVIDER_ANSWER_CONFLICT` item, which stops every other refund of the payment. Two people settle it with a new read and its confirmation, and never above what was charged.
+- **A report that it was paid after all** never records it by itself. It opens a `PROVIDER_ANSWER_CONFLICT` item, which stops every other refund of the payment. A new read and its confirmation settle it, never by the person who took the record back, and never above what was charged.
 - **`ResolveReconciliationItem`** does not close the last item about such a refund while the provider's last word is that it failed (`CONFIRMATION_WAITING`): the way out is the read and its confirmation.
 - **Other domains** are not told with an event that a published `REFUND_COMPLETED` no longer holds. None of them keeps an amount from it today; one that does must read the payment.
 - **Section 15.** `payment.refund.take-back` names both people, the reason, the read and the time of the record that was taken back.

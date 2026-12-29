@@ -108,6 +108,12 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      record that yet: leave the item open and tell the commerce lead.
    - **"Another refund gives this money back"** beside a refund that did not go through: nothing is owed for it.
      Close its item. It cannot be sent again (`REFUND_COVERED`).
+   - **"A refund that was recorded as paid may have failed".** The homeowner reads that Fixora is checking it. One
+     person presses "Check with the provider" at that refund. If the page then says that it failed, **another**
+     person confirms that. No money moves: the refund counts as not paid, it is owed again, and it can be asked for
+     again. If the provider shows it as paid, close the item. If the provider shows it as still on its way, wait and
+     check again. Before that the item cannot be closed (`CONFIRMATION_WAITING`), and no other refund of the payment
+     is sent.
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 

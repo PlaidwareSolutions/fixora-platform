@@ -617,13 +617,8 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
       dispute: { stage: 'OPENED', disputedReference: await chargeOf(of.paymentId) },
     });
     await look(of, 'DECLINED');
-    const outcome = await confirm(of).then(
-      () => 'taken back',
-      () => 'refused',
-    );
-    expect(await payerSees(of)).toMatchObject(
-      outcome === 'taken back' ? { status: 'REQUESTED' } : { in_question: true },
-    );
+    await confirm(of);
+    expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED', not_paid: 'OWED' });
     const before = sent();
     await expect(askRefund(of.paymentId, THIRD_STAFF)).rejects.toBeDefined();
     expect(sent()).toBe(before);
