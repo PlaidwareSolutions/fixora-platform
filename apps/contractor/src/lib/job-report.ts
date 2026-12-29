@@ -19,26 +19,26 @@ export type WorkOrderState = keyof ContractorJobReportResponse['work_orders']['b
  */
 export const END_REASON_LABEL: Readonly<Record<EndReason, string>> = Object.freeze({
   REQUEST_CANCELLED: 'Request cancelled',
-  STAFF_TAKEOVER: 'Taken back by Fixora staff',
+  STAFF_TAKEOVER: 'Taken back by Fixora',
   WORK_COMPLETED: 'Work completed',
   UNRECORDED: 'No reason recorded',
 });
 
 export const WORK_ORDER_STATE_LABEL: Readonly<Record<WorkOrderState, string>> = Object.freeze({
-  CREATED: 'Created',
-  ACCEPTED: 'Accepted',
-  TECH_REVIEW: 'Under technician review',
-  SCOPE_CONFIRMED: 'Scope confirmed',
+  CREATED: 'New, waiting for the technician to accept',
+  ACCEPTED: 'Accepted by the technician',
+  TECH_REVIEW: 'Being checked by the technician',
+  SCOPE_CONFIRMED: 'Work to do confirmed',
   SCHEDULED: 'Scheduled',
-  EN_ROUTE: 'On the way',
-  ARRIVED: 'Arrived',
+  EN_ROUTE: 'Technician on the way',
+  ARRIVED: 'Technician arrived',
   IN_PROGRESS: 'Work in progress',
-  COMPLETED: 'Work completed',
-  CUSTOMER_REVIEW: 'With the homeowner for review',
+  COMPLETED: 'Work finished',
+  CUSTOMER_REVIEW: 'Work finished, waiting for the homeowner to review it',
   CLOSED: 'Closed',
-  SCOPE_CHANGE_PENDING: 'Scope change waiting for the homeowner',
-  CUSTOMER_APPROVED: 'Scope change approved by the homeowner',
-  CUSTOMER_REJECTED: 'Scope change declined by the homeowner',
+  SCOPE_CHANGE_PENDING: 'Change to the work, waiting for the homeowner',
+  CUSTOMER_APPROVED: 'Change to the work, approved by the homeowner',
+  CUSTOMER_REJECTED: 'Change to the work, declined by the homeowner',
   CANCELLED: 'Cancelled',
 });
 

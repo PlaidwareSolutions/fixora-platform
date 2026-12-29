@@ -90,25 +90,25 @@ function reportReads(page: Page): string[] {
 /** The words the screen puts beside each count, written out here so a swapped label fails. */
 const REASON_WORDS: Record<(typeof REASONS)[number], string> = {
   REQUEST_CANCELLED: 'Ended: Request cancelled',
-  STAFF_TAKEOVER: 'Ended: Taken back by Fixora staff',
+  STAFF_TAKEOVER: 'Ended: Taken back by Fixora',
   WORK_COMPLETED: 'Ended: Work completed',
   UNRECORDED: 'Ended: No reason recorded',
 };
 const STATE_WORDS: Record<(typeof STATES)[number], string> = {
-  CREATED: 'Created',
-  ACCEPTED: 'Accepted',
-  TECH_REVIEW: 'Under technician review',
-  SCOPE_CONFIRMED: 'Scope confirmed',
+  CREATED: 'New, waiting for the technician to accept',
+  ACCEPTED: 'Accepted by the technician',
+  TECH_REVIEW: 'Being checked by the technician',
+  SCOPE_CONFIRMED: 'Work to do confirmed',
   SCHEDULED: 'Scheduled',
-  EN_ROUTE: 'On the way',
-  ARRIVED: 'Arrived',
+  EN_ROUTE: 'Technician on the way',
+  ARRIVED: 'Technician arrived',
   IN_PROGRESS: 'Work in progress',
-  COMPLETED: 'Work completed',
-  CUSTOMER_REVIEW: 'With the homeowner for review',
+  COMPLETED: 'Work finished',
+  CUSTOMER_REVIEW: 'Work finished, waiting for the homeowner to review it',
   CLOSED: 'Closed',
-  SCOPE_CHANGE_PENDING: 'Scope change waiting for the homeowner',
-  CUSTOMER_APPROVED: 'Scope change approved by the homeowner',
-  CUSTOMER_REJECTED: 'Scope change declined by the homeowner',
+  SCOPE_CHANGE_PENDING: 'Change to the work, waiting for the homeowner',
+  CUSTOMER_APPROVED: 'Change to the work, approved by the homeowner',
+  CUSTOMER_REJECTED: 'Change to the work, declined by the homeowner',
   CANCELLED: 'Cancelled',
 };
 
@@ -200,9 +200,9 @@ test.describe.serial('the job report against the real server', () => {
     await expect(page).toHaveURL(/\/jobs$/);
     await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible();
     await expect(page.getByTestId('assignment-counts')).toBeVisible();
-    await page.getByRole('button', { name: 'Show all states' }).click();
+    await page.getByRole('button', { name: 'Show every status' }).click();
     expect(await shownRows(page, 'assignment-counts')).toEqual([
-      ['Live now', truth.assignments.live],
+      ['Open now', truth.assignments.live],
       ...workFirst(
         REASONS.map((reason) => [REASON_WORDS[reason], truth.assignments.ended_by_reason[reason]]),
       ),
@@ -211,7 +211,9 @@ test.describe.serial('the job report against the real server', () => {
       workFirst(STATES.map((state) => [STATE_WORDS[state], truth.work_orders.by_state[state]])),
     );
     await expect(
-      page.getByRole('table', { name: 'Assignments' }).getByRole('rowheader', { name: 'Live now' }),
+      page
+        .getByRole('table', { name: 'Jobs given to your company' })
+        .getByRole('rowheader', { name: 'Open now' }),
     ).toBeVisible();
     await expect(page.getByTestId('report-read-at')).toHaveText(
       /^Updated [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/,

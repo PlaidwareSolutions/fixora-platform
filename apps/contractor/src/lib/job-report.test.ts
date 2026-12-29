@@ -83,7 +83,7 @@ describe('readJobReport (P2-D2, P2-D4, P2-D5)', () => {
     expect(report?.asOf).toBe('2026-11-27T14:05:09.123Z');
     expect(report?.ended).toEqual([
       { label: 'Request cancelled', count: 0, known: true },
-      { label: 'Taken back by Fixora staff', count: 1, known: true },
+      { label: 'Taken back by Fixora', count: 1, known: true },
       { label: 'Work completed', count: 5, known: true },
       { label: 'No reason recorded', count: 0, known: true },
     ]);

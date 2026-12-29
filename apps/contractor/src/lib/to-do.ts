@@ -1,0 +1,128 @@
+import type {
+  ContractorAgreementResponse,
+  SupplyCredentialResponse,
+  SupplyServiceZonesResponse,
+  TechnicianResponse,
+} from '@fixora/api-client';
+
+import { ROUTES } from './routes';
+import { dateOf } from './technician-status';
+import { codeWords } from './words';
+
+/**
+ * What a company can do next, for its dashboard. Pure: it repeats what the server answered to the
+ * reads the company's own pages make, and points at the page where the thing is done. It decides
+ * nothing: no status is advanced, no expiry is computed from a clock, no requirement is named (none is
+ * published) and nothing says that a company is ready or approved.
+ */
+
+/** The answers read so far; a read that failed or is still running is absent. */
+export interface ToDoFacts {
+  readonly agreement?: ContractorAgreementResponse | undefined;
+  readonly credentials?: readonly SupplyCredentialResponse[] | undefined;
+  readonly technicians?: readonly TechnicianResponse[] | undefined;
+  readonly zones?: SupplyServiceZonesResponse['zones'] | undefined;
+}
+
+export interface ToDo {
+  readonly key: string;
+  readonly href: string;
+  readonly icon: string;
+  readonly title: string;
+  readonly note: string;
+}
+
+type Credential = SupplyCredentialResponse;
+
+/** The statuses that need the company, with their words; a renewal is a new record beside the old one. */
+const NEEDS_YOU: Readonly<Partial<Record<Credential['status'], (c: Credential) => string>>> =
+  Object.freeze({
+    REJECTED: () => 'Fixora did not accept it. Open it to see the reason.',
+    EXPIRED: () => 'It has expired. Add the new one.',
+    EXPIRING: (c: Credential) =>
+      c.expires_at === null
+        ? 'It expires soon. Add the new one.'
+        : `It expires ${dateOf(c.expires_at)}. Add the new one.`,
+  });
+
+/** The statuses of a record that already takes the place of an older one. */
+const REPLACES: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING', 'VERIFIED']);
+
+function credentialToDos(credentials: readonly Credential[]): readonly ToDo[] {
+  const seen = new Set<string>();
+  return credentials.flatMap((credential) => {
+    const words = NEEDS_YOU[credential.status];
+    const name = `${credential.kind}:${credential.credential_code}`;
+    const replaced = credentials.some(
+      (other) =>
+        other.kind === credential.kind &&
+        other.credential_code === credential.credential_code &&
+        REPLACES.has(other.status),
+    );
+    if (words === undefined || replaced || seen.has(name)) return [];
+    seen.add(name);
+    const insurance = credential.kind === 'INSURANCE';
+    return [
+      {
+        key: name,
+        href: insurance ? ROUTES.insurance : ROUTES.credentials,
+        icon: insurance ? 'shield' : 'badge',
+        title: codeWords(credential.credential_code),
+        note: words(credential),
+      },
+    ];
+  });
+}
+
+export function toDosOf(facts: ToDoFacts): readonly ToDo[] {
+  const list: ToDo[] = [];
+  const add = (key: string, href: string, icon: string, title: string, note: string): void => {
+    list.push({ key, href, icon, title, note });
+  };
+  const { agreement, credentials, technicians, zones } = facts;
+  if (agreement?.status === 'PENDING') {
+    add(
+      'agreement',
+      ROUTES.profile,
+      'building',
+      'Your agreement with Fixora',
+      'It is waiting for your answer on the company profile.',
+    );
+  }
+  if (credentials !== undefined) {
+    list.push(...credentialToDos(credentials));
+    if (!credentials.some((c) => c.kind !== 'INSURANCE')) {
+      add('credentials', ROUTES.credentials, 'badge', 'Add a credential', 'None is on file yet.');
+    }
+    if (!credentials.some((c) => c.kind === 'INSURANCE')) {
+      add('insurance', ROUTES.insurance, 'shield', 'Add your insurance', 'None is on file yet.');
+    }
+  }
+  if (zones?.length === 0) {
+    add(
+      'zones',
+      ROUTES.serviceZones,
+      'pin',
+      'Choose your service areas',
+      'You have not chosen any yet.',
+    );
+  }
+  if (technicians?.length === 0) {
+    add(
+      'invite',
+      ROUTES.technicianInvite,
+      'team',
+      'Invite your first technician',
+      'You have no technicians yet.',
+    );
+  } else if (technicians?.some((t) => t.status !== 'ACTIVE' && t.status !== 'INACTIVE') === true) {
+    add(
+      'technicians',
+      ROUTES.technicians,
+      'team',
+      'Check your technicians',
+      'Not all of them are active. Open one to see why.',
+    );
+  }
+  return Object.freeze(list);
+}

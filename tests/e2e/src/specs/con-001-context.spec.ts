@@ -97,7 +97,9 @@ test('AC: a person with no Fixora account sees the no-organization state, not an
 }) => {
   const principal = await mintPrincipal('homeowner'); // minted, never registered
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.locator('main [role="alert"]')).toHaveCount(0);
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
@@ -110,7 +112,9 @@ test('AC: a registered person with no membership sees the no-organization state 
   const principal = await mintPrincipal('homeowner');
   await registerFor(principal);
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
 });
 
@@ -127,15 +131,15 @@ test('AC: a contractor administrator lands in their organization, with the role 
   await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
     'Dashboard',
-    'Technicians', // FIX-CON-003
-    'Availability', // FIX-CON-008
-    'Company profile', // FIX-CON-002: the administrator's third entry
-    'Service areas', // FIX-CON-007: the administrator's fourth entry
-    'Credentials', // FIX-CON-005
-    'Insurance', // FIX-CON-006
-    'Team and roles', // FIX-CON-011: the administrator's fifth entry
     'Jobs', // FIX-CON-009
     'Payouts', // FIX-CON-010
+    'Availability', // FIX-CON-008
+    'Technicians', // FIX-CON-003
+    'Team and roles', // FIX-CON-011
+    'Company profile', // FIX-CON-002
+    'Service areas', // FIX-CON-007
+    'Credentials', // FIX-CON-005
+    'Insurance', // FIX-CON-006
   ]);
   await checkAccessibility();
 });
@@ -149,6 +153,8 @@ test('AC: a technician member sees the role and is pointed to the technician app
   await signInThroughScreen(page, principal.token);
   await expect(page.getByTestId('organization-role')).toHaveText('Technician');
   await expect(page.getByText('Technician work is in the Fixora technician app.')).toBeVisible();
+  // the to-do list reads the company's records, so it is the administrator's only
+  await expect(page.getByTestId('to-do')).toHaveCount(0);
 });
 
 test('AC: a technician at one company and an administrator at another lands in the administrator company', async ({
@@ -180,7 +186,9 @@ test('AC: a membership without a contractor role shows no organization, whatever
     if (request.url().includes('/api/v1/contractors/')) companyReads.push(request.url());
   });
   await signInThroughScreen(page, principal.token);
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   expect(companyReads).toEqual([]);
 });
 
@@ -223,6 +231,8 @@ test('AC: sign-out ends the session here, and the next person on the tab does no
   const second = await mintPrincipal('homeowner');
   await page.getByLabel('Test sign-in token (development only)').fill(second.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toBeVisible();
   await expect(page.getByText('Acme Plumbing LLC')).toHaveCount(0);
 });

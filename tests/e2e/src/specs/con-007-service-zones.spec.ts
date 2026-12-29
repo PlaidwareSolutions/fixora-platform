@@ -269,7 +269,9 @@ test('AC: a zone outside coverage is shown as such', async ({ page, checkAccessi
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toHaveAttribute('data-coverage', 'covered');
   await expect(rows.nth(1)).toHaveAttribute('data-coverage', 'outside');
-  await expect(rows.nth(1).getByTestId('zone-coverage')).toHaveText('Outside coverage');
+  await expect(rows.nth(1).getByTestId('zone-coverage')).toHaveText(
+    'Fixora does not work here yet',
+  );
   await checkAccessibility();
 });
 
@@ -374,7 +376,7 @@ test("AC: a technician's areas are saved at the contractor version", async ({ pa
   await page.getByRole('button', { name: 'Save service areas' }).click();
   await expect(page.getByTestId('zones-saved')).toBeVisible();
   world.saves.length = 0;
-  await page.getByLabel('Service areas of').selectOption({ value: TECH });
+  await page.getByLabel('Show service areas for').selectOption({ value: TECH });
   await expect(page.getByTestId('zones-empty')).toBeVisible();
   await expect(page.getByTestId('zones-saved')).toHaveCount(0);
   await addArea(page, '55501');

@@ -159,7 +159,7 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await expect(page).toHaveURL(/\/credentials$/);
   await expect(page.getByRole('heading', { name: 'Credentials', level: 1 })).toBeVisible();
   const first = page.getByTestId('credential-row').first();
-  await expect(first.getByTestId('credential-status')).toHaveText('Rejected');
+  await expect(first.getByTestId('credential-status')).toHaveText('Not accepted');
   await expect(first.getByTestId('rejection-code')).toHaveText('Reason: Document unreadable');
   await expect(first.getByTestId('rejection-code')).toHaveAttribute(
     'data-code',
@@ -179,14 +179,14 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await page.getByLabel('Credential code').fill('FIXTURE_LICENCE');
   await page.getByLabel('Licence number').fill('N-1');
   await page.getByLabel('Issued by').fill('Fixture board');
-  await page.getByLabel(/Jurisdiction/).fill('XX-YY');
+  await page.getByLabel(/Country and state/).fill('XX-YY');
   await page.getByRole('button', { name: 'Submit credential' }).click();
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
   await expect(page.getByTestId('saved')).toBeFocused();
   // the new one is the server's SUBMITTED: nothing in the app made it anything else
   await expect(
     page.getByTestId('credential-row').nth(1).getByTestId('credential-status'),
-  ).toHaveText('Submitted');
+  ).toHaveText('Waiting for review');
   expect(posted).toHaveLength(1);
   // the holder is the path, never a field
   expect(Object.keys(posted[0] as object).sort()).toEqual([
@@ -235,11 +235,14 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   await renew.click();
   await form.getByLabel('Licence number').fill('N-2');
   await form.getByLabel('Issued by').fill('Fixture board');
-  await form.getByLabel(/Jurisdiction/).fill('XX-YY');
+  await form.getByLabel(/Country and state/).fill('XX-YY');
   await form.getByRole('button', { name: 'Submit credential' }).click();
   // a new credential beside the earlier one, which stays as it was
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
-  await expect(page.getByTestId('credential-status')).toHaveText(['Expiring', 'Submitted']);
+  await expect(page.getByTestId('credential-status')).toHaveText([
+    'Expires soon',
+    'Waiting for review',
+  ]);
   await expect(form).toHaveCount(0);
   // the result has the focus, and the draft of the other form is still there
   await expect(page.getByTestId('saved')).toBeFocused();
@@ -376,7 +379,7 @@ test('AC: finishing an upload says the document was received and never shows the
   expect(calls).toEqual(['request', 'confirm']);
   expect(puts).toEqual(['PUT']);
   // the status is still the server's: submitted, not approved, not verified
-  await expect(page.getByTestId('credential-status')).toHaveText('Submitted');
+  await expect(page.getByTestId('credential-status')).toHaveText('Waiting for review');
   await expect(page.getByTestId('credential-status')).toHaveAttribute('data-status', 'SUBMITTED');
   await expect(page.getByText(/\bapproved\b/i)).toHaveCount(0);
   expect(page.url()).not.toContain('zq-secret');

@@ -188,7 +188,7 @@ test('AC: all zeros is a real answer: every row at zero and a plain line saying 
   await signIn(page);
   await page.goto('/jobs');
   await expect(page.getByTestId('nothing-yet')).toHaveText(
-    'Your company has no assignments or work orders yet, so every count is zero.',
+    'Your company has no jobs yet, so every count is zero.',
   );
   await expect(counts(page)).toHaveCount(20);
   expect(new Set(await counts(page).allTextContents())).toEqual(new Set(['0']));
@@ -422,7 +422,7 @@ test.describe('for a viewer in New York', () => {
     // shown: the live count and the one state with work; nothing is dropped from the page
     await expect(counts(page)).toHaveCount(20);
     await expect(counts(page).filter({ visible: true })).toHaveCount(2);
-    const all = page.getByRole('button', { name: 'Show all states' });
+    const all = page.getByRole('button', { name: 'Show every status' });
     await expect(all).toHaveAttribute('aria-expanded', 'false');
     await all.click();
     await expect(all).toHaveAttribute('aria-expanded', 'true');
