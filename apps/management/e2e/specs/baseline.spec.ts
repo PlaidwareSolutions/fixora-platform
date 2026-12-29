@@ -17,6 +17,7 @@ import { EcosystemStub, NO_PARTNERS_ME, PARTNERS_ME } from '../ecosystem-stub';
 import { AI_ME, AiStub, NO_AI_ME } from '../ai-stub';
 import { ANALYTICS_ME, AnalyticsStub, NO_ANALYTICS_ME } from '../analytics-stub';
 import { CAMPAIGNS_ME, CampaignsStub, NO_CAMPAIGNS_ME, SEEDED_CAMPAIGN } from '../campaigns-stub';
+import { CONFIG_ME, ConfigStub, NO_CONFIG_ME } from '../config-stub';
 import { FLAGS_ME, FlagsStub, NO_FLAGS_ME } from '../flags-stub';
 import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
 import { POLICY_ADMIN_ME, PRICING_ME, PoliciesStub, VETO, pricingStub } from '../policies-stub';
@@ -98,6 +99,17 @@ const SCREENS: readonly Screen[] = [
     handler: () => pricingStub().handler,
     read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
     failedReport: 'price_list_load_failed',
+  },
+  {
+    name: 'config',
+    path: '/manage/config',
+    guard: 'Only example contacts can be entered here',
+    heading: 'Support contact',
+    me: CONFIG_ME,
+    refusedMe: NO_CONFIG_ME,
+    handler: () => new ConfigStub().handler,
+    read: /^\/api\/v1\/manage\/business-settings$/,
+    failedReport: 'config_load_failed',
   },
   {
     name: 'partners',

@@ -11,6 +11,7 @@ describe('the refusals that say that a page was read again', () => {
     'analytics',
     'campaigns',
     'commands',
+    'config',
     'ecosystem',
     'flags',
     'geography',

@@ -1,4 +1,3 @@
-import type { SupportContactResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { supportContactView } from './support-contact';
