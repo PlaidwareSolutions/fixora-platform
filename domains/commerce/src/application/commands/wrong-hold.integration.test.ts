@@ -353,14 +353,18 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     for (const step of [
       succeed({ found: false as const }),
       shows(of, 'PENDING'),
-      shows(of, 'SUCCEEDED', of.hold, wrong(of)),
-      shows(of, 'SUCCEEDED', of.hold, of.job.price),
       shows(of, 'DECLINED', 'pi_other'),
       scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
     ]) {
       const read = await look(of, step);
       expect(read.found).toBe('NOTHING');
       expect(await refused(of, () => confirm(of, read.id))).toBe('NOTHING_TO_CONFIRM');
+    }
+    // G-COM-005-16: a charge is a fact that two people record, never one alone
+    for (const amount of [wrong(of), of.job.price]) {
+      const read = await look(of, shows(of, 'SUCCEEDED', of.hold, amount));
+      expect(read.found).toBe('NOTHING');
+      expect(await refused(of, () => confirm(of, read.id))).toBe('SECOND_PERSON_NEEDED');
     }
     expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
     // a new payment stays refused meanwhile
@@ -594,6 +598,16 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         await expect(asked(of.job)).resolves.toBeDefined();
       },
     );
+
+    test('it shows the hold as charged, and no report exists: its item cannot be closed, and no new card', async () => {
+      const of = await arrange(false, (it) => shows(it, 'SUCCEEDED', it.hold, wrong(it)));
+      const open = (await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'));
+      expect(open).toEqual(['CONFIRMATION_REQUIRED:OPEN']);
+      const closing = await appRejection(closeItem(of, 'CONFIRMATION_REQUIRED'));
+      expect(closing.details).toMatchObject({ reason: 'REQUEST_STUCK' });
+      const error = await appRejection(asked(of.job));
+      expect(error.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+    });
 
     test('it was asked before the confirmed read: it is older news, so nobody is told and a new card works', async () => {
       const of = await wronglyHeld();

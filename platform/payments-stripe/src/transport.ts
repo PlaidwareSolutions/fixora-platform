@@ -58,13 +58,14 @@ export const STRIPE_ACCOUNT_CREATION_API_VERSION = '2026-12-16.endive';
 export const STRIPE_WEBHOOK_API_VERSION = '2026-11-18.endive';
 
 /**
- * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, the most requests one
- * mutating port method makes (`onboardPayee`: the account, then its onboarding link), and the
- * margin kept for the time between the claim and the send. A test holds
- * `MAX_REQUESTS_PER_CALL * STRIPE_REQUEST_TIMEOUT_MS + CLAIM_TO_SEND_MARGIN_MS` below the lease.
+ * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, how many requests one
+ * mutating port method makes after its first one (`onboardPayee`: the account, then its payout
+ * schedule and its onboarding link) with their shorter timeout, and the margin kept for the time
+ * between the claim and the send. A test holds the sum of all of them below the lease.
  */
 export const STRIPE_REQUEST_TIMEOUT_MS = 30_000;
-export const MAX_REQUESTS_PER_CALL = 2;
+export const FOLLOW_UP_REQUESTS_PER_CALL = 2;
+export const STRIPE_FOLLOW_UP_TIMEOUT_MS = 15_000;
 export const CLAIM_TO_SEND_MARGIN_MS = 30_000;
 
 /** The lease the deadline is held below (re-exported for the test that holds it). */
