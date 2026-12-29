@@ -14,6 +14,7 @@ import {
   respond,
 } from './payment-commands.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
 import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
@@ -99,6 +100,7 @@ export async function retryDeclinedRefundCommand(
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a
     // refund sent twice would pass it. The rule above, "sent exactly once", already refuses that case
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
+    await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const item =
       declined.reconciliationItemId === null
         ? undefined

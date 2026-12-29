@@ -1409,7 +1409,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           paymentId,
           askedByUserId: OTHER_STAFF,
           finding: 'ALL_WON',
-          startedAt: await providerEventRepository.disputeCheckStart(tx),
+          startedAt: await providerEventRepository.providerAskStart(tx),
           knownReports: 2,
         });
       });

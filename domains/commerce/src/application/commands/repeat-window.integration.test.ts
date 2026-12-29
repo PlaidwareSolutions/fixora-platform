@@ -37,6 +37,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 
 /**
@@ -355,6 +356,7 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
           details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' },
         });
         const rest = usd(of.job.price.amountMinor - REFUNDED);
+        await inTx((tx) => seenUnpaid(tx, of.id));
         const second = await refund(of.id, rest);
         fake.scripts.refund.script(answer('SUCCEEDED', 're_rest', rest));
         expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });

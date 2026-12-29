@@ -1363,6 +1363,73 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
+    async latestUnplacedRefundReportAt(tx: Transaction, provider) {
+      const operation = 'latestUnplacedRefundReportAt';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly at: Date | null } & QueryRow>(
+        `SELECT max(f.created_at) AS at FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+          WHERE e.provider = $1 AND ${UNPLACED_REFUND_REPORT}`,
+        [provider],
+      );
+      return rows[0]?.at ?? null;
+    },
+
+    async recordRefundCheck(tx: Transaction, input) {
+      const operation = 'recordRefundCheck';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      for (const field of ['providerReadId', 'paymentId', 'operationId', 'readByUserId'] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(typeof input.clear === 'boolean', operation, 'clear', 'true or false');
+      assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_checks
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, started_at)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [
+          input.providerReadId,
+          input.paymentId,
+          input.operationId,
+          input.readByUserId,
+          input.clear,
+          input.startedAt,
+        ],
+      );
+    },
+
+    async listRefundChecks(tx: Transaction, operationId) {
+      const operation = 'listRefundChecks';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly clear: boolean;
+          readonly started_at: Date;
+          readonly read_by_user_id: string;
+        } & QueryRow
+      >(
+        `SELECT clear, started_at, read_by_user_id FROM commerce.refund_checks
+          WHERE operation_id = $1 ORDER BY started_at DESC, id DESC`,
+        [operationId],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            clear: row.clear,
+            startedAt: row.started_at,
+            readByUserId: row.read_by_user_id,
+          }),
+        ),
+      );
+    },
+
     async findRefundRequestOfReference(tx: Transaction, input) {
       const operation = 'findRefundRequestOfReference';
       assertTransaction(tx, operation);
@@ -1541,8 +1608,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
       );
     },
 
-    async disputeCheckStart(tx: Transaction) {
-      const operation = 'disputeCheckStart';
+    async providerAskStart(tx: Transaction) {
+      const operation = 'providerAskStart';
       assertTransaction(tx, operation);
       const { rows } = await tx.query<{ at: Date } & QueryRow>('SELECT clock_timestamp() AS at');
       const at = rows[0]?.at;

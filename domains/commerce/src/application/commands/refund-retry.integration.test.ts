@@ -41,6 +41,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { wasRefundReported } from './refund-record.js';
@@ -156,6 +157,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
 
   async function askRefund(paid: Paid, amount: Money = FIFTY): Promise<Asked> {
     const { version } = await paymentOf(paid.paymentId);
+    await inTx((tx) => seenUnpaid(tx, paid.paymentId));
     const asked = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -183,6 +185,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     over: { actor?: string; reason?: unknown; version?: number; refundId?: string } = {},
   ) {
     const version = over.version ?? (await paymentOf(of.paymentId)).version;
+    await inTx((tx) => seenUnpaid(tx, of.paymentId));
     return inTx((tx) =>
       app.commands.retryDeclinedRefund(tx, {
         actor: person(over.actor ?? STAFF),
@@ -649,6 +652,8 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
         expect(await report(asked, 'CONFIRMED', { onlyReference: reference })).toMatchObject({
           disposition: 'HELD',
         });
+        // the report names no request yet, so an earlier refund is looked at again before this one goes
+        await inTx((tx) => seenUnpaid(tx, asked.paymentId));
         await decline(asked, reference);
         return reference;
       };
@@ -1144,6 +1149,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
         const { version } = await paymentOf(first.paymentId);
         // even rounds: together too much; odd rounds: both would fit, but both name the same version
         const other = round % 2 === 0 ? usd(7_551n) : usd(1_000n);
+        await inTx((tx) => seenUnpaid(tx, first.paymentId));
         const results = await Promise.allSettled([
           retry(first, { version }),
           inTx((tx) =>

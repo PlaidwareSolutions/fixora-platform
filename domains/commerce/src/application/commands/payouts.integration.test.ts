@@ -83,6 +83,7 @@ import {
   failingReads,
   pausedAfterAnswer,
   sweepLater,
+  seenUnpaid,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
@@ -9307,6 +9308,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     const askRefund = async (s: Seeded): Promise<AskedRefund> => {
       world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
       const expectedVersion = await paymentVersion(s);
+      await inTx((tx) => seenUnpaid(tx, s.payout.paymentId));
       const asked = await inTx((tx) =>
         app.commands.refundPayment(tx, {
           actor: person(STAFF),
@@ -9861,6 +9863,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
 
     const sendAgain = async (s: Seeded, { refundId }: AskedRefund) => {
       const expectedVersion = await paymentVersion(s);
+      await inTx((tx) => seenUnpaid(tx, s.payout.paymentId));
       return (tx: Transaction) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(OTHER_STAFF),
@@ -9913,6 +9916,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             inTx(async (tx) => {
               if (what === 'the declined refund again') await again(tx);
               else {
+                await seenUnpaid(tx, s.payout.paymentId);
                 await app.commands.refundPayment(tx, {
                   actor: person(STAFF),
                   paymentId: s.payout.paymentId,

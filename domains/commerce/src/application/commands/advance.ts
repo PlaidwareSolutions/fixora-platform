@@ -1,5 +1,9 @@
 import { type Money, applyRate, money, subtract } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import {
+  NEVER_CANCELLED,
+  type ProviderCallContext,
+  isProviderFailure,
+} from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -9,11 +13,13 @@ import {
   type PaymentCallResult,
   type PaymentProviderFact,
   type KeptClosedCallRead,
+  type RefundListAnswer,
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
   isPaymentCallInRepeatWindow,
   latestClosedCallRead,
+  readChargeRefunds,
   readClosedCall,
   markAnswerCompared,
   readPaymentCall,
@@ -52,6 +58,11 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import {
+  type RefundCheckInput,
+  keepRefundCheck,
+  uncheckedRefundInTheWay,
+} from './refund-checks.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
   holdToReadOf,
@@ -1737,6 +1748,20 @@ async function withholdBehindEarlierRequest(
   }
 }
 
+/** The same for an earlier refund that still needs a check at the provider (`refund-checks.ts`). */
+async function withholdBehindUncheckedRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation !== 'refund') return;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('advance: the intent names no payment');
+  const by = { askedBy: intent.askedByUserId, except: operationId };
+  if (await uncheckedRefundInTheWay(runtime, tx, payment, by)) throw new SendWithheld();
+}
+
 async function resolutionOf(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -1805,6 +1830,49 @@ function reportUnsettledRead(runtime: CommerceRuntime, errorCode: string): void 
   }
 }
 
+/** Every refund the provider keeps of the charge. One it does not answer for whole proves nothing. */
+async function refundsAtProvider(
+  runtime: CommerceRuntime,
+  captureReference: string | null,
+  context: ProviderCallContext,
+): Promise<RefundListAnswer> {
+  if (captureReference === null) return { complete: false };
+  try {
+    return await readChargeRefunds(requireProviders(runtime), { captureReference }, context);
+  } catch (error) {
+    if (!isProviderFailure(error)) throw error;
+    reportUnsettledRead(runtime, error.code);
+    return { complete: false };
+  }
+}
+
+/**
+ * Keeps what a staff member's question says about a second refund (`refund-checks.ts`), beside the read. A
+ * paid or pending refund at the provider that Fixora has no record of may be the money of this very
+ * request, so a person is told of it.
+ */
+async function onRefundChecked(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+  check: RefundCheckInput,
+): Promise<AdvanceOutcome | undefined> {
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('advance: the intent vanished');
+  const { unknownRefund } = await keepRefundCheck(runtime, tx, intent, actor, read, check);
+  // what the read itself showed has its item already
+  if (!unknownRefund || read.finding === 'SUCCEEDED' || read.showed !== null) return undefined;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, { actor }),
+    resolved: true,
+  });
+}
+
 /**
  * A person's READ of a refund or a charge whose request ended without a result (G-COM-005-13,
  * G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): the provider's record of
@@ -1837,7 +1905,15 @@ async function askTheRecord(
       intent.providerOperation !== 'capture' &&
       intent.providerOperation !== 'releaseAuthorization'
     ) {
-      return { scope };
+      if (intent.providerOperation !== 'refund') return { scope };
+      const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
+      return {
+        scope,
+        refundsOf: {
+          captureReference: capture?.providerReference ?? null,
+          startedAt: await runtime.providerEvents.providerAskStart(tx),
+        },
+      };
     }
     const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
       (a) => a.id === intent.paymentAuthorizationId,
@@ -1848,18 +1924,29 @@ async function askTheRecord(
     return { scope: { holdReference: hold.providerReference } };
   });
   if (asked === undefined) return undefined;
+  const context = {
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: NEVER_CANCELLED,
+  };
+  const check =
+    asked.refundsOf === undefined
+      ? undefined
+      : {
+          startedAt: asked.refundsOf.startedAt,
+          listed: await refundsAtProvider(runtime, asked.refundsOf.captureReference, context),
+        };
   let outcome: AdvanceOutcome | undefined;
   const read = await readClosedCall(
     database,
     providers,
     operationId,
-    {
-      correlationId: getContext()?.correlation_id ?? operationId,
-      cancellation: NEVER_CANCELLED,
-    },
+    context,
     asked.scope,
     async (tx, kept) => {
       outcome = await onReadKept(runtime, tx, operationId, actor, kept);
+      if (check !== undefined) {
+        outcome = (await onRefundChecked(runtime, tx, operationId, actor, kept, check)) ?? outcome;
+      }
     },
   );
   if (read.kind === 'READ' && read.failureCode !== null) {
@@ -2163,6 +2250,7 @@ async function advanceInContext(
         await withholdBehindEarlierRequest(runtime, tx, operationId);
         const about = await refundNewsSinceAsked(runtime, tx, operationId);
         if (about !== undefined) throw new RefundRetryBlocked('NEWS_SINCE_ASKED', about);
+        await withholdBehindUncheckedRefund(runtime, tx, operationId);
         await requireReleaseStillSafe(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
