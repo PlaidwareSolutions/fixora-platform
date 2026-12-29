@@ -7,6 +7,7 @@ import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booki
 import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
 import type { Refusal } from '../../lib/booking/refusal';
 import { ROUTES } from '../../lib/routes';
+import { tradeName } from '../../lib/services/words';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
 
 /**
@@ -81,9 +82,9 @@ export function useStepFocus(step: string, onMount = false, quiet = false) {
     first.current = false;
     // a mount that asks for the focus comes from what the person just did here: it is never quiet
     if (focus && (firstRun || !quiet)) ref.current?.focus();
-    // the step decides, not when the other thing closes again
+    // the step decides: `onMount` is of the mount alone, and the other thing closing again changes nothing
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, onMount]);
+  }, [step]);
   return ref;
 }
 
@@ -344,11 +345,11 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
   assigned: {
     title: 'A technician is assigned',
-    text: 'A technician has been assigned to your request.',
+    text: 'Your request now has a technician.',
   },
   scheduled: {
     title: 'Your appointment is scheduled',
-    text: 'An appointment has been scheduled for your request.',
+    text: 'A time is set for your technician to visit.',
   },
   neutral: {
     title: 'We could not show this request',
@@ -386,6 +387,7 @@ const CLOSED_BY_FIXORA = {
 export function RequestOutcomeView({
   outcome,
   closedByFixora,
+  tradeCode,
   noVisit = false,
   visitStage = 'planned',
   stale,
@@ -396,6 +398,8 @@ export function RequestOutcomeView({
   readonly outcome: Outcome;
   /** Set when the server says that Fixora closed a cancelled request. */
   readonly closedByFixora?: ClosedByFixora | undefined;
+  /** What the request is about, as the server's code. */
+  readonly tradeCode?: string | undefined;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
   /** What became of the visit, as its own card and the card of the work were last read. */
@@ -423,6 +427,9 @@ export function RequestOutcomeView({
       </h1>
       <div role="status" aria-live="polite" className="card">
         <span aria-hidden="true" className="icon-chip" data-icon="route" />
+        {tradeCode === undefined ? null : (
+          <p data-testid="request-trade">Service: {tradeName(tradeCode)}</p>
+        )}
         <h2 data-testid="request-title">{copy.title}</h2>
         <p data-testid="request-text">{copy.text}</p>
         {outcome === 'assigned' && noVisit ? (
