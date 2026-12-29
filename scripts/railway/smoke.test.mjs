@@ -1183,6 +1183,11 @@ describe('the smoke holds the read-only line itself, whatever calls it', () => {
     for (const args of [
       // a flag that turns a read into a write
       ['environment', 'config', '--set', 'A=B'],
+      // a write in the shape of a read
+      ['environment', 'edit', '--environment', 'e', '--json'],
+      ['service', 'delete', '--project', 'p', '--environment', 'e', '--json'],
+      ['domain', 'delete', '--service', 's', '--project', 'p', '--environment', 'e', '--json'],
+      ['tcp-proxy', 'create', '--service', 's', '--project', 'p', '--environment', 'e', '--json'],
       ['environment', 'config', '--environment', 'e', '--json', '--set', 'A=B'],
       ['environment', 'config', '--environment', '--set', '--json'],
       ['domain', 'list', 'delete'],
