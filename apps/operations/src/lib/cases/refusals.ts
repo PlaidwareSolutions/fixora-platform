@@ -1,7 +1,7 @@
 import type { ApiFailure } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a case call means on screen (FIX-OPSW-010 D-5). The stable `code` is
@@ -156,5 +156,5 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
 });
 
 export function caseCopy(id: CaseRefusal['id']): RefusalCopy {
-  return (CASE_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId];
+  return (CASE_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId);
 }

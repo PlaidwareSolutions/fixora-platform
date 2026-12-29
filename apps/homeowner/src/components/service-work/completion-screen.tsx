@@ -52,7 +52,7 @@ import { FeedbackSection } from './feedback-section';
 function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, settings } = useServices();
   const status = useSessionStatus();
-  const { state, retry, revision } = useRevalidatingLoad(
+  const { state, retry, revision, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceCompletion(api, requestId, correlationId, signal),
     `service-complete:${requestId}`,
   );
@@ -275,7 +275,10 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
   return (
     <>
       {stepUp && status === 'session_expired' ? <ActionStepUp /> : null}
-      <ActionNoticeView notice={closed ? { kind: 'confirm_closed' } : notice} stale={state.stale} />
+      <ActionNoticeView
+        notice={closed ? { kind: 'confirm_closed' } : notice}
+        reads={{ failed: state.stale || data.kind === 'unreadable', running: reading }}
+      />
       {failure === undefined ? null : (
         <StateView
           state={failure.state}

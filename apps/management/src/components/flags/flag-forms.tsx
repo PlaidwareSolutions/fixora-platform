@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   FeatureFlagResponse,
   FeatureFlagRolloutResponse,
@@ -68,12 +69,12 @@ export const SECOND_PERSON_TEXT =
 
 export function FlagOutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome<FlagRefusal>;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
-  return <OutcomeNotice outcome={outcome} readFailed={readFailed} copyOf={flagRefusalCopy} />;
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={flagRefusalCopy} />;
 }
 
 /** A rule list in plain words, in the order the server applies it (the first match wins). */

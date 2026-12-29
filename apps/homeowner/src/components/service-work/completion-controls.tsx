@@ -13,6 +13,7 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -342,8 +343,7 @@ export type ActionNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-/** `stale`: the last read of the work failed, so the page shows nothing newer. */
-export function noticeWords(notice: ActionNotice, stale = false): string | undefined {
+export function noticeWords(notice: ActionNotice, since: ReadSince = 'landed'): string | undefined {
   if (notice === undefined) return undefined;
   if (notice.kind === 'confirm_closed') return ACTION_WORDS.confirmClosed;
   const { result } = notice;
@@ -351,7 +351,7 @@ export function noticeWords(notice: ActionNotice, stale = false): string | undef
     case 'recorded':
       return ACTION_WORDS.recorded[result.action];
     case 'conflict':
-      return stale ? ACTION_WORDS.conflictNotRead : ACTION_WORDS.conflict;
+      return withNewest(ACTION_WORDS.conflict, since, ACTION_WORDS.conflictNext);
     case 'not_approved':
       return ACTION_WORDS.notApproved;
     case 'refused':
@@ -369,12 +369,13 @@ export function noticeWords(notice: ActionNotice, stale = false): string | undef
 /** The polite region of the controls' answers; focusable so focus can move to it after an answer. */
 export function ActionNoticeView({
   notice,
-  stale = false,
+  reads = { failed: false, running: false },
 }: {
   readonly notice: ActionNotice;
-  readonly stale?: boolean;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
-  const words = noticeWords(notice, stale);
+  const since = useReadSince(notice, reads);
+  const words = noticeWords(notice, since);
   const kind =
     notice === undefined ? undefined : notice.kind === 'result' ? notice.result.kind : notice.kind;
   return (

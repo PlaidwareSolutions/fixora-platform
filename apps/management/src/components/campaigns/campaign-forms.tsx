@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   GrowthAudience,
   GrowthCampaignResponse,
@@ -79,17 +80,13 @@ export const at = (value: string | null): string => whenText(value, 'not yet');
 
 export function CampaignOutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome<CampaignRefusal>;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
   return (
-    <OutcomeNotice
-      outcome={outcome}
-      readFailed={readFailed}
-      copyOf={(refusal) => campaignCopy(refusal.id)}
-    />
+    <OutcomeNotice outcome={outcome} reads={reads} copyOf={(refusal) => campaignCopy(refusal.id)} />
   );
 }
 

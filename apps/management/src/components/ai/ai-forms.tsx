@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type { AiRolloutResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
@@ -71,18 +72,12 @@ export const SAFETY_TEXT =
 
 export function AiOutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome<AiRefusal>;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
-  return (
-    <OutcomeNotice
-      outcome={outcome}
-      readFailed={readFailed}
-      copyOf={(refusal) => aiCopy(refusal.id)}
-    />
-  );
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={(refusal) => aiCopy(refusal.id)} />;
 }
 
 /** A version set in words: one line per kind. */

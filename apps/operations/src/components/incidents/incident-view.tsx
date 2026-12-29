@@ -59,10 +59,12 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the incident.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {valid && state.phase === 'ready' ? (
         <section className="card" aria-labelledby="incident-title" data-section="incident">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="incident-title">The incident</h2>
           <dl className="facts">
             <Fact label="State" testId="incident-status">

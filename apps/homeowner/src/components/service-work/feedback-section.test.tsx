@@ -72,7 +72,10 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     const sent = html({ read: { kind: 'sent' }, result: { kind: 'sent' } });
     expect(sent.split(FEEDBACK_WORDS.sent)).toHaveLength(2);
     expect(sent).toContain('data-kind="sent"');
-    expect(feedbackNotice({ kind: 'conflict' })).toBe(FEEDBACK_WORDS.conflict);
+    expect(feedbackNotice({ kind: 'conflict' })).toBe(
+      'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
+    );
+    expect(feedbackNotice({ kind: 'conflict' }, 'failed')).not.toContain('now shows');
     expect(feedbackNotice({ kind: 'offline' })).toBe(FEEDBACK_WORDS.offline);
     expect(feedbackNotice({ kind: 'refused' })).toBe(FEEDBACK_WORDS.refused);
     expect(feedbackNotice({ kind: 'empty' })).toBe(FEEDBACK_WORDS.empty);

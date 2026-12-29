@@ -313,7 +313,10 @@ export function AiScreen() {
         }
       />
       {outcome === undefined ? null : (
-        <AiOutcomeView outcome={outcome} readFailed={readRefusal !== undefined} />
+        <AiOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'loading' ? <Reading>Reading the versions.</Reading> : null}
       {state.phase === 'failed' ? (

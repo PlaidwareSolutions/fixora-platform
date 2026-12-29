@@ -25,8 +25,10 @@ export {
   refusedWith,
   repeatable,
   withEarlier,
+  type ReadSince,
   withReadAgain,
 } from './repeatable.js';
+export { type ScreenReads, useReadSince } from './read-since.js';
 export { createNoticeStore } from './notices.js';
 export type { NoticeName, NoticeStore } from './notices.js';
 export { consoleSink, createReporter, silentSink } from './reporting.js';

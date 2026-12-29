@@ -239,7 +239,10 @@ export function AnalyticsScreen() {
         }
       />
       {outcome === undefined ? null : (
-        <AnalyticsOutcomeView outcome={outcome} readFailed={readRefusal !== undefined} />
+        <AnalyticsOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'loading' ? <Reading>Reading the analytics.</Reading> : null}
       {state.phase === 'failed' ? (

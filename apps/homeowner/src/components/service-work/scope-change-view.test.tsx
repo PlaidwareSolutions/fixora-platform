@@ -151,7 +151,10 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
       ),
       renderToStaticMarkup(<DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} />),
       renderToStaticMarkup(
-        <DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} stale />,
+        <DecisionNotice
+          notice={{ kind: 'conflict', changeId: pending.id }}
+          reads={{ failed: true, running: false }}
+        />,
       ),
       renderToStaticMarkup(<DecisionStepUp />),
     ]) {

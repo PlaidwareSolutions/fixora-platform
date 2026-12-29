@@ -1,6 +1,6 @@
 import type { ApiFailure } from '@fixora/api-client';
 
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a queue call means on screen (FIX-OPSW-002 D-5). The stable `code` is
@@ -68,5 +68,5 @@ const QUEUE_COPY: Readonly<Record<QueueRefusalId, RefusalCopy>> = Object.freeze(
 });
 
 export function queueCopy(id: QueueRefusal['id']): RefusalCopy {
-  return (QUEUE_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId];
+  return (QUEUE_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId);
 }

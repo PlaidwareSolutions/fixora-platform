@@ -154,3 +154,26 @@ export async function signInWithEmailCode(page: Page): Promise<void> {
   await page.getByLabel('The code we emailed you').fill('123456');
   await page.getByRole('button', { name: 'Continue' }).click();
 }
+
+/**
+ * Holds the reads whose path ends so until the returned function lets them go; they are then answered
+ * as the stub says at that moment. Later reads are not held.
+ */
+export async function holdReads(page: Page, end: string): Promise<() => void> {
+  const waiting: (() => void)[] = [];
+  let held = true;
+  await page.route(
+    (url) => url.pathname.endsWith(end),
+    async (route) => {
+      if (held && route.request().method() === 'GET')
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+        });
+      await route.fallback();
+    },
+  );
+  return () => {
+    held = false;
+    for (const go of waiting) go();
+  };
+}

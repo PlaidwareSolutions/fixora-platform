@@ -301,7 +301,10 @@ export function CampaignsScreen() {
         {MARKETING_OFF_TEXT}
       </p>
       {outcome === undefined ? null : (
-        <CampaignOutcomeView outcome={outcome} readFailed={readRefusal !== undefined} />
+        <CampaignOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'loading' ? <Reading>Reading the campaigns.</Reading> : null}
       {state.phase === 'failed' ? (

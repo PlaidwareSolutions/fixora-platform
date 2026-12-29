@@ -208,7 +208,10 @@ export function UserScreen({ userId }: { readonly userId: string }) {
         again={{ what: 'the account', onClick: refresh, disabled: reading }}
       />
       {outcome === undefined ? null : (
-        <UserOutcomeView outcome={outcome} readFailed={readRefusal !== undefined} />
+        <UserOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'loading' ? <Reading>Reading the account.</Reading> : null}
       {state.phase === 'failed' ? (

@@ -20,6 +20,7 @@ import {
   statusLabel,
 } from '../../lib/records/read';
 import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
+import { useReadSince } from '../../lib/property-dashboard/read-since';
 import { StateView } from '../state-view';
 
 /**
@@ -174,13 +175,13 @@ export function ChainView({
 export function OutcomeRegion({
   list,
   notice,
-  current = true,
+  reads = { failed: false, running: false },
 }: {
   readonly list: string;
   readonly notice: RecordNotice;
-  /** The entries below are what the last read answered. */
-  readonly current?: boolean;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
+  const since = useReadSince(notice, reads);
   const failed = noticeState(notice);
   return (
     <div>
@@ -191,7 +192,7 @@ export function OutcomeRegion({
         aria-live="polite"
         data-testid="record-outcome"
       >
-        {noticeWords(notice, current)}
+        {noticeWords(notice, since)}
       </p>
       {failed === undefined ? null : (
         <StateView

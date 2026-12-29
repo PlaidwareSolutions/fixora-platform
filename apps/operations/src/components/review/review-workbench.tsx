@@ -79,7 +79,9 @@ export function LastStep({
       data-testid="last-step"
     >
       {running ? <Loading>What you confirmed was sent. Waiting for the answer.</Loading> : null}
-      {running || notice === undefined ? null : <ReviewNotice refusal={notice} noForm="send" />}
+      {running || notice === undefined ? null : (
+        <ReviewNotice refusal={notice} reads="unsaid" noForm="send" />
+      )}
       {!running && last !== undefined && notice?.effect === 'retry' ? (
         <p>
           <button
@@ -123,7 +125,7 @@ function LeftReview({
   }, []);
   return (
     <>
-      <ReviewNotice refusal={refusal} />
+      <ReviewNotice refusal={refusal} reads="unsaid" />
       {children}
       <p>
         <Link ref={wayOn} href="/ops/ai-review" data-testid="left-review-way-on">
@@ -238,9 +240,11 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         </OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the review.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} noForm="read" /> : null}
+      {state.phase === 'failed' ? (
+        <ReviewNotice refusal={state.refusal} reads="unsaid" noForm="read" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ReviewNotice refusal={state.stale} noForm={readWithoutForm} />
+        <ReviewNotice refusal={state.stale} reads="unsaid" noForm={readWithoutForm} />
       ) : null}
       {left !== undefined ? <LeftReview refusal={left}>{lastStep}</LeftReview> : null}
       {state.phase === 'ready' && entry === undefined && left === undefined ? (
@@ -256,6 +260,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
           value={{
             ...shell,
             staleLists: (state.phase === 'ready' && state.stale !== undefined) || offline,
+            readFailed: state.phase === 'ready' && state.stale !== undefined,
             readingAgain: busy,
           }}
         >
@@ -310,7 +315,6 @@ export function WorkbenchBody({
   readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
 }) {
-  const { staleLists } = useShell();
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
   return (
@@ -349,9 +353,7 @@ export function WorkbenchBody({
           <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">What you can do</h2>
-            {notice === undefined ? null : (
-              <ReviewNotice refusal={notice} readFailed={staleLists === true} />
-            )}
+            {notice === undefined ? null : <ReviewNotice refusal={notice} />}
             {offer.kind === 'none' ? (
               <p className="nothing-yet">No action is offered for this review.</p>
             ) : null}

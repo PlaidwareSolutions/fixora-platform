@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   RevealedContactDetailsResponse,
   RoleChangeRequestResponse,
@@ -66,12 +67,12 @@ export type UserFormContext = CommonFormContext<UserRefusal>;
 
 export function UserOutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome<UserRefusal>;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
-  return <OutcomeNotice outcome={outcome} readFailed={readFailed} copyOf={userRefusalCopy} />;
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={userRefusalCopy} />;
 }
 
 function ReasonField({

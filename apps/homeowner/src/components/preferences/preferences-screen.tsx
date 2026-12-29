@@ -40,7 +40,7 @@ import {
  */
 function PreferencesScreen() {
   const { api } = useServices();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadChoices(api, correlationId, signal),
     'account:preferences',
   );
@@ -172,7 +172,7 @@ function PreferencesScreen() {
 
   return (
     <>
-      <PreferenceNoticeRegion notice={notice} stale={state.stale} />
+      <PreferenceNoticeRegion notice={notice} reads={{ failed: state.stale, running: reading }} />
       <PreferenceList
         choices={shown}
         stale={state.stale}

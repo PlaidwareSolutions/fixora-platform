@@ -417,13 +417,15 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <CaseNotice refusal={notice} readFailed={readFailed} />}
+      {notice === undefined ? null : (
+        <CaseNotice refusal={notice} reads={{ failed: readFailed, running: busy }} />
+      )}
       {state.phase === 'loading' ? <Loading>Reading the case.</Loading> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} reads="unsaid" /> : null}
       {view === undefined ? null : (
         <>
           {state.phase === 'ready' && state.stale !== undefined ? (
-            <CaseNotice refusal={state.stale} />
+            <CaseNotice refusal={state.stale} reads="unsaid" />
           ) : null}
           <div className="bench">
             <div className="bench-facts">
@@ -435,7 +437,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
               <CaseEscalations view={view} userId={shell.userId} />
               <CaseNotes view={view} userId={shell.userId} />
               <ShellContext.Provider
-                value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}
+                value={{ ...shell, staleLists: actionsOff, readFailed, readingAgain: busy }}
               >
                 {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
                 confirmation started on what was read before is dropped and never sent at the new

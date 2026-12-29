@@ -34,6 +34,8 @@ export function useRevalidatingLoad<T>(
 ): {
   readonly state: DataState<T>;
   readonly retry: () => void;
+  /** A read is in flight. */
+  readonly reading: boolean;
   /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
   readonly revision: number;
   /** A failure a child saw (a history read answering 404): drops the data like any failed load. */
@@ -52,6 +54,8 @@ export function useRevalidatingLoad<T>(
     [key],
   );
   const [attempt, setAttempt] = useState(0);
+  const turn = `${key}#${String(attempt)}`;
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loader = useRef(load);
   useEffect(() => {
     loader.current = load;
@@ -97,6 +101,7 @@ export function useRevalidatingLoad<T>(
       )
       .then((answer) => {
         if (controller.signal.aborted) return;
+        setAnswered(turn);
         if (answer === 'pending') {
           dispatch({ type: 'pending' });
           return;
@@ -119,7 +124,7 @@ export function useRevalidatingLoad<T>(
     return () => {
       controller.abort();
     };
-  }, [key, attempt, session, reporter, dispatch]);
+  }, [turn, session, reporter, dispatch]);
 
   const fail = useCallback(
     (failureState: ClientState, failure: ApiFailure) => {
@@ -127,5 +132,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry: run, revision: view.loads, fail };
+  return { state, retry: run, reading: answered !== turn, revision: view.loads, fail };
 }

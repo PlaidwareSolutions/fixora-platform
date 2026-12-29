@@ -253,7 +253,10 @@ export function FlagsScreen() {
         }
       />
       {outcome === undefined ? null : (
-        <FlagOutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+        <FlagOutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'loading' ? <Reading>Reading the flags.</Reading> : null}
       {state.phase === 'failed' ? (

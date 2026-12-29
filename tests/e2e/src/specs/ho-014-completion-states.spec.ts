@@ -527,14 +527,16 @@ test('H-6: a stale version (409) while the work cannot be read again: the page n
   await page.getByTestId('completion-signoff-send').click();
   const notice = page.getByTestId('completion-action-notice');
   await expect(notice).toContainText(
-    'Nothing was recorded. The work changed in the meantime, and the newest details could not be read just now.',
+    'Nothing was recorded. The work changed in the meantime. The newest details could not be read just now.',
   );
   await expect(notice).not.toContainText('now shows');
   stub.refuse = null;
   await page.evaluate(() => {
     window.dispatchEvent(new Event('online'));
   });
-  await expect(notice).toContainText('this page now shows what Fixora has on record');
+  await expect(notice).toContainText(
+    'This page now shows what Fixora has on record. Check it, then try again.',
+  );
 });
 
 test('H-6, H-8 offline never commits: with the browser offline nothing is sent and the page says it needs a connection; a lost send keeps its key, and the next confirm sends the same key', async ({

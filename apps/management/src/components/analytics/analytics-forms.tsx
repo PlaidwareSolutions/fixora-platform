@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AnalyticsCatalogMetric,
   AnalyticsCatalogProjection,
@@ -65,15 +66,15 @@ export const REBUILD_LOSS_TEXT =
 
 export function AnalyticsOutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome<AnalyticsRefusal>;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
   return (
     <OutcomeNotice
       outcome={outcome}
-      readFailed={readFailed}
+      reads={reads}
       copyOf={(refusal) => analyticsCopy(refusal.id)}
     />
   );

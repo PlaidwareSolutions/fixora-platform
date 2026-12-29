@@ -90,12 +90,36 @@ export function withEarlier(body: string, earlier: EarlierUnknown | undefined): 
 export const CARRIED_OUT_BEFORE =
   'This request had already been carried out, and nothing was done twice. Once the page has been read again, go by what it shows.';
 
-const READ_AGAIN = /\b(the [\p{L}’ ]+?|what is shown) (?:was|were) read again\b/giu;
+/** The read that follows an answer: it answered, is still running, failed, or is not spoken of. */
+export type ReadSince = 'landed' | 'running' | 'failed' | 'unsaid';
+
+const READ_AGAIN = /\b(the [\p{L}’ ]+?|what is shown) (was|were) read again\b/iu;
+/** What to do with the record as read again: said only once it was. */
+const GO_BY_IT =
+  /[;:.] (?:check (?:what you see|its state|it as it is|the list as it is|both)\b[^.]*|choose from the roles shown now|propose again from what runs now|decide or withdraw the waiting one first)\./giu;
 
 /**
- * A refusal after which a screen reads its record again says so. While the last read got no answer that
- * is not true, and what the screen shows is older: the same sentence then says that instead.
+ * A refusal after which a screen reads its record again says so, and says to go by it. That is true
+ * only of a read newer than the answer. Until it is there the same sentence says that the read is
+ * running, and when it failed that it failed and that the next step is to refresh.
  */
-export function withReadAgain(body: string, readFailed: boolean): string {
-  return readFailed ? body.replace(READ_AGAIN, '$1 could not be read again just now') : body;
+export function withReadAgain(body: string, read: ReadSince): string {
+  if (read === 'landed' || !READ_AGAIN.test(body)) return body;
+  if (read === 'failed')
+    return body
+      .replace(GO_BY_IT, '. Refresh before you act.')
+      .replace(READ_AGAIN, '$1 could not be read again just now');
+  const rest = body.replace(GO_BY_IT, '.');
+  if (read === 'running')
+    return rest.replace(
+      READ_AGAIN,
+      (_, what: string, verb: string) =>
+        `${what} ${verb === 'was' ? 'is' : 'are'} being read again`,
+    );
+  const said = rest
+    .split(/(?<=\.) /u)
+    .map((sentence) => sentence.replace(/ and the [\p{L}’ ]+? (?:was|were) read again\b/iu, ''))
+    .filter((sentence) => !READ_AGAIN.test(sentence))
+    .join(' ');
+  return said === '' ? 'Choose Refresh to read it again.' : said;
 }

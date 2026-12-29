@@ -4,6 +4,7 @@ import { noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { StateView, type ViewState } from '../state-view';
 
 /**
@@ -47,15 +48,15 @@ export type InboxNotice =
   | { readonly kind: 'open_nowhere'; readonly id: string }
   | undefined;
 
-export function noticeWords(notice: InboxNotice): string {
+export function noticeWords(notice: InboxNotice, since: ReadSince = 'landed'): string {
   if (notice === undefined) return '';
   switch (notice.kind) {
     case 'read':
       return MARK_READ_COPY.read;
     case 'conflict':
-      return MARK_READ_COPY.conflict;
+      return withNewest(MARK_READ_COPY.conflict, since);
     case 'unreadable_answer':
-      return MARK_READ_COPY.unreadable;
+      return withNewest(MARK_READ_COPY.unreadable, since);
     case 'open_nowhere':
       return INBOX_WORDS.openNowhere;
   }
@@ -87,10 +88,17 @@ export interface InboxListProps {
   readonly onCheckNew: () => void;
 }
 
-export function InboxNoticeRegion({ notice }: { readonly notice: InboxNotice }) {
+export function InboxNoticeRegion({
+  notice,
+  reads,
+}: {
+  readonly notice: InboxNotice;
+  readonly reads: { readonly failed: boolean; readonly running: boolean };
+}) {
+  const since = useReadSince(notice, reads);
   return (
     <p aria-live="polite" data-testid="inbox-outcome">
-      {noticeWords(notice)}
+      {noticeWords(notice, since)}
     </p>
   );
 }

@@ -20,6 +20,7 @@ import {
 } from '../../lib/service-work/feedback';
 import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { StateView } from '../state-view';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -37,7 +38,10 @@ export const FEEDBACK_IDS = Object.freeze({
   notice: 'completion-feedback-notice',
 });
 
-export function feedbackNotice(result: FeedbackResult | undefined): string | undefined {
+export function feedbackNotice(
+  result: FeedbackResult | undefined,
+  since: ReadSince = 'landed',
+): string | undefined {
   switch (result?.kind) {
     case undefined:
     case 'failed':
@@ -45,7 +49,7 @@ export function feedbackNotice(result: FeedbackResult | undefined): string | und
     case 'sent':
       return FEEDBACK_WORDS.sent;
     case 'conflict':
-      return FEEDBACK_WORDS.conflict;
+      return withNewest(FEEDBACK_WORDS.conflict, since, FEEDBACK_WORDS.conflictNext);
     case 'refused':
       return FEEDBACK_WORDS.refused;
     case 'invalid':
@@ -64,6 +68,8 @@ export interface FeedbackViewProps {
   readonly choices: FeedbackChoices;
   readonly busy: boolean;
   readonly result: FeedbackResult | undefined;
+  /** The read that followed `result`. */
+  readonly since?: ReadSince;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -76,13 +82,14 @@ export function FeedbackView({
   choices,
   busy,
   result,
+  since = 'landed',
   onChoose,
   onSend,
   onClear,
 }: FeedbackViewProps) {
   const base = useId();
   if (read.kind === 'none') return null;
-  const words = feedbackNotice(result);
+  const words = feedbackNotice(result, since);
   return (
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
@@ -178,7 +185,7 @@ export interface FeedbackSectionProps {
 
 export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
     `feedback:${workOrderId}`,
   );
@@ -188,6 +195,10 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
   const [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<FeedbackChoices>({});
   const [result, setResult] = useState<FeedbackResult | undefined>(undefined);
+  const since = useReadSince(result, {
+    failed: state.phase === 'success' && state.stale,
+    running: reading,
+  });
   const [focus, setFocus] = useState<{ readonly id: string; readonly n: number } | undefined>(
     undefined,
   );
@@ -253,6 +264,7 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         choices={choices}
         busy={busy || commands.pending !== undefined}
         result={result}
+        since={since}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));

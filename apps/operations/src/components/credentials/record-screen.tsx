@@ -118,13 +118,20 @@ export function RecordScreen<T>({
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}
       {valid && state.phase === 'failed' ? (
-        <CredentialNotice refusal={state.refusal} readFailed />
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
       ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <CredentialNotice refusal={state.stale} readFailed />
+        <CredentialNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           {children({
             data: state.data,
             context,

@@ -1,8 +1,10 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import {
+  type Stubs,
   axe,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   stub,
   test,
@@ -29,11 +31,12 @@ import {
 
 const REFUSED_STATUS = /Failed to load resource/;
 
-async function enter(page: Page, ts: TradesStub, me = TRADES_ME): Promise<void> {
+async function enter(page: Page, ts: TradesStub, me = TRADES_ME): Promise<Stubs> {
   const stubs = await stub(page, me);
   stubs.handler = ts.handler;
   await page.goto('/manage/trades');
   await signInWithEmailCode(page);
+  return stubs;
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -158,6 +161,38 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
       .toBeGreaterThan(reads);
     expect(posts(ts)).toHaveLength(1);
     expect(ts.trades.filter((t) => t.trade_code === 'PLUMBING')).toHaveLength(1);
+  });
+
+  test('a code that exists on a slow connection, then with a failed read: read again is said only of a newer read', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ts = new TradesStub();
+    const answer = ts.handler;
+    const stubs = await enter(page, ts);
+    await ready(page);
+    await page.getByLabel('New trade code').fill('PLUMBING');
+    await review(page, 'create-trade');
+    const letGo = await holdReads(page, '/manage/trades');
+    await confirm(page, 'create-trade');
+    const said = page.locator('[data-refusal="code_exists"]');
+    await expect(said).toContainText('The trades are being read again.');
+    await expect(said).not.toContainText(/read again just now|as it is now/);
+    stubs.handler = (request) =>
+      request.method === 'GET' && request.path.endsWith('/manage/trades')
+        ? {
+            status: 503,
+            body: {
+              error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+            },
+          }
+        : answer(request);
+    letGo();
+    await expect(said).toContainText('The trades could not be read again just now. ');
+    await expect(said).toContainText('Refresh before you act.');
+    stubs.handler = answer;
+    await page.getByRole('button', { name: 'Refresh the trades' }).click();
+    await expect(said).toContainText(/were read again: check the list as it is now/);
   });
 
   test('without a recent sign-in the sign-in opens in place, the code is kept, and the same request is sent after (AC-3)', async ({

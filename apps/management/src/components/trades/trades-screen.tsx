@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import { StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
@@ -32,17 +33,13 @@ import {
 
 function OutcomeView({
   outcome,
-  readFailed,
+  reads,
 }: {
   readonly outcome: Outcome;
-  readonly readFailed: boolean;
+  readonly reads: ScreenReads;
 }) {
   return (
-    <OutcomeNotice
-      outcome={outcome}
-      readFailed={readFailed}
-      copyOf={(refusal) => tradeCopy(refusal.id)}
-    />
+    <OutcomeNotice outcome={outcome} reads={reads} copyOf={(refusal) => tradeCopy(refusal.id)} />
   );
 }
 
@@ -205,7 +202,10 @@ export function TradesScreen() {
         }
       />
       {outcome === undefined ? null : (
-        <OutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
       )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice

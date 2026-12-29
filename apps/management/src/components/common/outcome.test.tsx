@@ -7,7 +7,7 @@ import { OutcomeNotice } from './outcome';
 const said = (refusal: Partial<Refusal<string>>): string =>
   renderToStaticMarkup(
     <OutcomeNotice
-      readFailed={false}
+      reads={{ failed: false, running: false }}
       outcome={{
         kind: 'refused',
         refusal: { id: 'x', effect: 'refetch', reference: '', ...refusal },

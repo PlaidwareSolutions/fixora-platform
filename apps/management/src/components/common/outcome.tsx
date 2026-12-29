@@ -1,6 +1,12 @@
 'use client';
 
-import { withEarlier, withReadAgain } from '@fixora/staff-shell';
+import {
+  type ReadSince,
+  type ScreenReads,
+  useReadSince,
+  withEarlier,
+  withReadAgain,
+} from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import type { Refusal, RefusalCopy } from '../../lib/commands/refusals';
@@ -10,12 +16,12 @@ import { RefusalNotice } from './refusal-notice';
 function saidOf<R extends Refusal<string>>(
   refusal: R,
   copyOf: (refusal: R) => RefusalCopy,
-  readFailed: boolean,
+  read: ReadSince,
 ) {
   const copy = copyOf(refusal);
   return {
     ...copy,
-    body: withReadAgain(withEarlier(copy.body, refusal.earlierUnknown), readFailed),
+    body: withReadAgain(withEarlier(copy.body, refusal.earlierUnknown), read),
   };
 }
 
@@ -26,14 +32,15 @@ function saidOf<R extends Refusal<string>>(
  */
 export function OutcomeNotice<R extends Refusal<string>>({
   outcome,
-  readFailed,
+  reads,
   copyOf,
 }: {
   readonly outcome: Outcome<R>;
-  /** The last read of the screen did not answer, so nothing on it was read again. */
-  readonly readFailed: boolean;
+  /** The reads of the screen: whether one newer than this answer is there. */
+  readonly reads: ScreenReads;
   readonly copyOf: (refusal: R) => RefusalCopy;
 }) {
+  const read = useReadSince(outcome, reads);
   const place = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // after the panel has given the focus back to its button, which scrolls to it
@@ -50,7 +57,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
       {outcome.kind === 'refused' ? (
         <RefusalNotice
           id={outcome.refusal.id}
-          copy={saidOf(outcome.refusal, copyOf, readFailed)}
+          copy={saidOf(outcome.refusal, copyOf, read)}
           reference={outcome.refusal.reference}
         />
       ) : (

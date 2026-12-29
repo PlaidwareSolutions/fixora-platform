@@ -144,6 +144,12 @@ export const REFUSAL_COPY: Readonly<Record<Exclude<ChangeRefusal, undefined>, st
     role_unavailable: 'One of those roles is not available. Reload the page and try again.',
   });
 
+/** `sign_in_again` after a try whose answer was lost: whether anything was changed is not known. */
+export const SIGN_IN_AGAIN_UNCLEAR = REFUSAL_COPY.sign_in_again.replace(
+  ' Nothing was changed yet.',
+  '',
+);
+
 /** Whether a finished change reloads the list: after a change or when the member is already gone. */
 export function reloadsAfter(
   outcome: { readonly ok: true } | { readonly ok: false; readonly failure: ApiFailure },

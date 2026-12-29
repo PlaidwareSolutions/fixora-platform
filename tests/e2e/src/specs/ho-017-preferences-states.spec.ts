@@ -266,13 +266,13 @@ for (const [title, put, topic, said] of [
     'a 409',
     { status: 409, code: 'IDEMPOTENCY_KEY_REUSED' },
     'service_updates',
-    'Nothing was changed, and the newest details could not be read just now. Wait a moment, then check this choice again.',
+    'Nothing was changed. The newest details could not be read just now. Refresh to see what Fixora has on record.',
   ],
   [
     'a refused switch-on',
     { status: 422, code: 'IDENTITY_MARKETING_CONSENT_REQUIRED' },
     'account_notices',
-    'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now.',
+    'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now. Refresh to see what Fixora has on record.',
   ],
 ] as const) {
   test(`D-21: ${title} while the choices cannot be read again: the page never says that it shows the newest`, async ({
