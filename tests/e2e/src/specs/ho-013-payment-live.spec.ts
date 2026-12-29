@@ -359,7 +359,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     );
     await expect(page.getByTestId('payment-raise-other-card')).toBeVisible();
     await answerNextPayment({ answer: 'new-hold', amount_minor: NEW_TOTAL });
-    await expect(ask).toHaveText('Try the same card again');
+    await expect(ask).toHaveText('Use the card of your earlier hold');
     await ask.evaluate((button: HTMLElement) => {
       button.click();
       button.click();

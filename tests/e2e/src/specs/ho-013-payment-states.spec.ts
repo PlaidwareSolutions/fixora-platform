@@ -1151,14 +1151,14 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
 
   // the provider's own validation: nothing is confirmed, nothing sent, the entry stays open
   await setNext(page, 'incomplete');
-  await page.getByTestId('payment-entry-fixture').click();
+  await page.getByTestId('payment-entry-confirm').click();
   await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
     'data-message',
     'incomplete',
   );
   // the provider refuses the card: nothing reaches Fixora, and its words are not shown
   await setNext(page, 'declined');
-  await page.getByTestId('payment-entry-fixture').click();
+  await page.getByTestId('payment-entry-confirm').click();
   await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
     'data-message',
     'notTaken',
@@ -1489,6 +1489,31 @@ test('G-HO-013-H5-1: a new hold: that two may show is read before the press, and
   ]);
   expect(posts(stub, '/authorize')).toHaveLength(0);
   await expect(page.locator('main')).not.toContainText(/was charged/);
+});
+
+test('G-HO-013-H5-1: after another card was declined, the button names the card that it uses', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: { ...toRaise(), newHold: { reason: 'NEW_TOTAL', both: true } },
+    afterRaise: { requests: ['RESOLVED', 'RESOLVED'], raise: 'NOT_RAISED' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-other-card').click();
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'NOT_RAISED');
+  const again = page.getByTestId('payment-raise-ask');
+  await expect(again).toHaveText('Use the card of your earlier hold');
+  await again.click();
+  // no card is named, so the server takes the one of the hold that stands
+  await expect
+    .poll(() => posts(stub, '/adjust-authorization').map((s) => s.body))
+    .toEqual([
+      { expected_version: 3, payment_method_reference: expect.any(String) as unknown },
+      { expected_version: 4 },
+    ]);
 });
 
 test('G-HO-013-H5-1: a hold that ran out is not shown as held, and can be made again', async ({

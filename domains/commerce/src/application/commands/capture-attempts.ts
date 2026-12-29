@@ -139,6 +139,29 @@ export const isReplacedHoldRelease = (intent: Pick<ProviderCallIntent, 'command'
   intent.command === 'ReleaseReplacedHold';
 
 /**
+ * Whether the provider confirmed that a replaced hold is gone: to the request itself, or in a report after it
+ * had refused the request. Never while it also says that the hold was charged.
+ */
+export async function isReplacedHoldFreed(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  release: ProviderCallIntent,
+): Promise<boolean> {
+  if (release.resolution === 'APPLIED') return true;
+  if (release.resolution === null || (await releaseSaidCharged(runtime, tx, payment, release))) {
+    return false;
+  }
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION_RELEASE',
+    operationIds: [release.operationId],
+    providerReference: null,
+  });
+  return reports.some((report) => report.outcome === 'CONFIRMED');
+}
+
+/**
  * RH-14: whether the provider answered, when a replaced hold was to be freed, that it was charged. Nobody can
  * set that aside in Fixora: the new hold is not charged then, and a person decides.
  */

@@ -234,10 +234,11 @@ export const NEW_HOLD_WORDS = Object.freeze({
   /** Only while the earlier hold still stands. */
   twoHolds:
     'Your bank may show both holds for a short time. Once the new one is confirmed, Fixora asks the card provider to end the earlier one. Fixora never charges both.',
-  what: 'You can ask the card provider for a new hold of the total above, on the same card or on another one. A hold is not a charge.',
+  what: 'You can ask the card provider for a new hold of the total above, on the card of your earlier hold or on another one. A hold is not a charge.',
   otherCard: 'Use another card',
   ask: { NEW_TOTAL: 'Hold the new total', HOLD_RAN_OUT: 'Hold the total again' },
-  again: 'Try the same card again',
+  /** The server takes the card of the hold that stood, never the last one that was tried. */
+  again: 'Use the card of your earlier hold',
   needed: {
     held: 'You approved a new total. Your card still holds the earlier amount.',
     ranOutNewTotal: 'You approved a new total, and the earlier hold on your card has run out.',

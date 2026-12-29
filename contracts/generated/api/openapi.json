@@ -62134,7 +62134,8 @@
                 "resolved_at",
                 "reconciliation_item_id",
                 "provider_read",
-                "provider_answer"
+                "provider_answer",
+                "freed"
               ],
               "additionalProperties": false,
               "properties": {
@@ -62207,6 +62208,10 @@
                 },
                 "provider_answer": {
                   "$ref": "#/components/schemas/ProviderAnswer"
+                },
+                "freed": {
+                  "description": "The provider confirmed that this hold is gone, in its answer or in a report after it had refused the request. Never while it also says that the hold was charged.",
+                  "type": "boolean"
                 }
               }
             }

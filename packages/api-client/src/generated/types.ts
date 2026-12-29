@@ -3581,6 +3581,7 @@ export type StaffPaymentResponse = {
       readonly read_at: string;
     } | null;
     readonly provider_answer: ProviderAnswer;
+    readonly freed: boolean;
   }>;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;

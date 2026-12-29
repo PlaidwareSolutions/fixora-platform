@@ -43503,6 +43503,7 @@ components:
                 reconciliation_item_id,
                 provider_read,
                 provider_answer,
+                freed,
               ]
             additionalProperties: false
             properties:
@@ -43524,6 +43525,9 @@ components:
                   read_at: { type: string, format: date-time }
               provider_answer:
                 $ref: '#/components/schemas/ProviderAnswer'
+              freed:
+                description: 'The provider confirmed that this hold is gone, in its answer or in a report after it had refused the request. Never while it also says that the hold was charged.'
+                type: boolean
         payer_user_id: { type: string, format: uuid }
         payee_organization_id: { type: string, format: uuid }
         fee_splits:

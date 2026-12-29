@@ -12,7 +12,13 @@ import {
   itemKind,
   requestInWords,
 } from './labels';
-import { NEW_HOLD_ITEM, REPLACED_HOLD_ITEM, newHoldItem } from './new-hold';
+import {
+  NEW_HOLD_ITEM,
+  NEW_HOLD_SINCE_ITEM,
+  REPLACED_HOLD_FREED_ITEM,
+  REPLACED_HOLD_ITEM,
+  newHoldItem,
+} from './new-hold';
 import {
   type PaymentState,
   type PayoutState,
@@ -132,6 +138,7 @@ describe('a new hold in place of an earlier one (ADR-0023 RH-11, RH-12)', () => 
     resolved_at: null,
     reconciliation_item_id: 'about-earlier',
     provider_read: null,
+    freed: false,
     ...closed,
   };
   const of = payment({
@@ -173,6 +180,30 @@ describe('a new hold in place of an earlier one (ADR-0023 RH-11, RH-12)', () => 
     expect(about('about-raise')).toBeUndefined();
     expect(about('about-new', 'PROVIDER_OUTCOME_UNKNOWN')).toBeUndefined();
     expect(NEW_HOLD_ITEM.before).toMatch(/not covered.*nothing was charged.*another card/);
+  });
+
+  it('once it is over, the item says that nothing is left to do', () => {
+    const hold = (authorized_at: string) => ({
+      id: 'hold',
+      sequence_number: 2,
+      scope_version_id: 'scope',
+      amount: { amount_minor: 30000, currency: 'USD' as const },
+      authorized_at,
+    });
+    const asked = of.intents[0]?.asked_at ?? '';
+    const at = (ms: number) => new Date(Date.parse(asked) + ms).toISOString();
+    const newItem = item({ id: 'about-new', kind: 'PROVIDER_DECLINED' });
+    const earlier = { ...of, authorizations: [hold(at(-60_000))] };
+    expect(newHoldItem(earlier, newItem)).toBe(NEW_HOLD_ITEM);
+    const since = { ...of, authorizations: [hold(at(-60_000)), hold(at(60_000))] };
+    expect(newHoldItem(since, newItem)).toBe(NEW_HOLD_SINCE_ITEM);
+    const freed = { ...of, replaced_hold_releases: [{ ...release, freed: true }] };
+    const freeItem = item({ id: 'about-earlier', kind: 'PROVIDER_DECLINED' });
+    expect(newHoldItem(freed, freeItem)).toBe(REPLACED_HOLD_FREED_ITEM);
+    for (const text of [NEW_HOLD_SINCE_ITEM, REPLACED_HOLD_FREED_ITEM]) {
+      expect(text.before).toContain('close this item');
+      expect(text.before).not.toMatch(/cannot be charged|not covered/);
+    }
   });
 });
 

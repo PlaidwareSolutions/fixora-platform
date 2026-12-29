@@ -275,16 +275,19 @@ export async function onAppliedIntent(
  * G-COM-002-2: the provider confirms a hold after Fixora ended its payment because the request was not
  * taken or never sent. The homeowner may have a second hold by now, and the open item says that nothing
  * is held, so a person gets an item of its own. The hold is never recorded, so it is never charged.
+ * The same for a new hold in place of an earlier one (ADR-0023 RH-11): it stays on the card beside the
+ * hold that counts.
  */
 const contradictsUntaken = (
   intent: ProviderCallIntent,
   kind: string | undefined,
   fact: PaymentProviderFact,
 ): boolean =>
-  intent.providerOperation === 'authorize' &&
+  (intent.providerOperation === 'authorize' ||
+    intent.providerOperation === 'replaceAuthorization') &&
   fact.outcome === 'CONFIRMED' &&
-  kind !== undefined &&
-  UNTAKEN_ITEM_KINDS.has(kind);
+  // or two people confirmed that it took nothing, whatever its item was opened for
+  ((kind !== undefined && UNTAKEN_ITEM_KINDS.has(kind)) || intent.notTakenByUserId !== null);
 
 /**
  * G-COM-004-1 step 3 (ADR-0023 RH-9): the provider refused the request to free a hold, and later

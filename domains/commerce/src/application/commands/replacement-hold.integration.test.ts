@@ -396,14 +396,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       ['refused the request', PROVIDER_REJECTED],
     ])('the provider %s: the request is closed, and it can be asked for again', async (_n, how) => {
       await askAndSend(scriptedFailure(how, 'replaceAuthorization'));
-      const { hold_replacement } = await status();
-      if (hold_replacement?.standing === 'CHECKING') {
-        // unavailable may still have arrived: it is not asked for again until a person knows
-        expect(how).toBe(PROVIDER_UNAVAILABLE);
-        expect(await refusal(ask())).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
-        return;
-      }
-      expect(hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
+      expect((await status()).hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
       expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
       await askAndSend(made(), 'pm_other');
       expect(await amounts()).toHaveLength(2);
@@ -423,6 +416,73 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       });
       expect(fake.scripts.capture.callCount).toBe(1);
     });
+
+    test('RH-13: a release that was refused and is reported as done later: staff see it, and can close the item', async () => {
+      await askAndSend(made());
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      await sweep();
+      const [refused] = (await staffView()).replaced_hold_releases;
+      expect(refused).toMatchObject({ resolution: 'RECONCILIATION', freed: false });
+      await report({
+        subject: 'AUTHORIZATION_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: OLD,
+        amount: job.price,
+        operationId: refused?.operation_id ?? '',
+      });
+      const after = await staffView();
+      expect(after.replaced_hold_releases).toMatchObject([{ freed: true }]);
+      expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+      const [item] = after.reconciliation_items;
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          reconciliationItemId: item?.id,
+          reason: 'the provider has freed it since',
+          expectedVersion: item?.version,
+        }),
+      );
+      expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
+    });
+
+    test.each([
+      ['refused by the provider', PROVIDER_REJECTED, 'PROVIDER_NOT_APPLIED:OPEN'],
+      ['ended by two people', PROVIDER_OUTCOME_UNKNOWN, 'PROVIDER_OUTCOME_UNKNOWN:RESOLVED'],
+    ])(
+      'a new hold %s and confirmed by a later report: a person is told, once, and it is never charged',
+      async (_n, how, first) => {
+        const { operationId } = await askAndSend(scriptedFailure(how, 'replaceAuthorization'));
+        if (how === PROVIDER_OUTCOME_UNKNOWN) {
+          await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+          const nothing = succeed({ found: false, nothingTaken: true } as never);
+          fake.scripts.getPaymentStatus.script(nothing, nothing);
+          await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+            resolverUserId: STAFF,
+          });
+          const read = (await staffView()).intents.find((i) => i.operation_id === operationId)
+            ?.not_taken?.read;
+          await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        }
+        expect(await itemsOf()).toEqual([first]);
+        for (let times = 0; times < 2; times += 1) {
+          await report({
+            subject: 'AUTHORIZATION_REPLACEMENT',
+            outcome: 'CONFIRMED',
+            providerReference: NEW,
+            amount: NEW_TOTAL,
+            operationId,
+          });
+        }
+        expect((await itemsOf()).sort()).toEqual([first, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort());
+        expect(await amounts()).toEqual([Number(job.price.amountMinor)]);
+        expect(await refusal(charge())).toMatchObject({
+          precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+        });
+      },
+    );
 
     test('RH-14: the provider says that the earlier hold was charged: the new one is not, and the item stays', async () => {
       await askAndSend(made());

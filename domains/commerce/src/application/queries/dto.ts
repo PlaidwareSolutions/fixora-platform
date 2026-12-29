@@ -233,7 +233,10 @@ export interface StaffPaymentDto extends PaymentDto {
   readonly reported_charge: ReportedChargeDto | null;
   readonly hold_release_request: HoldReleaseRequestDto | null;
   /** Each hold that a new one took the place of, and what became of freeing it (ADR-0023 RH-12). */
-  readonly replaced_hold_releases: readonly HoldReleaseRequestDto[];
+  readonly replaced_hold_releases: readonly (HoldReleaseRequestDto & {
+    /** The provider confirmed that the hold is gone, also when it had refused the request before. */
+    readonly freed: boolean;
+  })[];
   /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
   readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
   readonly payer_user_id: string;
@@ -292,6 +295,8 @@ export interface PaymentFacts {
 
 export interface StaffPaymentFacts extends PaymentFacts {
   readonly reportedCharge: ReportedChargeDto | null;
+  /** The requests to free a replaced hold (ADR-0023 RH-12) whose hold is confirmed gone. */
+  readonly freedReplacedHolds: ReadonlySet<string>;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   /** By the item's id. */
@@ -501,7 +506,12 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     authorizations: holdsOf(facts),
     hold_release_request: release === undefined ? null : toReleaseRequest(facts, release),
     replaced_hold_releases: Object.freeze(
-      facts.intents.filter(isReplacedHoldRelease).map((i) => toReleaseRequest(facts, i)),
+      facts.intents.filter(isReplacedHoldRelease).map((i) =>
+        Object.freeze({
+          ...toReleaseRequest(facts, i),
+          freed: facts.freedReplacedHolds.has(i.operationId),
+        }),
+      ),
     ),
     refunds: Object.freeze(
       facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
