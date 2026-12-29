@@ -5,6 +5,7 @@ acceptJobOffer
 acceptOrganizationInvitation
 acceptTerms
 acceptWorkOrder
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateProperty
@@ -14,6 +15,7 @@ addOpsCaseNote
 addPropertySystem
 adjustAuthorization
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -87,6 +89,7 @@ createWorkOrder
 deactivateTechnician
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -94,6 +97,7 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+draftBusinessSettingChange
 endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
@@ -195,6 +199,7 @@ getSegment
 getServiceOutcome
 getServiceRequest
 getServiceZoneOptions
+getSupportContact
 getTechnician
 getTechnicianAppointment
 getTechnicianAvailability
@@ -232,6 +237,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
@@ -423,6 +429,7 @@ updateMarket
 updateOperationalLocation
 updatePropertyAddress
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential

@@ -17,6 +17,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYEE_NOT_READY,
   COMMERCE_PAYMENT_ENTRY_HELD,
   COMMERCE_PAYMENT_ENTRY_UNAVAILABLE,
   COMMERCE_PAYMENT_METHOD_NOT_READY,
@@ -24,6 +25,7 @@ import {
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { requireState } from '../../domain/state-machines/common.js';
 import { prepareHoldRaise } from './hold-raise.js';
+import { isPayeeReadyForHold } from './payee-status.js';
 import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
 import {
   type CommerceRuntime,
@@ -419,6 +421,10 @@ export async function preparePaymentEntryCommand(
     const payment = await checkedPayment(runtime, database, providers, actor, paymentId);
     // FIX-SVC-006 hand-off: no customer for a work order that can no longer be charged
     await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+    // G-COM-002-7: no card is asked for while the company could not be paid; a person is told first
+    if (!(await isPayeeReadyForHold(runtime, payment, name, input.cancellation))) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const customerReference = await customerReferenceOf(
       runtime,
       database,

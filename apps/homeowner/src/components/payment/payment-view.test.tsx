@@ -577,6 +577,11 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     const refused = renderToStaticMarkup(<NoticeView notice={{ kind: 'not_available' }} />);
     expect(refused).toContain('Nothing was charged');
     expect(refused).toContain('data-testid="payment-support"');
+    const company = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'not_available', about: 'company' }} />,
+    );
+    expect(company).toContain('A person at Fixora has been told');
+    expect(company).not.toContain(COMMAND_WORDS.notAvailable);
   });
 
   it("ADR-0014: the step-up is an alert and resends with the kept reference on the person's tap only", () => {

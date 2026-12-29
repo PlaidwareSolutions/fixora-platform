@@ -9,6 +9,7 @@ import {
   mayRebuild,
   metricKeyOf,
   metricWords,
+  ownMetricWords,
   minimumText,
   nextVersion,
   placeText,
@@ -123,6 +124,10 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(metricWords('HUMAN_REVIEW_RATE')).toBe('Human review rate');
     expect(metricWords('SOME_NEW_METRIC')).toBe('Some new metric');
     expect(metricWords('constructor')).toBe('Constructor');
+    // before the read answers, a key of the address is named only in words of this app's own
+    expect(ownMetricWords('HUMAN_REVIEW_RATE')).toBe('Human review rate');
+    expect(ownMetricWords('SOME_NEW_METRIC')).toBeUndefined();
+    expect(ownMetricWords('constructor')).toBeUndefined();
     expect(kindWords('COUNT')).not.toBe(kindWords('RATIO'));
     expect(at('2026-12-02T07:15:00.000Z')).toBe('2 Dec 2026, 07:15 UTC');
     expect(at(null)).toBe('not yet');

@@ -75,7 +75,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-17 | Job sign-off, problem and feedback wording is interim (Paid pilot) | Counsel | blocking | No sign-off statement is served in Production, so a homeowner cannot sign off a job |
 | RG-18 | Warranty and maintenance screens are closed: interim wording (Paid pilot) | Counsel | blocking | `apps/homeowner/src/lib/records/` |
 | RG-19 | No approved terms of service, privacy or waitlist wording (Beta and pilot) | Counsel | blocking | The terms page itself says that its text is a draft and ends with "(Placeholder)". The approach is approved (`counsel-round-30.md`); no wording has come back |
-| RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/app/support/page.tsx`, `apps/contractor/src/app/support/page.tsx` |
+| RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/components/support-contact.tsx`, `apps/contractor/src/components/support-contact.tsx` |
 | RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty, `PRODUCTION_PAYMENT_APPROVAL` is `null` (Production may select no provider, with any key), and the homeowner app offers no payment in Production |
 | RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `PRODUCTION_PAYOUTS` is withheld and no contractor payment sign-up is composed |
 | RG-23 | Price, payment and scope-change wording is placeholder text (Paid pilot) | Counsel | blocking | Homeowner and technician price and payment screens |
@@ -395,7 +395,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-36 | G-COM-002-5: a lasting provider fault looks like an ordinary unclear call | Engineering | blocking | A counter or alert is owed before a provider is connected |
 | Z-37 | G-COM-004-9: a payment report that matches no payment reaches a person only as a record | Engineering | blocking | Built and merged (#760, #772): each such report opens one item. Still open before a payment provider is composed: the item does not say which record at the provider it is about, nor the amount |
 | Z-38 | G-COM-004-10: how often an unclear payment call is read again | Engineering | blocking | To be checked against the provider's limits; the provider is chosen, the check is not recorded |
-| Z-39 | G-COM-002-7: the contractor's account status is not read when a payout is evaluated | Engineering | blocking | Due before any real payout; the sign-up command itself is built |
+| Z-39 | G-COM-002-7: the contractor's account status decides whether a payment or a payout may start | Engineering | blocking | Built (test money; tested against the scripted provider). Still open: see the provider's report of a changed account arrive at the endpoint, and approve the two texts |
 | Z-40 | OD-W6-21 C: contractor payment status read by the credentials domain, not confirmed by hand | Owner | blocking | Open before real payouts |
 | Z-41 | OD-COM-003-02, with OD-COM-001-01: an approved change at the same or a lower price | Owner | blocking | "Live money". The charge is refused today and goes to a person |
 | Z-42 | OD-COM-003-03: payments and refunds in a state with no way out | Owner; counsel | blocking | "Live money". Only the retry of a failed payout is decided |
@@ -476,3 +476,4 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-10 | A technician's label photo is read as synthetic test data in Development only; reading real photos elsewhere is not decided and needs its own approval | Protection |
 | PR-11 | A sample minimum job price sets no minimum in Production | Protection |
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
+| PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |

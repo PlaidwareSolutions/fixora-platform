@@ -17,6 +17,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+import { BUSINESS_SETTING_PERMISSIONS } from './routes/business-settings.js';
 import { FEATURE_FLAG_PERMISSIONS } from './routes/feature-flags.js';
 import {
   AUDIT_EVENT_READ,
@@ -108,6 +109,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...ECOSYSTEM_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-PLAT-010: the three feature-flag rollout keys
         ...FEATURE_FLAG_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-MGMT-008 Part 2: the three business setting keys
+        ...BUSINESS_SETTING_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-INT-002: the four Intelligence analytics keys
         ...INTELLIGENCE_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-GROW-002: the four campaign keys

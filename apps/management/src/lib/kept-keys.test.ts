@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { proposeAiRollout } from './ai/ai-api';
 import type { CommandDeps } from './commands/command-api';
 import { grantEntitlement } from './ecosystem/ecosystem-api';
+import { draftChange } from './config/config-api';
 import { ecosystemCopy, ecosystemRefusalCopy } from './ecosystem/refusals';
 import { proposeRollout } from './flags/flags-api';
 import { json, ok, problem, setup } from './test-api';
@@ -102,6 +103,12 @@ describe.each([
     code: 'FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED',
     says: 'already_proposed',
     send: (deps: CommandDeps) => proposeRollout(deps, 'a-flag', 2, { kind: 'rollback' }, 'r'),
+  },
+  {
+    name: 'a new support contact',
+    code: 'BUSINESS_SETTING_CHANGE_ALREADY_OPEN',
+    says: 'already_open',
+    send: (deps: CommandDeps) => draftChange(deps, 2, undefined, 'r'),
   },
   {
     name: 'a proposed AI rollback',
