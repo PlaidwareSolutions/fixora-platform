@@ -63,7 +63,7 @@ function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
         <span className="chip" data-tone="good">
           {policy.active_versions.length === 1
             ? `Active: ${policy.active_versions.join(', ')}`
-            : `${String(policy.active_versions.length)} active versions`}
+            : `${String(policy.active_versions.length)} versions activated`}
         </span>
       )}
     </li>
