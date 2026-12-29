@@ -150,7 +150,7 @@ A new edge that would close a cycle uses route composition instead (S4).
 
 ### Wave 4 port, the address of a job (OD-W4-09; recorded by engineering, no decision changes)
 
-*Amendment, 2026-12-28.* Marketplace Fulfillment declares `ServiceAddressPort` under `src/application/ports/` (S2) and in its manifest. `apps/api/src/composition/customer-disclosure.ts` implements it over Home Intelligence's own query on the decision pool (P1), at depth 1 (P2), and only where the switch `TECHNICIAN_CUSTOMER_DISCLOSURE` is on; off, the port does not exist. A failed read fails closed (S6) as the retryable `FULFILLMENT_PORT_UNAVAILABLE`. The edge Fulfillment -> Home Intelligence exists already, so it closes no cycle.
+*Amendment, 2026-12-28.* Marketplace Fulfillment declares `ServiceAddressPort` under `src/application/ports/` (S2) and in its manifest. `apps/api/src/composition/customer-disclosure.ts` implements it over Home Intelligence's own query on the decision pool (P1), at depth 1 (P2), and only where the switch `TECHNICIAN_CUSTOMER_DISCLOSURE` is on; off, the port does not exist. A failed read fails closed (S6): no address, and the visit says that it is unavailable now. The edge Fulfillment -> Home Intelligence exists already, so it closes no cycle.
 
 | Consumer | Port | Provider | Operation | What crosses |
 | --- | --- | --- | --- | --- |

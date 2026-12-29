@@ -89,4 +89,4 @@ The detail gained the two taps, the maps link, the queued state and the refusal 
 
 ## Note 2026-12-28 on D4 (OD-W4-09, recommendation A, built off)
 
-The server can now send `customer_disclosure.address`, behind a switch that is off and that Production refuses, so the maps link appears where it is on. The rule of the link is unchanged. Plan: `docs/implementation/customer-disclosure-plan.md`.
+The server can now send `customer_disclosure.address`, behind a switch that is off and that Production refuses, so the maps link appears where it is on. The rule of the link is unchanged, except that it takes the longest address the contract allows (640 characters). Plan: `docs/implementation/customer-disclosure-plan.md`.

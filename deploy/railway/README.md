@@ -193,7 +193,8 @@ secret while it is on. Production refuses every value but `off`, in the programs
 ### The address of a job for its technician (OD-W4-09)
 
 `TECHNICIAN_CUSTOMER_DISCLOSURE` of `fixora-api` is **set in no manifest**, which is `off`: no address is
-read for a technician. `test-data` is accepted in Development and Staging, where every home is made up.
+read for a technician. `test-data` is accepted in Development and Staging, where every home is made up. Nothing checks that:
+tell testers not to enter a real address before the switch goes on.
 `fixora-api` refuses to start with it in Production, and the rules refuse it there, until counsel's
 answer is recorded.
 
