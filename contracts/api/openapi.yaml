@@ -20864,7 +20864,7 @@ paths:
     get:
       operationId: getTechnicianAppointment
       summary: 'My appointment'
-      description: "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. No address, name, contact or position. Permission technician.appointment.read."
+      description: "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. The address of the job in customer_disclosure, only where that is switched on (OD-W4-09; never in Production today); when it cannot be told now, customer_disclosure_status says so and the rest of the visit is answered as usual; no position. Permission technician.appointment.read."
       security:
         - bearerAuth: []
       parameters:
@@ -41278,7 +41278,7 @@ components:
               maxItems: 50
               items: { type: string, pattern: '^[A-Z0-9_]{1,64}$' }
     TechnicianAppointmentResponse:
-      description: "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position."
+      description: "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. The customer only in customer_disclosure, on getTechnicianAppointment; no position."
       type: object
       required:
         [id, service_request_id, state, window_starts_at, window_ends_at, version, allowed_actions]
@@ -41295,6 +41295,28 @@ components:
           description: "FIX-TECH-020, on getTechnicianAppointment only: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown."
           type: [string, 'null']
           maxLength: 64
+        customer_disclosure: { $ref: '#/components/schemas/TechnicianCustomerDisclosure' }
+        customer_disclosure_status:
+          description: 'On getTechnicianAppointment only, and only for a caller who may be told: the address could not be read, or its record could not be written, so it is not told now. Asking again may help. Never together with customer_disclosure.'
+          type: string
+          enum: [UNAVAILABLE]
+    TechnicianCustomerDisclosure:
+      description: 'What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values.'
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address:
+          description: 'The address of the job as one line.'
+          type: string
+          minLength: 1
+          maxLength: 640
+        contact_name:
+          description: 'Absent: Fixora holds no name of a homeowner today.'
+          type: string
+        contact_phone:
+          description: 'Absent: Fixora holds no phone number of a homeowner today.'
+          type: string
     TechnicianAppointmentActions:
       description: 'The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered.'
       type: array

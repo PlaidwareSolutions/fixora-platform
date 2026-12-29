@@ -113,11 +113,22 @@ describe('G-FUL-002-1: workOfRequests', () => {
     await setState(two.id, 'IN_PROGRESS');
     const answer = await read()([one.serviceRequestId, two.serviceRequestId, newId()]);
     expect([...answer].sort((x, y) => x.work.localeCompare(y.work))).toEqual([
-      { assignmentId: one.assignmentId, work: 'NOT_STARTED' },
-      { assignmentId: two.assignmentId, work: 'STARTED' },
+      { assignmentId: one.assignmentId, work: 'NOT_STARTED', cancelled: false },
+      { assignmentId: two.assignmentId, work: 'STARTED', cancelled: false },
     ]);
     expect(await read()([newId()])).toEqual([]);
     expect(await read()([])).toEqual([]);
+  });
+
+  test('a cancelled work order says so beside its word, from whatever state it was cancelled', async () => {
+    for (const before of ['ACCEPTED', 'IN_PROGRESS', 'CUSTOMER_REJECTED']) {
+      const order = await inTx((tx) => createWorkOrder(tx));
+      await setState(order.id, before);
+      const cancelled = async () => (await read()([order.serviceRequestId]))[0]?.cancelled;
+      expect([before, await cancelled()]).toEqual([before, false]);
+      await setState(order.id, 'CANCELLED');
+      expect([before, await cancelled()]).toEqual([before, true]);
+    }
   });
 
   test('a wrong id, more than 1,000 requests and a failed read reject: never "not started"', async () => {
