@@ -112,6 +112,30 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
+/**
+ * OD-COM-002-05: this person confirmed that a refund took nothing, and it is not given back yet. The server refuses
+ * them every further refund of the payment until it is, so the page says so instead of offering one.
+ */
+export const isRefundJudgedBy = (
+  payment: StaffPaymentResponse,
+  userId: string | undefined,
+): boolean =>
+  userId !== undefined &&
+  payment.refunds.some(
+    (refund) =>
+      refund.completed_at === null &&
+      payment.intents.some(
+        (intent) => intent.refund_id === refund.id && intent.not_taken_by_user_id === userId,
+      ) &&
+      !isPaidInstead(refund, payment.refunds),
+  );
+
+/** Later refunds that are recorded as paid gave this money back. An amount nobody can read counts as nothing. */
+const isPaidInstead = (owed: Refund, refunds: readonly Refund[]): boolean =>
+  refunds
+    .filter((r) => r.requested_at > owed.requested_at && r.completed_at !== null)
+    .reduce((sum, r) => sum + r.amount.amount_minor, 0) >= owed.amount.amount_minor;
+
 /** The item of a refund that is still owed, not one of another refund that only waits. A request about a payout has a text of its own. */
 export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
   item.status === 'OPEN' &&

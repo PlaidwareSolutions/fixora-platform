@@ -556,7 +556,22 @@ describe('whoever helped to set up the company does not send its payout (OD-COM-
   it.each([
     ['HOLD', () => payout({ state: 'HOLD', ...byMe })],
     ['FAILED', () => payout({ state: 'FAILED', ...byMe })],
-    ['a new request', () => stuck('START_NEW', {}, byMe)],
+    [
+      'a new request',
+      () =>
+        payout({
+          state: 'RELEASE_PENDING',
+          version: 4,
+          stuck_step: 'START_NEW',
+          release_requests: [
+            release({
+              resolution: 'RECONCILIATION',
+              provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+            }),
+          ],
+          ...byMe,
+        }),
+    ],
   ] as const)('%s: the page says why and who can, in place of the button', (_name, data) => {
     const markup = payoutPage(data());
     expect(markup).toContain(NOTE);

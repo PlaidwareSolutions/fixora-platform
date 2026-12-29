@@ -1101,7 +1101,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       const asked = followUpOf(await release(s.payout.id, STAFF));
       const refused = async (sql: string, params: readonly string[] = []) => {
         const error: unknown = await inTx((tx) => tx.query(sql, params)).catch((e: unknown) => e);
-        return String((error as { constraint?: string }).constraint ?? error);
+        const { cause } = error as { cause?: { constraint?: string } };
+        return cause?.constraint ?? String(error);
       };
       expect(
         await refused(
@@ -5594,7 +5595,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           if ((error as AppError).code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') {
             expect(hint).toBe('START_NEW');
           }
-          if (why !== undefined && why !== 'SECOND_PERSON_NEEDED') {
+          // two refusals are about the person who asks, not about the payout
+          const person = ['SECOND_PERSON_NEEDED', 'PAYEE_SET_UP_BY_YOU'];
+          if (why !== undefined && !person.includes(String(why))) {
             // read again: somebody else may have started it in between
             expect(await stuckStep(id)).not.toBe('START_NEW');
           }

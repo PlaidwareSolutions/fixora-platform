@@ -1247,10 +1247,11 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 15.** The audit row of the confirmation names both people and both amounts.
 - **Section 16.** `commerce.refund_confirmations` (migration `0174`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
 
-# Amendment 2026-12-29: whoever sets up a company's account does not pay it (OD-COM-002-06; sections 7, 8 and 16)
+# Amendment 2026-12-29: whoever sets up a company's account does not pay it, and whoever confirms a refund took nothing does not repeat it (OD-COM-002-06, OD-COM-002-05; sections 7, 8 and 16)
 
 **Status: in force for test money only; the final rule is the owner's, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
 
 - **Section 7: `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain`** refuse a person who had a hand in setting up the company's account at the provider (`PAYEE_SET_UP_BY_YOU`), for good and for that company only. The first two now also refuse the homeowner who pays for the job, as the other two did.
 - **Section 7: `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount`** (not its `LOOK`) record that person before the provider is asked.
 - **Section 16.** `commerce.payee_setup_people` (migration `0175`): company, provider, person, since when. Rows are never changed. The database itself refuses such a release and such a repeat.
+- **Refunds (OD-COM-002-05).** Whoever confirmed that a refund took nothing (`CONFIRM_NOT_TAKEN`) is refused by `RefundPayment` and `RetryDeclinedRefund` on that payment (`SECOND_PERSON_NEEDED`), until later refunds that are recorded as paid cover it. The one who asked the provider is not refused for that. Staff see who confirmed it (`not_taken_by_user_id`). The check of earlier refunds stays as it is.

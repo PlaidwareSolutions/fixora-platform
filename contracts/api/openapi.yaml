@@ -43567,6 +43567,10 @@ components:
                 description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a refund took nothing of its own (G-COM-005-17, G-COM-005-13); null otherwise.'
                 type: [string, 'null']
                 format: date-time
+              not_taken_by_user_id:
+                description: 'Who confirmed that; null otherwise. That person does not ask for a further refund of the payment until the money was given back (OD-COM-002-05; SECOND_PERSON_NEEDED). An older server leaves it out.'
+                type: [string, 'null']
+                format: uuid
               refund_shown:
                 description: 'G-COM-005-17, G-COM-005-20: a refund that is not recorded as paid and that provider_read shows as paid, so CONFIRM can record it: with which amount, and whether that takes another person than read_by_user_id (another amount than asked, or a report or answer that said something else). null for every other request, also when the refund shown is one Fixora recorded for another refund.'
                 type: [object, 'null']

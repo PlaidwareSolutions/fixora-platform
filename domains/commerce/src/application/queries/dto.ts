@@ -180,6 +180,8 @@ export interface IntentDto {
   readonly refund_shown: RefundShownDto | null;
   /** When two people had seen at the provider that it never arrived; else `null`. */
   readonly not_taken_at: string | null;
+  /** The second of them, who confirmed it: that person does not ask for a refund again (OD-COM-002-05). */
+  readonly not_taken_by_user_id: string | null;
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -553,6 +555,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
           not_taken: facts.notTaken.get(i.operationId) ?? null,
           not_taken_at: isoOrNull(i.notTakenAt),
+          not_taken_by_user_id: i.notTakenByUserId,
           refund_shown: facts.refundsShown.get(i.operationId) ?? null,
           provider_answer: answerTo(facts, i.operationId),
         }),

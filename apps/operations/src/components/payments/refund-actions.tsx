@@ -236,11 +236,14 @@ function RefundListForm({
 export function RefundActions({
   offer,
   mayRefund,
+  judged,
   mayReconcile,
   ...props
 }: RefundProps & {
   readonly offer: RefundOffer;
   readonly mayRefund: boolean;
+  /** This person confirmed that a refund paid nothing, so another one sends the money (OD-COM-002-05). */
+  readonly judged: boolean;
   readonly mayReconcile: boolean;
 }) {
   if (offer.request === undefined) return null;
@@ -252,7 +255,7 @@ export function RefundActions({
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
       {mayReconcile && list ? <RefundListForm {...props} request={request} /> : null}
-      {mayRefund && again ? <SendAgainForm {...props} request={request} /> : null}
+      {mayRefund && !judged && again ? <SendAgainForm {...props} request={request} /> : null}
       {mayRefund && withdraw ? <WithdrawForm {...props} /> : null}
     </>
   );

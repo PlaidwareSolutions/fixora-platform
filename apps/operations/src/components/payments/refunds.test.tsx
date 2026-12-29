@@ -202,6 +202,33 @@ describe('the buttons on the page', () => {
     expect(about(null)).not.toContain(said);
   });
 
+  it('whoever confirmed that a refund paid nothing reads that a colleague must ask for the next one', () => {
+    const NOTE = 'data-testid="refund-judged-by-you"';
+    const ended = (by: string | null, refunds = [refund({ not_paid: 'OWED' })]) =>
+      page({
+        ...closed('UNKNOWN', {
+          not_taken_at: '2026-12-21T10:00:00.000Z',
+          not_taken_by_user_id: by,
+        }),
+        // the charge still offers a new refund beside the old one
+        state: 'CAPTURED',
+        refunds,
+      });
+    const again = [`refund-check-${REFUND_ID}`, `refund-send-again-${REFUND_ID}`, 'payment-refund'];
+    expect(ended(PERSON_ID)).toContain(NOTE);
+    expect(actions(ended(PERSON_ID))).toEqual([`refund-check-${REFUND_ID}`]);
+    expect(ended(OTHER_REFUND)).not.toContain(NOTE);
+    expect(actions(ended(OTHER_REFUND)).sort()).toEqual(again.sort());
+    // it was given back since: this person may ask for another one
+    const paid = refund({
+      id: OTHER_REFUND,
+      status: 'COMPLETED',
+      requested_at: '2026-12-29T10:00:00.000Z',
+      completed_at: '2026-12-29T10:01:00.000Z',
+    });
+    expect(ended(PERSON_ID, [refund({ not_paid: 'CLOSED' }), paid])).not.toContain(NOTE);
+  });
+
   it('each permission shows its own buttons only, and the page says that some are missing', () => {
     const both = closed('DECLINED');
     expect(actions(page(both, ['payment.refund']))).toEqual([`refund-send-again-${REFUND_ID}`]);

@@ -37,7 +37,8 @@ const NEXT: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze({
   AdjustAuthorization:
     'The hold stays as it is, and the customer can agree to the higher hold again.',
   CapturePayment: 'The hold stays on the card, and a staff member can charge it again.',
-  RefundPayment: 'The money was not given back, and a staff member can ask for the refund again.',
+  RefundPayment:
+    'The money was not given back, and a staff member can ask for the refund again. Whoever confirms this cannot: another staff member must.',
 });
 
 const PROOF: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze({

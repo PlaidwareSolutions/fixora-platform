@@ -611,7 +611,7 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 - News that arrives between the last check and the send itself is not seen. That window cannot be closed on Fixora's side.
 - A raise or refund Stripe answers with "pending" holds back the next one until Stripe reports the first. While the first is open, no person can clear it. A request that never arrived can be ended by two people since 2026-12-29: **G-COM-002-16**.
 - A refund whose own answer was a decline and that is later reported as made now opens a conflict item, also while its decline item is open, so a second refund is held back. **Built** with the change for a declined refund (OD-COM-003-03). This entry can close once that change is on `main`.
-- One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). For a hold or a raise the homeowner asks, not the person who closed it.
+- One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). Since 2026-12-29 a refund that two people ended as never arrived is not asked for again by the one who confirmed that (FIX-COM-005 plan, PP-8). For a hold or a raise the homeowner asks, not the person who closed it.
 - The sweep looks back seven days for a request that is still in the way. If the worker stood still for longer, no item is opened by itself; the next request is still refused.
 
 **What tests cannot show without real Stripe:** whether Stripe itself refuses the second request, whether it ever sends a decline report before the answer, and how late an answer can come.
@@ -830,6 +830,7 @@ Not a founder decision. Example: Stripe's answer about Ana's customer record is 
 - **After a conflict nobody may charge again,** not another staff member either. When two answers about a charge disagreed, one of them may be right that the customer paid, and no second person can rule that out in Fixora. How to record what happened is missing: G-COM-005-12.
 - **After any other alert that a charge was in doubt,** for example an unclear answer, whoever closed it may not charge again; another staff member may, once the provider's own answer is a decline. The plain "declined" alert does not count.
 - For refunds the rule is in the pull request for a declined refund (`RetryDeclinedRefund`).
+- **2026-12-29, refunds that two people ended as never arrived:** the one who confirmed it does not ask for the money again; the one who asked the provider may (FIX-COM-005 plan, PP-8; test money only).
 
 - **Question.** Stripe's answer to a refund contradicts a report about it, so a staff member checks and closes the item. May the same person then send the refund again?
 - **Why.** If that person is wrong, the customer is refunded twice, or charged twice.

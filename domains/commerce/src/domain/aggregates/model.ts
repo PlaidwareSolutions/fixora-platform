@@ -1483,6 +1483,8 @@ export interface ProviderCallIntent {
   readonly withdrawnAt: Date | null;
   /** When a second person confirmed that it never arrived at the provider: it took nothing (G-COM-002-16). */
   readonly notTakenAt: Date | null;
+  /** Who confirmed that. */
+  readonly notTakenByUserId: string | null;
   readonly askedAt: Date;
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;

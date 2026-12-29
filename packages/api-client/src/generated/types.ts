@@ -3594,6 +3594,7 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly not_taken_by_user_id?: string | null;
     readonly refund_shown: {
       readonly amount: PositiveMoney;
       readonly needs_second_person: boolean;
