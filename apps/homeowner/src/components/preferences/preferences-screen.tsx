@@ -172,7 +172,7 @@ function PreferencesScreen() {
 
   return (
     <>
-      <PreferenceNoticeRegion notice={notice} />
+      <PreferenceNoticeRegion notice={notice} stale={state.stale} />
       <PreferenceList
         choices={shown}
         stale={state.stale}
