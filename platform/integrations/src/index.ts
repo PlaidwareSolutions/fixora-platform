@@ -69,6 +69,17 @@ export type {
   GuardResult,
   ResolvedAddress,
 } from './transport/guard.js';
+export {
+  createStandInPartner,
+  integrationScriptedPartnerSection,
+  scriptedPartnerSwitchFrom,
+} from './stand-in.js';
+export type {
+  IntegrationScriptedPartnerConfig,
+  ScriptedPartnerSwitch,
+  StandInPartnerMode,
+  StandInPartnerOptions,
+} from './stand-in.js';
 export { createOutboundTransport, createSystemTransport } from './transport/transport.js';
 export type {
   OutboundTransport,

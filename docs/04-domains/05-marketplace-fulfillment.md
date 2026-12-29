@@ -540,3 +540,10 @@ Recommended option, confirmed by the part-owner on 2026-12-28: once the technici
 - **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
 - **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
 - **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
+
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
+
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+
+- **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
+- **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.

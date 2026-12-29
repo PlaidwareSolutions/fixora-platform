@@ -195,7 +195,7 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 
 | Criterion | Met | Can be built in the repository | Needs Staging or Production | Needs the owner or counsel |
 |---|---|---|---|---|
-| 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The missing sections, once G-PROD-005-3 is answered | One run with the real file store | What the copy must hold (G-PROD-005-3) |
+| 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The first missing sections are Part 3 (section 17); the other areas once G-PROD-005-3 is answered for them | One run with the real file store | What the copy must hold (G-PROD-005-3) |
 | 2. The erasure completes; a hold stops it | In the drill, for a hold on the person | The Trust & Risk half in the worker, switched off by default (section 15) | The run on Staging, after "Switching it on" | Holds on a job (OD-ENG-004-02); the switch itself |
 | 3. An evidence line per store and processor | The lines below | Nothing more | The lines that say so | What counts as proof (OD-W11-14) |
 | 4. The after-restore result is recorded | The result is recorded (section 13) and marked blocking | Re-applying erasures and holds, once the rule is decided | A provider backup (FIX-PROD-001) | The rule (OD-DATA-006-05) |
@@ -225,6 +225,34 @@ The requirement stays IN PROGRESS.
 ## 16. Verification of Part 2
 
 The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table; another person's rows in the copy, tried on the eleven queries of the Home, Diagnosis and Engagement sections that name the person (each break named by its table). The restore check notices a forgotten table only if the run had changed its rows. Rollback: revert; nothing but tests and documents changes.
+
+## 17. Part 3: requests, jobs and the person's own problem reports in the copy
+
+**Decision (G-PROD-005-3, OD-W2-08): recommended option, confirmed by the part-owner on 2026-12-28.** The copy also holds the person's requests, jobs and own problem reports; somebody whose account is closed gets only what they wrote themselves. No retention time and no legal wording is decided by it. Review tier HIGH (personal data across domains). First area only; every other area stays as section 13 says.
+
+| # | Point | Decision |
+|---|---|---|
+| P3-1 | Rule | Only what the person already sees in an app. Never another person's details: no technician, staff member, company or account id, no name, no file, no internal decision |
+| P3-2 | Always in it | The person's **own requests** as they made them (trade, postal code, when) and their **own problem reports** (their words and the time) |
+| P3-3 | Only while the person can still open that home in the app: their account is active, and a household they belong to has an access grant that was not taken back. A grant to a person directly opens nothing in the app, so it does not count | The request's state and appointments; the job (state, scope versions with their prices, changes and decisions) and, once the work is completed, the current findings, parts and outcome. These are the rules of the app's own reads. Somebody who left a household, or whose account is closed, gets P3-2 only |
+| P3-4 | Another household member's requests | Not in it (round 15, the household rule; only the creator sees the price and the findings) |
+| P3-5 | Two sections | `marketplace-fulfillment.json` and `service-execution.json`, each written by its own domain on `PRIVACY_EXPORT_REQUESTED`, as the three existing ones are |
+| P3-6 | Facts of another domain | Asked for through the composition, inside the writer's own read: which homes the person can open (Customer & Identity) and which requests are theirs (Marketplace Fulfillment). No domain reads another's table |
+| P3-9 | Clean-up | The clean-up pass removes the names it knows, then asks the store what is still stored for that copy and removes that as well. The row says "deleted" only when the store answers that nothing is left. A request the pass could not finish goes to the back, so requests that keep failing never hold up the others. So it does not matter which version of the program wrote a file |
+| P3-7 | A new table must be placed | A test without a database compares the list of the copy with the tables of the migrations: every table that names a person, or leads to one, is "in the copy" or "left out" with a reason. The drill proves the lines of this area too, linked tables included, and that another person's rows never change the copy. A third answer, "decides what is in it", is for the access grants: they are not in the copy, but they decide whether a job is. The drill also refuses a table the register calls "no person" when one of its columns points to a table of the list, by a foreign key or by its name. **Limit:** an id kept under a general name (`aggregate_id`, `subject_id`) is not recognised |
+| P3-8 | Release | Customer & Identity expects the two files from the same change on. Before a deployment no copy may be in preparation (`docs/runbooks/account-erasure.md`, "Deploy check"); one that is fails after its deadline and can be asked for again |
+
+Not in the copy, and said so in the list: photos and files of a job, tasks, sign-offs, the choice after a refused change, the times a person offered when booking, and everything about offers, matching and dispatch. No migration, no route, no new event; two system actors. Their registry version is 52, after the 51 of #1042. No check notices when two open branches use the same number, so it is done by hand (noted, not built here): the branch that merges second takes `main` in, keeps the actors of both, and takes the next free number in `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json`. If this part merged first after all, it would take 51, and #1042 would take 52.
+
+**To know:** what a technician writes about a job (the scope, a finding, a part, the outcome) is passed on word for word, as the app already shows it to the person who booked. Nothing looks for a name in those words.
+
+**Tests.** `apps/worker/src/privacy-export-bookings.integration.test.ts` checks both sections field by field: whoever booked (every record of a job by its exact fields, with a technician and a staff member planted in every column that can name one and searched for in the whole text), a job still running, corrected findings, parts and outcomes, an access that was taken back or made to the person directly, another member of the same household, somebody who left, a closed account, and a copy that is no longer wanted. `privacy-export.integration.test.ts` runs the storage and failure cases of the older sections for the new ones as well. The drill gives section 13 new numbers: the tables this part adds are listed as "in the copy" in `privacy-drill-copy.ts`.
+
+**Rollback.** No data is changed. The older clean-up deletes only the names it knows: after a plain revert the two new files of a copy would stay in the store while its row says "deleted". So:
+
+1. **Keep the clean-up.** Revert the commits of the two sections only. The commit "the clean-up of a copy asks the store what is left" stays; it works for every version (tested with a name this version does not know).
+2. **If that commit has to go too,** first let the running version remove every copy that can hold the new sections: refuse new requests (take the `PRIVACY_EXPORT_*` keys off `fixora-api`), wait until no request is `REQUESTED`, `PREPARING` or `READY` (a copy that is ready expires after 7 days), and until every request asked for since the release has `objects_deleted_at`. Then revert. Or keep `marketplace-fulfillment.json` and `service-execution.json` in the reverted clean-up's list of names.
+3. As with the release itself, no copy may be in preparation (`docs/runbooks/account-erasure.md`).
 
 ## 18. The log lines of the API program, a sign-in and the AI worker
 

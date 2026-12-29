@@ -40,6 +40,7 @@ export {
 export { createR2ObjectStore, r2EndpointOrigin } from './r2.js';
 export type { R2ObjectStoreOptions } from './r2.js';
 export type {
+  ListableObjectStore,
   ObjectStore,
   SignReadInput,
   SignUploadInput,
