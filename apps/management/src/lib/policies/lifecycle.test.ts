@@ -5,6 +5,7 @@ import {
   activationStart,
   periodOf,
   reasonProblem,
+  stateText,
   stepsFor,
   supersededBy,
 } from './lifecycle';
@@ -98,6 +99,26 @@ describe('the lifecycle steps (FIX-MGMT-005 D-3; ADR-0010 PE-12)', () => {
     );
     expect(result.replaced).toEqual([]);
     expect(result.conflicts).toHaveLength(2);
+  });
+
+  it('says "Active" only of a version that applies now', () => {
+    const now = Date.parse(AT);
+    const ended = {
+      ...version('v1', 'ACTIVE', {}, '2026-01-01T00:00:00.000Z'),
+      effective_to: AT,
+    };
+    expect(stateText(ended, now)).toBe('Ended');
+    expect(stateText({ ...ended, state: 'RETIRED' }, now)).toBe('Retired');
+    expect(stateText(version('v2', 'ACTIVE', {}, '2027-02-01T00:00:00.000Z'), now)).toBe(
+      'Starts later',
+    );
+    expect(stateText(version('v3', 'ACTIVE', {}, null), now)).toBe('Active');
+    expect(stateText(version('v4', 'DRAFT', {}, '2027-02-01T00:00:00.000Z'), now)).toBe('Draft');
+    // activated a moment ago by a server whose clock is ahead of this device's
+    const justNow = '2027-01-01T00:00:02.000Z';
+    expect(stateText({ ...version('v5', 'ACTIVE', {}, justNow), activated_at: justNow }, now)).toBe(
+      'Active',
+    );
   });
 
   it('tells an ended, a future and an in-force period apart (PE-4)', () => {

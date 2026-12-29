@@ -16,7 +16,7 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { readMarkets } from '../../lib/geography/geography-api';
-import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
+import { STEP_PERMISSION, stateText, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { plainName, plainParts, plainSetting } from '../../lib/plain';
@@ -49,14 +49,6 @@ import { type FormContext, type ScopeOptions, VersionForm, seedVersionDraft } fr
  * FIX-MGMT-005 adds each version's lifecycle steps (validate, approve, activate, retire, abandon) for
  * the holder of each step's permission, and the simulation of the version in force.
  */
-
-const STATE: Readonly<Record<string, string>> = Object.freeze({
-  DRAFT: 'Draft',
-  VALIDATED: 'Validated',
-  APPROVED: 'Approved',
-  ACTIVE: 'Active',
-  RETIRED: 'Retired',
-});
 
 type PlaceOptions = Omit<ScopeOptions, 'trades' | 'trades_state'>;
 type TradeOptions = Pick<ScopeOptions, 'names' | 'trades' | 'trades_state'>;
@@ -232,6 +224,7 @@ function VersionRow({
   readonly onStartFrom?: StartFrom | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const state = stateText(version);
   return (
     <li data-version={version.policy_version}>
       <span className="icon-chip" data-icon="rules" aria-hidden="true" />
@@ -246,9 +239,9 @@ function VersionRow({
       <span
         className="chip"
         data-testid="version-state"
-        data-tone={version.state === 'ACTIVE' ? 'good' : undefined}
+        data-tone={state === 'Active' ? 'good' : undefined}
       >
-        {STATE[version.state] ?? version.state}
+        {state}
       </span>
       <button
         type="button"
@@ -297,6 +290,29 @@ function LifecycleSection({
         STATE_ORDER.indexOf(b.version.state as (typeof STATE_ORDER)[number]),
     );
   if (movable.length === 0) return null;
+  // a version whose period is over applies nowhere: its step stays, folded under the ones that matter
+  const ended = movable.filter(({ version }) => stateText(version) === 'Ended');
+  const current = movable.filter(({ version }) => stateText(version) !== 'Ended');
+  const stepsOf = ({ version, steps }: (typeof movable)[number]) => (
+    <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
+      <h3>
+        {version.policy_version} ({stateText(version)})
+      </h3>
+      <Changes label={`Steps of ${version.policy_version}`}>
+        {steps.map((step) => (
+          <LifecycleStepForm
+            key={step}
+            step={step}
+            context={context}
+            policyName={policyName}
+            version={version}
+            versions={versions}
+            names={names}
+          />
+        ))}
+      </Changes>
+    </section>
+  );
   return (
     <section aria-labelledby="lifecycle-heading" data-testid="lifecycle">
       <div className="section-title">
@@ -310,26 +326,20 @@ function LifecycleSection({
           active; an active version is retired, and one never active can be abandoned.
         </p>
       </details>
-      {movable.map(({ version, steps }) => (
-        <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
-          <h3>
-            {version.policy_version} ({STATE[version.state] ?? version.state})
-          </h3>
-          <Changes label={`Steps of ${version.policy_version}`}>
-            {steps.map((step) => (
-              <LifecycleStepForm
-                key={step}
-                step={step}
-                context={context}
-                policyName={policyName}
-                version={version}
-                versions={versions}
-                names={names}
-              />
-            ))}
-          </Changes>
-        </section>
-      ))}
+      {current.map(stepsOf)}
+      {ended.length === 0 ? null : (
+        <details className="more" data-testid="ended-versions">
+          <summary>
+            {ended.length === 1
+              ? '1 version that has ended'
+              : `${String(ended.length)} versions that have ended`}
+          </summary>
+          <p>
+            Their period is over, so they apply nowhere. Retiring one only marks it as finished.
+          </p>
+          {ended.map(stepsOf)}
+        </details>
+      )}
     </section>
   );
 }
@@ -485,10 +495,12 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
                 {state.data.policy === undefined ? 'unknown' : plainName(state.data.policy.owner)}
               </dd>
             </div>
-            <div>
-              <dt>Known to the service</dt>
-              <dd data-testid="declared">{state.data.policy?.declared === true ? 'Yes' : 'No'}</dd>
-            </div>
+            {state.data.policy?.declared === true ? null : (
+              <div>
+                <dt>Known to the service</dt>
+                <dd data-testid="declared">No</dd>
+              </div>
+            )}
           </dl>
           <div className="section-title">
             <h2>Versions</h2>

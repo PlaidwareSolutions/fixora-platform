@@ -58,10 +58,12 @@ function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
         </span>
       </div>
       {policy.active_versions.length === 0 ? (
-        <span className="chip">None in force</span>
+        <span className="chip">No active version</span>
       ) : (
         <span className="chip" data-tone="good">
-          In force: {policy.active_versions.join(', ')}
+          {policy.active_versions.length === 1
+            ? `Active: ${policy.active_versions.join(', ')}`
+            : `${String(policy.active_versions.length)} active versions`}
         </span>
       )}
     </li>
@@ -87,7 +89,7 @@ export function PoliciesScreen() {
     <>
       <ScreenHead
         title="Policies"
-        lead="The rules the service follows, and the version of each that is in force."
+        lead="The rules the service follows. Open one to see which version applies now."
         again={{ what: 'the policies', onClick: refresh, disabled: reading }}
         aboutTitle="How a policy changes"
         about={

@@ -84,6 +84,33 @@ export function periodOf(
   return 'in_force';
 }
 
+const STATE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  DRAFT: 'Draft',
+  VALIDATED: 'Validated',
+  APPROVED: 'Approved',
+  ACTIVE: 'Active',
+  RETIRED: 'Retired',
+});
+
+/**
+ * How a version reads in the list. The server keeps a version ACTIVE after its period is over, until
+ * someone retires it, and before its period begins; "Active" alone would read as "applies now" for
+ * all of them, so those two say so. A start set by the activation itself is never "later", even when
+ * this device's clock is a little behind the server's.
+ */
+export function stateText(version: VersionSummary, now: number = Date.now()): string {
+  if (version.state === 'ACTIVE') {
+    const period = periodOf(version, now);
+    if (period === 'ended') return 'Ended';
+    const startedWhenActivated =
+      version.effective_from !== null &&
+      version.activated_at !== null &&
+      Date.parse(version.effective_from) <= Date.parse(version.activated_at);
+    if (period === 'not_started' && !startedWhenActivated) return 'Starts later';
+  }
+  return STATE_WORDS[version.state] ?? version.state;
+}
+
 /**
  * When an activation would start (the stored start, else the moment of activation) and whether the
  * stored start is already past, which activation refuses (PE-16, `back-dated`).

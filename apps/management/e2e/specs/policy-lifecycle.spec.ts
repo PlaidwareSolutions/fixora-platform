@@ -134,6 +134,13 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     await expect(state(page, 'v2')).toHaveText('Active');
     expect(ps.policy(VETO)?.versions[0]?.effective_to).not.toBeNull();
 
+    // the closed predecessor no longer reads as active, and its step is folded with the ended ones
+    await expect(state(page, 'v1')).toHaveText('Ended');
+    await expect(page.getByTestId('ended-versions').locator('[data-lifecycle="v1"] h3')).toHaveText(
+      'v1 (Ended)',
+    );
+    await expect(page.getByTestId('ended-versions').locator('[data-lifecycle]')).toHaveCount(1);
+
     // retire the closed predecessor, stating what stops applying
     const retire = await act(page, `retire-${V1_ID}`, 'Replaced by v2');
     // v1's period was ended by the activation: retiring it changes nothing in force
