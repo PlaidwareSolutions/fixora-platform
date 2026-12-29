@@ -22,10 +22,11 @@ service that does not start, or work that waits and is not done.
 | --- | --- |
 | The smoke fails or refuses to judge (exit 1 or 2) for the released commit | `node scripts/railway/smoke.mjs --environment <env> --sha <commit>`, run by hand after a release |
 | The deployment of a service is `FAILED` or `CRASHED` at the released commit | Railway service view |
-| `fixora-api failed to start` or `fixora-worker failed to start` with an `error_code` | service logs. A missing or invalid setting is named by its name only |
-| `database migrations pending; not starting` | a worker that started before the release step was done |
+| `fixora-api failed to start`, `fixora-worker failed to start` or `fixora-ai-worker failed to start` | service logs. A missing or invalid setting is named by its name only. The AI worker has no health check: this line and its deployment state are the only signs |
+| `database migrations pending; not starting` | a worker waited 240 seconds for the release step and gave up: step 5 below |
 | `database ledger is ahead of this build; not starting`, `DATABASE_MIGRATION_AHEAD` | Production: an older build was deployed over a newer database |
 | `DATABASE_MIGRATION_DRIFT`, `DATABASE_MIGRATION_FAILED` or `DATABASE_MIGRATION_LOCKED` in the pre-deploy step | the deployment log of `fixora-api` |
+| `DATABASE_COMMIT_UNKNOWN` in the pre-deploy step | the same log. The migration **may have been applied**: step 4 below |
 | `api request` lines at level `error`, more than before the release | `fixora-api` logs |
 | Alert | **none yet** (OD-W11-22: readiness and error rate) |
 
@@ -42,26 +43,49 @@ service that does not start, or work that waits and is not done.
 
 ## Steps
 
-1. **A function that can be switched off:** switch it off. That is not a release, and it is the fastest way
-   back. On Production: **[owner]**.
-2. **No new migration between the two commits:** redeploy the previous deployment. On Development and Staging
-   it is a live write, recorded with its commit and UTC time. On Production: **[owner]**.
+1. **A function that can be switched off.** Three things to know first:
+   - No function has a feature flag today, so there is none to switch off.
+   - Once there is one, a second person has to approve the change.
+   - A few functions have a switch in a service's variables (for example `DIAGNOSIS_PROCESSING`). Changing it
+     redeploys that service, and the manifest in `deploy/railway/` has to say the same.
+
+   On Production: **[owner]**.
+2. **No new migration between the two commits:** redeploy the previous deployment of each service that the
+   release changed, the web apps included. On Development and Staging it is a live write, recorded with its commit
+   and UTC time. On Production: **[owner]**.
 3. **A migration lies between them:** never go back to the older build, and never change or remove a
    migration file. Repair it with a new commit, first on Staging. On Production the new commit needs its own
    approval record: **[owner]**.
-4. **The migration itself failed:** the failed file was undone as a whole, and the old release still runs.
-   Files of the same release that ran before it stay. Read the error, repair the failed migration in a new
-   commit and release that. Do not try to finish the migration in the
-   database.
-5. **Data was written wrongly by the bad release:** it is repaired by the owning domain's command or by a
+4. **The migration itself failed.** The failed file was undone as a whole; files of the same release that ran
+   before it stay. With `DATABASE_COMMIT_UNKNOWN` nobody knows yet: run `migrate --plan` first, which shows whether
+   the file is applied. Not every service is still the old one:
+
+   | Service | What runs now |
+   | --- | --- |
+   | `fixora-api`, `fixora-worker` | the old release; the new one did not become healthy |
+   | `fixora-ai-worker` | **nothing that works.** The old one is already gone, and the new one stops after 240 seconds. Diagnosis cases wait |
+   | the five web apps | each deploys on its own and may already be the **new** one, in front of the old API |
+
+   Read the error, repair the failed migration in a new commit and release that. Do not try to finish the
+   migration in the database. If the repair takes long, the previous deployment of `fixora-ai-worker` and of the
+   web apps can be redeployed as in step 2. In Production the older AI worker refuses to start when any file of the
+   release was applied.
+5. **`database migrations pending; not starting`:** see whether the release step of `fixora-api` finished later
+   than the worker waited. If it finished, the worker needs the **same** commit again, not an older one: redeploy
+   that commit for that worker (`deploy/railway/README.md`, "Gate timeout"), then run the smoke. The AI worker may
+   have started by itself on one of its restarts; look first. If the release step failed, go to step 4. On
+   Production: **[owner]**.
+6. **Data was written wrongly by the bad release:** it is repaired by the owning domain's command or by a
    reviewed migration, never in the tables. Before anything is repaired, note which records are affected.
-6. **The data is damaged and cannot be repaired:** **[owner]** decides about `postgresql-restore.md`. A
+7. **The data is damaged and cannot be repaired:** **[owner]** decides about `postgresql-restore.md`. A
    restore also takes back every good change since the backup.
 
 ## Verification
 
 - The smoke passes for the environment at the commit that should run now.
-- Every service's `/health/ready` is 200, and each backend's start line carries that commit.
+- `/health/ready` is 200 on `fixora-api` and `fixora-worker`, and `/health` on the five web apps. The AI worker
+  has neither: its deployment is `SUCCESS`, and its logs show the start line and no `failed to start`.
+- Each backend's start line carries that commit.
 - The function that failed works again, tried once by a person.
 - The outbox backlog falls back (`worker-queue-backlog.md`).
 

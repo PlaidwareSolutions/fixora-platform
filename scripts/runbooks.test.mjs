@@ -65,7 +65,15 @@ export function forbiddenIn(text) {
   const rules = [
     [
       'a statement that changes a table',
-      /\b(?:INSERT INTO|DELETE FROM|TRUNCATE TABLE|ALTER TABLE|UPDATE\s+[\w."]+\s+SET\s+\w+\s*=)/i,
+      new RegExp(
+        [
+          String.raw`\b(?:INSERT\s+INTO|DELETE\s+FROM|(?:ALTER|DROP)\s+(?:TABLE|SCHEMA))\s+[\w"]`,
+          String.raw`\bUPDATE\s+(?:ONLY\s+)?[\w."]+(?:\s+(?:AS\s+)?\w+)?\s+SET\s+[\w."]+\s*=`,
+          // The bare word is also used in sentences: a name with its schema, or a name that ends the statement.
+          String.raw`\bTRUNCATE[ \t]+(?:(?:TABLE|ONLY)\b|[\w"]+\.\w|[\w"]+[ \t]*(?:[;\x60]|$|CASCADE|RESTART))`,
+        ].join('|'),
+        'im',
+      ),
     ],
     ['a connection string with a password', /\b\w+:\/\/[^\s:/@]+:[^\s@]+@/],
     ['an e-mail address', /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i],
@@ -159,7 +167,13 @@ describe('the rules themselves', () => {
   test('a forbidden text is found, and a sentence about it is not', () => {
     for (const text of [
       'UPDATE platform.outbox_events SET published_at = now()',
+      'UPDATE platform.outbox_events e SET published_at = now()',
+      'UPDATE platform.outbox_events AS e SET published_at = now()',
       'delete from home.properties where id = 1',
+      'TRUNCATE platform.outbox_events',
+      'TRUNCATE outbox_events CASCADE',
+      'TRUNCATE outbox_events',
+      'DROP TABLE platform.outbox_events',
       ['postgres://user', 'word@host/db'].join(':'),
       ['someone', 'example.com'].join('@'),
       ['555', '010', '1234'].join('-'),
@@ -169,6 +183,7 @@ describe('the rules themselves', () => {
     for (const text of [
       'Never edit a table by hand.',
       'The table refuses UPDATE and DELETE.',
+      'Every table refuses DELETE and TRUNCATE. It cannot TRUNCATE or drop a table.',
       'Redeploy the update and set it again.',
       'run 2026-12-28 on @fixora/api',
     ]) {

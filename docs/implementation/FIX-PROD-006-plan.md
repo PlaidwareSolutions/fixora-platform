@@ -123,7 +123,7 @@ detection, no escalation role, and nothing about Production in the first.
 - **`postgresql-restore.md`:** symptom, detection, first five minutes, verification and customers, and a part
   "In Production". It sets no value: which path exists there is OD-W11-05, and what happens to people who were
   erased after the backup is OD-DATA-006-05.
-- **`r2-upload-failure.md`:** the same sections around its table, which is unchanged.
+- **`r2-upload-failure.md`:** the same sections around its table.
 - **`bad-deployment-rollback.md`:** new. It says how to notice a bad release and which way back to take, and
   points to the procedures in `deploy/railway/README.md`, which stay the source.
 - **`scripts/runbooks.test.mjs`:** the twelve against IDS section 57, the index and the template; every runbook
@@ -132,3 +132,22 @@ detection, no escalation role, and nothing about Production in the first.
 
 **Not visible to the guides:** an upload that fails between the person's device and R2 leaves no line at Fixora,
 and damaged data that no service reads is found by people only. Review tier: STANDARD (documents and a test).
+
+**Independent review (2026-12-28, head `ca6a180c1`): changes required, wording only.** The question was whether
+each state and command is true against the deployment README, the manifests and the code. All twelve guides were
+read again with it.
+
+| Guide | What was wrong | Now |
+| --- | --- | --- |
+| Restore | Services were redeployed before the erased people were settled and the owner had agreed | One order: stopped, plan, pending migrations, what the backup brought back **[owner]**, Redis, redeploy, smoke |
+| Restore | "Last drilled" read as if a restore of a live database had been tried; a payment comparison was cited that does not exist | Says what was drilled. The comparison is named as missing |
+| Restore (found on reading again) | A replay was called safe after every restore, but the newer markers are gone too. In Production nothing can migrate without starting the API | Both named as open, for FIX-PROD-001 |
+| Rollback | "The old release still runs" after a failed migration | A table per service: the AI worker is down, the web apps may already be new |
+| Rollback | No step for a worker that gave up at the migration gate; health addresses that do not exist; a feature flag that does not exist | Step 5, the right addresses, and the three facts about switching off |
+| Upload, Cloudflare | `r2.mjs prove` writes an object that is kept, also on Production | Development and Staging; on Production **[owner]** |
+| Cloudflare (found on reading again) | It asked for the service's own Railway domain; the manifests refuse one | Look at the deployment and its HTTP log |
+| Railway outage, PostgreSQL unavailable (found on reading again) | Railway's health check was given as a standing signal; it only runs while a deployment starts | Said so |
+| Backlog, AI provider (found on reading again) | A restart and a variable change without their conditions | Live write, **[owner]** on Production; the change redeploys the service |
+
+The test now also finds an `UPDATE` with an alias, `TRUNCATE` without `TABLE`, and `DROP` or `ALTER` of a table
+or schema.

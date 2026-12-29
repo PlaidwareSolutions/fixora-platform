@@ -3,8 +3,9 @@
 **Owner:** recovery (FIX-DATA-006). **Record:** `docs/implementation/FIX-DATA-006-plan.md` (D1, D8, D10).
 **Applies to:** every environment. In Production every step is the owner's, and none can be run yet: it
 waits for FIX-DEP-003 (the Production project) and for FIX-PROD-001 (the Production backup restore drill);
-see "In Production". **Last drilled:** in Development and Staging, by the drill log of `restore-drill.md`; in
-Production never (FIX-PROD-001). **Escalation:** the platform on-call role; person not named (FD-15,
+see "In Production". **Last drilled:** only path C into a scratch copy beside the database, on Development and
+Staging, 2026-11-01, five small tables (the drill log of `restore-drill.md`). A provider backup and a restore of
+a live database were never drilled, in any environment (FIX-PROD-001). **Escalation:** the platform on-call role; person not named (FD-15,
 OD-W11-09).
 
 Steps marked **[owner]** need the owner's approval before they are run (operating model section 6:
@@ -87,7 +88,8 @@ eleventh service (`RAILWAY_SERVICE_SET`) and a Railway storage bucket, a new kin
 1. **[owner]** An ADR and the owner's approval before PITR is enabled anywhere (OD-DATA-006-02).
 2. **[owner]** The restore itself, the cutover of `DATABASE_URL` and the later removal of either
    service.
-3. Run "After any restore" against the sibling before any cutover.
+3. Run steps 2 and 3 of "After any restore" against the sibling before any cutover; the other steps belong to
+   the cutover.
 
 ### C. Logical dump and restore (the drill's path)
 
@@ -108,28 +110,42 @@ beside the live database, no Production backup counts as proven. Then, in this o
 1. **[owner]** Approve the restore, and with it the loss of everything written since the backup.
 2. **[owner]** Restore. Where the provider can make a copy beside the live database, use that and compare it
    first; restoring over the live database is the last resort.
-3. Do everything under "After any restore". `migrate --plan` uses the migration login there.
-4. **[owner]** Settle the open gap below before people use the restored database: whoever was erased after the
-   backup is back in it.
-5. **[owner]** Let the services write again.
+3. "After any restore", in its order. `fixora-api`, `fixora-worker` and `fixora-ai-worker` stay stopped until
+   step 6 there: a service that runs writes, and shows people data that should be gone.
+
+**Not solved yet (FIX-PROD-001 has to show it before Production is used).** Steps 2 and 3 there need the
+migration login while the three services are stopped. Only the pre-deploy step of `fixora-api` has that login, and a
+deployment of `fixora-api` that migrates also starts the API. There is no tried way to migrate alone.
 
 Nothing of Production is copied to another environment or to somebody's computer.
 
 ## After any restore
 
-1. `migrate --plan` against the restored database (with the release's migration credential once
+In this order. No backend service is started before step 6.
+
+1. `fixora-api`, `fixora-worker` and `fixora-ai-worker` are stopped, and stay so. On Production: **[owner]**.
+2. `migrate --plan` against the restored database (with the release's migration credential once
    FIX-DEP-007 sets it; today `fixora-api`'s single `DATABASE_URL`, OD-DEP-002-02):
    `pnpm --filter @fixora/platform-database db:migrate --plan`. Read its
    `operation: "database.migrate.plan"` log line: `up-to-date`, `ledger_present: true` and
    `pending_count: 0` means the restored database matches the code. Drift (`DATABASE_MIGRATION_DRIFT`,
    exit 1) means the database is ahead of the code or its ledger was altered: stop.
-2. **[owner]** If migrations are pending (a backup taken before the last release), run
-   `pnpm --filter @fixora/platform-database db:migrate` under the release order (FIX-DEP-007).
-   Applying migrations to a restored live database needs the owner.
-3. Redeploy `fixora-api`, `fixora-worker` and `fixora-ai-worker`: each asserts the schema baseline at
-   start (`assertSchemas`) and refuses to start on a database without it.
-4. Redis: follow the section below.
-5. Record what was done, when (UTC) and from which backup, in the environment's implementation
+3. **[owner]** Only if migrations are pending (a backup taken before the last release), run
+   `pnpm --filter @fixora/platform-database db:migrate`. Applying migrations to a restored live database needs
+   the owner.
+4. **[owner]** What the backup brought back, or no longer knows, is settled before anything runs, and the owner
+   then agrees in writing that the services may write again:
+   - people and media erased after the backup are back ("Open gap" below; `account-erasure.md`, "After a
+     restore"), and a hold placed after it is gone;
+   - an email or a payment request that went out after the backup may no longer be known to the database, so the
+     worker could ask for it a second time. No procedure for this exists yet.
+5. Redis: follow the section below. It is empty before a worker starts, so that no job from after the backup
+   meets the older database.
+6. Redeploy `fixora-api`, `fixora-worker` and `fixora-ai-worker`: each asserts the schema baseline at
+   start (`assertSchemas`) and refuses to start on a database without it. The pre-deploy of `fixora-api` applies
+   whatever is still pending, so step 3 comes first.
+7. The smoke for the environment, then "Verification".
+8. Record what was done, when (UTC) and from which backup, in the environment's implementation
    record; the record in git is the audit trail (Constitution section 19.5).
 
 ## Verification
@@ -143,8 +159,9 @@ Nothing of Production is copied to another environment or to somebody's computer
 
 What was entered after the backup is lost: bookings, messages, approvals. **[owner]** decides who is told and
 how; what is said about lost records is worded with counsel (OD-W11-14). Payments made in that time are still
-known to the payment provider: they are compared one by one, never charged again
-(`payment-provider-outage.md`).
+known to the payment provider and must not be charged again. **How they are found and compared with a restored
+database is not written or built**: `payment-provider-outage.md` covers a provider that does not answer, not a
+database that forgot. This has to exist before a database with real payments is restored.
 
 ## Open gap: deletions made after the restore point
 
@@ -164,7 +181,8 @@ Redis holds queues, short-lived cache, locks and coordination only, never author
 - After a restore or a Redis loss, Redis is rebuilt empty. The outbox dispatcher republishes every
   row of `platform.outbox_events` that is not `published_at`, with the event id as the BullMQ job id,
   and consumers are idempotent with their markers in PostgreSQL (`platform.idempotency_records`), so
-  a replay is safe.
+  a replay is safe when only Redis was lost. After a restored database the newer markers are gone as well:
+  step 4 of "After any restore".
 - A job already accepted by BullMQ (`published_at` set) but not yet consumed is lost with Redis. The
   worker's redispatch sweep sends its event again from PostgreSQL within about a minute
   (FIX-EVT-003B, which closed finding DATA6-1); one past the sweep's cutoff is recorded for a person
@@ -177,4 +195,4 @@ Redis holds queues, short-lived cache, locks and coordination only, never author
 
 FIX-PROD-001 reuses the drill against a provider backup and measures the RTO input; FIX-PROD-004
 owns the failure drills; FIX-PROD-005 the privacy deletion test after a restore; FIX-DEP-007 and finding M8: when the migration credential and the
-release order change, the drill's step 5 and step 1 above move with them.
+release order change, the drill's step 5 and step 2 of "After any restore" move with them.
