@@ -381,8 +381,17 @@ source, `deploy/`, the edge baseline and the tools' environment lists (`detect.m
 each find with `register.json` and with the paid-pilot checklist
 (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
 entry that matches nothing and a checklist row that disagrees all block. It is read only, contacts
-nothing, needs no secret and prints no code line or value. It is not a CI check; its tests use their
-own small trees.
+nothing, needs no secret and prints no code line or value.
+
+The command itself is not a CI step, because it exits 1 while any gate is open.
+`register-current.test.mjs` is the part CI runs (in `pnpm workspace:test`): it reads this repository
+and fails on a find nobody registered, on an entry that matches nothing and on a checklist row that
+disagrees, or on a register that is itself unsound. An open gate does not fail it. Most of the check's
+other tests use their own small trees.
+
+**What it does not notice:** equal lines of one file are only counted. If one is lifted and another is
+added in the same change, such as one retention class activated and a different one deferred, the count
+stays the same and nothing is reported. Read for it when reviewing `platform/retention/src/registry.ts`.
 
 **When it reports a line that is not in the register:** add a site (file and exact line without
 comments, or a setting name) to an entry, or a new entry. The class decides what it means:
