@@ -303,9 +303,12 @@ test('assigned here, taken over here: the page agrees with itself, without a vis
   await expect(who).toContainText(`Technician ${short} has this request.`);
   await expect(who).not.toContainText('cannot show which technician');
   await expect(page.getByTestId('not-ranked')).toContainText('assigned this technician by hand');
-  // another person changes the request: the page no longer claims it
+  // another person changes the request, and no visit was booked: the page no longer claims it
   const record = ds.find(requestId(1));
-  if (record !== undefined) record.version += 1;
+  if (record !== undefined) {
+    record.version += 1;
+    record.visits = [];
+  }
   await page.getByRole('button', { name: /refresh/i }).click();
   await expect(who).toContainText(`Technician ${short} was assigned here, and the request has`);
   await expect(who).not.toContainText('has this request.');
@@ -437,7 +440,9 @@ test('assign refusals: yourself, and a technician the eligibility check refuses;
   await assign.getByLabel('Technician reference').fill(technicianId(3));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
-  await expect(refusal(page).getByTestId('refusal-reasons')).toContainText('FIXTURE_NOT_ELIGIBLE');
+  await expect(refusal(page).getByTestId('refusal-reasons')).toHaveText('Fixture not eligible');
+  // the code stays with the support reference
+  await expect(refusal(page)).toContainText('(FIXTURE_NOT_ELIGIBLE)');
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
   await assign.getByLabel('Technician reference').fill(technicianId(4));
   await confirm(page, 'assign');
