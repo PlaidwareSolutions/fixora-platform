@@ -12,7 +12,9 @@ import { createStripeWebhookVerifier } from './verifier.js';
 /**
  * The sandbox smoke run (FIX-COM-006 Part 2, plan P2-3 item 5). Manual and gated: never part of the
  * required gate, and no workflow reads its variables (P2-4). Run as
- * `pnpm --filter @fixora/platform-payments-stripe smoke [--require-credentials]` after a build.
+ * `pnpm --filter @fixora/platform-payments-stripe smoke [--require-credentials] [--hold-raises]` after
+ * a build. `--hold-raises` is for an account with incremental authorization; without it the run holds as
+ * every deployable does, and shows that a raise is refused before any send.
  *
  * - `STRIPE_SMOKE_SECRET_KEY` and `STRIPE_SMOKE_WEBHOOK_SECRET` are read from the owner's own shell
  *   only (P2-O2). When either is absent the run prints `SKIPPED` and is reported as skipped, never as
@@ -26,8 +28,8 @@ import { createStripeWebhookVerifier } from './verifier.js';
  * confirmed with Stripe's test card; an authorization; a raise (or its refusal, recorded); a partial
  * capture with an application fee; a refund (and the application fee Stripe returned); a read by
  * operation id after the search delay; the events of the journey through the real verifier. Payouts
- * are not run: they are withheld until G-COM-002-8, and the manual payout schedule waits on the
- * account configuration (P2-O4).
+ * are not run: they are withheld until G-COM-002-8. The new account's payout schedule is set to manual
+ * before its link is asked for, so a run without a link has failed.
  *
  * The record printed at the end holds step names, outcomes and timings: no id, key, secret or URL.
  * It is the source of ADR-0021's "(verify)" items. Every amount below is a smoke value only, never
@@ -37,11 +39,14 @@ import { createStripeWebhookVerifier } from './verifier.js';
 const SECRET_VAR = 'STRIPE_SMOKE_SECRET_KEY';
 const WEBHOOK_VAR = 'STRIPE_SMOKE_WEBHOOK_SECRET';
 const ACCOUNT_VAR = 'STRIPE_SMOKE_CONNECTED_ACCOUNT';
+const HOLD_RAISES_FLAG = '--hold-raises';
 const LIVE = /^(sk|rk|pk)_live_/;
 
 /** Smoke-only account settings (test mode): NOT the decision P2-O4 waits for. */
 const SMOKE_ONBOARDING: StripePayeeOnboarding = Object.freeze({
-  controller: Object.freeze({ stripe_dashboard: Object.freeze({ type: 'express' }) }),
+  dashboard: 'express',
+  feesCollector: 'stripe',
+  lossesCollector: 'stripe',
   country: 'US',
   refreshUrl: 'https://example.com/fixora-smoke/refresh',
   returnUrl: 'https://example.com/fixora-smoke/return',
@@ -107,17 +112,19 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
     );
     return 1;
   }
+  const holdRaises = argv.includes(HOLD_RAISES_FLAG) ? 'enabled' : 'withheld';
   const { gateway, payouts } = createStripePaymentProviders({
     secretKey: key,
     fetch: (url, init) => fetch(url, init),
     payeeOnboarding: SMOKE_ONBOARDING,
     payouts: 'withheld',
+    holdRaises,
   });
   // test-only steps the ports do not offer (confirming the entry with a test card; reading events)
   const stripe = createStripeClient(key, (url, init) => fetch(url, init));
   try {
-    await step(
-      'onboardPayee (a new test connected account and its hosted link)',
+    const created = await step(
+      'onboardPayee (a new test connected account, Accounts v2, and its hosted link)',
       () =>
         payouts.onboardPayee(
           { operationId: randomUUID(), payeeOrganizationId: randomUUID() },
@@ -125,6 +132,11 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
         ),
       (answer) => (answer.onboarding === null ? 'account, no link' : 'account and link'),
     );
+    // the account is made and its payouts were not confirmed as held, or Stripe gave no link: not a pass
+    if (created.onboarding === null) {
+      print('FAILED');
+      return 1;
+    }
     const account = env[ACCOUNT_VAR];
     if (account === undefined || !/^acct_[A-Za-z0-9]+$/.test(account)) {
       skip('payment journey', `no onboarded test account (set ${ACCOUNT_VAR})`);
@@ -190,9 +202,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
       moneyOutcome,
     );
     const reference = hold.providerReference ?? '';
+    let raised = false;
     try {
-      await step(
-        'adjustAuthorization to 6000 (incremental authorization)',
+      const raise = await step(
+        `adjustAuthorization to 6000 (raises ${holdRaises})`,
         () =>
           gateway.adjustAuthorization(
             { operationId: randomUUID(), authorizationReference: reference, amount: USD(6_000n) },
@@ -200,17 +213,20 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
           ),
         moneyOutcome,
       );
+      raised = raise.status === 'SUCCEEDED';
     } catch {
-      // recorded: incremental authorization not offered on this account (a vendor confirmation)
+      // recorded: refused before any send (withheld), or by Stripe on this account
     }
+    // below what is held either way; both give back 100 of the fee of 500 with a fifth refunded
+    const [charged, refunded] = raised ? [5_500n, 1_100n] : [4_500n, 900n];
     await step(
-      'capture 5500 with an application fee of 500 (smoke values)',
+      `capture ${String(charged)} with an application fee of 500 (smoke values)`,
       () =>
         gateway.capture(
           {
             operationId: randomUUID(),
             authorizationReference: reference,
-            amount: USD(5_500n),
+            amount: USD(charged),
             platformFee: USD(500n),
           },
           CONTEXT,
@@ -219,10 +235,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
         `${moneyOutcome(answer)}; card fee ${(answer.processingFee ?? null) === null ? 'not yet readable' : 'read'}`,
     );
     await step(
-      'refund 1100 with the application fee returned in proportion',
+      `refund ${String(refunded)} with the application fee returned in proportion`,
       () =>
         gateway.refund(
-          { operationId: randomUUID(), captureReference: reference, amount: USD(1_100n) },
+          { operationId: randomUUID(), captureReference: reference, amount: USD(refunded) },
           CONTEXT,
         ),
       moneyOutcome,
@@ -259,12 +275,12 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
     );
     await step(
       'releaseAuthorization of the charged payment (expected DECLINED)',
-      () => release(reference, 5_500n),
+      () => release(reference, charged),
       releaseOutcome,
     );
     const intentId = reference.split('/')[1] ?? '';
     await step(
-      'the application fee Stripe returned (expected 100 of 500 for 1100 of 5500)',
+      'the application fee Stripe returned (expected 100 of 500)',
       async () => {
         const intent = await stripe.paymentIntents.retrieve(
           intentId,
@@ -275,13 +291,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
         const fees = await stripe.applicationFees.list({ charge, limit: 1 });
         return fees.data[0]?.amount_refunded ?? null;
       },
-      (refunded) =>
-        refunded === null ? 'no application fee found' : `returned ${String(refunded)}`,
+      (returned) =>
+        returned === null ? 'no application fee found' : `returned ${String(returned)}`,
     );
-    skip(
-      'createPayout',
-      'payouts withheld (G-COM-002-8) and the payout schedule undecided (P2-O4)',
-    );
+    skip('createPayout', 'this run withholds payouts, as every deployable does (G-COM-002-8)');
     await step(
       'getPaymentStatus by operation id (Search, after its delay)',
       async () => {

@@ -6,7 +6,7 @@ import {
   OWED_REFUND_ITEM,
   REPLACED_REFUND_ITEM,
 } from './labels';
-import { amountText } from './money';
+import { amountText, isNoAmount } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
 
@@ -124,6 +124,10 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
+/** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
+export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): boolean =>
+  byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
+
 /**
  * The words for the open item of a refund that was not paid: still owed, or given back by another one. Not for one
  * of another refund that only waits. A request about a payout has a text of its own.
@@ -132,7 +136,9 @@ export function refundItemText(
   payment: StaffPaymentResponse,
   item: PaymentItem,
 ): ItemKindText | undefined {
-  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) return OWED_REFUND_ITEM;
+  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) {
+    return isWithBank(payment) ? undefined : OWED_REFUND_ITEM;
+  }
   if (isItemOf(payment, item, (refund) => refund.given_back === true)) return COVERED_REFUND_ITEM;
   return isItemOf(payment, item, (refund) => refund.covered === true)
     ? REPLACED_REFUND_ITEM
@@ -155,7 +161,11 @@ const isItemOf = (
   );
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
-export function refundInWords(refund: Refund, at: (instant: string) => string): string {
+export function refundInWords(
+  refund: Refund,
+  at: (instant: string) => string,
+  withBank = false,
+): string {
   if (refund.completed_at !== null) {
     const asked =
       refund.asked_amount === undefined
@@ -173,6 +183,7 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
   }
   if (refund.not_paid !== undefined) {
     if (refund.not_paid === 'CLOSED') return 'did not go through, and a staff member closed it';
+    if (withBank) return 'did not go through';
     return refund.still_owed_amount === undefined
       ? 'did not go through, and the customer still has to get it'
       : `did not go through. Another refund gave back a part, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;

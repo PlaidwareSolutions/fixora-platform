@@ -236,6 +236,34 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     },
   );
 
+  test('G-HO-013-H5-2: a provider that raises no hold: staff are told, and neither total is charged', async () => {
+    await held();
+    approveChange(world, job, RAISED);
+    fake.scripts.adjustAuthorization.script(
+      scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+    );
+    await app.providerCalls.advance(followUpOf(await ask()));
+    const { id, version, state, hold_raise } = await read();
+    // the payer reads that nothing confirms the new total, and where to get help
+    expect({ state, hold_raise }).toEqual({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+    const staff = await app.queries.getPaymentAsStaff(id);
+    expect(staff.reconciliation_items).toMatchObject([
+      { kind: 'PROVIDER_NOT_APPLIED', status: 'OPEN' },
+    ]);
+    expect(staff.authorizations).toHaveLength(1);
+    await expect(
+      inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId: id,
+          expectedVersion: version,
+          reason: 'the work is done',
+        }),
+      ),
+    ).rejects.toMatchObject({ details: { precondition: 'HOLD_NOT_CURRENT' } });
+    expect(fake.sentInputs('capture')).toHaveLength(0);
+  });
+
   test('CHECKING until a person has checked it: the second send declined says nothing about the first', async () => {
     await held();
     approveChange(world, job, RAISED);

@@ -1,7 +1,7 @@
 import type { ApiFailure } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a claim, complaint or incident call means on screen (FIX-OPSW-009 D-8;
@@ -183,5 +183,5 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
 });
 
 export function claimCopy(id: ClaimRefusal['id']): RefusalCopy {
-  return (CLAIM_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId];
+  return (CLAIM_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId);
 }

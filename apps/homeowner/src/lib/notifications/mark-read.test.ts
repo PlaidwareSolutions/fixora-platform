@@ -21,7 +21,7 @@ const failed = (state: string): CommandOutcome<unknown> =>
   ({
     ok: false,
     state,
-    failure: { kind: 'http', status: 409, code: 'X', correlationId: C },
+    failure: { kind: 'api', status: 409, code: 'X', details: {}, correlationId: C },
     intent: { idempotencyKey: 'k', correlationId: C },
   }) as unknown as CommandOutcome<unknown>;
 

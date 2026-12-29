@@ -281,6 +281,12 @@ details.support > summary {
   .records .chip {
     white-space: normal;
   }
+  /* a link in a row is as easy to press as a button */
+  .records :is(th, td) > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
 }
 
 /* what waits in one queue, and the way there */
@@ -720,6 +726,10 @@ main select {
 }
 button.fit {
   justify-self: start;
+  margin-top: 0.75rem;
+}
+/* the technician list, under the choice it belongs to */
+.picker {
   margin-top: 0.75rem;
 }
 .fields > p {

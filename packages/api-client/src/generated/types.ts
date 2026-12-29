@@ -3167,6 +3167,21 @@ export type UnfinishedWorkCharge = {
   readonly decided_at: string;
 } | null;
 
+/** G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge. */
+export type ChargeDifference = {
+  readonly reason: "APPROVED_PRICE" | "OTHER_PAYMENT";
+  readonly authorized: PositiveMoney;
+  readonly owed_back: Money;
+  readonly dispute_undecided: boolean;
+  readonly other_payment_charged: boolean;
+} | null;
+
+/** G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. Null for every other payment: then this says nothing about its disputes. */
+export type DisputeReturn = {
+  readonly undecided: boolean;
+  readonly amount: Money;
+} | null;
+
 /** One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record. */
 export type KeptHoldDecision = {
   readonly id: string;
@@ -3372,6 +3387,8 @@ export type PaymentResponse = {
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly charge_difference: ChargeDifference;
+  readonly dispute_return: DisputeReturn;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact. */
@@ -3428,7 +3445,7 @@ export type PayoutCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
-/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id). */
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. outcome_step says that the reports about this request contradict each other and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain. */
 export type PayoutReleaseRequestStatus = {
   readonly operation_id: string;
   readonly asked_by_user_id: string;
@@ -3440,7 +3457,10 @@ export type PayoutReleaseRequestStatus = {
     readonly id: string;
     readonly found: "PAID" | "FAILED" | "NOTHING";
     readonly read_at: string;
+    readonly read_by_user_id: string | null;
   } | null;
+  readonly outcome_step: "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
+  readonly outcome: "PAID" | "NOT_PAID" | null;
   readonly provider_answer: ProviderAnswer;
 };
 
@@ -3463,9 +3483,10 @@ export type StaffPayoutResponse = {
   readonly unmatched_dispute_open: boolean;
 };
 
-/** The newest payment of a work order the caller's request created, or null. */
+/** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
+  readonly charged_beside: readonly string[];
   readonly payment: {
     readonly id: string;
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
@@ -3496,7 +3517,15 @@ export type ContractorPayoutsResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly given_back: {
+      readonly amount_minor: number;
+      readonly currency: string;
+    } | null;
     readonly decided_at: string;
+  }>;
+  readonly pay_waiting: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly since: string;
   }>;
 };
 
@@ -3534,6 +3563,8 @@ export type StaffPaymentResponse = {
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly charge_difference: ChargeDifference;
+  readonly dispute_return: DisputeReturn;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;
@@ -3606,6 +3637,7 @@ export type StaffPaymentResponse = {
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly refund_id?: string | null;
+    readonly about_dispute: boolean;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";

@@ -11,6 +11,7 @@ import {
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import { isDisputeUndecided, returnedOf } from './given-back.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -194,7 +195,10 @@ export async function refundsFitTheCharge(
   if (payment === undefined) throw new Error('refundsFitTheCharge: the intent names no payment');
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds);
-  const counted: Refund[] = [];
+  // what a lost dispute gave back leaves no second time (G-COM-005-16)
+  const { returned } = await returnedOf(runtime, tx, payment);
+  const counted: Pick<Refund, 'amount' | 'confirmedAmount'>[] =
+    returned === undefined ? [] : [{ amount: returned, confirmedAmount: null }];
   for (const refund of refunds) {
     if (tookNothing.has(refund.id) || givenBack.has(refund.id)) continue;
     if (refund.status === 'FAILED') {
@@ -214,15 +218,18 @@ export async function refundsFitTheCharge(
  * Whether the provider reported a dispute that this payment does not show as `DISPUTED`, and that
  * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
  * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
+ * Of a recorded charge (G-COM-005-16), closing the item of one that was refused is not enough: only a check at
+ * the provider says what the bank gave back.
  */
 export async function isDisputeOnlyReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds'>,
   tx: Transaction,
-  payment: Pick<Payment, 'id' | 'state'>,
+  payment: Payment,
 ): Promise<boolean> {
   return (
     payment.state !== 'DISPUTED' &&
-    (await runtime.providerEvents.hasReportedDispute(tx, payment.id))
+    ((await runtime.providerEvents.hasReportedDispute(tx, payment.id)) ||
+      (await isDisputeUndecided(runtime, tx, payment)))
   );
 }
 
@@ -230,7 +237,7 @@ export async function isDisputeOnlyReported(
  * The claim's check of every refund, under the payment's lock (G-COM-002-26): the payment is not
  * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
  * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
- * sent.
+ * sent. The one refund of a disputed payment is that of a recorded charge whose disputes have ended (`returnedOf`).
  */
 export async function noDisputeOfRefund(
   runtime: CommerceRuntime,
@@ -241,14 +248,18 @@ export async function noDisputeOfRefund(
   if (typeof intent?.refundId !== 'string') return true;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
-  return payment.state !== 'DISPUTED' && !(await isDisputeOnlyReported(runtime, tx, payment));
+  if (payment.state === 'DISPUTED') {
+    return (await returnedOf(runtime, tx, payment)).returned !== undefined;
+  }
+  return !(await isDisputeOnlyReported(runtime, tx, payment));
 }
 
 /**
  * Whether a refund stopped by a dispute stays open instead of being closed (G-COM-002-26): it was tried
  * before, and the payment does not read `DISPUTED`, so the report may be a mistake. Once closed, a tried
- * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `READ` sends
- * the same request again after the dispute's item is closed. The caller holds the intent's lock.
+ * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `SEND_AGAIN` sends
+ * the same request again after the dispute's item is closed. The same for a recorded charge that reads
+ * `DISPUTED`: what is owed may leave once the dispute has ended. The caller holds the intent's lock.
  */
 export async function triedRefundWaits(
   runtime: CommerceRuntime,
@@ -258,7 +269,10 @@ export async function triedRefundWaits(
   if ((await readPaymentCall(tx, intent.operationId)) === undefined) return false;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('triedRefundWaits: the intent names no payment');
-  return payment.state !== 'DISPUTED';
+  return (
+    payment.state !== 'DISPUTED' ||
+    (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) !== null
+  );
 }
 
 /**

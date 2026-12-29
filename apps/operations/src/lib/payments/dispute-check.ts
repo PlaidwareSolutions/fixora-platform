@@ -43,8 +43,32 @@ export const DISPUTE_FINDING: Readonly<Record<DisputeCheck['finding'], DisputeCh
     ),
   });
 
-/** A win that a report took away, also one that agrees but was saved after it, is never shown as one that still counts. */
-export function disputeCheckText(check: DisputeCheck): DisputeCheckText {
+const REFUND_NEXT =
+  'No payout follows from this charge. Another staff member can ask for the refund of what is still owed: neither who asked for this check nor who closed an item about the dispute.';
+/** What follows for a charge that two staff members recorded (G-COM-005-16): refunds, and never a payout. */
+const NEXT_OF_RECORDED: Readonly<Partial<Record<DisputeCheck['finding'], string>>> = Object.freeze({
+  ALL_WON: `The bank gave nothing back. ${REFUND_NEXT}`,
+  OTHER: `The bank gave nothing back. ${REFUND_NEXT}`,
+  LOST: `What the bank gave back counts as given back. ${REFUND_NEXT} Who bears the loss is not decided: tell the commerce lead.`,
+});
+
+/**
+ * A win that a report took away, also one that agrees but was saved after it, is never shown as one that still
+ * counts. `byBank`: what the disputes of a recorded charge gave back, `null` for every other payment.
+ */
+export function disputeCheckText(
+  check: DisputeCheck,
+  byBank: StaffPaymentResponse['dispute_return'] = null,
+): DisputeCheckText {
+  const recorded = byBank === null ? undefined : NEXT_OF_RECORDED[check.finding];
+  if (recorded !== undefined) {
+    return text(
+      DISPUTE_FINDING[check.finding].found,
+      byBank?.undecided === true
+        ? 'It does not count yet. Close the open items about the dispute first. If none is open, a report has come in since: check again.'
+        : recorded,
+    );
+  }
   if (check.finding !== 'ALL_WON' || check.allows_payout) return DISPUTE_FINDING[check.finding];
   return text(
     'The provider showed every dispute as won, but a report has come in that this check does not cover. It no longer counts.',

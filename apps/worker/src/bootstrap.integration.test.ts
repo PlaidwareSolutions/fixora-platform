@@ -574,6 +574,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event-fact-sweep-failure',
         // G-COM-005-5: the staff checks of a payment's disputes
         'commerce-dispute-check',
+        // G-COM-005-16: what the bank gave back, as such a check showed it
+        'commerce-dispute-check-return',
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
@@ -593,6 +595,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // G-COM-002-16: a request that never arrived
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
+        'commerce-payout-outcome-review',
         // G-COM-005-17: what two people settled about a refund
         'commerce-refund-confirmation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
@@ -631,6 +634,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-call-answer', // G-COM-002-13
         'payment-call-answer-amount', // G-COM-005-13
         'payment-closed-call-charge',
+        'payment-closed-call-fee',
         'payment-closed-call-read',
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',

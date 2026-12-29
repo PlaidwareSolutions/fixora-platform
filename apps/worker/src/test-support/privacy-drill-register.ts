@@ -132,6 +132,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     set: { provider_customer_reference: 'cus_{code}' },
   }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
+  'commerce.dispute_check_returns': linked(PAYMENT, COMMERCE),
   'commerce.dispute_checks': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.disputes': linked(PAYMENT, COMMERCE),
   'commerce.false_charge_reviews': linked(PAYMENT, COMMERCE, {
@@ -151,6 +152,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payments': leaves([id({ kept: FD14_2_RECORDS })]),
   'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
   'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
+  'commerce.payout_outcome_reviews': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.payout_release_intents': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.payout_release_repeats': linked(PAYMENT, COMMERCE, {
     released_by_user_id: STAFF,
@@ -473,6 +478,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'platform.payment_call_answer_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
   'platform.payment_closed_call_charges': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_fees': linked(PAYMENT, COMMERCE),
   'platform.payment_closed_call_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
 import { isExpiredAnswer, submitCommand } from './commands';
+import { createIntentBook } from './onboarding-property/intent-book';
 
 /**
  * Server reads and submissions of the screens (FIX-HO-001 D9, D12). Remote data is held only as a
@@ -85,9 +86,12 @@ export function useLoad<T>(
   return { result, retry };
 }
 
+/** The one step of a `useCommand`. */
+const STEP = 'submit';
+
 /**
- * One submission: its intent (one `Idempotency-Key`) is kept across retries of the same submission
- * and dropped only after a success, so a retry after a timeout or an offline failure reuses the key.
+ * One submission: its intent (one `Idempotency-Key`) is kept across retries of the very same thing
+ * (`IntentBook`) and dropped after a success; anything else is sent with a new key.
  */
 export function useCommand<T>(
   /** Reloads what the screen shows; a version conflict calls it (AC-10). */
@@ -95,10 +99,15 @@ export function useCommand<T>(
 ): {
   readonly pending: boolean;
   readonly outcome: CommandOutcome<T> | undefined;
-  readonly submit: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<CommandOutcome<T>>;
+  /** `what`: everything the request says. */
+  readonly submit: (
+    what: object,
+    send: (intent: Intent) => Promise<ApiResult<T>>,
+  ) => Promise<CommandOutcome<T>>;
 } {
   const { session } = useServices();
-  const intent = useRef<Intent | undefined>(undefined);
+  const book = useRef(createIntentBook());
+  const last = useRef<CommandOutcome<T> | undefined>(undefined);
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -110,18 +119,21 @@ export function useCommand<T>(
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<CommandOutcome<T> | undefined>(undefined);
   const submit = useCallback(
-    async (send: (intent: Intent) => Promise<ApiResult<T>>) => {
+    async (what: object, send: (intent: Intent) => Promise<ApiResult<T>>) => {
+      const sent = JSON.stringify(what);
+      const known = book.current.intentFor(STEP, sent);
       setPending(true);
       const result = await submitCommand({
         session: owner,
         send,
-        ...(intent.current === undefined ? {} : { intent: intent.current }),
+        ...(known === undefined ? {} : { intent: known }),
+        earlier: last.current,
         refetch: () => {
           reload.current?.();
         },
       });
-      // an aborted run's key is never sent again, for anyone
-      intent.current = result.ok || result.state === 'aborted' ? undefined : result.intent;
+      book.current.record(STEP, sent, result);
+      last.current = result;
       setOutcome(result);
       setPending(false);
       return result;

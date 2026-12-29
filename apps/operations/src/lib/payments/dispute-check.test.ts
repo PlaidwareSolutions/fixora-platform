@@ -43,4 +43,22 @@ describe('what a check of the disputes found', () => {
       next: expect.stringContaining('Check again') as string,
     });
   });
+
+  it('of a charge that staff recorded: a refund can follow by another person, never a payout, and only once it counts', () => {
+    const back = (undecided: boolean) => ({
+      undecided,
+      amount: { amount_minor: 0, currency: 'USD' },
+    });
+    for (const finding of ['ALL_WON', 'OTHER', 'LOST'] as const) {
+      const { next } = disputeCheckText(check(finding, finding === 'ALL_WON'), back(false));
+      expect(next, finding).toContain('No payout follows from this charge');
+      expect(next, finding).toContain('Another staff member can ask for the refund');
+      const waits = disputeCheckText(check(finding), back(true)).next;
+      expect(waits, finding).toContain('It does not count yet');
+      expect(waits, finding).not.toContain('refund');
+    }
+    for (const finding of ['OPEN', 'NOT_READ', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE'] as const) {
+      expect(disputeCheckText(check(finding), back(true))).toEqual(DISPUTE_FINDING[finding]);
+    }
+  });
 });

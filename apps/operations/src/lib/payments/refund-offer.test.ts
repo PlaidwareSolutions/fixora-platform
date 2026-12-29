@@ -178,6 +178,7 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   expect(refundInWords(refund({ not_paid: 'OWED' }), at)).toBe(
     'did not go through, and the customer still has to get it',
   );
+  expect(refundInWords(refund({ not_paid: 'OWED' }), at, true)).toBe('did not go through');
   expect(refundInWords(refund({ not_paid: 'CLOSED' }), at)).toBe(
     'did not go through, and a staff member closed it',
   );

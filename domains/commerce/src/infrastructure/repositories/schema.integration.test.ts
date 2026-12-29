@@ -48,6 +48,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'refunds.amount_minor': 'positive',
   'refund_confirmations.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
+  'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
   'payouts.payee_share_minor': 'non-negative',
   'payouts.processing_fee_minor': 'non-negative',
@@ -118,6 +119,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_fact_sweep_failures',
         // G-COM-005-5 (migration 0161): what a staff check of a payment's disputes found
         'dispute_checks',
+        // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+        'dispute_check_returns',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
@@ -138,7 +141,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // G-COM-002-16 (migration 0173)
         'not_taken_reads',
         'not_taken_confirmations',
-        // G-COM-005-17 (migration 0174)
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
+        'payout_outcome_reviews',
+        // G-COM-005-17 (migration 0177)
         'refund_confirmations',
       ].sort(),
     );
@@ -411,8 +416,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
-    // G-COM-005-17: what two people settled about a refund (0174), CONFIDENTIAL
-    expect(comments).toHaveLength(37);
+    // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
+    // G-COM-005-17: what two people settled about a refund (0177), CONFIDENTIAL
+    expect(comments).toHaveLength(39);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -478,6 +485,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'not_taken_reads.read_by_user_id',
         'not_taken_confirmations.read_by_user_id',
         'not_taken_confirmations.confirmed_by_user_id',
+        'payout_outcome_reviews.paid_reference',
+        'payout_outcome_reviews.read_by_user_id',
+        'payout_outcome_reviews.confirmed_by_user_id',
         'refund_confirmations.read_by_user_id',
         'refund_confirmations.confirmed_by_user_id',
       ].sort(),
@@ -507,6 +517,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // migration 0175: charged after it had ended, beside the job's one live payment
+        'beside_live',
       ],
       payment_authorizations: [
         'id',
@@ -781,6 +793,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'known_reports',
         'created_at',
       ],
+      dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
         'provider_event_id',
         'attempt',
@@ -910,6 +923,18 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'confirmed_by_user_id',
         'confirmed_at',
       ],
+      payout_outcome_reviews: [
+        'provider_read_id',
+        'payout_id',
+        'operation_id',
+        'finding',
+        'paid_reference',
+        'read_at',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
+      ],
       refund_confirmations: [
         'refund_id',
         'payment_id',
@@ -931,6 +956,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         // migration 0171: whether the provider showed a charge
         'result',
+        // migration 0175: what the charge is for
+        'job',
       ],
     };
     const byTable = new Map<string, string[]>();

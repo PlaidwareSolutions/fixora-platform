@@ -11,9 +11,10 @@ import {
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
+import { takeFocus } from '../../lib/use-confirm-focus';
 import { ActionPanel } from '../review/action-panel';
 import { shortRef } from '../review/labels';
-import { type DispatchContext, useDispatchRefusalHandler } from './dispatch-forms';
+import { type DispatchContext, answerTo, useDispatchRefusalHandler } from './dispatch-forms';
 
 /**
  * The request's Operations case (FIX-OPSW-006 Part 2, P2-1 to P2-5). One command opens the
@@ -34,10 +35,13 @@ export const CASE_LINK_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
+/** The id of the case command's panel. */
+export const OPEN_CASE = 'open-case';
+
 export function DispatchCaseLinkSection({ context }: { readonly context: DispatchContext }) {
   const { permissions = [] } = useShell();
   const action = useAction<DispatchRefusal>(CASE_LINK_REPORTS);
-  const onRefusal = useDispatchRefusalHandler(context);
+  const onRefusal = useDispatchRefusalHandler(context, OPEN_CASE);
   const link: DispatchCaseLink | undefined = context.caseLink;
   const mayOpen = permissions.includes(OPS_CASE_CREATE_PERMISSION);
   const mayRead = permissions.includes(OPS_CASE_READ_PERMISSION);
@@ -45,7 +49,13 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
     <section className="card" aria-labelledby="dispatch-case-title" data-section="case-link">
       <h2 id="dispatch-case-title">Operations case</h2>
       {link === undefined ? null : (
-        <p role="status" data-testid="case-linked" data-how={link.how}>
+        <p
+          ref={takeFocus}
+          tabIndex={-1}
+          role="status"
+          data-testid="case-linked"
+          data-how={link.how}
+        >
           {link.how === 'opened'
             ? 'A dispatch case was opened for this request: '
             : link.how === 'earlier'
@@ -70,7 +80,8 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
       ) : null}
       {link === undefined && mayOpen ? (
         <ActionPanel
-          id="open-case"
+          id={OPEN_CASE}
+          answer={answerTo(context, OPEN_CASE)}
           title="Open or find the case"
           statement="This opens an operations case of the kind Dispatch about this request, in the dispatch queue. If a working case already exists, nothing is opened and that case is shown. Nothing changes on the request."
           valid

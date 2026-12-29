@@ -1,4 +1,4 @@
-import type { Money } from '@fixora/money';
+import { type Money, applyRate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
@@ -261,18 +261,31 @@ export async function mayStillBePaid(
 }
 
 /**
- * Whether the requests to charge the payment that were sent asked for different platform fees. The hold
- * shows that it was charged, not by which of them, so the split between Fixora and the contractor would
- * be a guess. One that was never sent carried no fee to the provider.
+ * The fee rule by which a charge that a person confirms is split (G-COM-005-21). The hold shows that it was
+ * charged, not by which request. When the provider's record names the platform fee it took, a request that was
+ * sent and asked for the charged amount, with exactly that fee, is the one. A try for another amount may have
+ * asked for the same fee by another rate, so its fee says nothing. Without a named fee, only when every request
+ * that was sent asked for the same rate. `undefined` when nobody can say: the split between
+ * Fixora and the contractor would be a guess. A request that was never sent carried no fee.
  */
-export async function sentFeesDiffer(
+export async function chargedFeeRule(
   runtime: Pick<CommerceRuntime, 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
-): Promise<boolean> {
-  if (!isCaptureAttempt(intent)) return false;
-  const { sent } = await chargesOf(runtime, tx, intent.paymentId);
-  return new Set(sent.map((charge) => charge.intent.feePolicy?.rate.bps ?? null)).size > 1;
+  taken: Money | null,
+): Promise<ProviderCallIntent['feePolicy'] | undefined> {
+  if (!isCaptureAttempt(intent)) return intent.feePolicy;
+  const sent = (await chargesOf(runtime, tx, intent.paymentId)).sent.map((charge) => charge.intent);
+  if (taken === null) {
+    const rates = new Set(sent.map(({ feePolicy }) => feePolicy?.rate.bps ?? null));
+    return rates.size > 1 ? undefined : intent.feePolicy;
+  }
+  const asked = ({ amount, feePolicy }: ProviderCallIntent): boolean =>
+    feePolicy !== null &&
+    amount.currency === taken.currency &&
+    amount.amountMinor === intent.amount.amountMinor &&
+    applyRate(amount, feePolicy.rate, 'down').amountMinor === taken.amountMinor;
+  return [intent, ...sent].find(asked)?.feePolicy ?? undefined;
 }
 
 /**

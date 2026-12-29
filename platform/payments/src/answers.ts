@@ -242,6 +242,9 @@ export function readStatusAnswer(
   // G-COM-002-6: the provider's card fee is a fact about a succeeded capture only
   const processingFee = feeWithin(answer.processingFee, status, amount);
   if (processingFee !== null && subject !== 'CAPTURE') return invalid();
+  // G-COM-005-21: so is the platform fee it took
+  const platformFee = feeWithin(answer.platformFee, status, amount);
+  if (platformFee !== null && subject !== 'CAPTURE') return invalid();
   // ADR-0023 RH-9: said of a hold that ended, and of nothing else
   const ended = endedOf(
     answer.holdAlreadyEnded,
@@ -255,6 +258,7 @@ export function readStatusAnswer(
     amount,
     occurredAt: instant(answer.occurredAt),
     processingFee,
+    ...(platformFee === null ? {} : { platformFee }),
     ...(ended === null ? {} : { holdAlreadyEnded: ended }),
   });
 }
@@ -265,8 +269,10 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   if (answer.complete === false) return Object.freeze({ complete: false });
   if (answer.complete !== true || !Array.isArray(answer.disputes)) return invalid();
   const disputes = answer.disputes.map((item: unknown): DisputeListItem => {
-    const { providerReference, standing } = record(item);
+    const { providerReference, standing, amount } = record(item);
     if (
+      !isMoney(amount) ||
+      amount.amountMinor <= 0n ||
       typeof standing !== 'string' ||
       !(PAYMENT_DISPUTE_STANDINGS as readonly string[]).includes(standing)
     ) {
@@ -275,6 +281,7 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
     return Object.freeze({
       providerReference: reference(providerReference),
       standing: standing as PaymentDisputeStanding,
+      amount,
     });
   });
   if (new Set(disputes.map((d) => d.providerReference)).size !== disputes.length) return invalid();

@@ -11,6 +11,7 @@ export {
 } from './adapter.js';
 export type { StripePayeeOnboarding, StripePaymentProviderOptions } from './adapter.js';
 export {
+  DEPLOYED_HOLD_RAISES,
   DEPLOYED_PAYEE_ONBOARDING,
   DEPLOYED_PAYOUTS,
   composeStripePaymentPorts,
@@ -31,11 +32,12 @@ export type {
 export { IDEMPOTENCY_KEY_PREFIX, OPERATION_METADATA_KEY, idempotencyKey } from './references.js';
 export {
   CLAIM_TO_SEND_MARGIN_MS,
-  MAX_REQUESTS_PER_CALL,
   PROVIDER_CALL_LEASE_MS,
   STRIPE_API_VERSION,
   STRIPE_WEBHOOK_API_VERSION,
   STRIPE_PROVIDER_NAME,
+  FOLLOW_UP_REQUESTS_PER_CALL,
+  STRIPE_FOLLOW_UP_TIMEOUT_MS,
   STRIPE_REQUEST_TIMEOUT_MS,
 } from './transport.js';
 export type { StripeFetch } from './transport.js';

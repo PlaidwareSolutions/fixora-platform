@@ -20,11 +20,18 @@ export const PRICE = {
 };
 
 export function statusBody(
-  payment: { state: string; id?: string; raise?: unknown } | null,
+  payment: {
+    state: string;
+    id?: string;
+    raise?: unknown;
+    /** Earlier payments of the same work that were found charged; absent as an older API sends it. */
+    beside?: unknown;
+  } | null,
   workOrderId = WO,
 ) {
   return {
     work_order_id: workOrderId,
+    ...(payment?.beside === undefined ? {} : { charged_beside: payment.beside }),
     payment:
       payment === null
         ? null
@@ -51,6 +58,16 @@ export interface PaymentOptions {
   }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
+  /** `dispute_return`: what the bank gave back, in minor units, or `undecided`. */
+  readonly bankReturn?: number | 'undecided';
+  /** `charge_difference`: why, and the minor units authorized and still owed back. */
+  readonly difference?: {
+    readonly reason: string;
+    readonly authorized: number;
+    readonly owed: number;
+    readonly undecided?: boolean;
+    readonly otherCharged?: boolean;
+  };
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
   readonly workOrderId?: string;
@@ -95,6 +112,23 @@ export function paymentBody(o: PaymentOptions = {}) {
             amount: usd(o.unfinished.minor),
             charged_for: o.unfinished.for === undefined ? 'WORK' : o.unfinished.for,
             decided_at: AT,
+          },
+    charge_difference:
+      o.difference === undefined
+        ? null
+        : {
+            reason: o.difference.reason,
+            authorized: usd(o.difference.authorized),
+            owed_back: usd(o.difference.owed),
+            dispute_undecided: o.difference.undecided ?? false,
+            other_payment_charged: o.difference.otherCharged ?? false,
+          },
+    dispute_return:
+      o.bankReturn === undefined
+        ? null
+        : {
+            undecided: o.bankReturn === 'undecided',
+            amount: usd(o.bankReturn === 'undecided' ? 0 : o.bankReturn),
           },
     requests: (o.requests ?? []).map((status, i) => ({
       operation_id: `dddddddd-dddd-4ddd-8ddd-dddddddddd${String(i).padStart(2, '0')}`,
