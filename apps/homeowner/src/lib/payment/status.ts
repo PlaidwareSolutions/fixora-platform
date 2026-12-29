@@ -93,6 +93,14 @@ export function copyKey(payment: PaymentView): PaymentState | 'checking' {
 export const UNFINISHED_COPY = Object.freeze({
   title: 'Charge for work that was not completed',
   text: 'The work ended after it was started and before it was completed. Fixora decided to charge only the amount below. The rest of the amount held on your card is not charged.',
+  /** Nobody decided it: the hold was to be freed, and the card provider had charged it. */
+  undecidedTitle: 'Your card was charged for a job that ended',
+  undecidedText:
+    'Fixora asked the card provider to free the amount held on your card, and nobody at Fixora decided this charge. The card provider charged the amount below all the same.',
+  undecidedAmount: 'Charged',
+  undecidedAt: 'Charged on',
+  undecidedObject:
+    'Tell Fixora support about this charge. A person at Fixora looks at it and can refund a part of the charge or all of it.',
   amount: 'Decided charge',
   chargedForLabel: 'What it is for',
   chargedFor: {

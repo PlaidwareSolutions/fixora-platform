@@ -111,6 +111,21 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
     expect(html).toContain('data-testid="payment-refund"');
   });
 
+  it('a charge nobody decided is never told as a decision of Fixora', () => {
+    const payment = view({
+      state: 'CAPTURED',
+      capture: 18550,
+      unfinished: { minor: 18550, for: null },
+    });
+    const html = renderToStaticMarkup(<UnfinishedChargeSection payment={payment} standalone />);
+    expect(html).toContain('$185.50');
+    expect(html).toContain('nobody at Fixora decided this charge');
+    expect(html).toContain('href="/support"');
+    expect(html).toContain(STATUS_COPY.CAPTURED.title);
+    expect(html).not.toContain('Fixora decided to charge');
+    expect(html).not.toContain('payment-unfinished-for');
+  });
+
   it('is not there for any other payment', () => {
     const other = view({ state: 'CAPTURED', capture: 4050 });
     expect(renderToStaticMarkup(<UnfinishedChargeSection payment={other} standalone />)).toBe('');

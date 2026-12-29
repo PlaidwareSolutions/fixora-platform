@@ -41,8 +41,8 @@ export interface ContractorPayoutsDto {
 /** Whether the homeowner's card was charged for work that was not completed. Never who decided it, or why. */
 export interface UnfinishedJobDto {
   readonly work_order_id: string;
-  readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED';
-  /** What the homeowner is charged; `null` when nothing is. No payout follows from it yet. */
+  readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED' | 'BEING_CHECKED';
+  /** What the homeowner is charged; `null` when nothing is, or nobody knows. No payout follows from it yet. */
   readonly amount: MoneyWire | null;
   readonly decided_at: string;
 }
@@ -51,25 +51,30 @@ export interface ContractorPayoutsRuntime extends CommerceRuntime {
   readonly payoutRecords: PayoutRepository;
 }
 
-function toUnfinishedJob({
+/** What was really charged comes first: a hold that staff freed can turn out to be charged. */
+function outcomeOf({
   decision,
-  workOrderId,
   paymentState,
-}: PayeeKeptHoldDecision): readonly UnfinishedJobDto[] {
-  if (decision.decidedAt === null) return [];
-  // the hold ended before the charge was made, so nothing was taken
-  const charge = paymentState === 'AUTH_FAILED' ? null : decision.charge;
+  captured,
+  withPerson,
+}: PayeeKeptHoldDecision): Pick<UnfinishedJobDto, 'outcome' | 'amount'> {
+  if (captured !== null) return { outcome: 'CHARGED', amount: toWire(captured) };
+  // the provider refused the request, or nobody knows its answer
+  const asked = paymentState === 'CAPTURE_PENDING' || paymentState === 'VOID_PENDING';
+  if (asked && withPerson) return { outcome: 'BEING_CHECKED', amount: null };
+  // a release, or the hold ended before the charge was made: nothing was taken
+  return decision.charge === null || paymentState === 'AUTH_FAILED'
+    ? { outcome: 'NOTHING_CHARGED', amount: null }
+    : { outcome: 'BEING_CHARGED', amount: toWire(decision.charge.amount) };
+}
+
+function toUnfinishedJob(row: PayeeKeptHoldDecision): readonly UnfinishedJobDto[] {
+  if (row.decision.decidedAt === null) return [];
   return [
     Object.freeze({
-      work_order_id: workOrderId,
-      outcome:
-        charge === null
-          ? ('NOTHING_CHARGED' as const)
-          : paymentState === 'CAPTURE_PENDING'
-            ? ('BEING_CHARGED' as const)
-            : ('CHARGED' as const),
-      amount: charge === null ? null : toWire(charge.amount),
-      decided_at: decision.decidedAt.toISOString(),
+      work_order_id: row.workOrderId,
+      ...outcomeOf(row),
+      decided_at: row.decision.decidedAt.toISOString(),
     }),
   ];
 }

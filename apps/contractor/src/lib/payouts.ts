@@ -80,6 +80,7 @@ export interface PayoutRow {
 export const UNFINISHED_JOB_WORDS = Object.freeze({
   NOTHING_CHARGED: 'Nothing was charged to the homeowner',
   BEING_CHARGED: 'The homeowner is being charged',
+  BEING_CHECKED: 'A person at Fixora is checking the charge',
   CHARGED: 'The homeowner was charged',
 } as const);
 type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
@@ -87,7 +88,7 @@ type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
 export interface UnfinishedJobRow {
   readonly workOrderId: string;
   readonly outcome: UnfinishedOutcome;
-  /** The exact decimal text of what the homeowner is charged; undefined when nothing is. */
+  /** The exact decimal text of what the homeowner is charged; undefined when nothing is, or it is checked. */
   readonly amount: string | undefined;
   readonly currency: string | undefined;
   readonly decidedAt: string;
@@ -112,7 +113,8 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
     if (decidedText === undefined || (amount === undefined) !== (item.amount === null)) {
       return undefined;
     }
-    if ((outcome === 'NOTHING_CHARGED') !== (amount === undefined)) return undefined;
+    const none = outcome === 'NOTHING_CHARGED' || outcome === 'BEING_CHECKED';
+    if (none !== (amount === undefined)) return undefined;
     rows.push(
       Object.freeze({
         workOrderId,

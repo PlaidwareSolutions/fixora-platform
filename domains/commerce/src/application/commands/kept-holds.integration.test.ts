@@ -37,6 +37,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   type World,
+  approveChange,
   composeFor,
   followUpOf,
   newWorld,
@@ -435,6 +436,23 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
     });
 
+    test('the payment ended meanwhile, and then its hold was reported as charged: it is not closed as "nothing charged"', async () => {
+      const of = await held();
+      const charge = followUpOf(await captureAsk(of.paymentId));
+      fake.scripts.capture.script(answer('DECLINED', of.hold, null));
+      await app.providerCalls.advance(charge);
+      await endStarted(of);
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+      await look(of.paymentId, charge.operationId);
+      const read = await latestRead(charge.operationId);
+      await reconcile(of.paymentId, charge.operationId, 'CONFIRM', STAFF, read);
+      expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+      await chargeReported(of);
+      expect((await refused(of.paymentId, () => free(of.paymentId))).precondition).toBe(
+        'CHARGE_REPORTED',
+      );
+    });
+
     test('the payment ended, the work was completed and paid with another card: staff can still close the case', async () => {
       const of = await held();
       const charge = followUpOf(await captureAsk(of.paymentId));
@@ -721,6 +739,142 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect((await refused(disputed.paymentId, () => propose(disputed, 1n))).precondition).toBe(
         'CHARGE_REPORTED',
       );
+    });
+
+    test.each([
+      ['a report that the hold was charged', (of: Kept) => chargeReported(of)],
+      ['such a report with the decided amount', (of: Kept) => chargeReported(of, usd(1_000n))],
+      ['a dispute of the hold', (of: Kept) => disputeReported(of)],
+    ] as const)(
+      '%s between the confirmation and the send: nothing is sent, and a person has it',
+      async (_name, news) => {
+        const of = await kept();
+        await propose(of, 1_000n);
+        const asked = followUpOf(await confirm(of));
+        await news(of);
+        await app.providerCalls.advance(asked);
+        await app.providerCalls.advance({ ...asked, read: true });
+        expect(fake.scripts.capture.callCount).toBe(0);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+        expect(await fees(of.paymentId)).toEqual([]);
+        expect(await itemsOf(of.paymentId)).toEqual(
+          expect.arrayContaining(['HOLD_NOT_RELEASED', 'PROVIDER_CALL_NOT_SENT']),
+        );
+        // nor does anybody charge it a second time by another decision
+        expect((await refused(of.paymentId, () => propose(of, 1_000n))).precondition).toBe(
+          'CHARGE_REPORTED',
+        );
+      },
+    );
+
+    test('confirming: the hold must still be kept, and must still be the one the proposal is about', async () => {
+      const closed = await kept();
+      await propose(closed, 1_000n);
+      await inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          `UPDATE commerce.reconciliation_items
+              SET status = 'RESOLVED', resolved_at = detected_at, resolved_by_user_id = $2
+            WHERE payment_id = $1`,
+          [closed.paymentId, STAFF],
+        );
+      });
+      expect((await refused(closed.paymentId, () => confirm(closed))).precondition).toBe(
+        'HOLD_NOT_KEPT',
+      );
+
+      const replaced = await kept();
+      await propose(replaced, 1_000n);
+      await rows(
+        `INSERT INTO commerce.payment_authorizations
+           (payment_id, currency, sequence_number, scope_version_id, amount_minor, provider_reference,
+            authorized_at)
+         SELECT payment_id, currency, 2, scope_version_id, amount_minor, 'pi_second', authorized_at
+           FROM commerce.payment_authorizations WHERE payment_id = $1`,
+        [replaced.paymentId],
+      );
+      expect((await refused(replaced.paymentId, () => confirm(replaced))).precondition).toBe(
+        'HOLD_NOT_KEPT',
+      );
+    });
+
+    test('nobody can say whether a problem report is open: neither proposed nor confirmed', async () => {
+      const of = await kept();
+      world.claims.set(of.job.workOrderId, 'UNKNOWN');
+      expect((await refused(of.paymentId, () => propose(of, 1_000n))).code).toBe(
+        'COMMERCE_PORT_UNAVAILABLE',
+      );
+      world.claims.delete(of.job.workOrderId);
+      await propose(of, 1_000n);
+      world.claims.set(of.job.workOrderId, 'UNKNOWN');
+      expect((await refused(of.paymentId, () => confirm(of))).code).toBe(
+        'COMMERCE_PORT_UNAVAILABLE',
+      );
+    });
+
+    test('a raise of the hold whose answer was lost: nothing is charged while nobody knows it', async () => {
+      const of = await held();
+      approveChange(world, of.job, usd(of.job.price.amountMinor + 1_000n));
+      const { version } = await view(of.paymentId);
+      const raise = await inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(of.job.payerUserId),
+          paymentId: of.paymentId,
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(raise));
+      await endStarted(of);
+      expect((await refused(of.paymentId, () => propose(of, 1_000n))).precondition).toBe(
+        'EARLIER_REQUEST_UNDECIDED',
+      );
+    });
+
+    test('an ended payment of the same job is reported as charged: the kept hold is not charged as well', async () => {
+      const first = await held();
+      const lapsed = followUpOf(await captureAsk(first.paymentId));
+      fake.scripts.capture.script(answer('DECLINED', first.hold, null));
+      await app.providerCalls.advance(lapsed);
+      fake.scripts.getPaymentStatus.script(holdReads(first, 'DECLINED'));
+      await look(first.paymentId, lapsed.operationId);
+      await reconcile(
+        first.paymentId,
+        lapsed.operationId,
+        'CONFIRM',
+        STAFF,
+        await latestRead(lapsed.operationId),
+      );
+      expect(await stateOf(first.paymentId)).toBe('AUTH_FAILED');
+      const paymentId = await newPayment(first.job);
+      const second: Kept = { ...first, paymentId, hold: await holdCard(first.job, paymentId) };
+      await endStarted(second);
+      await propose(second, 1_000n);
+      await chargeReported(first);
+      expect((await refused(second.paymentId, () => confirm(second))).precondition).toBe(
+        'CHARGE_REPORTED',
+      );
+    });
+
+    test('a report about the request itself: a decided charge is not taken back any more, although the work was completed', async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const asked = followUpOf(await confirm(of));
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'DECLINED',
+        providerReference: of.hold,
+        operationId: asked.operationId,
+        occurredAt: AT,
+      });
+      completed(of.job);
+      world.assignmentEnds.set(of.job.serviceRequestId, 'STAFF_TAKEOVER');
+      await app.providerCalls.advance(asked);
+      expect(fake.scripts.capture.callCount).toBe(0);
+      expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+      expect(await statuses(of.paymentId)).toEqual(['CHARGE:DECIDED']);
     });
 
     test('never by or for the homeowner or a member of the company', async () => {
@@ -1119,7 +1273,96 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ).toContain(OTHER_STAFF);
       world.records.set(of.job.workOrderId, []);
       expect((await options(of, OTHER_STAFF)).proposal?.confirm_refusal).toBe('EVIDENCE_NOT_FOUND');
-      expect((await options(of, of.job.payerUserId)).proposal?.confirm_refusal).not.toBeNull();
+    });
+
+    test('the payer, or a member of the paid company, sees neither the records nor the proposal and its words', async () => {
+      const of = await kept();
+      await propose(of, 3_000n);
+      const member = randomUUID();
+      world.memberships.set(member, [of.job.payeeOrganizationId]);
+      for (const insider of [of.job.payerUserId, member]) {
+        const seen = await options(of, insider);
+        expect(seen).toMatchObject({ records: [], proposal: null, limit: null });
+        expect(seen.release_refusal).not.toBeNull();
+        expect(seen.charge_refusal).not.toBeNull();
+        for (const secret of ['a valve', STAFF, of.photo]) {
+          expect(JSON.stringify(seen)).not.toContain(secret);
+        }
+      }
+      // nobody read the first person's words
+      expect(await audited(of.paymentId, 'payment.kept-hold.read-reason')).toEqual([]);
+    });
+
+    /** What the homeowner and the company are told about the job. */
+    const told = async (of: Kept) => ({
+      payer: (
+        await app.queries.getPayment({ kind: 'payer', userId: of.job.payerUserId }, of.paymentId)
+      ).unfinished_work_charge,
+      company: (
+        await app.queries.getContractorPayouts(of.job.payeeOrganizationId)
+      ).unfinished_jobs.map((job) => [job.outcome, job.amount]),
+    });
+    const chargeAgain = async (of: Kept) => {
+      const { version } = await view(of.paymentId);
+      return followUpOf(
+        await inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            expectedVersion: version,
+            reason: 'the work is done',
+          }),
+        ),
+      );
+    };
+
+    test.each([
+      ['the declined decision', false, ['CHARGE:NOT_CHARGED']],
+      ['and a newer proposal', true, ['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN']],
+    ] as const)(
+      'a decided charge was declined, the work was completed and charged again in full: %s ended, and nobody is told the old amount',
+      async (_name, proposedAgain, ends) => {
+        const of = await kept();
+        await propose(of, 1_000n);
+        fake.scripts.capture.script(answer('DECLINED', of.hold, null));
+        await app.providerCalls.advance(followUpOf(await confirm(of)));
+        // the provider took nothing: a person looks, and no amount is given as charged
+        expect((await told(of)).company).toEqual([['BEING_CHECKED', null]]);
+        if (proposedAgain) await propose(of, 900n);
+        completed(of.job);
+        const again = await chargeAgain(of);
+        expect(await statuses(of.paymentId)).toEqual(ends);
+        expect(await told(of)).toEqual({ payer: null, company: [] });
+        fake.scripts.capture.script(answer('SUCCEEDED', 'ch_full', of.job.price));
+        expect(await app.providerCalls.advance(again)).toMatchObject({ kind: 'APPLIED' });
+        expect((await view(of.paymentId)).capture?.amount).toEqual(wire(of.job.price));
+        expect(await told(of)).toEqual({ payer: null, company: [] });
+      },
+    );
+
+    test('staff freed the hold and the provider had charged it: the homeowner and the company are told the real charge', async () => {
+      const of = await kept();
+      const asked = followUpOf(await free(of.paymentId));
+      expect((await told(of)).company).toEqual([['NOTHING_CHARGED', null]]);
+      fake.scripts.releaseAuthorization.script(answer('DECLINED', of.hold, null));
+      await app.providerCalls.advance(asked);
+      expect((await told(of)).company).toEqual([['BEING_CHECKED', null]]);
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED'));
+      await look(of.paymentId, asked.operationId);
+      await reconcile(
+        of.paymentId,
+        asked.operationId,
+        'CONFIRM',
+        OTHER_STAFF,
+        await latestRead(asked.operationId),
+      );
+      const { capture, state } = await view(of.paymentId);
+      expect(state).toBe('CAPTURED');
+      expect(capture?.amount).toEqual(wire(of.job.price));
+      expect(await told(of)).toEqual({
+        payer: { amount: wire(of.job.price), charged_for: null, decided_at: capture?.captured_at },
+        company: [['CHARGED', wire(of.job.price)]],
+      });
     });
 
     test('the homeowner and the company learn of the decision once it is made: the amount and what it is for, never who or why', async () => {
@@ -1184,6 +1427,12 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       await reconcile(of.paymentId, operationId, 'CONFIRM', OTHER_STAFF, readId);
       const after = await view(of.paymentId);
       expect(after.state).toBe('CAPTURED');
+      // nobody decided this charge, and the homeowner is told of it all the same
+      expect(after.unfinished_work_charge).toEqual({
+        amount: after.capture?.amount,
+        charged_for: null,
+        decided_at: after.capture?.captured_at,
+      });
       expect(after.capture?.amount).toMatchObject({
         amount_minor: Number(of.job.price.amountMinor),
       });

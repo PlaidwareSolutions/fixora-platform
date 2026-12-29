@@ -1587,6 +1587,10 @@ export interface PayeeKeptHoldDecision {
   readonly decision: KeptHoldDecision;
   readonly workOrderId: string;
   readonly paymentState: PaymentState;
+  /** What the provider really charged; `null` while no charge is recorded. */
+  readonly captured: Money | null;
+  /** The request of the decision ended without an outcome, so a person looks at it. */
+  readonly withPerson: boolean;
 }
 
 export interface KeptHoldRepository {

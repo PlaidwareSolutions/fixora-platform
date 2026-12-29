@@ -42210,7 +42210,7 @@ components:
         kind: { type: string, enum: [PHOTO, MATERIAL, VISIT] }
         id: { type: string, format: uuid }
     UnfinishedWorkCharge:
-      description: 'FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. Null when nothing was decided or nothing will be taken.'
+      description: 'FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided or nothing will be taken.'
       type: [object, 'null']
       required: [amount, charged_for, decided_at]
       additionalProperties: false
@@ -42218,7 +42218,8 @@ components:
         amount:
           $ref: '#/components/schemas/PositiveMoney'
         charged_for:
-          $ref: '#/components/schemas/UnfinishedWorkChargedFor'
+          type: [string, 'null']
+          enum: [WORK, MATERIALS, WORK_AND_MATERIALS, null]
         decided_at: { type: string, format: date-time }
     KeptHoldDecision:
       description: 'One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.'
@@ -42888,16 +42889,17 @@ components:
         unfinished_jobs:
           type: array
           maxItems: 100
-          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. CHARGED: `amount` was charged to the homeowner; it is not a payout.'
+          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
           items:
             type: object
             required: [work_order_id, outcome, amount, decided_at]
             additionalProperties: false
             properties:
               work_order_id: { type: string, format: uuid }
-              outcome: { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, CHARGED] }
+              outcome:
+                { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, BEING_CHECKED, CHARGED] }
               amount:
-                description: 'The amount charged, or asked for; null when nothing is charged.'
+                description: 'The amount charged, or asked for; null when nothing is charged and while it is checked.'
                 type: [object, 'null']
                 required: [amount_minor, currency]
                 additionalProperties: false
