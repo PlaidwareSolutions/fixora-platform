@@ -44,6 +44,7 @@ function byArea(policies: readonly PolicySummary[]): readonly [string, readonly 
   return [...areas];
 }
 
+/** The list knows which versions were activated, not their dates: it never says that one applies now. */
 function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
   const closed = notAuthorableReason(policy);
   return (
@@ -60,9 +61,9 @@ function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
       {policy.active_versions.length === 0 ? (
         <span className="chip">No active version</span>
       ) : (
-        <span className="chip" data-tone="good">
+        <span className="chip">
           {policy.active_versions.length === 1
-            ? `Active: ${policy.active_versions.join(', ')}`
+            ? `Activated: ${policy.active_versions.join(', ')}`
             : `${String(policy.active_versions.length)} versions activated`}
         </span>
       )}

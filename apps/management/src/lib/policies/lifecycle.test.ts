@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   STEP_PERMISSION,
   activationStart,
+  clockOf,
+  nextBoundary,
   periodOf,
   reasonProblem,
   stateText,
@@ -114,11 +116,46 @@ describe('the lifecycle steps (FIX-MGMT-005 D-3; ADR-0010 PE-12)', () => {
     );
     expect(stateText(version('v3', 'ACTIVE', {}, null), now)).toBe('Active');
     expect(stateText(version('v4', 'DRAFT', {}, '2027-02-01T00:00:00.000Z'), now)).toBe('Draft');
-    // activated a moment ago by a server whose clock is ahead of this device's
+  });
+
+  it('a device a little behind the server still tells a version just activated, and the one it replaced, right', () => {
+    const device = Date.parse(AT);
     const justNow = '2027-01-01T00:00:02.000Z';
-    expect(stateText({ ...version('v5', 'ACTIVE', {}, justNow), activated_at: justNow }, now)).toBe(
-      'Active',
+    const replaced = {
+      ...version('v1', 'ACTIVE', {}, '2026-01-01T00:00:00.000Z'),
+      effective_to: justNow,
+    };
+    const activated = { ...version('v2', 'ACTIVE', {}, justNow), activated_at: justNow };
+    const now = clockOf([replaced, activated], device);
+    expect(now).toBe(Date.parse(justNow));
+    expect(stateText(activated, now)).toBe('Active');
+    expect(stateText(replaced, now)).toBe('Ended');
+    // a device that is not behind is believed
+    expect(clockOf([replaced, activated], device + 60_000)).toBe(device + 60_000);
+  });
+
+  it('a version replaced before it began never applied: it does not "start later"', () => {
+    const start = '2027-02-01T00:00:00.000Z';
+    const empty = { ...version('v2', 'ACTIVE', {}, start), effective_to: start };
+    for (const now of [Date.parse(AT), Date.parse('2027-03-01T00:00:00.000Z')]) {
+      expect(periodOf(empty, now)).toBe('never');
+      expect(stateText(empty, now)).toBe('Never applied');
+    }
+  });
+
+  it('the next boundary is the nearest start or end still to come of an activated version', () => {
+    const now = Date.parse(AT);
+    const ending = {
+      ...version('v1', 'ACTIVE', {}, '2026-01-01T00:00:00.000Z'),
+      effective_to: '2027-03-01T00:00:00.000Z',
+    };
+    const starting = version('v2', 'ACTIVE', {}, '2027-02-01T00:00:00.000Z');
+    const draft = version('v3', 'DRAFT', {}, '2027-01-02T00:00:00.000Z');
+    expect(nextBoundary([ending, starting, draft], now)).toBe(
+      Date.parse('2027-02-01T00:00:00.000Z'),
     );
+    expect(nextBoundary([ending], now)).toBe(Date.parse('2027-03-01T00:00:00.000Z'));
+    expect(nextBoundary([version('v4', 'ACTIVE'), draft], now)).toBeUndefined();
   });
 
   it('tells an ended, a future and an in-force period apart (PE-4)', () => {
