@@ -123,6 +123,16 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     const markup = markupOf(<QueueSections state={ready(next)} now={NOW} />);
     expect(counts(markup)).toEqual(['17', '10', '13']);
     expect(markup).toContain('data-testid="my-cases-empty"');
+    expect(markup).toContain('To take one, open a queue below.');
+    // and no such way on where no queue holds a case
+    const none = markupOf(
+      <QueueSections
+        state={ready(next.map((q) => ({ ...q, open_case_count: 0, oldest_opened_at: null })))}
+        now={NOW}
+      />,
+    );
+    expect(none).toContain('data-testid="my-cases-empty"');
+    expect(none).not.toContain('To take one');
   });
 
   it('"My cases" lists the queues where the server counted the caller’s cases, linked to the filter', () => {
@@ -379,6 +389,11 @@ describe('the queue page (D-4 to D-7)', () => {
     expect(more).toContain('Showing the first 4 cases');
     const none = markupOf(<QueuePageBody page={{ ...PAGE, cases: [] }} now={NOW} take={take} />);
     expect(none).toContain('data-testid="queue-empty"');
+    expect(none).toContain('No case matches these filters.');
+    const empty = markupOf(
+      <QueuePageBody page={{ ...PAGE, cases: [] }} now={NOW} take={take} narrowed={false} />,
+    );
+    expect(empty).toContain('No case is waiting in this queue.');
   });
 
   it('the page gate refuses without ops-queue.read and mounts nothing', () => {

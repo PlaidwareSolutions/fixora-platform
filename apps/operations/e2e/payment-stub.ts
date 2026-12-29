@@ -302,6 +302,10 @@ export class PaymentStub {
   holdCharged = false;
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
+  /** Nobody checked the earlier refund with the provider yet: no new one goes out. */
+  refundNotChecked = false;
+  /** What the next question about the whole list of refunds finds. */
+  refundListMatches = true;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
@@ -787,6 +791,10 @@ export class PaymentStub {
     if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
+    if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
+      if (this.refundListMatches) delete payment.refund_list_operation_id;
+      return this.waiting({ payment });
+    }
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
@@ -822,6 +830,21 @@ export class PaymentStub {
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
+    if (fields.action === 'SEND_AGAIN') {
+      const { status } = intent.provider_answer;
+      if (refund === undefined || (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')) {
+        return refused('NOTHING_TO_SEND');
+      }
+      if (this.refundNotChecked) {
+        return err(409, 'COMMERCE_PRECONDITION_NOT_MET', {
+          precondition: 'EARLIER_REFUND_NOT_CHECKED',
+        });
+      }
+      replace({
+        provider_answer: { status: 'IN_PROGRESS', amount: null, needs_confirmation: false },
+      });
+      return this.waiting({ payment });
+    }
     if (fields.action === 'READ') {
       // the first question found nothing, so the hold itself is read
       if (intent.provider_read !== null) {
@@ -1006,6 +1029,9 @@ export class PaymentStub {
     const sent = request?.provider_answer.status !== 'NOT_ASKED';
     if (name === 'refund-withdraw' && sent) return refused('REFUND_SENT');
     if (name === 'refund-retry' && this.refundReportedPaid) return refused('REFUND_REPORTED_PAID');
+    if (name === 'refund-retry' && this.refundNotChecked) {
+      return refused('EARLIER_REFUND_NOT_CHECKED');
+    }
     payment.version += 1;
     payment.refunds = payment.refunds.map((r) => (r === refund ? { ...r, failed_at: AT } : r));
     this.closeItems(payment, request?.reconciliation_item_id);

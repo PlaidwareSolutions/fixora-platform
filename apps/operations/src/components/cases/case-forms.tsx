@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import {
   type CaseDeps,
   type CaseResult,
+  PICKER_ROLE_KEYS,
   type StaffMember,
   addNote,
   assignCase,
@@ -21,6 +22,7 @@ import { OPS_ESCALATION_REASONS, isListed } from '../../lib/reason-codes';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { caseStateLabel } from '../../lib/queues/filters';
+import { readableStatus } from '../../lib/words';
 import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
 import { shortRef } from '../review/labels';
@@ -134,9 +136,12 @@ export function TakeForm({ context }: { readonly context: CaseContext }) {
   );
 }
 
-/** One picker entry: a short id, "you", and the person's active role keys. */
+/** One picker entry: a short id, "you", and the roles the picker lists people for, as words. */
 export function staffLabel(member: StaffMember, userId: string | undefined): string {
-  const roles = [...new Set(member.role_assignments.map((r) => r.role_key))].join(', ');
+  const roles = [...new Set(member.role_assignments.map((r) => r.role_key))]
+    .filter((key) => (PICKER_ROLE_KEYS as readonly string[]).includes(key))
+    .map((key) => readableStatus(key.toUpperCase()))
+    .join(', ');
   return `${shortRef(member.user_id)}${member.user_id === userId ? ' (you)' : ''}: ${roles}`;
 }
 
@@ -219,7 +224,7 @@ export function EscalateForm({ context }: { readonly context: CaseContext }) {
       id="escalate"
       reportAs="escalate"
       title="Escalate"
-      statement={`Escalate case ${ref} with the reason ${listed ? reason : ''}. The case moves to escalated; who holds it does not change.`}
+      statement={`Escalate case ${ref} with the reason ${listed ? `“${OPS_ESCALATION_REASONS.find((o) => o.code === reason)?.label ?? ''}” (${reason})` : ''}. The case is then shown as escalated; who holds it does not change.`}
       valid={listed}
       send={() => escalateCase(deps, caseId, reason, version)}
       done={(data) => `Case ${ref} is escalated. ${nowIn(data)}`}
