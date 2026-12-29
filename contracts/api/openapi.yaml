@@ -3107,7 +3107,7 @@ paths:
     get:
       operationId: getPaymentStatus
       summary: 'Read the payment status of my job'
-      description: "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
+      description: "GetPaymentStatus (Commerce section 8): the payment of the work order the caller's request created (the one that is held or was charged for the job, else the newest that failed), as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
       security:
         - bearerAuth: []
       parameters:
@@ -42597,6 +42597,28 @@ components:
           type: [string, 'null']
           enum: [WORK, MATERIALS, WORK_AND_MATERIALS, null]
         decided_at: { type: string, format: date-time }
+    ChargeDifference:
+      description: 'G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge.'
+      type: [object, 'null']
+      required: [reason, authorized, owed_back, dispute_undecided, other_payment_charged]
+      additionalProperties: false
+      properties:
+        reason: { type: string, enum: [APPROVED_PRICE, OTHER_PAYMENT] }
+        authorized:
+          $ref: '#/components/schemas/PositiveMoney'
+        owed_back:
+          $ref: '#/components/schemas/Money'
+        dispute_undecided: { type: boolean }
+        other_payment_charged: { type: boolean }
+    DisputeReturn:
+      description: 'G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. Null for every other payment: then this says nothing about its disputes.'
+      type: [object, 'null']
+      required: [undecided, amount]
+      additionalProperties: false
+      properties:
+        undecided: { type: boolean }
+        amount:
+          $ref: '#/components/schemas/Money'
     KeptHoldDecision:
       description: 'One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.'
       type: object
@@ -42945,6 +42967,8 @@ components:
           requests,
           hold_release,
           unfinished_work_charge,
+          charge_difference,
+          dispute_return,
         ]
       additionalProperties: false
       properties:
@@ -42974,7 +42998,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -42997,6 +43021,10 @@ components:
           enum: [PENDING, RELEASED, null]
         unfinished_work_charge:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
+        charge_difference:
+          $ref: '#/components/schemas/ChargeDifference'
+        dispute_return:
+          $ref: '#/components/schemas/DisputeReturn'
     PaymentCommandResponse:
       description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact.'
       type: object
@@ -43207,12 +43235,16 @@ components:
           enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
         unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
-      description: "The newest payment of a work order the caller's request created, or null."
+      description: "The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed."
       type: object
-      required: [work_order_id, payment]
+      required: [work_order_id, payment, charged_beside]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
+        charged_beside:
+          description: 'G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment`, unless it was charged already, is not charged before that was given back.'
+          type: array
+          items: { type: string, format: uuid }
         payment:
           type: [object, 'null']
           required: [id, state, version, state_changed_at, hold_raise, hold_release]
@@ -43246,7 +43278,7 @@ components:
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
-      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs]
+      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs, pay_waiting]
       additionalProperties: false
       properties:
         contractor_id: { type: string, format: uuid }
@@ -43281,7 +43313,7 @@ components:
           description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
           items:
             type: object
-            required: [work_order_id, outcome, amount, decided_at]
+            required: [work_order_id, outcome, amount, given_back, decided_at]
             additionalProperties: false
             properties:
               work_order_id: { type: string, format: uuid }
@@ -43295,7 +43327,26 @@ components:
                 properties:
                   amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
                   currency: { type: string, pattern: '^[A-Z]{3}$' }
+              given_back:
+                description: 'What the homeowner has back of a charge for certain, by completed refunds or by the bank after a dispute; null when nothing.'
+                type: [object, 'null']
+                required: [amount_minor, currency]
+                additionalProperties: false
+                properties:
+                  amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                  currency: { type: string, pattern: '^[A-Z]{3}$' }
               decided_at: { type: string, format: date-time }
+        pay_waiting:
+          type: array
+          maxItems: 100
+          description: "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way."
+          items:
+            type: object
+            required: [work_order_id, since]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              since: { type: string, format: date-time }
     TechnicianEarningsResponse:
       description: "The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11)."
       type: object
@@ -43351,6 +43402,8 @@ components:
           hold_release,
           hold_release_request,
           unfinished_work_charge,
+          charge_difference,
+          dispute_return,
           kept_hold_decisions,
           reported_charge,
           payer_user_id,
@@ -43390,7 +43443,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -43413,8 +43466,12 @@ components:
           enum: [PENDING, RELEASED, null]
         unfinished_work_charge:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
+        charge_difference:
+          $ref: '#/components/schemas/ChargeDifference'
+        dispute_return:
+          $ref: '#/components/schemas/DisputeReturn'
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or, for a hold that Fixora asked to free, a charge of another amount than the hold or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
           type: [object, 'null']
           required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false
@@ -43578,6 +43635,7 @@ components:
             required:
               [
                 about,
+                about_dispute,
                 id,
                 kind,
                 status,
@@ -43593,6 +43651,9 @@ components:
                 description: "What the item is about: a request for the homeowner's customer record at the provider (recoverCustomerRecord), a payout of this payment, or the payment itself (a hold, a charge, a refund or a dispute). It names no person and no provider reference."
                 type: string
                 enum: [CUSTOMER_RECORD, PAYOUT, PAYMENT]
+              about_dispute:
+                description: 'True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.'
+                type: boolean
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }
