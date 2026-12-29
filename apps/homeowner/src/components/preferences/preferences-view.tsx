@@ -13,6 +13,7 @@ import {
   topicNote,
 } from '../../lib/preferences/words';
 import { ROUTES } from '../../lib/routes';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { StateView, type ViewState } from '../state-view';
 
 /**
@@ -38,21 +39,22 @@ export type PreferenceNotice =
   | { readonly kind: 'confirm_closed'; readonly key: string }
   | undefined;
 
-/** `stale`: the last read of the choices failed, so the page shows nothing newer. */
-export function preferenceNoticeWords(notice: PreferenceNotice, stale = false): string {
+export function preferenceNoticeWords(
+  notice: PreferenceNotice,
+  since: ReadSince = 'landed',
+): string {
   if (notice === undefined) return '';
-  const words = stale ? CHANGE_COPY.notRead : CHANGE_COPY;
   switch (notice.kind) {
     case 'recorded':
       return CHANGE_COPY.recorded(notice);
     case 'conflict':
-      return words.conflict;
+      return withNewest(CHANGE_COPY.conflict, since);
     case 'refused':
-      return words.refused;
+      return withNewest(CHANGE_COPY.refused, since);
     case 'unreadable_answer':
-      return words.unreadable;
+      return withNewest(CHANGE_COPY.unreadable, since);
     case 'unconfirmed':
-      return words.unconfirmed;
+      return withNewest(CHANGE_COPY.unconfirmed, since);
     case 'confirm_closed':
       return CHANGE_COPY.confirmClosed;
   }
@@ -60,14 +62,15 @@ export function preferenceNoticeWords(notice: PreferenceNotice, stale = false): 
 
 export function PreferenceNoticeRegion({
   notice,
-  stale,
+  reads,
 }: {
   readonly notice: PreferenceNotice;
-  readonly stale: boolean;
+  readonly reads: { readonly failed: boolean; readonly running: boolean };
 }) {
+  const since = useReadSince(notice, reads);
   return (
     <p aria-live="polite" data-testid="preference-outcome">
-      {preferenceNoticeWords(notice, stale)}
+      {preferenceNoticeWords(notice, since)}
     </p>
   );
 }
@@ -94,6 +97,8 @@ export interface PreferenceListProps {
   readonly onChoose: (change: Change) => void;
   readonly onConfirm: () => void;
   readonly onBack: () => void;
+  /** Reads the choices again, from the note that they may be out of date. */
+  readonly onReadAgain: () => void;
 }
 
 function ConfirmState({
@@ -226,8 +231,11 @@ export function ChoiceView({
 
 export function PreferenceList(props: PreferenceListProps) {
   const stale = props.stale ? (
-    <p className="notice" data-testid="preferences-stale">
-      {PREFERENCE_WORDS.stale}
+    <p className="notice stale" data-testid="preferences-stale">
+      {PREFERENCE_WORDS.stale}{' '}
+      <button className="secondary" type="button" onClick={props.onReadAgain}>
+        {PREFERENCE_WORDS.tryAgain}
+      </button>
     </p>
   ) : null;
   if (props.choices.length === 0) {

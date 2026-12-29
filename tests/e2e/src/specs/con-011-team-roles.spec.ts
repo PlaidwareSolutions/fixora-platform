@@ -56,7 +56,9 @@ interface World {
   members: Member[];
   changes: { id: string; key: string | undefined; body: unknown }[];
   /** Answers for successive role changes; the last repeats. */
-  answers: ('ok' | 'last_admin' | 'gone' | 'fail' | 'lost' | 'forbidden' | 'limited')[];
+  answers: (
+    'ok' | 'last_admin' | 'gone' | 'fail' | 'lost' | 'forbidden' | 'limited' | 'old_session'
+  )[];
   /** G-OPSW-007-8: the session is too old to make somebody an administrator, until it is renewed. */
   oldSession: boolean;
   listed: number;
@@ -131,6 +133,8 @@ async function mockServer(page: Page, world: World): Promise<void> {
       }
       if (kind === 'lost') return route.abort('connectionreset');
       if (kind === 'forbidden') return answer(route, 403, refusal('AUTH_FORBIDDEN'));
+      if (kind === 'old_session')
+        return answer(route, 401, refusal('AUTH_RECENT_SIGN_IN_REQUIRED'));
       if (kind === 'limited') return answer(route, 429, refusal('RATE_LIMITED'));
       if (kind === 'fail') return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
       const member = world.members.find((candidate) => candidate.organization_membership_id === id);
@@ -315,6 +319,24 @@ for (const [first, then, said] of [
     await expect(row.getByTestId('member-refusal')).toContainText(said, { timeout: 15_000 });
   });
 }
+
+test('a role change whose answer was lost and whose retry asks for a new sign-in: the page does not say that nothing was changed', async ({
+  page,
+}) => {
+  const world = newWorld();
+  world.answers = ['lost', 'old_session'];
+  await mockServer(page, world);
+  await signIn(page);
+  await openTeam(page);
+  const row = rowOf(page, 'abcdef01');
+  await row.getByRole('button', { name: 'Change roles of member abcdef01' }).click();
+  await row.getByLabel('Administrator').check();
+  await row.getByRole('button', { name: 'Review change' }).click();
+  await row.getByRole('button', { name: 'Yes, change roles' }).click();
+  const said = row.getByTestId('member-refusal');
+  await expect(said).toContainText('Sign in again at the top of this page');
+  await expect(said).not.toContainText('Nothing was changed');
+});
 
 test('AC: a retry of the same review keeps one idempotency key and sends the same body', async ({
   page,

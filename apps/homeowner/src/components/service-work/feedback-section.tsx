@@ -20,6 +20,7 @@ import {
 } from '../../lib/service-work/feedback';
 import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { StateView } from '../state-view';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -37,10 +38,9 @@ export const FEEDBACK_IDS = Object.freeze({
   notice: 'completion-feedback-notice',
 });
 
-/** `stale`: the last read of the request failed, so nothing newer is shown. */
 export function feedbackNotice(
   result: FeedbackResult | undefined,
-  stale = false,
+  since: ReadSince = 'landed',
 ): string | undefined {
   switch (result?.kind) {
     case undefined:
@@ -49,7 +49,7 @@ export function feedbackNotice(
     case 'sent':
       return FEEDBACK_WORDS.sent;
     case 'conflict':
-      return stale ? FEEDBACK_WORDS.conflictNotRead : FEEDBACK_WORDS.conflict;
+      return withNewest(FEEDBACK_WORDS.conflict, since, FEEDBACK_WORDS.conflictNext);
     case 'refused':
       return FEEDBACK_WORDS.refused;
     case 'invalid':
@@ -70,8 +70,10 @@ export interface FeedbackViewProps {
   readonly result: FeedbackResult | undefined;
   /** Refused as out of date: the request is being read again, so nothing can be sent yet. */
   readonly rereading?: boolean;
-  /** The last read of the request failed: what is shown may be out of date. */
-  readonly stale?: boolean;
+  /** The read that followed `result`. */
+  readonly since?: ReadSince;
+  /** Reads the request again, where the read that followed `result` failed. */
+  readonly onReadAgain: () => void;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -85,14 +87,15 @@ export function FeedbackView({
   busy,
   result,
   rereading = false,
-  stale = false,
+  since = 'landed',
+  onReadAgain,
   onChoose,
   onSend,
   onClear,
 }: FeedbackViewProps) {
   const base = useId();
   if (read.kind === 'none') return null;
-  const words = feedbackNotice(result, stale);
+  const words = feedbackNotice(result, since);
   return (
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
@@ -109,6 +112,18 @@ export function FeedbackView({
           </p>
         )}
       </div>
+      {result?.kind === 'conflict' && since === 'failed' ? (
+        <p>
+          <button
+            className="secondary"
+            type="button"
+            onClick={onReadAgain}
+            data-testid="completion-feedback-read-again"
+          >
+            {FEEDBACK_WORDS.readAgain}
+          </button>
+        </p>
+      ) : null}
       {read.kind === 'sent' ? (
         result?.kind === 'sent' ? null : (
           <p data-testid="completion-feedback-sent">{FEEDBACK_WORDS.sent}</p>
@@ -189,7 +204,7 @@ export interface FeedbackSectionProps {
 
 export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
-  const { state, retry, reread } = useRevalidatingLoad(
+  const { state, retry, reread, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
     `feedback:${workOrderId}`,
   );
@@ -199,6 +214,10 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
   const [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<FeedbackChoices>({});
   const [result, setResult] = useState<FeedbackResult | undefined>(undefined);
+  const since = useReadSince(result, {
+    failed: state.phase === 'success' && state.stale,
+    running: reading,
+  });
   const [focus, setFocus] = useState<{ readonly id: string; readonly n: number } | undefined>(
     undefined,
   );
@@ -265,7 +284,12 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         busy={busy || commands.pending !== undefined}
         result={result}
         rereading={commands.rereading !== undefined}
-        stale={state.stale}
+        since={since}
+        onReadAgain={() => {
+          // the button goes once the read answers; the notice stays
+          setFocus((last) => ({ id: FEEDBACK_IDS.notice, n: (last?.n ?? 0) + 1 }));
+          retry();
+        }}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));

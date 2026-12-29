@@ -83,7 +83,9 @@ function ListPage<T extends { readonly next_after: string | null }>({
 
   // the second factor is asked once, by the page (review L-2)
   const notice =
-    refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
+    refusal === undefined || secondFactor !== undefined ? null : (
+      <CaseNotice refusal={refusal} reads="unsaid" />
+    );
   if (state.phase === 'loading') return <Loading>Reading the list.</Loading>;
   if (state.phase === 'failed') {
     return (

@@ -198,7 +198,11 @@ export function AuditTrail({
       </p>
       {state.phase === 'reading' ? <Loading>Reading the audit trail.</Loading> : null}
       {state.phase === 'failed' ? (
-        <CaseNotice refusal={state.refusal} withAction={state.refusal.effect === 'second_factor'} />
+        <CaseNotice
+          refusal={state.refusal}
+          reads="unsaid"
+          withAction={state.refusal.effect === 'second_factor'}
+        />
       ) : null}
       {state.phase === 'shown' ? (
         <>
@@ -225,6 +229,7 @@ export function AuditTrail({
           {state.refusal === undefined ? null : (
             <CaseNotice
               refusal={state.refusal}
+              reads="unsaid"
               withAction={state.refusal.effect === 'second_factor'}
             />
           )}

@@ -9,6 +9,7 @@ import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
 import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
+import { useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -306,12 +307,12 @@ export function noticeFor(notice: Notice, pendingId: string | null): Notice {
 
 export function DecisionNotice({
   notice,
-  stale = false,
+  reads = { failed: false, running: false },
 }: {
   readonly notice: Notice;
-  /** The last read of the change failed: the page shows nothing newer. */
-  readonly stale?: boolean;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
+  const since = useReadSince(notice, reads);
   return (
     <div aria-live="polite" data-testid="change-outcome-region">
       {notice?.kind === 'recorded' ? (
@@ -320,9 +321,7 @@ export function DecisionNotice({
         </p>
       ) : null}
       {notice?.kind === 'conflict' ? (
-        <p data-testid="change-conflict">
-          {stale ? DECISION_COPY.conflictNotRead : DECISION_COPY.conflict}
-        </p>
+        <p data-testid="change-conflict">{withNewest(DECISION_COPY.conflict, since)}</p>
       ) : null}
       {notice?.kind === 'confirm_closed' ? (
         <p data-testid="change-confirm-closed">{DECISION_COPY.confirmClosed}</p>

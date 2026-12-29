@@ -199,7 +199,9 @@ export function CredentialEvidence({
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the documents again.</p>
       ) : null}
-      {state.phase === 'refused' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {state.phase === 'refused' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' ? (
         <div data-testid="evidence-answer">
           <TypedDetail detail={state.answer.typed_detail} />

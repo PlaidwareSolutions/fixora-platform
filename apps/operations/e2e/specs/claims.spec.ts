@@ -5,6 +5,7 @@ import {
   DISCONNECTED,
   type MeAnswer,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   stub,
   test,
@@ -298,6 +299,33 @@ test('a decision without a fresh sign-in asks for it and sends once after, with 
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('In its remediation step');
+  const record = cs.find(claimId(1));
+  if (record !== undefined) record.version = 6;
+  cs.failNext = {
+    match: /^\/api\/v1\/manage\/claims\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'claim-close');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText(
+    'What is shown could not be read again just now. Refresh before you act.',
+  );
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict: the claim is read again and nothing is resent until confirmed again', async ({
   page,
 }) => {
@@ -345,11 +373,38 @@ test('nothing is sent before Confirm, and offline switches actions off', async (
   noViolations(cs);
 });
 
+test('a version conflict on a slow connection: read again is said only of a newer read, and offline does not take it back', async ({
+  page,
+}) => {
+  expectConsoleErrors(DISCONNECTED);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('In its remediation step');
+  const record = cs.find(claimId(1));
+  if (record !== undefined) record.version = 6;
+  const letGo = await holdReads(page, `/manage/claims/${claimId(1)}`);
+  await confirm(page, 'claim-close');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('This changed since you opened it');
+  await expect(said).toContainText('What is shown is being read again.');
+  await expect(said).not.toContainText(/was read again|Check what you see/);
+  letGo();
+  await expect(said).toContainText('What is shown was read again. Check what you see');
+  await page.context().setOffline(true);
+  await expect(page.getByText('Actions are switched off')).toBeVisible();
+  await expect(said).toContainText('What is shown was read again.');
+});
+
 test('an unknown claim says so, from the server’s code', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const cs = new ClaimStub();
   await enter(page, cs, workbench(9));
-  await expect(page.locator('[data-refusal="claim_not_found"]')).toBeVisible();
+  const unknown = page.locator('[data-refusal="claim_not_found"]');
+  await expect(unknown).toContainText('Check the claim reference.');
+  // the read itself was refused: nothing was read again
+  await expect(unknown).not.toContainText('read again');
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   await axe(page);
   noViolations(cs);

@@ -313,6 +313,38 @@ test('already sent: one line, no form; a second submission refused 409 re-reads 
   expect(stale.sent).toHaveLength(1);
 });
 
+test('a refused submission while the request cannot be read again: Try again reads it, and the page then says so', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_INVALID_STATE_TRANSITION' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  let down = true;
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, (route) =>
+    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
+  );
+  await page.getByTestId('completion-feedback-send').click();
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveText(
+    'Nothing new was recorded. The newest details could not be read just now. Try again in a moment.',
+  );
+  down = false;
+  const again = page.getByTestId('completion-feedback-read-again');
+  await again.click();
+  await expect(notice).toHaveText(
+    'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
+  );
+  await expect(again).toHaveCount(0);
+  await expect(notice).toBeFocused();
+  // reading again sends nothing, and the answer picked is kept
+  expect(stub.sent).toHaveLength(1);
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
+});
+
 test('feedback refused as out of date can be sent again only with the new version, and the page says why it waits', async ({
   page,
   signInAs,
@@ -371,9 +403,9 @@ test('feedback refused as out of date and not read again: the page does not say 
   await send.click();
   const notice = page.getByTestId('completion-feedback-notice');
   await expect(notice).toHaveText(
-    'Nothing new was recorded, and the newest details could not be read just now. Wait a moment, then send your feedback again.',
+    'Nothing new was recorded. The newest details could not be read just now. Try again in a moment.',
   );
-  // what it says to do works: the next press reads the request again
+  // sending again reads the request again too
   delete stub.reviewDown;
   await send.click();
   await expect(notice).toContainText('This page now shows what Fixora has on record.');

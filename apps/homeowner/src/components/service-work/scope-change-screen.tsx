@@ -43,7 +43,7 @@ import {
 function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const { api } = useServices();
   const status = useSessionStatus();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceChange(api, requestId, correlationId, signal),
     `service-scope-change:${requestId}`,
   );
@@ -193,7 +193,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
             ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
             : noticeFor(notice, pendingId)
         }
-        stale={state.stale}
+        reads={{ failed: state.stale || data.kind === 'unreadable', running: reading }}
       />
       {failure === undefined ? null : (
         <StateView

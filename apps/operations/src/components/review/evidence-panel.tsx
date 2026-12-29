@@ -169,7 +169,7 @@ export function EvidencePanel({
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the evidence again.</p>
       ) : null}
-      {state.phase === 'refused' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'refused' ? <ReviewNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <EvidenceList assets={state.assets} origin={settings.evidenceOrigin} />
       ) : null}

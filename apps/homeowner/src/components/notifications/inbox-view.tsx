@@ -4,6 +4,7 @@ import { markReadId, noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { StateView, type ViewState } from '../state-view';
 
 /**
@@ -47,16 +48,15 @@ export type InboxNotice =
   | { readonly kind: 'open_nowhere'; readonly id: string }
   | undefined;
 
-/** `stale`: the last read of the list failed, so the page shows nothing newer. */
-export function noticeWords(notice: InboxNotice, stale = false): string {
+export function noticeWords(notice: InboxNotice, since: ReadSince = 'landed'): string {
   if (notice === undefined) return '';
   switch (notice.kind) {
     case 'read':
       return MARK_READ_COPY.read;
     case 'conflict':
-      return stale ? MARK_READ_COPY.conflictNotRead : MARK_READ_COPY.conflict;
+      return withNewest(MARK_READ_COPY.conflict, since);
     case 'unreadable_answer':
-      return stale ? MARK_READ_COPY.unreadableNotRead : MARK_READ_COPY.unreadable;
+      return withNewest(MARK_READ_COPY.unreadable, since);
     case 'open_nowhere':
       return INBOX_WORDS.openNowhere;
   }
@@ -91,14 +91,14 @@ export interface InboxListProps {
 export function InboxNoticeRegion({
   notice,
   rereading,
-  stale,
+  reads,
 }: {
   readonly notice: InboxNotice;
   /** A notice was refused as out of date and the list is being read again: said beside any outcome. */
   readonly rereading: boolean;
-  readonly stale: boolean;
+  readonly reads: { readonly failed: boolean; readonly running: boolean };
 }) {
-  const words = noticeWords(notice, stale);
+  const words = noticeWords(notice, useReadSince(notice, reads));
   return (
     <div aria-live="polite" data-testid="inbox-outcome">
       {words === '' ? null : <p>{words}</p>}

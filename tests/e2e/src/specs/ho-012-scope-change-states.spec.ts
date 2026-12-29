@@ -243,22 +243,38 @@ test('a stale proposal while the change cannot be read again: the page never say
   signInAs,
 }) => {
   await signInAs('homeowner');
-  await install(page, { decision: { status: 409, code: 'SERVICE_SCOPE_VERSION_STALE' } });
+  const stub = await install(page, {
+    decision: { status: 409, code: 'SERVICE_SCOPE_VERSION_STALE' },
+  });
   await openChange(page);
   await page.getByTestId('change-approve').click();
-  // from here on the change cannot be read
+  // from here on the change is read slowly, and then not at all
   let down = true;
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, (route) =>
-    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
-  );
+  let answerReads = (): void => undefined;
+  const slow = new Promise<void>((resolve) => {
+    answerReads = resolve;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, async (route) => {
+    await slow;
+    await (down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback());
+  });
   await page.getByTestId('change-confirm-send').click();
   const said = page.getByTestId('change-conflict');
   await expect(said).toContainText('Nothing was recorded from this answer');
+  await expect(said).toContainText('Reading the newest details.');
+  await expect(said).not.toContainText('now shows');
+  answerReads();
   await expect(said).toContainText('The newest details could not be read just now');
   await expect(said).not.toContainText('now shows');
   down = false;
   await reread(page);
-  await expect(said).toContainText('This page now shows what Fixora holds');
+  await expect(said).toContainText('This page now shows what Fixora has on record');
+  // an answer this app cannot read shows nothing newer either
+  stub.priced = true;
+  stub.priceChange = { ...PRICE_CHANGE, amount_minor: 1 };
+  await reread(page);
+  await expect(page.getByTestId('change-unreadable')).toBeVisible();
+  await expect(said).toContainText('The newest details could not be read just now');
 });
 
 test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and the change between them, and the change again before an approval is sent', async ({

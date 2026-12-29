@@ -48,7 +48,7 @@ interface Older {
 function InboxScreen() {
   const { api, session } = useServices();
   const router = useRouter();
-  const { state, retry, reread, revision } = useRevalidatingLoad(
+  const { state, retry, reread, revision, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
@@ -265,7 +265,7 @@ function InboxScreen() {
       <InboxNoticeRegion
         notice={notice}
         rereading={commands.rereading !== undefined}
-        stale={state.stale}
+        reads={{ failed: state.stale, running: reading }}
       />
       <InboxList
         items={items}
