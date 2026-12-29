@@ -436,7 +436,7 @@ Each rule was broken once in the source, the named tests run, and the change rev
 
 **Limits.** Nothing alerts staff to a new statement: it is seen when someone opens the page or refreshes it. Each time the page is opened, comes back into view or is refreshed, one audited read is recorded. Only `platform_admin` holds both keys in the seed today.
 
-**Tests.** Unit: `reported-problems.test.tsx`, `exceptions-api.test.ts` (path, cursor, GET, no key), `seed.contract.test.ts` (the key in the contract), `source-scan.test.ts` and the forwarded list. Browser: `complaints.spec.ts` (4 new), and the baseline of the page with its read refused.
+**Tests.** Unit: `reported-problems.test.tsx`, `exceptions-api.test.ts` (path, cursor, GET, no key), `seed.contract.test.ts` (the key in the contract), `source-scan.test.ts` and the forwarded list. Browser: `complaints.spec.ts` (4 new), and the baseline of the page with its read refused. Unmocked: the H-8 test of `ho-014-completion-live.spec.ts` goes on to the real Operations screen, where a staff member finds the statement the homeowner has just sent.
 
 **Break by hand** (each broken once in the source, the named tests run, the change taken back):
 
