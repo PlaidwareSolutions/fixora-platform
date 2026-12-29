@@ -81,11 +81,11 @@ Set by the plan, following the FIX-DEP-007 record. Each promotion records its co
 
 ## Acceptance Criteria
 
-- [ ] A promotion without the owner's recorded approval is refused (tested against a fixture).
-- [ ] The pre-deploy step runs with the migration login; the application login cannot run DDL (tested on Staging or a CI database).
+- [x] A promotion without the owner's recorded approval is refused (tested against a fixture). Evidence: `scripts/railway/promote.test.mjs`.
+- [x] The pre-deploy step runs with the migration login; the application login cannot run DDL (tested on Staging or a CI database). Evidence: `platform/database/src/least-privilege.integration.test.ts` (a CI database), `cli.test.ts` and `roles.test.ts` beside it.
 - [x] The Production smoke check is read-only and turns an unreachable dependency into a failure (tested).
 - [ ] The rollback procedure is rehearsed on Staging with a recorded result; across a migration it rolls forward.
-- [ ] The Manifest and IDS release wording is reconciled (specification amendment, outline section 11).
+- [x] The Manifest and IDS release wording is reconciled (specification amendment, outline section 11). Evidence: the notes of 2026-12-01 in the Deployment Manifest (sections 14 to 16) and the IDS (sections 36, 37 and 57).
 
 ## Tests
 

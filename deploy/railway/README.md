@@ -642,7 +642,7 @@ status is still pending or already terminal: run the smoke for the newer commit.
 `gh api --method GET` and the local login (the combined status, which keeps the latest state per
 context; never the raw status list); Railway only with `railway deployment list --json` and
 `railway logs <deploymentId> --deployment|--http --lines N --json` (the tool's guard admits exactly
-`link`, `status`, `deployment list` and `logs`, so never `deployment up` or `redeploy`), every log
+the whole forms of `link`, `status`, `deployment list` and `logs` that it uses, flags included, so never `deployment up` or `redeploy`), every log
 read naming its deployment, never a streaming or ID-less log read (without an ID the CLI reads the
 service's latest successful deployment, whatever the commit); the hosts with anonymous GET and
 preflight requests, `node:tls` and `node:dns`. Hosts, origins and services come from
@@ -652,7 +652,8 @@ preflight requests, `node:tls` and `node:dns`. Hosts, origins and services come 
 deployment needed"): (1) exactly the eight statuses, each `success`; a skipped service's current
 deployment (the newest SUCCESS, SLEEPING or CRASHED one: a newer deployment still building or failed
 before going live never took the traffic, and is printed as a NOTE) healthy, and the commit it runs
-recorded; (2) `/health` on each bound web host, `/health/live` and `/health/ready` on the API host,
+recorded; a public service deployed at the commit whose deployment is CRASHED fails, although its status
+stays green (in Production its deployment must also still be the current one, below); (2) `/health` on each bound web host, `/health/live` and `/health/ready` on the API host,
 TLS 1.2 or 1.3, `cf-ray`, `cf-cache-status` never `HIT`, http redirected to https; (3) the
 `GET /api/v1` envelope with `meta.request_id` equal to `x-request-id`, `API_ROUTE_NOT_FOUND`, bound
 origins' preflights allowed and a foreign one refused; (4) routing: the API envelope on the API host
@@ -685,6 +686,12 @@ Staging API, which needs an uploading feature and is assigned to FIX-HO-005 (OD-
 bucket-level `r2.mjs prove` result of FIX-DEP-002 section 2.2 is the interim evidence), the pages
 of Operations and Management while they have no public origin (a NOTE, check 8), and any
 authenticated or mutating request.
+
+**Production** is judged by what serves, not by what `main` deployed later: the deployment of every
+public service must be the current one and SUCCESS (or SLEEPING where the app may sleep). A crashed one
+fails; a newer one of another commit, one on its way, or a missing one is no pass (exit 2). On Staging a
+staff app that somebody deployed again by hand, with whatever commit, is not noticed by this: its page
+is behind Cloudflare Access, and refusing it there would also refuse a healthy redeploy of the same commit.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
 deployment at the commit `SKIPPED` and keeps the previous one serving. The smoke accepts that only
@@ -741,7 +748,9 @@ Written before Production exists (FIX-DEP-008 Part 1, plan `docs/implementation/
 the Staging rehearsal of the rollback and the first promotion are Part 2. Nothing here creates
 Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W11-15).
 
-**Production never deploys on its own.** Development and Staging release every green `main` commit
+**Production must never deploy on its own.** That is the rule; `production.json` does not follow it yet
+(G-DEP-008-3 in `docs/execution/wave-11/founder-decisions-needed.md`: it would deploy every green
+commit), so it is changed before the first `apply` of Production. Development and Staging release every green `main` commit
 (FIX-DEP-007 D1); Production releases one commit at a time with the owner's recorded approval
 (Deployment Manifest section 15).
 
@@ -788,7 +797,7 @@ owner's (spend, with FIX-DEP-003).
    Production).
 5. **Smoke:** `smoke.mjs --environment production --sha <commit>`, once FIX-DEP-003 adds the
    Production manifest (hand-off H-1). It judges the released commit: `main` may be ahead, but a service
-   left out of the release fails. A failure or exit 2 stops every further promotion until it is
+   left out of the release fails, and every service has to run that commit now, the staff apps too. A failure or exit 2 stops every further promotion until it is
    fixed or reverted.
 6. **Record:** the smoke SUMMARY line and the UTC time as a comment on the approval pull request.
 
@@ -796,7 +805,10 @@ owner's (spend, with FIX-DEP-003).
 
 - **No migration between the running commit and `rollback_to`:** redeploy the previous deployment in
   Railway; the record of the bad release names `rollback_to`. Note the time and the reason on the
-  approval pull request, then run the Production smoke.
+  approval pull request, then run the Production smoke **for the commit that runs again**
+  (`--sha <rollback_to>`). It passes although `main` had a newer release, and a service the rollback
+  forgot is no pass. What Railway writes on the older commit after a redeploy is seen at the Staging
+  rehearsal.
 - **Across a migration:** never redeploy the older build. In Production the gate refuses it
   (`DATABASE_MIGRATION_AHEAD`) and the runner refuses a ledger ahead of the repository
   (`DATABASE_MIGRATION_DRIFT`), so it fails closed instead of running old code on a new schema. Roll
