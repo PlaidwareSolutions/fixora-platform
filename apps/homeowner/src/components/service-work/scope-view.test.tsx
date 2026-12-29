@@ -115,6 +115,18 @@ describe('FIX-HO-011 D-5: the scope details', () => {
     // no scope: the line about the scope the technician confirmed is not there either
     expect(empty).not.toContain('This is the scope your technician confirmed');
     expect(empty).not.toContain('All versions');
+    // work that ended without a scope: none is to come
+    for (const outcome of ['cancelled', 'closed'] as const) {
+      const ended = renderToStaticMarkup(
+        <ScopeDetails
+          view={{ outcome, current: null, proposedId: null, versions: [] }}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+      expect(ended).toContain('No scope of work is confirmed for this visit.');
+      expect(ended).not.toMatch(/once your technician|Nothing to show yet/);
+    }
     expect(renderToStaticMarkup(<ScopeNoWorkOrder />)).toContain(
       'Your technician has not confirmed the work for this visit yet.',
     );

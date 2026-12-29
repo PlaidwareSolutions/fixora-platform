@@ -211,9 +211,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
       <div className="page-head">
         <div>
           <h1>Your home</h1>
-          <p className="lead">
-            The address, the equipment and everything else recorded for this home.
-          </p>
+          <p className="lead">The address, the equipment and what Fixora knows about this home.</p>
         </div>
         <p className="actions">
           <Link href={ROUTES.diagnoseFor(property.property_id)} className="button">

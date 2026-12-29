@@ -869,6 +869,36 @@ test('a new visit read while the form of the request is open leaves the focus in
   expect(stub.posted).toHaveLength(1);
 });
 
+test('the visit read again after a dropped read leaves the focus in the open form of the request, also after a refusal', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: ['OTHER'],
+    posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
+  });
+  await open(page);
+  await page.getByTestId('cancel-open').click();
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-send').click();
+  await page.getByTestId('action-back').click();
+  await expect(page.locator('#appointment-heading')).toBeFocused();
+  await page.getByTestId('cancel-request-open').click();
+  const reason = page.getByLabel('Another reason');
+  await reason.check();
+  // the visit cannot be read for a moment, so its card goes and comes back
+  const held = stub.appointments;
+  stub.appointments = {};
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  stub.appointments = held;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment')).toBeVisible();
+  await expect(reason).toBeFocused();
+  await expect(reason).toBeChecked();
+});
+
 test('a refusal is read by code, neutral, changes nothing and a repeat is a new submission', async ({
   page,
   signInAs,

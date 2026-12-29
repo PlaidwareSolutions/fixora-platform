@@ -113,11 +113,11 @@ describe('a problem with no request yet', () => {
 
   it('says that one the person never sent waits for them, and calls any other one reported', () => {
     const draft = show({ open: [row('DRAFT')] });
-    expect(draft).toContain('Problem you started to describe');
-    expect(draft).toContain('Not sent yet');
+    expect(draft).toContain('Problem not sent yet');
+    expect(draft).toContain('Open it to finish');
     const sent = show({ open: [row('SUBMITTED'), row('NEW_STATE')] });
-    expect(sent).toContain('Problem you reported');
-    expect(sent).not.toContain('Not sent yet');
+    expect(sent).toContain('Problem reported');
+    expect(sent).not.toContain('Open it to finish');
     // a state this app has no words for is left to the progress page, never shown raw
     expect(sent).not.toContain('NEW_STATE');
     expect(sent).toContain('See progress');

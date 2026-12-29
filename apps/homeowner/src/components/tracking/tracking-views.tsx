@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
@@ -158,6 +158,7 @@ export function AppointmentPanelView({
   onCancel,
   onRetry,
   focusOnMount = false,
+  onFocusTaken,
   yields = false,
 }: {
   readonly model: Model;
@@ -172,6 +173,8 @@ export function AppointmentPanelView({
   readonly onRetry: () => void;
   /** True when the panel comes back from a refusal: the heading takes focus on that mount. */
   readonly focusOnMount?: boolean;
+  /** Said once that focus was taken, so a later mount does not take it again. */
+  readonly onFocusTaken?: () => void;
   /** The person opened the form for the whole request: it has the focus. */
   readonly yields?: boolean;
 }) {
@@ -179,6 +182,11 @@ export function AppointmentPanelView({
   // a poll can move the visit out of a state that can be changed: never strand the person in a form that is gone
   const mode = canChange(model.outcome) ? requestedMode : 'view';
   const heading = useStepFocus(mode, focusOnMount, yields);
+  useEffect(() => {
+    if (focusOnMount) onFocusTaken?.();
+    // the mount only: the focus was taken there or not at all
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const hasReschedule = canChange(model.outcome) && model.allowance.reschedule.length > 0;
   const hasCancel = canChange(model.outcome) && model.allowance.cancel.length > 0;
   return (
