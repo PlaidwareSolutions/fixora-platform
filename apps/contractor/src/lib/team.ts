@@ -141,7 +141,7 @@ export const REFUSAL_COPY: Readonly<Record<Exclude<ChangeRefusal, undefined>, st
     already_gone: 'This member is no longer in the company.',
     sign_in_again:
       'An administrator runs the company, so we need to know it is you. Nothing was changed yet. Sign in again at the top of this page, then confirm the change here.',
-    role_unavailable: 'One of those roles is not available. Reload the page and try again.',
+    role_unavailable: 'One of those roles is not available just now. Press Back and choose again.',
   });
 
 /** Whether a finished change reloads the list: after a change or when the member is already gone. */

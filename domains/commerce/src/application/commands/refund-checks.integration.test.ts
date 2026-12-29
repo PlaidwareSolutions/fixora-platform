@@ -8,6 +8,7 @@ import {
 } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
+import { isAppError } from '@fixora/platform-errors';
 import { runWithContext } from '@fixora/platform-observability';
 import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
@@ -500,7 +501,7 @@ describe('a second refund of a payment', () => {
       expect(sent()).toBe(2);
     });
 
-    test('a dispute was reported and its item closed: a READ sends nothing, and the person who closed it cannot send', async () => {
+    test('a dispute was reported, its item closed and the provider shows none: a READ sends nothing, and the person who dealt with it cannot send', async () => {
       const paymentId = await captured();
       const paid = await askRefund(paymentId, STAFF, 500);
       fake.scripts.refund.script(answer('SUCCEEDED', paid.reference, usd(500n)));
@@ -529,6 +530,21 @@ describe('a second refund of a payment', () => {
       }
       for (const actor of [STAFF, OTHER_STAFF]) await ask(of, actor);
       expect(sent()).toBe(2);
+      // closing the item says nothing of what the bank gave back: the provider's list does (G-COM-005-34)
+      expect((await appRejection(sendAgain(of, OTHER_STAFF))).details).toEqual({
+        precondition: 'DISPUTE_REPORTED',
+      });
+      fake.scripts.listDisputes.script(succeed({ complete: true as const, disputes: [] }));
+      const { version } = await paymentOf(paymentId);
+      const { checkFollowUp } = await inTx((tx) =>
+        app.commands.checkPaymentDisputes(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reason: 'there is no dispute at the provider',
+          expectedVersion: version,
+        }),
+      );
+      await app.disputeChecks.run(checkFollowUp);
       expect((await appRejection(sendAgain(of, STAFF))).details).toEqual(SECOND_PERSON);
       fake.scripts.refund.script(answer('SUCCEEDED', of.reference, usd(600n)));
       expect(await sendAgain(of, OTHER_STAFF)).toMatchObject({ kind: 'APPLIED' });
@@ -1018,8 +1034,11 @@ describe('a second refund of a payment', () => {
     fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
     await app.providerCalls.advance(of.ask);
     await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, 24 * 3_600));
-    fake.scripts.getPaymentStatus.script(succeed({ found: false }), succeed({ found: false }));
-    fake.scripts.listRefunds.script(listed(), listed());
+    // each question is followed by the one whether the request ever arrived (G-COM-002-16)
+    fake.scripts.getPaymentStatus.script(
+      ...Array.from({ length: 4 }, () => succeed({ found: false as const })),
+    );
+    fake.scripts.listRefunds.script(...Array.from({ length: 4 }, () => listed()));
     await ask(of, STAFF);
     await ask(of, STAFF);
     await closeItems(of.paymentId, OTHER_STAFF);
@@ -1059,6 +1078,47 @@ describe('a second refund of a payment', () => {
       await app.providerCalls.advance(followUpOf(await send()), { resolverUserId: STAFF }),
     ).toMatchObject({ kind: 'APPLIED' });
     expect(sent()).toBe(2);
+  });
+
+  test('another refund kept before any one read of this one: refused as a conflict, never by a fault', async () => {
+    const refusedWith: string[] = [];
+    for (let before = 1; ; before += 1) {
+      const paymentId = await captured();
+      const { version } = await paymentOf(paymentId);
+      const seen = { reads: 0, writes: false, landed: false };
+      const [outcome] = await Promise.allSettled([
+        inTx((tx) => {
+          const watched: Transaction = {
+            query: async (sql, params) => {
+              // from its first write on, this one holds the payment and nothing can land any more
+              seen.writes ||= !/^\s*SELECT/i.test(sql);
+              seen.reads += 1;
+              if (!seen.writes && seen.reads === before) {
+                seen.landed = true;
+                await askRefund(paymentId, OTHER_STAFF);
+              }
+              return tx.query(sql, params);
+            },
+          };
+          return app.commands.refundPayment(watched, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: version,
+            amount: { amount_minor: 5_000, currency: 'USD' },
+            reason: 'part of the work was not done',
+          });
+        }),
+      ]);
+      expect((await paymentOf(paymentId)).refunds).toHaveLength(1);
+      if (!seen.landed) break;
+      if (outcome.status !== 'rejected') throw new Error('both refunds were kept');
+      const { reason } = outcome as { reason: unknown };
+      refusedWith.push(isAppError(reason) ? reason.code : String(reason));
+    }
+    expect(refusedWith.length).toBeGreaterThan(5);
+    expect(new Set(refusedWith)).toEqual(
+      new Set(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']),
+    );
   });
 
   test('a check is kept as it was made', async () => {

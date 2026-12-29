@@ -49,6 +49,11 @@ export interface Payment {
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /**
+   * It had ended and was found charged while another payment of the job stands (G-COM-005-16): it can only be
+   * refunded or disputed, and all of it is given back.
+   */
+  readonly besideLive: boolean;
 }
 
 export interface NewPayment {
@@ -72,6 +77,8 @@ export interface PaymentChange {
   readonly from: PaymentState;
   readonly state: PaymentState;
   readonly providerPaymentReference?: string;
+  /** Set once: `Payment.besideLive`. */
+  readonly besideLive?: true;
 }
 
 // payment aggregate: the children ---------------------------------------------------------------
@@ -263,6 +270,8 @@ export interface DisputeReport {
   readonly occurredAt: Date;
   /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
   readonly recorded: boolean;
+  /** Whether the provider confirmed it: one that it does not confirm tells of no dispute. */
+  readonly confirmed: boolean;
   /** Whether an item about it is still `OPEN`. */
   readonly itemOpen: boolean;
   /** Fixora's time (database clock) when the report was received. */
@@ -276,6 +285,11 @@ export interface DisputeCheck {
   readonly startedAt: Date;
   /** The dispute reports from before that time which were known when the finding was made. */
   readonly knownReports: number;
+  /**
+   * What the bank gave back in all, when the provider showed exactly the known disputes and every one ended
+   * (G-COM-005-16), or no dispute at all of an ordinary payment (G-COM-005-34); `null` otherwise.
+   */
+  readonly returned: Money | null;
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
@@ -310,6 +324,26 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   /** `null`: only the list was read, for a refund that is recorded as paid. */
   readonly providerReadId: string | null;
   readonly paymentId: string;
+}
+
+/**
+ * What the provider showed when a staff member asked whether a request with an unknown outcome ever arrived
+ * (G-COM-002-16; migration `0173`).
+ */
+export interface NotTakenCheck {
+  readonly id: string;
+  /** The provider's own record shows that this request never arrived. */
+  readonly nothingTaken: boolean;
+  /** A raise: its hold is gone at the provider and was never charged, so nothing can be charged on it any more. */
+  readonly holdGone: boolean;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  readonly readByUserId: string;
+}
+
+export interface NewNotTakenCheck extends NotTakenCheck {
+  readonly paymentId: string;
+  readonly operationId: string;
 }
 
 export interface NewDispute {
@@ -1119,7 +1153,8 @@ export interface ProviderEventRepository {
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
-   * declined is none, and a report whose item a person closed no longer counts.
+   * declined is none, and a report whose item a person closed no longer counts, but for one that was kept
+   * before its charge was recorded: that counts until the regular check joined it (G-COM-005-16).
    */
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
@@ -1422,6 +1457,8 @@ export interface ProviderCallIntent {
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
   readonly withdrawnAt: Date | null;
+  /** When a second person confirmed that it never arrived at the provider: it took nothing (G-COM-002-16). */
+  readonly notTakenAt: Date | null;
   readonly askedAt: Date;
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
@@ -1546,6 +1583,22 @@ export interface IntentRepository {
    * taken back before.
    */
   withdrawIntent(tx: Transaction, operationId: string, withdrawnAt: Date): Promise<boolean>;
+  /** Keeps what the provider showed about a request that may never have arrived (append only). */
+  recordNotTakenCheck(tx: Transaction, input: NewNotTakenCheck): Promise<void>;
+  /** The newest of them; an older one is never confirmed. */
+  latestNotTakenCheck(tx: Transaction, operationId: string): Promise<NotTakenCheck | undefined>;
+  /**
+   * The second person's confirmation, once for each request. The database refuses the person who read, and a
+   * read that did not show that nothing was taken.
+   */
+  confirmNotTaken(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly check: NotTakenCheck;
+      readonly confirmedByUserId: string;
+    },
+  ): Promise<void>;
 }
 
 // FIX-COM-005 box 4: the decision about a kept hold -----------------------------------------------
@@ -1618,8 +1671,24 @@ export interface FalseChargeRead {
   readonly confirmed: boolean;
 }
 
+/**
+ * What a charge is for that two people took into the record (G-COM-005-16): a job that ended; the approved
+ * price of a job that goes on or was completed; or nothing, because another payment of the job stands.
+ */
+export type RecordedChargeJob = 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+
+/** A job of the company whose pay waits, and since when. Never why in detail, and no amount. */
+export interface PayeeWaitingPay {
+  readonly paymentId: string;
+  /** The charge stands beside another payment of the job, which waits until it was given back. */
+  readonly besideLive: boolean;
+  readonly workOrderId: string;
+  readonly since: Date;
+}
+
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
+  readonly paymentId: string;
   readonly workOrderId: string;
   readonly captured: Money;
   readonly capturedAt: Date;
@@ -1683,18 +1752,68 @@ export interface KeptHoldRepository {
   confirmFalseChargeRead(
     tx: Transaction,
     providerReadId: string,
-    input: { readonly userId: string; readonly at: Date },
+    input: { readonly userId: string; readonly at: Date; readonly job?: RecordedChargeJob },
   ): Promise<boolean>;
   /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
   falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
-  /** Whether the payment's charge is one that two people took into the record from the provider's. */
-  isReportedChargeConfirmed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
+  recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
+  /** The payments with such a charge that is for the job itself, by id, for the regular check. */
+  listRecordedCharges(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly { readonly paymentId: string; readonly workOrderId: string }[]>;
+  /** The job turned out otherwise after the charge was recorded. False when that is what the record says. */
+  correctChargeJob(
+    tx: Transaction,
+    paymentId: string,
+    job: Exclude<RecordedChargeJob, 'OTHER_PAYMENT'>,
+  ): Promise<boolean>;
   /** Such charges on payments to this company, newest first, at most `limit`. */
   listReportedChargesOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayeeReportedCharge[]>;
+  /**
+   * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
+   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`.
+   */
+  listWaitingPayOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayeeWaitingPay[]>;
+}
+
+/** What a staff member read about one request of a payout, for another one to confirm (G-COM-005-19). */
+export interface PayoutOutcomeReview {
+  /** The kept read at the provider. */
+  readonly providerReadId: string;
+  readonly payoutId: string;
+  readonly operationId: string;
+  readonly finding: 'PAID' | 'FAILED' | 'NOTHING';
+  readonly readAt: Date;
+  readonly readByUserId: string;
+  readonly confirmed: boolean;
+}
+
+export interface PayoutOutcomeReviewRepository {
+  recordRead(
+    tx: Transaction,
+    input: Omit<PayoutOutcomeReview, 'confirmed'> & {
+      /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
+      readonly paidReference: string | null;
+    },
+  ): Promise<void>;
+  /** Every such read about the payout, newest first. */
+  listReads(tx: Transaction, payoutId: string): Promise<readonly PayoutOutcomeReview[]>;
+  /** The second person's confirmation. False when it was confirmed already. */
+  confirmRead(
+    tx: Transaction,
+    providerReadId: string,
+    input: { readonly userId: string; readonly at: Date },
+  ): Promise<boolean>;
 }
 
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------
@@ -1892,6 +2011,15 @@ export interface PayoutReleaseIntentRepository {
    * (`RECONCILIATION`) and that no open item shows any more. Oldest first.
    */
   listUnshownStuckReleases(
+    tx: Transaction,
+    input: { readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-19: the requests that were sent again, of payouts that are `FAILED`, with no open item and no
+   * read that two people confirmed. A repeat closes the item it was asked from, so such a request can be
+   * undecided with nothing that shows it. The payouts that failed last first.
+   */
+  listUnshownRepeats(
     tx: Transaction,
     input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;

@@ -12,6 +12,7 @@ import type {
 import {
   BEING_PREPARED,
   CHECKING_ALONE_TEXT,
+  DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
   RAISE_COPY,
@@ -19,7 +20,10 @@ import {
   STATUS_COPY,
   UNFINISHED_COPY,
   copyKey,
+  differenceWords,
   pastStanding,
+  statusCopy,
+  undecidedObject,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
@@ -112,16 +116,36 @@ export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
-function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
+/** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
+function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.completed && refund.completedAt !== null) {
+    return `refunded, ${when(refund.completedAt)}`;
+  }
+  if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
+  return disputed || refund.notPaid === 'CLOSED'
+    ? 'refund did not go through'
+    : 'refund did not go through. Fixora still owes you this money.';
+}
+
+function Refunds({
+  payment: { refunds, state, bankReturn },
+}: {
+  readonly payment: Pick<PaymentView, 'refunds' | 'state' | 'bankReturn'>;
+}) {
   if (refunds.length === 0) return null;
+  // the bank gave money back, or may have: what is still owed is said beside the charge
+  const byBank = bankReturn !== null && (bankReturn.undecided || bankReturn.amount !== null);
   return (
     <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
       {refunds.map((refund, index) => (
         <li key={index} data-testid="payment-refund">
-          {formatAmount(refund.amount)}{' '}
-          {refund.completed && refund.completedAt !== null
-            ? `refunded, ${when(refund.completedAt)}`
-            : 'refund asked; waiting for the card provider'}
+          {formatAmount(refund.amount)} {refundWords(refund, byBank || state === 'DISPUTED')}
+          {/* nothing here says what comes next, so the way to ask stands beside it */}
+          {!refund.completed && refund.notPaid === 'CLOSED' ? (
+            <>
+              . <Support inText />
+            </>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -165,17 +189,80 @@ export function UnfinishedChargeSection({
           <dt>{decided ? UNFINISHED_COPY.decided : UNFINISHED_COPY.undecidedAt}</dt>
           <dd>{when(charge.decidedAt)}</dd>
         </div>
+        {payment.bankReturn?.amount ? (
+          <div>
+            <dt>{UNFINISHED_COPY.byBank}</dt>
+            <dd data-testid="payment-bank-return">{formatAmount(payment.bankReturn.amount)}</dd>
+          </div>
+        ) : null}
       </dl>
       {standalone ? (
         <>
           <p aria-live="polite" data-testid="payment-unfinished-state">
             {STATUS_COPY[key].title}.
           </p>
-          <Refunds refunds={payment.refunds} />
+          <Refunds payment={payment} />
         </>
       ) : null}
       <p data-testid="payment-unfinished-object">
-        {decided ? UNFINISHED_COPY.object : UNFINISHED_COPY.undecidedObject} <Support inText />
+        {decided ? UNFINISHED_COPY.object : undecidedObject(payment)} <Support inText />
+      </p>
+    </section>
+  );
+}
+
+/**
+ * G-COM-005-16: what was authorized, what was charged and what is owed back, when the two are not the same or an
+ * ended payment was charged. `standalone`: no status of this payment stands beside it, so its state and its
+ * refunds are said here.
+ */
+export function ChargeDifferenceSection({
+  payment,
+  standalone = false,
+}: {
+  readonly payment: PaymentView;
+  readonly standalone?: boolean;
+}) {
+  const words = differenceWords(payment);
+  const { difference, capture } = payment;
+  if (words === null || difference === null || capture === null) return null;
+  const heading = `payment-difference-${payment.id}`;
+  return (
+    <section
+      data-testid="payment-difference"
+      data-reason={difference.reason}
+      aria-labelledby={heading}
+    >
+      <div aria-live="polite">
+        <h2 id={heading}>{words.title}</h2>
+        <p data-testid="payment-difference-text">{words.text}</p>
+      </div>
+      <dl className="amounts">
+        <div>
+          <dt>{DIFFERENCE_COPY.authorized}</dt>
+          <dd data-testid="payment-difference-authorized">{formatAmount(difference.authorized)}</dd>
+        </div>
+        <div>
+          <dt>
+            {DIFFERENCE_COPY.charged}, {when(capture.at)}
+          </dt>
+          <dd data-testid="payment-difference-charged">{formatAmount(capture.amount)}</dd>
+        </div>
+        {difference.owedBack === null ? null : (
+          <div>
+            <dt>{DIFFERENCE_COPY.owedBack}</dt>
+            <dd data-testid="payment-difference-owed">{formatAmount(difference.owedBack)}</dd>
+          </div>
+        )}
+      </dl>
+      {standalone ? (
+        <>
+          <p data-testid="payment-difference-state">{STATUS_COPY[copyKey(payment)].title}.</p>
+          <Refunds payment={payment} />
+        </>
+      ) : null}
+      <p>
+        {DIFFERENCE_COPY.ask} <Support inText />
       </p>
     </section>
   );
@@ -190,6 +277,8 @@ export function PastPaymentSection({ payment }: { readonly payment: PaymentView 
   if (standing === null) return null;
   if (payment.unfinishedCharge !== null)
     return <UnfinishedChargeSection payment={payment} standalone />;
+  if (differenceWords(payment) !== null)
+    return <ChargeDifferenceSection payment={payment} standalone />;
   const heading = `payment-past-${payment.id}`;
   const status = STATUS_COPY[copyKey(payment)];
   const { title, text } =
@@ -214,7 +303,7 @@ export function PastPaymentSection({ payment }: { readonly payment: PaymentView 
         </dl>
       )}
       <Charged payment={payment} />
-      <Refunds refunds={payment.refunds} />
+      <Refunds payment={payment} />
       <p>
         <Support />
       </p>
@@ -237,10 +326,13 @@ function Charged({ payment }: { readonly payment: PaymentView }) {
 /** The server-confirmed status, in its own polite region (a polled change is announced). */
 export function StatusSection({
   payment,
+  owedBeside = false,
   stale,
   onRetry,
 }: {
   readonly payment: PaymentView | null;
+  /** An earlier payment of the same work was charged and is still owed back (G-COM-005-16). */
+  readonly owedBeside?: boolean;
   readonly stale: boolean;
   readonly onRetry: () => void;
 }) {
@@ -252,7 +344,7 @@ export function StatusSection({
           text: 'Fixora holds no payment for this work.',
           support: false,
         }
-      : STATUS_COPY[copyKey(payment)];
+      : statusCopy(payment, owedBeside);
   const raised = payment !== null && payment.holds.length > 1;
   // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
   const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
@@ -287,7 +379,7 @@ export function StatusSection({
         </dl>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
-      {payment === null ? null : <Refunds refunds={payment.refunds} />}
+      {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
         <p>

@@ -134,6 +134,8 @@ describe('payment refusals (D-8)', () => {
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
+    // recording a reported charge names this one itself (G-COM-005-16)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'JOB_UNKNOWN'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -144,7 +146,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(17);
+    expect(applicable).toHaveLength(19);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -195,7 +197,7 @@ describe('payment refusals (D-8)', () => {
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
     expect(paymentCopy(refusal.id).body).toMatch(
-      /payout, charge the card again, or send the refund again/,
+      /payout, charge the card again, or ask for or send a refund/,
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');

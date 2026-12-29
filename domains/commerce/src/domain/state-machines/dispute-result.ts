@@ -1,3 +1,5 @@
+import { type Money, sum, zero } from '@fixora/money';
+
 import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
 
@@ -55,7 +57,10 @@ export const receivedBefore = (
  * dispute the check covered. One received before it and saved only after its finding was made was not
  * seen, so the check no longer stands.
  */
-export function checkStands(check: DisputeCheck, reports: readonly DisputeReport[]): boolean {
+export function checkStands(
+  check: Omit<DisputeCheck, 'returned'>,
+  reports: readonly DisputeReport[],
+): boolean {
   if (check.finding !== 'ALL_WON') return false;
   const before = (r: DisputeReport) => receivedBefore(r, check.startedAt);
   const seen = reports.filter(before);
@@ -100,18 +105,82 @@ export function disputeStands(
   );
 }
 
+/** One ended dispute, judged by its own reports: the provider names one outcome, and nothing contradicts it. */
+function endedAs(
+  dispute: Dispute,
+  reports: readonly DisputeReport[],
+): Dispute['outcome'] | undefined {
+  if (dispute.status !== 'RESOLVED') return undefined;
+  if (dispute.outcome === 'WON') return endedWon(dispute, reports) ? 'WON' : undefined;
+  const closed = dispute.outcome === 'LOST' ? 'CLOSED_LOST' : 'CLOSED_OTHER';
+  const own = reports.filter((r) => r.providerReference === dispute.providerReference);
+  const closings = own.filter((r) => r.stage === closed);
+  const endedAt = Math.min(...closings.map((r) => r.occurredAt.getTime()));
+  const agrees = own.every(
+    (r) =>
+      r.stage === closed ||
+      // the bank took the money: with a chargeback before or after it was lost, never with an inquiry
+      (r.stage === 'FUNDS_WITHDRAWN' && closed === 'CLOSED_LOST') ||
+      ((r.stage === 'OPENED' || r.stage === 'UPDATED') && r.occurredAt.getTime() <= endedAt),
+  );
+  return closings.length > 0 && agrees ? dispute.outcome : undefined;
+}
+
+/**
+ * What a staff check says that the bank gave back, or `null` when it does not settle it. One that shows
+ * every dispute won stands as it does for a payout. One that shows a loss stands until any report comes after it.
+ */
+function returnedByCheck(
+  payment: Payment,
+  check: DisputeCheck,
+  reports: readonly DisputeReport[],
+): Money | null {
+  if (checkStands(check, reports)) return zero(payment.currency);
+  const allSeen =
+    reports.length === check.knownReports &&
+    reports.every((r) => receivedBefore(r, check.startedAt));
+  return allSeen ? check.returned : null;
+}
+
+/**
+ * G-COM-005-16: what the ended disputes of a charge gave back to the homeowner. The outcome is named from
+ * Fixora's side: `LOST` means that the bank gave the disputed amount back, exactly that; `WON` that the charge
+ * stands; `OTHER` that an inquiry ended without a chargeback. `null` while nobody can tell: one is open, a person
+ * still has an item about one, two reports contradict each other, or a report was never recorded as a dispute,
+ * whatever the payment's state and also when its item was closed. A staff check at the provider settles the last
+ * two: the provider's own list says how each ended and for how much. Once there is a check, only the latest one
+ * decides, as for a payout (`disputeStands`).
+ */
+export function returnedByDisputes(
+  payment: Payment,
+  disputes: readonly Dispute[],
+  reports: readonly DisputeReport[],
+  check: DisputeCheck | null,
+): Money | null {
+  if (reports.some((r) => r.itemOpen)) return null;
+  // once staff checked, the latest check decides, also when it leaves open what the reports alone would answer
+  if (check !== null) return returnedByCheck(payment, check, reports);
+  if (reports.some((r) => !r.recorded)) return null;
+  const lost: Money[] = [];
+  for (const dispute of disputes) {
+    const outcome = endedAs(dispute, reports);
+    if (outcome === undefined) return null;
+    if (outcome === 'LOST') lost.push(dispute.amount);
+  }
+  return sum(payment.currency, lost);
+}
+
+type ListedDispute = Pick<Dispute, 'amount' | 'providerReference'> & {
+  readonly standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER';
+};
+
 /**
  * What a check found: `listed` is every dispute the provider shows for the charge, or `null` when the
  * list was not read to its end. `known` is every dispute a report of the payment names. Anything but
  * exactly those, all won, says why the payout stays refused.
  */
 export function disputeCheckFinding(
-  listed:
-    | readonly {
-        readonly providerReference: string;
-        readonly standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER';
-      }[]
-    | null,
+  listed: readonly Pick<ListedDispute, 'providerReference' | 'standing'>[] | null,
   known: ReadonlySet<string>,
 ): DisputeCheckFinding {
   if (listed === null) return 'NOT_READ';
@@ -124,4 +193,22 @@ export function disputeCheckFinding(
     if (listed.some((d) => d.standing === standing)) return standing;
   }
   return 'ALL_WON';
+}
+
+/**
+ * What the bank gave back in all, by a list that shows exactly the known disputes and every one ended.
+ * `noneIsNothing`: a list read to its end that shows no dispute at all says that the bank gave nothing back.
+ */
+export function returnedByList(
+  payment: Pick<Payment, 'currency'>,
+  listed: readonly ListedDispute[] | null,
+  finding: DisputeCheckFinding,
+  noneIsNothing = false,
+): Money | null {
+  if (noneIsNothing && listed?.length === 0) return zero(payment.currency);
+  if (listed === null || !['ALL_WON', 'LOST', 'OTHER'].includes(finding)) return null;
+  const lost = listed.filter((d) => d.standing === 'LOST').map((d) => d.amount);
+  return lost.every((amount) => amount.currency === payment.currency)
+    ? sum(payment.currency, lost)
+    : null;
 }

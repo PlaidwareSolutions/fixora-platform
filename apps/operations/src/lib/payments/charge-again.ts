@@ -1,5 +1,6 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { isNotTaken } from './not-taken';
 import type { PaymentIntent } from './offer';
 
 /**
@@ -31,7 +32,7 @@ const latestCharge = ({ intents }: StaffPaymentResponse): PaymentIntent | undefi
 
 /**
  * The newest charge request, when it is over and nothing was charged: the provider declined it or did not
- * take it, or Fixora held it back and never sent it. `undefined` while a request is open, when its outcome is not
+ * take it, Fixora held it back and never sent it, or two people saw that it never arrived. `undefined` while a request is open, when its outcome is not
  * known, and in every other state of the payment.
  */
 export function chargeNotMade(payment: StaffPaymentResponse): PaymentIntent | undefined {
@@ -39,7 +40,10 @@ export function chargeNotMade(payment: StaffPaymentResponse): PaymentIntent | un
   const latest = latestCharge(payment);
   if (latest?.resolution !== 'RECONCILIATION') return undefined;
   const { status } = latest.provider_answer;
-  return status === 'DECLINED' || status === 'NOT_APPLIED' || status === 'NOT_ASKED'
+  return isNotTaken(latest) ||
+    status === 'DECLINED' ||
+    status === 'NOT_APPLIED' ||
+    status === 'NOT_ASKED'
     ? latest
     : undefined;
 }

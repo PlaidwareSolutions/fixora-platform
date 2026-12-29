@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import {
   type ClosedCallRead,
   listOwnAnswers,
@@ -6,10 +7,15 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  ProviderCallIntent,
+  RecordedChargeJob,
+} from '../../domain/aggregates/model.js';
+import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { isCaptureAttempt } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { chargeTookNothing, readReleaseStanding } from './hold-release.js';
+import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-release.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
@@ -47,17 +53,16 @@ export async function isSaidChargedAfterTheEnd(
 }
 
 /**
- * Whether the hold of an ended job, on which nobody can decide any more, was said to be charged, while Fixora
- * never charged it: every request to charge it certainly took nothing, and no request of the hold is unclear.
+ * Whether the hold of a payment was said to be charged, while Fixora never charged it: every request to charge
+ * it certainly took nothing, and no request of the hold is unclear. The job may have ended, or go on
+ * (G-COM-005-24): no command charges such a hold, so either way the provider's record and two people settle it.
  */
-export async function isKeptHoldSaidCharged(
+export async function isHeldSaidCharged(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment | undefined,
 ): Promise<boolean> {
   if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
-  if (!items.some((item) => item.kind === KEPT_HOLD_ITEM && item.status === 'OPEN')) return false;
   if (!(await isEverSaidCharged(runtime, tx, payment))) return false;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
     if (isCaptureAttempt(intent) && !(await chargeTookNothing(tx, intent))) return false;
@@ -97,10 +102,10 @@ export async function releaseSaidCharged(
 /**
  * Whether what this read shows needs a second person, while the payment waits for the request. For every one:
  * the hold is gone although something said that it was charged. For a charge, and a hold that Fixora asked to
- * free, also: a charge that an answer or a report contradicts. And one of another amount than asked, but only
- * where the job ended: a release, or a charge that staff decided. While a job goes on or was completed, such a
- * charge also settles what the company is paid, and nobody has decided that (G-COM-005-16). One person's word
- * would set any of these doubts aside.
+ * free, also: a charge that an answer or a report contradicts, and one of another amount than asked. And every
+ * charge of a hold that Fixora never recorded. What was charged is a fact, so it is recorded, also while the job
+ * goes on or was completed; what the company is paid is not decided by it (G-COM-005-16). One person's word would
+ * set any of these doubts aside.
  */
 export async function readNeedsTwo(
   runtime: CommerceRuntime,
@@ -116,19 +121,55 @@ export async function readNeedsTwo(
   if (isCaptureAttempt(intent)) {
     if (payment.state !== 'CAPTURE_PENDING') return false;
     if (read.finding === 'DECLINED') return isEverSaidCharged(runtime, tx, payment);
-    if (read.ofHold === 'CHARGED') return intent.keptHoldDecisionId !== null;
+    if (read.ofHold === 'CHARGED') return true;
     const { fact, readAt } = read;
     const { provider } = payment;
     return (
       fact !== null && reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })
     );
   }
-  if (read.finding !== 'DECLINED') return false;
-  return (
-    intent.providerOperation === 'authorize' &&
-    payment.state === 'AUTHORIZATION_PENDING' &&
-    isHoldReportedCharged(runtime, tx, intent)
-  );
+  if (intent.providerOperation !== 'authorize' || payment.state !== 'AUTHORIZATION_PENDING') {
+    return false;
+  }
+  if (read.ofHold === 'CHARGED') return true;
+  return read.finding === 'DECLINED' && isHoldReportedCharged(runtime, tx, intent);
+}
+
+/**
+ * What a recorded charge is for, by what became of the job. Never by Commerce's own items or decisions: the
+ * work can be completed after a hold was kept, or staff decided to free it. `undefined`: nobody can tell.
+ */
+export function chargeJobOf(end: JobEnd): Exclude<RecordedChargeJob, 'OTHER_PAYMENT'> | undefined {
+  if (end === 'UNKNOWN') return undefined;
+  return end === 'RUNNING' || end === 'COMPLETED_FIRST' ? 'APPROVED_PRICE' : 'ENDED';
+}
+
+/**
+ * What the charge is for that two people are about to record (G-COM-005-16). `OTHER_PAYMENT`: the payment had
+ * ended, and another payment of the job stands; else what became of the job, which the caller asked before any
+ * lock (`jobEndOf` reads another domain). The job may move on after that answer, or after the record: the
+ * regular check asks again and corrects it (`correctChargeJobs`). A job that nobody can tell of is refused.
+ */
+export async function recordedChargeFor(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  end: JobEnd,
+): Promise<RecordedChargeJob> {
+  if (payment.state === 'AUTH_FAILED') {
+    const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
+    const live = others.some(
+      (other) => other.id !== payment.id && other.state !== 'AUTH_FAILED' && !other.besideLive,
+    );
+    if (live) return 'OTHER_PAYMENT';
+  }
+  const job = chargeJobOf(end);
+  if (job === undefined) {
+    throw new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, {
+      details: { reason: 'JOB_UNKNOWN' },
+    });
+  }
+  return job;
 }
 
 async function releaseReadNeedsTwo(
@@ -159,14 +200,14 @@ async function releaseReadNeedsTwo(
   );
 }
 
-/** An ended payment or a kept hold: a person may ask the provider what became of the hold. */
+/** An ended payment, or one whose hold stands: a person may ask the provider what became of the hold. */
 export const isReportToCheck = async (
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment | undefined,
 ): Promise<boolean> =>
   (await isSaidChargedAfterTheEnd(runtime, tx, payment)) ||
-  (await isKeptHoldSaidCharged(runtime, tx, payment));
+  (await isHeldSaidCharged(runtime, tx, payment));
 
 /**
  * Every hold of the payment that Fixora knows by the provider's reference: the recorded ones, or, when it

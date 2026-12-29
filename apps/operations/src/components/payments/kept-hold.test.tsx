@@ -1,7 +1,7 @@
 import type { KeptHoldOptionsResponse, StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { PERSON_ID, item, payment, usd } from '../../lib/payments/fixtures';
+import { PERSON_ID, item, payment, refund, usd } from '../../lib/payments/fixtures';
 import {
   type KeptHoldDecision,
   decisionInWords,
@@ -21,6 +21,11 @@ import { PaymentBody } from './payment-workbench';
  * suite (`e2e/specs/kept-hold.spec.ts`).
  */
 const noop = (): void => undefined;
+const CHARGE = {
+  id: 'capture',
+  amount: usd(30000),
+  captured_at: '2026-12-20T11:00:00.000Z',
+};
 const RECORD = { kind: 'MATERIAL', id: 'part', recorded_at: '2026-12-20T10:00:00.000Z' } as const;
 const PART = { ...RECORD, label: 'P trap' };
 const DECISION: KeptHoldDecision = {
@@ -201,6 +206,8 @@ describe('a charge that only a report tells of', () => {
           resolution: 'APPLIED',
           resolved_at: '2026-12-20T11:00:01.000Z',
           reconciliation_item_id: null,
+          not_taken: null,
+          not_taken_at: null,
           refund_id: null,
           provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
           provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },
@@ -235,27 +242,231 @@ describe('a charge that only a report tells of', () => {
     }
   });
 
-  it('of a charge that Fixora asked for: nothing about "nobody charged it" or about a refund', () => {
+  it('of a charge that Fixora asked for: a contradiction, or another amount that is partly owed back', () => {
     const { intents } = reported('somebody-else');
-    const html = page(
-      reported(
-        'somebody-else',
-        {
-          state: 'CAPTURE_PENDING',
-          intents: intents.map((intent) => ({
-            ...intent,
-            command: 'CapturePayment' as const,
-            resolution: 'RECONCILIATION' as const,
-          })),
-        },
-        { shown: 'CHARGED', charged_amount: usd(700) },
-      ),
-      ['payment.reconcile'],
-    );
-    expect(html).toContain('Confirm that the card was charged: $7.00');
+    const shows = (minor: number) =>
+      page(
+        reported(
+          'somebody-else',
+          {
+            state: 'CAPTURE_PENDING',
+            intents: intents.map((intent) => ({
+              ...intent,
+              command: 'CapturePayment' as const,
+              resolution: 'RECONCILIATION' as const,
+            })),
+          },
+          { shown: 'CHARGED', charged_amount: usd(minor) },
+        ),
+        ['payment.reconcile'],
+      );
+    const html = shows(30000);
+    expect(html).toContain('Confirm that the card was charged: $300.00');
     expect(html).toContain('does not fit what Fixora had asked for');
     expect(html).not.toContain('nobody at Fixora charged it');
     expect(html).not.toContain('refund the customer');
     expect(html).not.toContain('No payout to the company follows');
+    const more = shows(30700);
+    expect(more).toContain(
+      'showed that $307.00 was charged, although Fixora had asked for $300.00',
+    );
+    expect(more).not.toContain('nobody at Fixora charged it');
+  });
+
+  it('of an ended payment: the charge can be recorded, and what is owed back is said', () => {
+    const html = page(
+      reported('somebody-else', {}, { shown: 'CHARGED', charged_amount: usd(30000) }),
+      ['payment.reconcile'],
+    );
+    expect(actions(html)).toContain(`reported-confirm-${OPERATION}`);
+    expect(html).toContain('Confirm that the hold was charged: $300.00');
+  });
+
+  it('once it is recorded: what was authorized, what is still owed back, and that the pay waits', () => {
+    const recorded = (
+      reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT',
+      owed: number,
+      state: StaffPaymentResponse['state'] = 'CAPTURED',
+      more: { dispute_undecided?: boolean; other_payment_charged?: boolean } = {},
+      held: Parameters<typeof page>[1] = [],
+    ) =>
+      page(
+        payment({
+          state,
+          charge_difference: {
+            reason,
+            authorized: usd(30000),
+            owed_back: { amount_minor: owed, currency: 'USD' },
+            dispute_undecided: false,
+            other_payment_charged: false,
+            ...more,
+          },
+          capture: CHARGE,
+          dispute_return: { undecided: more.dispute_undecided ?? false, amount: usd(0) },
+          recorded_charge: true,
+        }),
+        held,
+      );
+    const above = recorded('APPROVED_PRICE', 700);
+    expect(above).toContain('data-testid="authorized">$300.00');
+    expect(above).toContain('data-testid="owed-back">$7.00');
+    expect(above).toContain('pay for this job waits for a decision of the commerce lead');
+    expect(recorded('APPROVED_PRICE', 0)).toContain('data-testid="owed-back">Nothing');
+    expect(recorded('OTHER_PAYMENT', 30000)).toContain(
+      'that one is not charged before all of this charge was given back',
+    );
+    expect(recorded('OTHER_PAYMENT', 0, 'REFUNDED')).toContain(
+      'the other payment of this job can be charged',
+    );
+    // the other payment was charged before: its payout does not wait, and nothing says that it does
+    const both = recorded('OTHER_PAYMENT', 30000, 'CAPTURED', { other_payment_charged: true });
+    // it may have been disputed itself since, so nothing is said of the company's pay for it
+    expect(both).toContain('its own page shows what happens with the company’s pay for it');
+    expect(both).not.toContain('is paid');
+    expect(both).not.toContain('is not charged before');
+    expect(page(payment({}))).not.toContain('data-testid="pay-waits"');
+    // disputed: a refund is offered only once the outcome is clear and something is still owed
+    const offers = (owed: number, dispute_undecided: boolean) =>
+      actions(
+        recorded('OTHER_PAYMENT', owed, 'DISPUTED', { dispute_undecided }, ['payment.refund']),
+      );
+    expect(offers(30000, false)).toContain('payment-refund');
+    expect(offers(30000, true)).not.toContain('payment-refund');
+    expect(offers(0, false)).not.toContain('payment-refund');
+    expect(recorded('OTHER_PAYMENT', 30000, 'DISPUTED', { dispute_undecided: true })).toContain(
+      'No refund can be sent until it is',
+    );
+    expect(recorded('OTHER_PAYMENT', 0, 'DISPUTED')).toContain(
+      'the other payment of this job can be charged',
+    );
+  });
+
+  describe('the charge of an ended job, and a dispute of it (G-COM-005-16)', () => {
+    type Overrides = Parameters<typeof payment>[0];
+    const ended = (undecided: boolean, back: number, more: Overrides = {}) =>
+      payment({
+        state: 'CAPTURED',
+        capture: CHARGE,
+        unfinished_work_charge: {
+          amount: usd(30000),
+          charged_for: null,
+          decided_at: '2026-12-20T11:00:00.000Z',
+        },
+        dispute_return: { undecided, amount: usd(back) },
+        recorded_charge: true,
+        ...more,
+      });
+    const offered = (of: StaffPaymentResponse) =>
+      actions(page(of, ['payment.refund', 'payment.reconcile']));
+    const REFUND = 'payment-refund';
+    const CHECK = 'payment-check-disputes';
+
+    it.each(['CAPTURED', 'PARTIALLY_REFUNDED', 'DISPUTED'] as const)(
+      '%s: a refund only while something is left, and a check of the disputes while nobody can tell',
+      (state) => {
+        const of = (undecided: boolean, back: number, more: Overrides = {}) =>
+          offered(ended(undecided, back, { state, ...more }));
+        expect(of(false, 0)).toContain(REFUND);
+        expect(of(false, 700)).toContain(REFUND);
+        expect(of(false, 30000)).not.toContain(REFUND);
+        expect(of(true, 0)).not.toContain(REFUND);
+        expect(of(true, 0)).toContain(CHECK);
+        // what was asked for counts as the server counts it; what was given up does not
+        const rest = refund({ amount: usd(29300) });
+        expect(of(false, 700, { refunds: [rest] })).not.toContain(REFUND);
+        expect(
+          of(false, 700, { refunds: [{ ...rest, failed_at: '2026-12-21T11:00:00.000Z' }] }),
+        ).toContain(REFUND);
+        expect(of(false, 700, { refunds: [{ ...rest, not_paid: 'OWED' }] })).toContain(REFUND);
+      },
+    );
+
+    it('a refund that did not go through is not called owed once the bank gave money back, or may have', () => {
+      const of = (undecided: boolean, back: number) =>
+        page(
+          ended(undecided, back, {
+            refunds: [refund({ not_paid: 'OWED' })],
+            reconciliation_items: [item({ kind: 'PROVIDER_NOT_APPLIED', about_dispute: false })],
+          }),
+        );
+      const owed = 'the customer still has to get it';
+      const title = 'still owed to the customer';
+      expect(of(false, 0)).toContain(owed);
+      expect(of(false, 0)).toContain(title);
+      for (const html of [of(true, 0), of(false, 700)]) {
+        expect(html).not.toContain(owed);
+        expect(html).not.toContain(title);
+      }
+    });
+
+    it.each([
+      ['UNKNOWN_DISPUTE', 'The provider showed a dispute that was never reported'],
+      ['OPEN', 'At least one dispute is still open'],
+      ['MISSING_DISPUTE', 'is not on the provider’s list'],
+      ['NOT_READ', 'could not be read'],
+    ] as const)(
+      'the latest check found %s: the page says that nobody knows, and offers the check, not the refund',
+      (finding, words) => {
+        const of = ended(true, 0, {
+          state: 'DISPUTED',
+          dispute_check: { finding, allows_payout: false, checked_at: '2026-12-22T11:00:00.000Z' },
+        });
+        const html = page(of);
+        expect(html).toContain('data-testid="bank-return">Not known yet');
+        expect(html).toContain(words);
+        expect(offered(of)).not.toContain(REFUND);
+        expect(offered(of)).toContain(CHECK);
+      },
+    );
+
+    it('says what the bank gave back, or that nobody knows it yet', () => {
+      expect(page(ended(false, 0))).toContain('data-testid="bank-return">Nothing');
+      expect(page(ended(false, 700))).toContain('data-testid="bank-return">$7.00');
+      expect(page(ended(true, 0))).toContain('data-testid="bank-return">Not known yet');
+      expect(page(payment({}))).not.toContain('bank-return');
+    });
+
+    it('an ordinary charge with a refused report: the check comes first, then a refund of what is left (G-COM-005-34)', () => {
+      const of = (undecided: boolean, back: number) =>
+        page(
+          payment({
+            state: 'PARTIALLY_REFUNDED',
+            capture: CHARGE,
+            refunds: [refund({ amount: usd(500) })],
+            dispute_return: { undecided, amount: usd(back) },
+            reconciliation_items: [item({ kind: 'PROVIDER_FACT_REFUSED' })],
+          }),
+          ['payment.refund', 'payment.reconcile'],
+        );
+      const waits = of(true, 0);
+      expect(actions(waits)).not.toContain(REFUND);
+      expect(actions(waits)).toContain(CHECK);
+      expect(waits).toContain('First use “Check the disputes at the provider”');
+      expect(actions(of(false, 700))).toContain(REFUND);
+      expect(actions(of(false, 29500))).not.toContain(REFUND);
+    });
+
+    it('a refused report of a dispute is as strict as one that was never recorded; here the check comes first', () => {
+      const refused = item({ kind: 'PROVIDER_FACT_REFUSED' });
+      const strict = 'Close it ONLY when you have looked at the provider';
+      const close = (of: StaffPaymentResponse) => page(of, ['payment.reconcile']);
+      const ordinary = close(payment({ state: 'CAPTURED', reconciliation_items: [refused] }));
+      expect(ordinary).toContain('A dispute was reported that did not fit the payment');
+      expect(ordinary).toContain(strict);
+      const other = close(
+        payment({
+          state: 'CAPTURED',
+          reconciliation_items: [{ ...refused, about_dispute: false }],
+        }),
+      );
+      expect(other).toContain('A provider report did not fit the payment');
+      expect(other).not.toContain(strict);
+      for (const kind of ['PROVIDER_FACT_REFUSED', 'DISPUTE_NOT_RECORDED']) {
+        const here = close(ended(true, 0, { reconciliation_items: [item({ kind })] }));
+        expect(here).toContain('First use “Check the disputes at the provider”');
+        expect(here).not.toContain(strict);
+        expect(here).not.toContain('can let the payout be sent');
+      }
+    });
   });
 });

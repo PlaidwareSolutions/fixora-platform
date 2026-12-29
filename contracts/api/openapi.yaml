@@ -1123,7 +1123,7 @@ paths:
     post:
       operationId: reconcilePayment
       summary: 'Reconcile a payment call (staff)'
-      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise or a charge the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). A READ of a refund never sends it: SEND_AGAIN (202) does, for the same 23 hours, and only for a refund whose request is open and which the provider did not take (NOTHING_TO_SEND otherwise), never while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A READ never sends anything (FIX-COM-005). SEND_AGAIN (202) sends an open request that the provider did not take once more under the same id (NOTHING_TO_SEND otherwise, and always for a first hold): a raise, a charge or a refund for 23 hours after its first try only, after which nothing is sent and the request is closed (G-COM-005-25), and a request to free a hold without such a limit. A refund is never sent again while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). A first hold, a raise, a charge or a refund whose outcome nobody knows and that never arrived (G-COM-002-16, test money): once it cannot arrive any more, READ also keeps whether the provider record shows that nothing was taken, and CONFIRM_NOT_TAKEN (200) by another person (SECOND_PERSON_NEEDED) closes the request as one that took nothing, so another card can be entered, or the raise, the charge or the refund can be asked for again. It moves no money, and is refused while the request may still arrive (TOO_EARLY), when the read did not show it (NOTHING_TO_CONFIRM) or was replaced (READ_REPLACED), and when anything says that it did arrive (REPORT_DISAGREES). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -1328,7 +1328,7 @@ paths:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -2208,7 +2208,7 @@ paths:
     post:
       operationId: reconcilePayout
       summary: 'Reconcile a payout release call (staff)'
-      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9). A request whose reports contradict each other is served too, also when the payout is PAID or FAILED or a later request replaced this one (release_requests[].outcome_step; G-COM-005-19): another person than the one who asked confirms (SECOND_PERSON_NEEDED), the payout then says what the provider shows (PAID can become FAILED, FAILED can become PAID), and PAID is refused while another request of the payout may have paid (OTHER_REQUEST_UNDECIDED). Every CONFIRM of a read names the newest read of any request of the payout (READ_REPLACED); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -3295,7 +3295,7 @@ paths:
     get:
       operationId: getPaymentStatus
       summary: 'Read the payment status of my job'
-      description: "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
+      description: "GetPaymentStatus (Commerce section 8): the payment of the work order the caller's request created (the one that is held or was charged for the job, else the newest that failed), as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
       security:
         - bearerAuth: []
       parameters:
@@ -42808,6 +42808,28 @@ components:
           type: [string, 'null']
           enum: [WORK, MATERIALS, WORK_AND_MATERIALS, null]
         decided_at: { type: string, format: date-time }
+    ChargeDifference:
+      description: 'G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge.'
+      type: [object, 'null']
+      required: [reason, authorized, owed_back, dispute_undecided, other_payment_charged]
+      additionalProperties: false
+      properties:
+        reason: { type: string, enum: [APPROVED_PRICE, OTHER_PAYMENT] }
+        authorized:
+          $ref: '#/components/schemas/PositiveMoney'
+        owed_back:
+          $ref: '#/components/schemas/Money'
+        dispute_undecided: { type: boolean }
+        other_payment_charged: { type: boolean }
+    DisputeReturn:
+      description: 'G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. In the staff view also for an ordinary payment that does not read DISPUTED and of which a dispute was reported (G-COM-005-34). Null for every other payment: then this says nothing about its disputes.'
+      type: [object, 'null']
+      required: [undecided, amount]
+      additionalProperties: false
+      properties:
+        undecided: { type: boolean }
+        amount:
+          $ref: '#/components/schemas/Money'
     KeptHoldDecision:
       description: 'One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.'
       type: object
@@ -42913,14 +42935,14 @@ components:
             proposed_by_you: { type: boolean }
             confirm_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
     ReconcilePaymentRequest:
-      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM or SEND_AGAIN (a refund only), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM, SEND_AGAIN (a request the provider did not take, never a first hold) or CONFIRM_NOT_TAKEN (a request whose outcome nobody knows and that never arrived; provider_read_id is then the id of not_taken.read and is required), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
       type: object
       required: [expected_version, operation_id, action, reason]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
         operation_id: { type: string, format: uuid }
-        action: { type: string, enum: [READ, CONFIRM, SEND_AGAIN] }
+        action: { type: string, enum: [READ, CONFIRM, SEND_AGAIN, CONFIRM_NOT_TAKEN] }
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_read_id: { type: string, format: uuid }
     ReconcilePayoutRequest:
@@ -43134,6 +43156,10 @@ components:
           description: 'FIX-COM-005: present when the refund failed: the provider declined it and another one replaced it, or staff withdrew it before it was sent (G-COM-005-13). The status then still reads REQUESTED, and the refund no longer counts. Only staff see such a refund in a payment.'
           type: string
           format: date-time
+        not_paid:
+          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it, and to the payer also while a dispute of the charge leaves open what is owed, or gave money back. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
+          type: string
+          enum: [OWED, CLOSED]
     PaymentResponse:
       description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
       type: object
@@ -43152,6 +43178,9 @@ components:
           requests,
           hold_release,
           unfinished_work_charge,
+          charge_difference,
+          charge_in_doubt,
+          dispute_return,
         ]
       additionalProperties: false
       properties:
@@ -43181,7 +43210,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -43204,6 +43233,13 @@ components:
           enum: [PENDING, RELEASED, null]
         unfinished_work_charge:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
+        charge_difference:
+          $ref: '#/components/schemas/ChargeDifference'
+        charge_in_doubt:
+          description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
+          type: boolean
+        dispute_return:
+          $ref: '#/components/schemas/DisputeReturn'
     PaymentCommandResponse:
       description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact.'
       type: object
@@ -43325,7 +43361,7 @@ components:
           type: string
           enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION]
     PayoutReleaseRequestStatus:
-      description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).'
+      description: "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. outcome_step says that the reports about this request contradict each other and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain."
       type: object
       required:
         [
@@ -43336,6 +43372,8 @@ components:
           resolved_at,
           reconciliation_item_id,
           provider_read,
+          outcome_step,
+          outcome,
           provider_answer,
         ]
       additionalProperties: false
@@ -43348,12 +43386,19 @@ components:
         reconciliation_item_id: { type: [string, 'null'], format: uuid }
         provider_read:
           type: [object, 'null']
-          required: [id, found, read_at]
+          required: [id, found, read_at, read_by_user_id]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
             found: { type: string, enum: [PAID, FAILED, NOTHING] }
             read_at: { type: string, format: date-time }
+            read_by_user_id: { type: [string, 'null'], format: uuid }
+        outcome_step:
+          type: [string, 'null']
+          enum: [ASK_PROVIDER, CONFIRM_FOUND, null]
+        outcome:
+          type: [string, 'null']
+          enum: [PAID, NOT_PAID, null]
         provider_answer:
           $ref: '#/components/schemas/ProviderAnswer'
     StaffPayoutResponse:
@@ -43405,12 +43450,16 @@ components:
           enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
         unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
-      description: "The newest payment of a work order the caller's request created, or null."
+      description: "The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed."
       type: object
-      required: [work_order_id, payment]
+      required: [work_order_id, payment, charged_beside]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
+        charged_beside:
+          description: 'G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment`, unless it was charged already, is not charged before that was given back.'
+          type: array
+          items: { type: string, format: uuid }
         payment:
           type: [object, 'null']
           required: [id, state, version, state_changed_at, hold_raise, hold_release]
@@ -43444,7 +43493,7 @@ components:
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
-      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs]
+      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs, pay_waiting]
       additionalProperties: false
       properties:
         contractor_id: { type: string, format: uuid }
@@ -43479,7 +43528,7 @@ components:
           description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
           items:
             type: object
-            required: [work_order_id, outcome, amount, decided_at]
+            required: [work_order_id, outcome, amount, given_back, decided_at]
             additionalProperties: false
             properties:
               work_order_id: { type: string, format: uuid }
@@ -43493,7 +43542,26 @@ components:
                 properties:
                   amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
                   currency: { type: string, pattern: '^[A-Z]{3}$' }
+              given_back:
+                description: 'What the homeowner has back of a charge for certain, by completed refunds or by the bank after a dispute; null when nothing.'
+                type: [object, 'null']
+                required: [amount_minor, currency]
+                additionalProperties: false
+                properties:
+                  amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                  currency: { type: string, pattern: '^[A-Z]{3}$' }
               decided_at: { type: string, format: date-time }
+        pay_waiting:
+          type: array
+          maxItems: 100
+          description: "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way."
+          items:
+            type: object
+            required: [work_order_id, since]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              since: { type: string, format: date-time }
     TechnicianEarningsResponse:
       description: "The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11)."
       type: object
@@ -43549,8 +43617,12 @@ components:
           hold_release,
           hold_release_request,
           unfinished_work_charge,
+          charge_difference,
+          charge_in_doubt,
+          dispute_return,
           kept_hold_decisions,
           reported_charge,
+          recorded_charge,
           payer_user_id,
           payee_organization_id,
           fee_splits,
@@ -43588,7 +43660,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -43611,8 +43683,18 @@ components:
           enum: [PENDING, RELEASED, null]
         unfinished_work_charge:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
+        charge_difference:
+          $ref: '#/components/schemas/ChargeDifference'
+        charge_in_doubt:
+          description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
+          type: boolean
+        dispute_return:
+          $ref: '#/components/schemas/DisputeReturn'
+        recorded_charge:
+          description: 'G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.'
+          type: boolean
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or, for a hold that Fixora asked to free, a charge of another amount than the hold or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
           type: [object, 'null']
           required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false
@@ -43712,6 +43794,8 @@ components:
                 reconciliation_item_id,
                 refund_id,
                 provider_read,
+                not_taken,
+                not_taken_at,
                 provider_answer,
               ]
             additionalProperties: false
@@ -43742,6 +43826,29 @@ components:
                   id: { type: string, format: uuid }
                   found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
                   read_at: { type: string, format: date-time }
+              not_taken:
+                description: 'G-COM-002-16: a request whose outcome nobody knows; null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN.'
+                type: [object, 'null']
+                required: [possible_from, read]
+                additionalProperties: false
+                properties:
+                  possible_from: { type: string, format: date-time }
+                  read:
+                    type: [object, 'null']
+                    required: [id, nothing_taken, hold_gone, read_at, read_by_user_id]
+                    additionalProperties: false
+                    properties:
+                      id: { type: string, format: uuid }
+                      nothing_taken: { type: boolean }
+                      hold_gone:
+                        description: 'A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        type: boolean
+                      read_at: { type: string, format: date-time }
+                      read_by_user_id: { type: string, format: uuid }
+              not_taken_at:
+                description: 'When a second person confirmed that the request never arrived at the provider (G-COM-002-16); null otherwise.'
+                type: [string, 'null']
+                format: date-time
               provider_answer:
                 $ref: '#/components/schemas/ProviderAnswer'
         reconciliation_items:
@@ -43751,6 +43858,7 @@ components:
             required:
               [
                 about,
+                about_dispute,
                 id,
                 kind,
                 status,
@@ -43766,6 +43874,9 @@ components:
                 description: "What the item is about: a request for the homeowner's customer record at the provider (recoverCustomerRecord), a payout of this payment, or the payment itself (a hold, a charge, a refund or a dispute). It names no person and no provider reference."
                 type: string
                 enum: [CUSTOMER_RECORD, PAYOUT, PAYMENT]
+              about_dispute:
+                description: 'True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.'
+                type: boolean
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }

@@ -14,6 +14,9 @@ import {
   offerOf,
   paymentWordingShown,
   refreshDelay,
+  besideOwed,
+  differenceWords,
+  statusCopy,
 } from './status';
 import { readPrice } from './money';
 
@@ -34,6 +37,7 @@ const data = (payment: PaymentView | null, priced = true, workMoves = true): Ser
   payment,
   raise: null,
   earlier: [],
+  beside: [],
 });
 
 describe('FIX-HO-013 D-4: the status copy table', () => {
@@ -73,6 +77,11 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
       copyKey(view({ state: 'CAPTURE_PENDING', requests: [request] }));
     expect(charging('WAITING')).toBe('CAPTURE_PENDING');
     expect(charging('RESOLVED')).toBe('chargeChecking');
+    // G-COM-005-24: "Nothing has been charged" is not said once something said otherwise
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550], inDoubt: true }))).toBe(
+      'chargeChecking',
+    );
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550] }))).toBe('AUTHORIZED');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
@@ -81,6 +90,106 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     expect(STATUS_COPY.AUTH_FAILED.text).not.toContain('Nothing was charged');
     expect(STATUS_COPY.AUTH_FAILED.support).toBe(true);
     expect(offerOf(data(view({ state: 'AUTH_FAILED' })))).toBe('retry');
+  });
+});
+
+describe('G-COM-005-16: a charge that is not what the person authorized', () => {
+  const charged = (
+    reason: string,
+    capture: number,
+    owed: number,
+    state = 'CAPTURED',
+    more: { undecided?: boolean; otherCharged?: boolean } = {},
+  ) => view({ state, capture, difference: { reason, authorized: 18550, owed, ...more } });
+
+  it('what was authorized is the measure: above it is owed back, below it nothing more is charged', () => {
+    const above = differenceWords(charged('APPROVED_PRICE', 20000, 1450));
+    expect(above?.title).toBe('You were charged more than you authorized');
+    expect(above?.text).toContain('is owed back to you');
+    const settled = differenceWords(charged('APPROVED_PRICE', 20000, 0, 'PARTIALLY_REFUNDED'));
+    expect(settled?.title).toBe('You were charged more than you authorized');
+    expect(settled?.text).not.toContain('owed');
+    const below = differenceWords(charged('APPROVED_PRICE', 10000, 0));
+    expect(below?.text).toBe('Fixora does not charge the rest by itself.');
+    // exactly what was authorized: the ordinary words say it all
+    expect(differenceWords(charged('APPROVED_PRICE', 18550, 0))).toBeNull();
+    expect(differenceWords(view({ state: 'CAPTURED', capture: 18550 }))).toBeNull();
+  });
+
+  it('an ended payment that was charged is owed back whole, also when the amount is the authorized one', () => {
+    const owed = differenceWords(charged('OTHER_PAYMENT', 18550, 18550));
+    expect(owed?.text).toContain('All of it is owed back to you');
+    expect(owed?.text).toContain('Fixora does not charge your other payment');
+    const settled = differenceWords(charged('OTHER_PAYMENT', 18550, 0, 'REFUNDED'));
+    expect(settled?.text).toContain('All of it was given back to you');
+    expect(settled?.text).not.toContain('owed');
+  });
+
+  it('a disputed charge: no refund is promised until the outcome is clear, and it is settled once the bank gave all of it back', () => {
+    for (const [reason, amount, owed] of [
+      ['APPROVED_PRICE', 20000, 1450],
+      ['OTHER_PAYMENT', 18550, 18550],
+    ] as const) {
+      const words = (left: number, undecided: boolean) =>
+        differenceWords(charged(reason, amount, left, 'DISPUTED', { undecided }))?.text;
+      expect(words(owed, true)).toContain('Until it is clear what your bank decided');
+      expect(words(owed, true)).not.toContain('as a refund to your card');
+      // the bank decided for the charge: what is owed is still owed, and Fixora gives it back
+      expect(words(owed, false)).toContain('as a refund to your card');
+      expect(words(0, false)).toContain('was given back to you');
+    }
+  });
+
+  it('the other payment was charged already: nothing says that Fixora does not charge it', () => {
+    for (const undecided of [false, true]) {
+      const more = { undecided, otherCharged: true };
+      const text = differenceWords(charged('OTHER_PAYMENT', 18550, 18550, 'CAPTURED', more))?.text;
+      expect(text).toContain('All of it is owed back to you');
+      expect(text).not.toContain('your other payment');
+    }
+  });
+
+  it('beside such a charge nothing says that nothing was charged, and no card is asked for until it is given back', () => {
+    const beside = (payment: PaymentView, state = 'CAPTURED'): ServicePayment => {
+      const now = data(payment);
+      if (now.kind !== 'payment') throw new Error(now.kind);
+      return { ...now, beside: [charged('OTHER_PAYMENT', 18550, 18550, state)] };
+    };
+    const failed = view({ state: 'AUTH_FAILED' });
+    for (const state of ['CAPTURED', 'PARTIALLY_REFUNDED', 'DISPUTED']) {
+      expect(besideOwed(beside(failed, state)), state).toBe(true);
+      expect(offerOf(beside(failed, state)), state).toBe('none');
+    }
+    expect(besideOwed(beside(failed, 'REFUNDED'))).toBe(false);
+    expect(offerOf(beside(failed, 'REFUNDED'))).toBe('retry');
+    // given back by the bank after a dispute: the same, but only once its outcome is clear
+    const disputed = (undecided: boolean): ServicePayment => {
+      const now = beside(failed);
+      if (now.kind !== 'payment') throw new Error(now.kind);
+      return {
+        ...now,
+        beside: [charged('OTHER_PAYMENT', 18550, 0, 'DISPUTED', { undecided })],
+      };
+    };
+    expect(offerOf(disputed(true))).toBe('none');
+    expect(offerOf(disputed(false))).toBe('retry');
+    for (const payment of [
+      view({ state: 'AUTHORIZED', holds: [18550] }),
+      failed,
+      view({ state: 'CAPTURE_PENDING', requests: ['RESOLVED'] }),
+    ]) {
+      const { text } = statusCopy(payment, true);
+      expect(text).toContain('An earlier payment for this work was charged');
+      expect(text).not.toMatch(/Nothing has been charged|no charge of your card|try again/);
+      expect(statusCopy(payment, false)).toBe(STATUS_COPY[copyKey(payment)]);
+    }
+    // the refund may still move, so the page keeps asking
+    expect(refreshDelay(beside(failed))).toBe(60_000);
+    expect(refreshDelay(beside(failed, 'REFUNDED'))).toBeUndefined();
+  });
+
+  it('while the card provider has not answered, somebody to ask is named', () => {
+    expect(STATUS_COPY.AUTHORIZATION_PENDING.support).toBe(true);
   });
 });
 
@@ -141,6 +250,7 @@ describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
         payment: null,
         raise: null,
         earlier: [],
+        beside: [],
       }),
     ).toBe('none');
     expect(offerOf(data(view({ state: 'CREATED' })))).toBe('authorize');

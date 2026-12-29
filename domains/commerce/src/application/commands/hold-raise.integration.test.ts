@@ -340,7 +340,7 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
       app.commands.reconcilePayment(tx, {
         ...staff,
         operationId: first.operationId,
-        action: 'READ',
+        action: 'SEND_AGAIN',
         reason: 'look at the provider',
       }),
     );

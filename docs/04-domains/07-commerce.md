@@ -80,7 +80,10 @@ VOID_PENDING -> AUTHORIZED
 VOID_PENDING -> CAPTURE_PENDING
 VOID_PENDING -> CAPTURED
 AUTHORIZED -> CAPTURED
+AUTHORIZATION_PENDING -> CAPTURED
+AUTH_FAILED -> CAPTURED
 CAPTURE_PENDING -> AUTHORIZED
+PARTIALLY_REFUNDED -> DISPUTED
 
 Payout:
 NOT_ELIGIBLE -> ELIGIBLE -> HOLD -> RELEASE_PENDING -> RELEASED -> PAID
@@ -695,7 +698,7 @@ Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implemen
   - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
   - d. The person did not close an alert that an earlier charge of this payment was in doubt: any alert about one, other than the plain declined one (`SECOND_PERSON_NEEDED`; OD-COM-002-05, test money only).
   - e. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
-- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent days after the press (a staff `READ`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
+- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent later than the press (a staff `SEND_AGAIN`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
 - **The declined item.** The staff member who tries again closes it. A second decline opens its own.
 - **Section 9.** `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only, because Trust & Risk records a fraud signal for each one.
 - **Section 15.** `payment.capture.retry`: the reason, the new operation id, the one it follows, the attempt number, the closed item and the fee policy version. The platform fee is read again on each try, so the contractor's share can change if the fee rule changed in between; the audit records the version used.
@@ -784,7 +787,7 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
 - **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
 - **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for an ended request that is still in the way (its call never answered for itself, or its answer was saved and not compared), unless an item about it is open already. A request sent twice whose second answer is a decline gets that item at once.
-- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
+- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, two people end it since 2026-12-29 (last amendment; G-COM-002-16).
 - **Not covered.** A capture and a payout have rules of their own.
 
 # Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
@@ -927,7 +930,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 - **Section 7: `ReconcilePayment` also serves a refund whose request was closed without a result.** `READ` keeps what the provider's own record shows for exactly that refund and moves nothing. `CONFIRM` names that read (`provider_read_id`) and records the refund as paid; the payment moves as for any completed refund. Nobody types a result.
 - **Refused** (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`): `OPEN` while the call's own answer may still come; `NOTHING_TO_CONFIRM` when nothing was read, or the read did not show it paid; `READ_REPLACED` when a newer read exists; `REPORT_DISAGREES` when a provider report, or the call's own answer, stands against the read (another amount or another refund), also after its alert was closed; `SECOND_PERSON_NEEDED` for whoever closed an alert about conflicting answers on this refund; `RESOLVED` once it is recorded.
-- **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company. Since 2026-12-25 this holds for every `READ` too, not only for `CONFIRM`: a `READ` may send a request again, and what it shows holds back other refunds.
+- **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company. Since 2026-12-25 this holds for every `READ` too, not only for `CONFIRM`: what a `READ` shows holds back other refunds. (Since 2026-12-29 a `READ` sends nothing at all.)
 - **Until it is recorded.** While the latest read that found anything says paid, no other refund of that payment is asked for or sent (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`), because the money may have moved. A read that shows it as not paid lifts this.
 - **A refund shown as paid is not sent again.** `RetryDeclinedRefund` is refused (`REFUND_REPORTED_PAID`), when staff ask and in the claim. If the refund was replaced already, the read makes it count again and the new one is not sent. This settles the first case that the declined-refund amendment left open; the withdrawal below settles the second, a new refund that was not sent.
 - **One refund at the provider is one refund here.** A confirmation is refused when another refund of the payment already holds that reference (`PROVIDER_REFERENCE_MISMATCH`).
@@ -943,7 +946,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 - **Section 7: `ReconcilePayment` also serves the last request to charge that was sent, while the payment waits for its charge.** `READ` keeps what the provider shows about the hold and moves nothing. `CONFIRM` names that read (`provider_read_id`) and records the charge of exactly the held amount; the payment moves to `CAPTURED` as for any charge. A request whose answer was lost is closed as applied; a closed one keeps its resolution.
 - **Refused** as in the amendment above. Reports about, and own answers to, every request to charge this payment count. In addition an earlier request answers `RESOLVED`, because the last one speaks for all of them, and `OPEN` while another request to charge is still open. Without a named read, a lost charge is refused as `OPEN`, as before.
-- **Different fees (`FEES_DIFFER`, added 2026-12-25).** A second try reads the fee rule again. The hold shows that it was charged, not by which try, so when the tries that were sent carried different platform fees nobody can record the charge: the contractor's share would be a guess. The payment stays `CAPTURE_PENDING`, its item stays open, and the card is not asked again (register G-COM-005-21). A newer version of the rule with the same rate is not a different fee. A try that was never sent does not count.
+- **Different fees (`FEES_DIFFER`, added 2026-12-25).** A second try reads the fee rule again. The hold shows that it was charged, not by which try, so when the tries that were sent carried different platform fees nobody can record the charge: the contractor's share would be a guess. The payment stays `CAPTURE_PENDING`, its item stays open, and the card is not asked again (register G-COM-005-21). A newer version of the rule with the same rate is not a different fee. A try that was never sent does not count. **Changed 2026-12-29 (recommended option under the part-owner's standing instruction, test money only):** the read also keeps the platform fee that the provider's record names on the charge. When a try that was sent for the charged amount asked for exactly that fee, its rule splits the charge. A named fee that no such try asked for refuses with `FEES_DIFFER`, also when every try was sent at the same rate. When the record names none, the charge is recorded if every try was sent at the same rate, and `FEES_DIFFER` stands otherwise.
 - **Alerts and people.** Alerts about any request to charge this payment count: whoever closed one about conflicting answers may not confirm, and the confirmation closes every open one.
 - **The card is not asked again** once the hold was shown as charged (`CHARGE_REPORTED`), when staff ask and just before the send.
 - **Later reports.** One that repeats the confirmed charge changes nothing. One that says otherwise moves nothing and opens an alert.
@@ -1103,8 +1106,8 @@ No state, arrow, event or permission changes.
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No state, arrow, event, permission or table changes.
 
-- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `READ`, for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
-- **After that** nothing is sent. The request is closed, its item stays open, and the same `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
+- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `SEND_AGAIN` (until 2026-12-29 a `READ`), for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
+- **After that** nothing is sent. The request is closed, its item stays open, and a `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
 - **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
 - **Section 15.** `payment.request.not-sent-again` records the end with a fixed reason code.
 
@@ -1186,7 +1189,7 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **A charge was made exactly as asked, although an answer or a report names another amount:** recorded the ordinary way, with the fee that was asked.
 - **A release whose answer was lost and that is found done, although something said that the hold was charged:** its request is closed with a person, and the hold itself is read. One person never settles it.
 - **Never:** after a dispute, when the provider shows no charge (only a charge can be disputed); more than the hold; when a report or an answer names **another hold** as charged, because a read of this one says nothing about it; when the provider shows nothing at all; when the provider's fee is not known (`FEES_DIFFER`, G-COM-005-21).
-- **Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.
+- ~~**Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.~~ Superseded by the amendment of 2026-12-29 at the end of this file, and with it the limits "up to the hold" and "more than the hold" in 4a and 4b.
 - Every combination is listed in `docs/implementation/FIX-COM-005-plan.md`, "Every payment that waits".
 
 **5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
@@ -1195,16 +1198,107 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **What the API says.** Staff see the decisions of a payment. The homeowner sees the amount, what it is for, the date, and how to object: through Fixora support, where staff open a problem report, which can lead to a refund. It is told in the app; no message is sent yet. The company sees the decision and the amount. Neither sees the staff member's reason or name. **What was really charged always comes first:** when a hold that was to be freed turns out to be charged, the homeowner is told that charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount after a staff decision to free the hold. While a person checks a request, the company sees `BEING_CHECKED` and no amount. A staff member who is the payer or a member of the paid company gets the refusals only: no records, no proposal and no words of the first person.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`, a freed hold by `PAYMENT_AUTHORIZATION_VOIDED`.
 
+# Amendment 2026-12-29: a charge of another amount is recorded as it is (G-COM-005-16; sections 5, 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys. It replaces the last point of 4b in the amendment of 2026-12-28.
+
+- **Two different people record the fact.** When the provider shows that a hold was charged, for another amount than asked, more than the hold, or of a hold that Fixora had not recorded or had ended, one person asks (`READ`) and another confirms exactly that read (`CONFIRM`). The rules of points 4a and 4b hold: neither is the payer or a member of the paid company, a later report refuses, no money moves. New state changes: `AUTHORIZATION_PENDING -> CAPTURED` and `AUTH_FAILED -> CAPTURED`, only by `confirmReportedCharge`; and `PARTIALLY_REFUNDED -> DISPUTED`, only for a charge recorded this way.
+- **What the homeowner authorized is the measure.** What was charged above it is owed back and leaves only by `RefundPayment`. When less was charged, Fixora charges nothing more by itself.
+- **What became of the job decides what the charge is for,** never Commerce's own items or decisions: `ENDED` when the job ended, `APPROVED_PRICE` when it goes on or was completed. When nobody can tell, nothing is recorded (`JOB_UNKNOWN`). The job can turn out otherwise later, so the regular check asks again and corrects the one into the other. What the homeowner, the company and staff are shown follows, and the audit record says when and why.
+- **The company's pay waits.** No fee and no share is recorded for this charge, so no payout is created from it, also not after a refund. A named owner decides what the company is paid; that rule does not exist yet and blocks live keys.
+- **Beside a newer payment.** When the payment had ended and another payment of the job stands, the charge is recorded on the ended one and is owed back whole. Invariant: a job has at most one payment that can still be held or charged; beside it only one whose money was already taken. The newer payment is not charged, and no other card is asked for, until all of the earlier charge was given back: by refunds that the provider confirmed, by a dispute that the bank decided for the homeowner, or by both. When the newer payment was charged before the earlier charge was found, its payout is **not** held: it goes its ordinary way, and nobody is told that it waits.
+- **When the homeowner disputes such a charge.** While a dispute is open, is only reported, is in a person's hands or its reports contradict each other, nothing leaves and the newer payment waits. The same while a report was never recorded as a dispute, whatever state the payment reads and also after its item was closed: closing an item is no answer. **The way out** of the last two is `CheckPaymentDisputes`, which a person may ask for on such a charge whenever a dispute of it was reported: once the provider lists every known dispute as ended, exactly what the bank gave back in all counts. Whoever asked for that check, or closed an item about the dispute, cannot ask for or repeat the refund (`SECOND_PERSON_NEEDED`). Once there is a check, only the latest one decides, also against reports that agree with each other, as for a payout. A report that comes after a check that showed a loss leaves it open again. `LOST` gives back exactly the disputed amount, so a rest stays owed. `WON`, or an inquiry that ended without a chargeback, gives nothing back: the amount is still owed, and the ordinary refund is open again with every rule it has. The payment stays `DISPUTED`; nothing is sent by itself. An ordinary disputed payment still has no refund. Who bears a lost dispute stays with the owner (G-COM-005-6).
+- **Section 8.** `GetPaymentStatus` answers with the job's own payment: the one that is held or was charged for it, else the newest that failed, never one beside it. The payer and staff see `charge_difference` (what was authorized, what is still owed back, whether a dispute leaves that undecided, whether another payment was charged) and `dispute_return` (what the bank gave back, or that nobody knows it yet); an item says whether it is about a dispute; the company's unfinished jobs say what the homeowner has back of a charge (`given_back`); the payment status of a job lists `charged_beside`; the company's payout report lists `pay_waiting`, the job and the date only.
+- **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`. When such a payment stays `DISPUTED`, the `payment_state` of `REFUND_COMPLETED` tells how much of the charge was refunded, by the rule it always had.
+- **Section 16.** `commerce.dispute_check_returns` (migration `0175`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
+
+# Amendment 2026-12-29: news about the hold before the first charge (G-COM-005-24; sections 5, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside and the payment stays as it is.
+- **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
+
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission changes.
 
 - **Section 7.** `RefundPayment` and `RetryDeclinedRefund` are refused with `EARLIER_REFUND_NOT_CHECKED` until every earlier refund of the payment that was sent and is not recorded as paid was checked at the provider: `ReconcilePayment` with `READ` on its request. The provider must show that it paid nothing, and its list of refunds must agree with Fixora's records. A check counts only if it began after every earlier one that was not clear was kept. The same is asked just before the send; when it no longer holds, nothing is sent and the request stays open for a person. This also holds for a payment that ended.
 - **Two people.** If the outcome of the earlier refund was ever in doubt, whoever asks for the new one is not the only person who checked (`SECOND_PERSON_NEEDED`). A refund whose only request the provider itself declined or rejected needs no second person. Code holds this rule, not the database.
-- **A question never sends a refund.** `ReconcilePayment` has a third action, `SEND_AGAIN`, for an open refund that the provider did not take or that was never sent (`NOTHING_TO_SEND` otherwise). It is refused while an item about a dispute is open (`DISPUTE_REPORTED`), to whoever closed one (`SECOND_PERSON_NEEDED`), and while an earlier refund is not checked (`EARLIER_REFUND_NOT_CHECKED`). `READ` still sends a raise or a charge again.
+- **A question never sends a refund.** `ReconcilePayment` has a third action, `SEND_AGAIN`, for an open refund that the provider did not take or that was never sent (`NOTHING_TO_SEND` otherwise). It is refused while an item about a dispute is open (`DISPUTE_REPORTED`), to whoever closed one (`SECOND_PERSON_NEEDED`), and while an earlier refund is not checked (`EARLIER_REFUND_NOT_CHECKED`). The next amendment does the same for every other request.
 - **A list that does not agree with Fixora's records** opens a `PROVIDER_ANSWER_CONFLICT` item and stops every further refund of the payment, whatever becomes of the refund that was asked about, until a later list agrees. For a refund recorded as paid, `READ` then reads only the list (`refund_list_operation_id`), until two different people have seen it agree; no other action is accepted on it.
 - **Section 15.** `payment.refund.send-again` records who sent a refund again.
 - **Section 16.** `commerce.refund_checks` (migration `0172`): who checked which request and when, whether the answer was clear, and whether the list agreed. Rows are never changed.
+
+# Amendment 2026-12-29: a request that never arrived can be ended by two people (G-COM-002-16; sections 5, 6, 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No event, state or permission is new.
+
+**The case.** The answer to a first hold, a raise, a charge or a refund was lost, and the provider knows nothing about it. Until now nobody could end it: the homeowner could not enter another card, and nothing further could be asked for.
+
+- **Section 7: a question sends nothing, for every kind of request.** `ReconcilePayment` with `READ` only asks. `SEND_AGAIN` sends a raise, a charge, a refund or the release of a hold again, if the provider did not take it or it was never sent (`NOTHING_TO_SEND` otherwise). It never sends a first hold: the homeowner enters the card again. All checks before a send and the 23 hours stay as they are.
+- **Section 7: `CONFIRM_NOT_TAKEN`,** a fourth action. It names the read (`provider_read_id`) that shows that the request never arrived. It is refused:
+  - to the person who asked for that read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
+  - when the read does not prove it, or the outcome is known (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
+  - while the request may still arrive (`TOO_EARLY`): only a read that began after the 23 hours in which Fixora may send it, and after the last answer it may still give, counts;
+  - when anything ever said that the money moved: a report, an answer, another read, or a conflict item, also a closed one, unless it was about another refund in the provider's list and a newer list agrees (`REPORT_DISAGREES`). Reads can overlap: one counts only if it began after every read that did not prove it was kept.
+- **What proves it.** "Not found" alone never does. A first hold: the customer's whole list of holds since the request, read to its end, has none with its id. A refund: the same for the charge's list of refunds, and Fixora knows every refund in it. A charge: the hold still stands uncharged. A raise: the hold still has its earlier amount, or it is gone and was never charged.
+- **What follows. No money moves.** The request is closed as one that took nothing, and its open items are closed under the second person.
+  - **First hold:** the payment ends (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again.
+  - **Raise:** it can be asked for again. When its hold is gone, the payment ends as well, and the homeowner can enter a card again.
+  - **Charge:** it can be tried again (`RetryDeclinedCapture`). An open `PROVIDER_NOT_APPLIED` item goes on saying that it is owed.
+  - **Refund:** it no longer counts against what may be refunded, and an open `PROVIDER_NOT_APPLIED` item says that it is owed, until a refund that covers it is asked for. The payer reads that it did not go through (`not_paid`) and that Fixora still owes it, until a later refund covers it or a staff member closes the item. A further refund still needs the check of the amendment above.
+- **One arrow is added to section 5,** for a raise whose hold is gone. The payment ends as in the amendment of 2026-12-28 about a hold that ended, and what is said there about the next payment holds here too:
+
+```text
+AUTHORIZED -> AUTH_FAILED
+```
+
+- **News that comes later all the same** opens an item and stands in the way again. So does a slow read that shows something of the request; one that shows nothing does not. A colleague who confirms at the same moment reads `RESOLVED`.
+- **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
+- **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
+- **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+
+# Amendment 2026-12-29: a payout whose reports contradict each other (FIX-COM-005 box 4; G-COM-005-19, G-COM-005-26; sections 5, 7, 8 and 15)
+
+Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29" (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`). **In force for test money only; the owner confirms it before live keys.** The text above is unchanged except where it says so.
+
+It goes further than the owner's decision of 2026-12-02. That decision let a report move a released payout to `FAILED`, and left open what follows when a payout already `PAID` is reported failed ("Not decided" in the amendment "a failed payout and its retry"). It is decided now for one way only: two staff members, on the provider's own record. A report still never does it.
+
+- **Section 5: two arrows are added to the Payout machine.**
+
+```text
+PAID -> FAILED
+FAILED -> PAID
+```
+
+- **When.** The reports about a request contradict each other, came in an order that proves nothing, name a payout that nobody reported, or leave an answer unexplained. No rule picks one of them. Also when the payout was released by a report while the request itself was turned down.
+- **Section 7: `ReconcilePayout`, `READ`,** for any request of the payout, also one that a later request replaced. The provider is asked about every payout named for that request. The read is kept with the person who asked. An open item shows the request from then on.
+- **`CONFIRM` needs a second person** (`SECOND_PERSON_NEEDED`; the database refuses it too). Neither may be the payer or a member of the paid company. It names the read, and that must be the newest read of any request of this payout (`READ_REPLACED`; from now on also for the reads of the amendments above). A report or an answer added since refuses it (`REPORT_SINCE_READ`).
+- **Found failed:** `PAID -> FAILED` or `RELEASED -> FAILED`. For a request that a later one replaced, or a payout that is `FAILED` already, the finding is recorded and no state moves. **No new money follows by itself:** another person than the one who confirmed starts the retry, with every check of a retry.
+- **Found paid:** `FAILED -> PAID`, or `RELEASED` then `PAID`, only when exactly one payout is paid with exactly the asked amount and currency, every other one named for the request failed, and no other request of the payout can have paid (`OTHER_REQUEST_UNDECIDED`).
+- **The recorded reference on `FAILED -> PAID`.** A payout keeps the reference of its last request, written once; until now only a retry could clear it (amendment "a failed payout and its retry"). Second exception: when an earlier request is found paid, the payout takes the reference of that one. The database allows `FAILED -> PAID` only when the newest confirmed check of this payout found exactly this reference paid, and it refuses every other change of a recorded reference. Amount, currency, company and payment stay fixed. The replaced reference stays on its own request's call record.
+- **Paid twice is not settled.** When two requests of the payout may have paid, neither is confirmed and the item stays open. When a second one is reported paid after the payout was recorded as paid, an item opens again.
+- **One item stays open until then.** `ResolveReconciliationItem` refuses the items of such a request (`PAYOUT_STUCK`). `ReconcilePayments` opens one when a request that was sent again is undecided and nothing shows it, once no answer can come any more. It asks the provider nothing.
+- **`RepeatPayoutRelease`** is refused (`PROVIDER_REPORTED`) only by a report about the request that is sent again, or one that names no request of the payout. This replaces "any provider report about the payout" in point 4 of the amendment "a second person sends a stuck payout again". A report about an earlier request is judged by the rules of a retry. The same request number, the 23 hours and the second person stay.
+- **Section 8.** Each release request also carries `outcome_step` (`ASK_PROVIDER`, `CONFIRM_FOUND` or null), `outcome` (`PAID`, `NOT_PAID`, or null while it is not certain), and `provider_read` carries `read_by_user_id` when another person must confirm.
+- **Section 9.** No new event: `PAYOUT_FAILED` and `PAYOUT_PAID` announce the two moves, so the last event says what is true.
+- **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
+- **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
+
+# Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It extends the rule of the amendment for G-COM-005-16 to every charged payment that does not read `DISPUTED`. No state, arrow, event, permission or table changes.
+
+- **When.** A dispute of the charge was reported, the provider confirmed the report, and the rules refused it or Fixora could not record it. That is always so after a part was refunded.
+- **Section 7.** `RefundPayment`, `RetryDeclinedRefund`, `SEND_AGAIN` and the claim just before a send refuse with `DISPUTE_REPORTED` until a staff check at the provider (`CheckPaymentDisputes`) says how every dispute ended. Closing the item alone no longer opens the refund. The check is now taken for such a payment too.
+- **What counts.** What the check shows as given back by the bank leaves no second time: refunds and that amount together never exceed the charge. Won, or an inquiry that ended, gives nothing back.
+- **The provider shows no dispute at all,** in a list read to its end, and none is recorded on the payment: nothing was given back. A person still closes the item, and another one asks for the refund. Of a charge that two people recorded this answer still settles nothing.
+- **Two people.** Whoever asked for the check, or closed an item about the dispute, neither asks for the refund nor repeats it (`SECOND_PERSON_NEEDED`).
+- **Any report after the check** leaves it open again.
+- **What does not change.** An ordinary payment that reads `DISPUTED` has no refund. The payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
+- **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
 
 # Amendment 2026-12-29: a hold names what the payer saw (G-COM-005-33; sections 7, 8 and 15)
 

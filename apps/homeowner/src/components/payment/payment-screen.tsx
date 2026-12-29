@@ -29,13 +29,14 @@ import { usePaymentFunnel } from '../../lib/payment/funnel';
 import { loadedAsPaymentPage } from '../../lib/payment/document';
 import { loadServicePayment } from '../../lib/payment/load';
 import { addressWithoutReturn, isProviderReturn } from '../../lib/payment/provider-return';
-import { offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/status';
+import { besideOwed, offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/status';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { EntryUnavailable, type OpenEntry, PaymentEntry } from './payment-entry';
 import {
+  ChargeDifferenceSection,
   DraftWording,
   HoldRaiseSection,
   type Notice,
@@ -430,12 +431,26 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'payment' ? (
         <>
           <ScopeSection scope={data.scope} />
-          <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
-          {data.payment === null ? null : <UnfinishedChargeSection payment={data.payment} />}
+          <StatusSection
+            payment={data.payment}
+            owedBeside={besideOwed(data)}
+            stale={state.stale}
+            onRetry={retry}
+          />
+          {data.payment === null ? null : (
+            <>
+              <UnfinishedChargeSection payment={data.payment} />
+              <ChargeDifferenceSection payment={data.payment} />
+            </>
+          )}
+          {data.beside.map((payment) => (
+            <PastPaymentSection key={payment.id} payment={payment} />
+          ))}
           {data.earlier.map((payment) => (
             <PastPaymentSection key={payment.id} payment={payment} />
           ))}
-          {data.raise === null ? null : (
+          {/* a hold that may have been charged is not raised (G-COM-005-24) */}
+          {data.raise === null || data.payment?.chargeInDoubt === true ? null : (
             <HoldRaiseSection
               standing={data.raise.standing}
               offered={raiseWaiting === undefined && entryOffer !== 'unavailable'}

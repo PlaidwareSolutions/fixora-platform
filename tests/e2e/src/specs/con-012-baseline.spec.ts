@@ -180,6 +180,7 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       has_more: false,
       payouts: [row(1, 'HOLD'), row(2, 'PAID')],
       unfinished_jobs: [],
+      pay_waiting: [],
     });
   }
   if (path === `/contractors/${ORG}/service-zone-options`) {

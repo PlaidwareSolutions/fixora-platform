@@ -1,5 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
+import { howMuchBack, orderOf } from './money';
 import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
@@ -40,7 +41,8 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   AUTHORIZATION_PENDING: {
     title: 'Waiting for the card provider',
     text: 'Fixora asked the card provider to authorize your card and is waiting for its answer. Nothing is confirmed yet.',
-    support: false,
+    // the wait can last until a person looks at it, so somebody to ask is always named
+    support: true,
   },
   // AUTHORIZATION_PENDING with no request waiting: the answer was unclear and went to a person (F6)
   checking: {
@@ -94,10 +96,100 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   },
 });
 
+/**
+ * G-COM-005-16: the words that say "nothing was charged" or offer a new card, while an earlier payment of the
+ * same work was charged and not yet given back: they speak of this payment only.
+ */
+export const BESIDE_TEXT: Readonly<Partial<Record<PaymentCopyKey, string>>> = Object.freeze({
+  AUTHORIZED:
+    'The card provider holds the amount below on your card. This payment has not been charged. An earlier payment for this work was charged; see below.',
+  AUTH_FAILED:
+    'Fixora holds no amount on your card for this payment. An earlier payment for this work was charged; see below. You can authorize a card again once all of it was given back.',
+  chargeChecking:
+    'Fixora has recorded no charge of this payment. An earlier payment for this work was charged; see below. A person at Fixora checks both.',
+});
+
+/** All of an earlier payment's charge was given back: refunded, or by the bank after a dispute. */
+const isGivenBack = ({ state, difference }: PaymentView): boolean =>
+  state === 'REFUNDED' ||
+  (difference !== null && difference.owedBack === null && !difference.undecided);
+
+/** An earlier payment of the same work was charged, and not all of it was given back. */
+export function besideOwed(data: ServicePayment): boolean {
+  return data.kind === 'payment' && !data.beside.every(isGivenBack);
+}
+
+/** The status words of the page's own payment, honest beside such a charge. */
+export function statusCopy(payment: PaymentView, owedBeside: boolean): StatusCopy {
+  const key = copyKey(payment);
+  const text = owedBeside ? BESIDE_TEXT[key] : undefined;
+  return text === undefined ? STATUS_COPY[key] : { ...STATUS_COPY[key], text };
+}
+
+/**
+ * G-COM-005-16: a charge that is not the ordinary one. What the person authorized is the measure, so what was
+ * charged above it is owed back. Draft words, test money only; no date is promised.
+ */
+export const DIFFERENCE_COPY = Object.freeze({
+  authorized: 'You authorized',
+  charged: 'The card provider charged',
+  owedBack: 'Still owed back to you',
+  above: {
+    title: 'You were charged more than you authorized',
+    owed: 'The amount above what you authorized is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page.',
+    undecided:
+      'The amount above what you authorized is owed back to you. This charge was also disputed with your bank. Until it is clear what your bank decided, Fixora sends no refund, so that nothing is given back twice.',
+    settled: 'The amount above what you authorized was given back to you.',
+  },
+  below: {
+    title: 'You were charged less than you authorized',
+    text: 'Fixora does not charge the rest by itself.',
+  },
+  other: {
+    title: 'An earlier payment for this work was charged',
+    found: 'This payment had ended, and then the card provider was found to have charged it.',
+    owed: 'All of it is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page.',
+    undecided:
+      'All of it is owed back to you. This charge was also disputed with your bank. Until it is clear what your bank decided, Fixora sends no refund, so that nothing is given back twice.',
+    // only while the other payment was not charged: it is untrue of one that was
+    otherWaits:
+      'Until all of it was given back, Fixora does not charge your other payment for this work.',
+    settled: 'All of it was given back to you.',
+  },
+  ask: 'If you have a question about this charge, tell Fixora support.',
+});
+
+export interface DifferenceWords {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** The words of such a charge; `null` when the recorded charge is just what was authorized. */
+export function differenceWords(payment: PaymentView): DifferenceWords | null {
+  const { difference, capture } = payment;
+  if (difference === null || capture === null) return null;
+  const { above, below, other } = DIFFERENCE_COPY;
+  // an open dispute may still give back more, so a charge is settled only once its outcome is clear
+  const settled = difference.owedBack === null && !difference.undecided;
+  if (difference.reason === 'OTHER_PAYMENT') {
+    if (settled) return { title: other.title, text: `${other.found} ${other.settled}` };
+    const owed = difference.undecided ? other.undecided : other.owed;
+    const waits = difference.otherCharged ? '' : ` ${other.otherWaits}`;
+    return { title: other.title, text: `${other.found} ${owed}${waits}` };
+  }
+  const order = orderOf(capture.amount, difference.authorized);
+  if (order === 0) return null;
+  if (order < 0) return below;
+  if (difference.owedBack === null) return { title: above.title, text: above.settled };
+  return { title: above.title, text: difference.undecided ? above.undecided : above.owed };
+}
+
 /** The copy of a payment: one that a person has reads as "a person is checking it", never as waiting. */
 export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
   if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
+  // G-COM-005-24: held, and something said that it was charged: "Nothing has been charged" may be untrue
+  if (payment.state === 'AUTHORIZED' && payment.chargeInDoubt) return 'chargeChecking';
   return payment.state;
 }
 
@@ -153,6 +245,13 @@ export const UNFINISHED_COPY = Object.freeze({
   undecidedAt: 'Charged on',
   undecidedObject:
     'Tell Fixora support about this charge. A person at Fixora looks at it and can refund a part of the charge or all of it.',
+  /** Once the person's bank gave something back, or while nobody can tell (G-COM-005-16). */
+  byBank: 'Given back by your bank',
+  bankUndecided:
+    'You disputed this charge with your bank, and the outcome is not clear yet. Until it is, no refund can be sent. Fixora support can tell you more.',
+  partBack:
+    'You have a part of this charge back. Tell Fixora support about this charge. A person at Fixora looks at it and can refund the rest or a part of it.',
+  allBack: 'You have all of this charge back. If something is not right, tell Fixora support.',
   amount: 'Decided charge',
   chargedForLabel: 'What it is for',
   chargedFor: {
@@ -164,6 +263,22 @@ export const UNFINISHED_COPY = Object.freeze({
   object:
     'If you do not agree with this charge, tell Fixora support. A person at Fixora looks at the job again and can refund a part of the charge or all of it.',
 });
+
+/** What a person can still expect of a charge that nobody decided: never a refund of what is back already. */
+export function undecidedObject(payment: PaymentView): string {
+  const { bankReturn, capture, refunds } = payment;
+  if (bankReturn?.undecided === true) return UNFINISHED_COPY.bankUndecided;
+  if (capture === null) return UNFINISHED_COPY.undecidedObject;
+  const back = howMuchBack(capture.amount, [
+    ...(bankReturn?.amount ? [bankReturn.amount] : []),
+    ...refunds.filter((refund) => refund.completed).map((refund) => refund.amount),
+  ]);
+  return {
+    nothing: UNFINISHED_COPY.undecidedObject,
+    part: UNFINISHED_COPY.partBack,
+    all: UNFINISHED_COPY.allBack,
+  }[back];
+}
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */
@@ -182,6 +297,8 @@ export type Offer =
 export function offerOf(data: ServicePayment): Offer {
   if (data.kind !== 'payment') return 'none';
   if (data.payment === null) return data.scope?.price ? 'start' : 'none';
+  // the server takes no new card for this work until the earlier charge was given back (G-COM-005-16)
+  if (besideOwed(data)) return 'none';
   // G-COM-004-1 step 3: the job ended and its hold is being freed or was freed
   if (data.payment.release !== null) return 'none';
   if (data.payment.state === 'CREATED') return 'authorize';
@@ -214,7 +331,7 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
     support: false,
   },
   NOT_RAISED: {
-    text: 'Fixora has no confirmation that the new total is held. Nothing was charged.',
+    text: 'Fixora has no confirmation that the new total is held. This request did not charge your card.',
     ask: 'Try again',
     support: true,
   },
@@ -249,7 +366,7 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   if (data.kind === 'ended') return pastDelay(data.past);
   if (data.kind !== 'payment') return undefined;
   // the payment of an earlier work order on the same page is kept as fresh as this one
-  const delays = [currentDelay(data, unsettled), pastDelay(data.earlier)];
+  const delays = [currentDelay(data, unsettled), pastDelay(data.earlier), pastDelay(data.beside)];
   const known = delays.filter((delay) => delay !== undefined);
   return known.length === 0 ? undefined : Math.min(...known);
 }

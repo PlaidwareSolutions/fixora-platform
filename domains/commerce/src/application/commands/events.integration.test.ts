@@ -514,7 +514,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
       expect(capturesFailed(paymentId)).toHaveLength(1);
     });
   });
-  test('re-review N-3: a staff READ re-send whose answer is applied is audited and published under that person', async () => {
+  test('re-review N-3: a staff SEND_AGAIN whose answer is applied is audited and published under that person', async () => {
     const job = seedJob(world);
     const paymentId = await authorized(job);
     fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
@@ -527,7 +527,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
         actor: person(STAFF),
         paymentId,
         operationId,
-        action: 'READ',
+        action: 'SEND_AGAIN',
         reason: 'send the capture again',
         expectedVersion: version,
       }),

@@ -9,6 +9,7 @@ import { closeItem } from './advance.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
+  closeOwedRefundItems,
   decidePolicy,
   recordIntent,
   respond,
@@ -16,6 +17,7 @@ import {
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
+import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
 import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
   type CommandResult,
@@ -80,6 +82,9 @@ export async function retryDeclinedRefundCommand(
     if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
     const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
@@ -95,6 +100,7 @@ export async function retryDeclinedRefundCommand(
         userId: actor.userId,
       }),
       requestedAt: runtime.clock(),
+      ...(await returnedOf(runtime, tx, payment)),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a
@@ -107,6 +113,13 @@ export async function retryDeclinedRefundCommand(
         : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
     const closed = item?.status === 'OPEN' ? item.id : null;
     if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    const owed = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      (refund) => refund.id === refundId,
+      actor.userId,
+    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const failed = await runtime.payments.failRefund(tx, paymentId, saved.version, asked.failure);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, failed.rootVersion, {
@@ -134,7 +147,7 @@ export async function retryDeclinedRefundCommand(
         refund_id: refund.id,
         retried_operation_id: declined.operationId,
         failed_refund_id: refundId,
-        closed_reconciliation_item_id: closed,
+        closed_reconciliation_item_id: closed ?? owed[0] ?? null,
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: decided.policyVersion,
       },

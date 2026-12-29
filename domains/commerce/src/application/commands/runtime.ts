@@ -113,8 +113,8 @@ export interface FollowUp {
   /** `ReconcilePayment` `READ`: an open call may be settled from a bound read (plan D-6). */
   readonly read: boolean;
   /**
-   * `ReconcilePayment` `SEND_AGAIN`: a refund that did not reach the provider may be sent. Without it a
-   * `READ` of a refund sends nothing (FIX-COM-005 box 2; G-COM-002-29).
+   * `ReconcilePayment` `SEND_AGAIN`: a request that the provider did not take, or that did not reach it, may be
+   * sent. A `READ` sends nothing (FIX-COM-005 box 2; G-COM-002-16, G-COM-002-29).
    */
   readonly sendAgain?: true;
   /**

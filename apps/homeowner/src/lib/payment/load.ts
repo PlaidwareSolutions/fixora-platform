@@ -19,7 +19,8 @@ import { pastStanding } from './status';
  * order (FIX-HO-011 D-1), the newest payment's status; then, only when the server answered the
  * status (the payer, OD-W6-18 A), the current scope and, when a payment exists, the payment. A 403 on
  * the status ends the read as the server's refusal: nothing else is asked. FOUR calls per refresh
- * with no payment, FIVE with one (pinned by `load.test.ts`). Nothing here decides anything.
+ * with no payment, FIVE with one (pinned by `load.test.ts`), and one more for each earlier payment of the same work
+ * that was found charged (G-COM-005-16). Nothing here decides anything.
  *
  * FIX-COM-005 box 4: a job that ended may have been charged, and then nobody is on the request or a new work
  * order took its place. The person is told all the same, and goes on being told when what Fixora records of it
@@ -48,6 +49,8 @@ export type ServicePayment =
       readonly raise: RaiseView | null;
       /** The payments of this request's earlier work orders whose card was used, oldest first. */
       readonly earlier: readonly PaymentView[];
+      /** Payments of this same work that had ended and were found charged (G-COM-005-16), oldest first. */
+      readonly beside: readonly PaymentView[];
     };
 
 /** The payments of ended work orders whose card was held or charged, or that a person checks (`pastStanding`). */
@@ -63,13 +66,29 @@ async function pastPayments(
     const parsed = parsePaymentStatus(status.data, workOrderId);
     if (parsed.kind === 'unreadable') return { ok: true, data: 'unreadable' };
     if (parsed.kind === 'none') continue;
-    const payment = await api.call('getPayment', { params: { paymentId: parsed.id }, ...extra });
-    if (!payment.ok) return payment;
-    const read = parsePayment(payment.data, parsed.id, workOrderId);
-    if (read.kind === 'unreadable') return { ok: true, data: 'unreadable' };
-    if (pastStanding(read.view) !== null) found.push(read.view);
+    const views = await readPayments(api, workOrderId, [...parsed.chargedBeside, parsed.id], extra);
+    if (views === 'pending' || !views.ok || views.data === 'unreadable') return views;
+    found.push(...views.data.filter((view) => pastStanding(view) !== null));
   }
   return { ok: true, data: Object.freeze(found) };
+}
+
+/** The payments of one work order by their ids, in that order. */
+async function readPayments(
+  api: Caller,
+  workOrderId: string,
+  paymentIds: readonly string[],
+  extra: { readonly correlationId: string; readonly signal?: AbortSignal },
+): Promise<LoadAnswer<readonly PaymentView[] | 'unreadable'>> {
+  const views: PaymentView[] = [];
+  for (const paymentId of paymentIds) {
+    const payment = await api.call('getPayment', { params: { paymentId }, ...extra });
+    if (!payment.ok) return payment;
+    const read = parsePayment(payment.data, paymentId, workOrderId);
+    if (read.kind === 'unreadable') return { ok: true, data: 'unreadable' };
+    views.push(read.view);
+  }
+  return { ok: true, data: Object.freeze(views) };
 }
 
 const refused = (answer: LoadAnswer<unknown>): boolean =>
@@ -128,6 +147,10 @@ export async function loadServicePayment(
   const earlier = await pastPayments(api, work.data.earlierIds, { correlationId, ...extra });
   if (earlier === 'pending' || !earlier.ok) return earlier;
   if (earlier.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
+  const besideIds = parsedStatus.kind === 'payment' ? parsedStatus.chargedBeside : [];
+  const beside = await readPayments(api, workOrderId, besideIds, { correlationId, ...extra });
+  if (beside === 'pending' || !beside.ok) return beside;
+  if (beside.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
   return {
     ok: true,
     data: Object.freeze({
@@ -138,6 +161,7 @@ export async function loadServicePayment(
       payment: view,
       raise: parsedStatus.kind === 'payment' ? parsedStatus.raise : null,
       earlier: earlier.data,
+      beside: beside.data,
     }),
   };
 }

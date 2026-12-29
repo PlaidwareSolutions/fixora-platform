@@ -246,6 +246,14 @@ describe('the other answers', () => {
       holdStands: true,
     });
     expect(readStatusAnswer({ found: false, holdStands: 'yes' })).toEqual({ found: false });
+    // how much it keeps is only said of a hold that stands (G-COM-002-16)
+    expect(readStatusAnswer({ found: false, holdStands: true, heldAmount: USD(5n) })).toEqual({
+      found: false,
+      holdStands: true,
+      heldAmount: USD(5n),
+    });
+    expect(readStatusAnswer({ found: false, heldAmount: USD(5n) })).toEqual({ found: false });
+    invalid(() => readStatusAnswer({ found: false, holdStands: true, heldAmount: '5.00' }));
     expect(
       readStatusAnswer({
         found: true,
@@ -310,6 +318,20 @@ describe('the other answers', () => {
     );
     invalid(() =>
       readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', processingFee: USD(59n) }),
+    );
+    // G-COM-005-21: the same rules for the platform fee, which is absent when the provider names none
+    expect(readStatusAnswer({ ...capture, platformFee: null })).not.toHaveProperty('platformFee');
+    for (const fee of [USD(0n), USD(100n)]) {
+      expect(readStatusAnswer({ ...capture, platformFee: fee })).toMatchObject({
+        platformFee: fee,
+      });
+    }
+    invalid(() => readStatusAnswer({ ...capture, platformFee: USD(1_001n) }));
+    invalid(() =>
+      readStatusAnswer({ ...capture, status: 'PENDING', amount: null, platformFee: USD(59n) }),
+    );
+    invalid(() =>
+      readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', platformFee: USD(59n) }),
     );
   });
 });

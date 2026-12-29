@@ -51,6 +51,8 @@ export const PAYOUT_OPERATIONS = Object.freeze([
   'failPayoutRelease',
   'confirmPayoutPaid',
   'failReleasedPayout',
+  'failPaidPayout',
+  'confirmFailedPayoutPaid',
 ] as const);
 export type PayoutOperation = (typeof PAYOUT_OPERATIONS)[number];
 
@@ -70,6 +72,8 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // G-COM-005-14: the hold is gone before it was charged, so nothing can be charged on it any more; as
     // after a hold that was never made, the homeowner enters a card again (a new payment, D-13)
     row('CAPTURE_PENDING', 'endUnchargedPayment', 'AUTH_FAILED'),
+    // the same before a charge was asked for: two people ended a raise whose hold is gone (G-COM-002-16)
+    row('AUTHORIZED', 'endUnchargedPayment', 'AUTH_FAILED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
     // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the
@@ -79,6 +83,8 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
+    // G-COM-005-16: only a charge that two people took into the record (`openDispute`, `recordedCharge`)
+    row('PARTIALLY_REFUNDED', 'openDispute', 'DISPUTED'),
     // G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole hold is freed. A charge
     // that was held back before it was sent leaves the payment in CAPTURE_PENDING with its hold
     row('AUTHORIZED', 'requestAuthorizationRelease', 'VOID_PENDING'),
@@ -94,9 +100,13 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // read that shows exactly the held amount as charged. The money was taken, so it can be given back
     row('VOID_PENDING', 'confirmReportedCharge', 'CAPTURED'),
     // the same for a kept hold that nobody asked to free: it was reported as charged, and two people found
-    // that charge at the provider, for whatever amount up to the hold
+    // that charge at the provider, for whatever amount
     row('AUTHORIZED', 'confirmReportedCharge', 'CAPTURED'),
     row('CAPTURE_PENDING', 'confirmReportedCharge', 'CAPTURED'),
+    // G-COM-005-16: the same for a hold that Fixora never recorded, and for a payment that had ended. The money
+    // was taken, so it is recorded and can be given back
+    row('AUTHORIZATION_PENDING', 'confirmReportedCharge', 'CAPTURED'),
+    row('AUTH_FAILED', 'confirmReportedCharge', 'CAPTURED'),
     // a decided charge of a kept hold that was never made: the work was completed first, or something came
     // in its way. The payment stands again where it stood, so the completed work is charged as usual
     row('CAPTURE_PENDING', 'withdrawKeptHoldCharge', 'AUTHORIZED'),
@@ -115,6 +125,11 @@ export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperatio
     // released payout failed, and a staff member asks again
     row('RELEASED', 'failReleasedPayout', 'FAILED'),
     row('FAILED', 'retryPayoutRelease', 'RELEASE_PENDING'),
+    // FIX-COM-005 box 4 (G-COM-005-26, G-COM-005-19): the provider's own record, read by one staff member
+    // and confirmed by another, shows that a payout recorded as paid failed, or the other way round. No
+    // report does this by itself, and nothing is sent
+    row('PAID', 'failPaidPayout', 'FAILED'),
+    row('FAILED', 'confirmFailedPayoutPaid', 'PAID'),
   ]);
 
 /**
@@ -157,7 +172,9 @@ export const PAYOUT_ENTRY_POINTS = Object.freeze({
   confirmPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   failPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   confirmPayoutPaid: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
-  failReleasedPayout: Object.freeze(['RecordPayoutStatus']),
+  failReleasedPayout: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
+  failPaidPayout: Object.freeze(['ReconcilePayment']),
+  confirmFailedPayoutPaid: Object.freeze(['ReconcilePayment']),
 } satisfies Readonly<Record<PayoutOperation, readonly string[]>>);
 
 export interface MachineDefinition<State extends string, Operation extends string> {
@@ -174,7 +191,8 @@ export const PAYMENT_MACHINE: MachineDefinition<PaymentState, PaymentOperation> 
   aggregate: 'Payment',
   states: PAYMENT_STATES,
   initial: 'CREATED',
-  terminal: Object.freeze(['AUTH_FAILED', 'REFUNDED', 'DISPUTED', 'VOIDED'] as const),
+  // `AUTH_FAILED` ends a payment too, but for the one arrow of a charge that was made after all (G-COM-005-16)
+  terminal: Object.freeze(['REFUNDED', 'DISPUTED', 'VOIDED'] as const),
   transitions: PAYMENT_TRANSITIONS,
 });
 
@@ -182,7 +200,7 @@ export const PAYOUT_MACHINE: MachineDefinition<PayoutState, PayoutOperation> = O
   aggregate: 'Payout',
   states: PAYOUT_STATES,
   initial: 'NOT_ELIGIBLE',
-  terminal: Object.freeze(['PAID'] as const),
+  terminal: Object.freeze([] as const),
   transitions: PAYOUT_TRANSITIONS,
 });
 
@@ -215,6 +233,9 @@ export function isLegalMove<State extends string, Operation extends string>(
  * may be asked (owner's answers of 2026-12-24, OD-COM-003-03); a refund that was never sent withdrawn
  * in every state a refund can be left waiting in (G-COM-005-13); the decided charge of a kept hold after an
  * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
+ *
+ * Not in this list, because it is no rule of the state alone: a refund of a `DISPUTED` payment whose charge two
+ * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
@@ -236,7 +257,7 @@ export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;
 
 /**
  * Decision D-13: the states a payment of a work order may end in for a new payment of the same work
- * order to be created. Only a declined authorization: `AUTH_FAILED` is terminal, so a new card is a
+ * order to be created. Only a declined authorization: `AUTH_FAILED` holds no card, so a new card is a
  * new payment. After a capture, refund or dispute no second payment is decided, and the work order of a
  * released hold has ended (ADR-0023).
  */

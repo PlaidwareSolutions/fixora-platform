@@ -30,6 +30,7 @@ import {
   payout,
   refund,
   usd,
+  ITEM_ID,
   OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
@@ -66,6 +67,8 @@ import {
   requestPayoutRelease,
   retryPayoutRelease,
   failReleasedPayout,
+  failPaidPayout,
+  confirmFailedPayoutPaid,
   startPayoutAgain,
 } from './payout-operations.js';
 import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
@@ -94,9 +97,12 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-/** The arrow the amendment of 2026-12-28 adds: a payment whose hold ended before the charge (G-COM-005-14). */
-const HOLD_ENDED = 'CAPTURE_PENDING>AUTH_FAILED';
-const isHoldEnded = (edge: string): boolean => edge === HOLD_ENDED;
+/**
+ * The arrows the amendments of 2026-12-28 and 2026-12-29 add: a payment whose hold ended before the charge
+ * (G-COM-005-14), also before one was asked for (G-COM-002-16).
+ */
+const HOLD_ENDED = ['AUTHORIZED>AUTH_FAILED', 'CAPTURE_PENDING>AUTH_FAILED'];
+const isHoldEnded = (edge: string): boolean => HOLD_ENDED.includes(edge);
 const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
 const PAYOUT_EDGES = [
@@ -114,7 +120,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 16 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 19 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -125,6 +131,8 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'CAPTURED>PARTIALLY_REFUNDED',
         'PARTIALLY_REFUNDED>REFUNDED',
         'CAPTURED>DISPUTED',
+        // G-COM-005-16: a dispute of a recorded charge of which a part was given back
+        'PARTIALLY_REFUNDED>DISPUTED',
         // G-COM-004-1 step 3: the hold of an ended job is freed (ADR-0023)
         'AUTHORIZED>VOID_PENDING',
         'CAPTURE_PENDING>VOID_PENDING',
@@ -134,6 +142,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         // FIX-COM-005 box 4: a charge the provider reported, and a decided charge taken back
         'VOID_PENDING>CAPTURED',
         'AUTHORIZED>CAPTURED',
+        // G-COM-005-16: a charge of a hold that Fixora never recorded, or on a payment that had ended
+        'AUTHORIZATION_PENDING>CAPTURED',
+        'AUTH_FAILED>CAPTURED',
         'CAPTURE_PENDING>AUTHORIZED',
       ].sort(),
     );
@@ -165,10 +176,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the one of a hold that ended (G-COM-005-14)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02), the two of a payout corrected by two people (2026-12-29) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
     expect(amendmentEdges().sort()).toEqual([
-      HOLD_ENDED,
+      ...HOLD_ENDED,
+      'FAILED>PAID',
       'FAILED>RELEASE_PENDING',
+      'PAID>FAILED',
       'RELEASED>FAILED',
     ]);
   });
@@ -257,13 +270,9 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual([
-      'AUTH_FAILED',
-      'REFUNDED',
-      'DISPUTED',
-      'VOIDED',
-    ]);
-    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['REFUNDED', 'DISPUTED', 'VOIDED']);
+    // a payout recorded as paid can turn out failed (FIX-COM-005 box 4)
+    expect([...PAYOUT_MACHINE.terminal]).toEqual([]);
   });
 
   test('every operation names at least one row', () => {
@@ -323,9 +332,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       confirmer: STAFF,
-      ...(p.state === 'AUTHORIZED' || p.state === 'CAPTURE_PENDING'
-        ? { heldAsk: usd(10_000n) }
-        : {}),
+      ...(p.state === 'VOID_PENDING' ? {} : { heldAsk: usd(10_000n) }),
     }),
   withdrawKeptHoldCharge: (p) => withdrawKeptHoldCharge(p, { chargeAskedBefore: false }),
   requestAuthorizationRelease: (p) =>
@@ -373,8 +380,16 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       amount: usd(5_000n),
       providerReference: 'dp_TEST_1',
       fact: confirmed({ subject: 'DISPUTE', amount: usd(5_000n) }),
+      // after a part refund only a charge that two people took into the record has this arrow (G-COM-005-16)
+      recordedCharge: p.state === 'PARTIALLY_REFUNDED',
     }),
 };
+
+/** The provider's own record, read by a person. */
+const READ_SOURCE = Object.freeze({
+  kind: 'RECONCILIATION' as const,
+  reconciliationItemId: ITEM_ID,
+});
 
 const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
   markPayoutEligible: (p) => markPayoutEligible(p, { facts: favourable(), rule: RULE, now: NOW }),
@@ -402,6 +417,18 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
     failReleasedPayout(p, {
       askedUnder: OPERATION_ID,
       fact: declined({ subject: 'PAYOUT_PAID' }),
+    }),
+  failPaidPayout: (p) =>
+    failPaidPayout(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'PAYOUT_PAID', source: READ_SOURCE }),
+      confirmer: STAFF,
+    }),
+  confirmFailedPayoutPaid: (p) =>
+    confirmFailedPayoutPaid(p, {
+      askedUnder: OPERATION_ID,
+      fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n), source: READ_SOURCE }),
+      confirmer: STAFF,
     }),
 };
 
@@ -431,6 +458,8 @@ const ALREADY_APPLIED_PAIRS = new Set([
   'AUTH_FAILED|failAuthorization',
   'FAILED|failPayoutRelease',
   'FAILED|failReleasedPayout',
+  'FAILED|failPaidPayout',
+  'PAID|confirmFailedPayoutPaid',
   'RELEASED|confirmPayoutRelease',
   'PAID|confirmPayoutRelease',
   'PAID|confirmPayoutPaid',

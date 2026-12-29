@@ -98,6 +98,11 @@ export function OrganizationView({
             There is nothing to show until your account belongs to a service company on Fixora. Ask
             your company administrator to invite you, or contact Fixora support.
           </p>
+          <p className="actions">
+            <button type="button" className="secondary" onClick={retry}>
+              Check again
+            </button>
+          </p>
         </section>
       );
     case 'ambiguous':

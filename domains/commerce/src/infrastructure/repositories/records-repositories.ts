@@ -1571,7 +1571,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
            ) OR EXISTS (
              SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
                ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND ${DISPUTE_NOT_DEALT_WITH}
+              WHERE c.payment_id = $1 AND (${DISPUTE_NOT_DEALT_WITH}
+                -- kept before its charge was recorded and not joined yet: whoever closed its item then
+                -- looked at the charge, not at the dispute (G-COM-005-16)
+                OR (f.subject = 'DISPUTE' AND f.outcome <> 'DECLINED' AND f.disposition = 'KEPT'
+                  AND e.payment_id IS NULL AND s.provider_event_id IS NULL))
            ) AS found`,
         [paymentId],
       );
@@ -1589,6 +1593,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly provider_reference: string | null;
           readonly occurred_at: Date;
           readonly recorded: boolean;
+          readonly confirmed: boolean;
           readonly item_open: boolean;
           readonly received_at: Date;
         } & QueryRow
@@ -1601,6 +1606,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                   WHEN s.outcome IS NULL THEN e.payment_id IS NOT NULL
                   ELSE s.outcome IN ('APPLIED', 'ALREADY_APPLIED')
                 END AS recorded,
+                f.outcome <> 'DECLINED' AS confirmed,
                 EXISTS (SELECT 1 FROM commerce.reconciliation_items i
                   WHERE i.status = 'OPEN' AND (i.provider_event_id = e.id
                     OR i.id IN (f.reconciliation_item_id, s.reconciliation_item_id))) AS item_open
@@ -1622,6 +1628,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.provider_reference,
             occurredAt: row.occurred_at,
             recorded: row.recorded,
+            confirmed: row.confirmed,
             itemOpen: row.item_open,
             receivedAt: row.received_at,
           }),
@@ -1652,12 +1659,20 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'knownReports',
         'a count',
       );
-      await insertOne(
+      const { id } = await insertOne<{ id: string } & QueryRow>(
         tx,
         operation,
         `INSERT INTO commerce.dispute_checks (payment_id, asked_by_user_id, finding, started_at, known_reports)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
         [input.paymentId, input.askedByUserId, input.finding, input.startedAt, input.knownReports],
+      );
+      if (input.returned === null) return;
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.dispute_check_returns (check_id, currency, amount_minor)
+         VALUES ($1, $2, $3) RETURNING check_id`,
+        [id, input.returned.currency, input.returned.amountMinor],
       );
     },
 
@@ -1670,10 +1685,15 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly finding: DisputeCheckFinding;
           readonly started_at: Date;
           readonly known_reports: number;
+          readonly currency: string | null;
+          readonly amount_minor: string | null;
         } & QueryRow
       >(
-        `SELECT finding, started_at, known_reports FROM commerce.dispute_checks WHERE payment_id = $1
-          ORDER BY started_at DESC, id DESC LIMIT 1`,
+        `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
+           FROM commerce.dispute_checks k
+           LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
+          WHERE k.payment_id = $1
+          ORDER BY k.started_at DESC, k.id DESC LIMIT 1`,
         [paymentId],
       );
       const row = rows[0];
@@ -1683,6 +1703,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
             finding: row.finding,
             startedAt: row.started_at,
             knownReports: row.known_reports,
+            returned:
+              row.amount_minor === null || row.currency === null
+                ? null
+                : amountOf(row.amount_minor, row.currency),
           });
     },
 

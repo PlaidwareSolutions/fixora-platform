@@ -1,7 +1,7 @@
 import type { Money } from '@fixora/money';
 
 import { serverHeldText } from '../text-bound';
-import { type PriceView, readAmount, readPrice } from './money';
+import { type PriceView, readAmount, readOwedBack, readPrice } from './money';
 
 /**
  * What the payment page reads (FIX-HO-013 D-3): allowlists over `PaymentStatusResponse`,
@@ -60,6 +60,31 @@ export interface UnfinishedChargeView {
   readonly decidedAt: string;
 }
 
+/** What the person's bank gave back of a recorded charge that was disputed (`dispute_return`; G-COM-005-16). */
+export interface BankReturnView {
+  /** Nobody can tell yet what the dispute gave back. Until then nothing leaves. */
+  readonly undecided: boolean;
+  /** `null` when nothing, and while it is not known. */
+  readonly amount: Money | null;
+}
+
+/** Why a recorded charge is not the ordinary one (`charge_difference.reason`; G-COM-005-16). */
+export const DIFFERENCE_REASONS = Object.freeze(['APPROVED_PRICE', 'OTHER_PAYMENT'] as const);
+export type DifferenceReason = (typeof DIFFERENCE_REASONS)[number];
+const isDifferenceReason = (value: unknown): value is DifferenceReason =>
+  typeof value === 'string' && (DIFFERENCE_REASONS as readonly string[]).includes(value);
+
+export interface ChargeDifferenceView {
+  readonly reason: DifferenceReason;
+  readonly authorized: Money;
+  /** What is still owed back, as the server states it; `null` when nothing is. */
+  readonly owedBack: Money | null;
+  /** The charge was disputed, and it is not known yet what that gave back. Until then nothing leaves. */
+  readonly undecided: boolean;
+  /** Another payment for the same work was charged already, so nothing about that one waits. */
+  readonly otherCharged: boolean;
+}
+
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
 const MAX_WORK_DESCRIPTION = 4000;
 
@@ -83,6 +108,8 @@ export type StatusAnswer =
       readonly id: string;
       readonly state: PaymentState;
       readonly raise: RaiseView | null;
+      /** Earlier payments of the same work that had ended and were found charged, oldest first. */
+      readonly chargedBeside: readonly string[];
     }
   | { readonly kind: 'unreadable' };
 
@@ -101,11 +128,15 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   const raise = own(payment, 'hold_raise') ?? null;
   if (!isId(id) || !isState(state) || !isVersion(version)) return { kind: 'unreadable' };
   if (raise !== null && !isHoldRaise(raise)) return { kind: 'unreadable' };
+  // absent: an API older than this page, which records no such charge
+  const beside = own(raw, 'charged_beside') ?? [];
+  if (!Array.isArray(beside) || !(beside as unknown[]).every(isId)) return { kind: 'unreadable' };
   return Object.freeze({
     kind: 'payment',
     id,
     state,
     raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
+    chargedBeside: Object.freeze([...(beside as string[])]),
   });
 }
 
@@ -120,6 +151,8 @@ export interface RefundView {
   readonly completed: boolean;
   readonly requestedAt: string;
   readonly completedAt: string | null;
+  /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
+  readonly notPaid: 'OWED' | 'CLOSED' | null;
 }
 
 export interface PaymentView {
@@ -135,6 +168,12 @@ export interface PaymentView {
   readonly refunds: readonly RefundView[];
   /** Fixora decided to charge this for work that was begun and not completed; null otherwise. */
   readonly unfinishedCharge: UnfinishedChargeView | null;
+  /** The recorded charge is not the ordinary one: what was authorized, and what is owed back; null otherwise. */
+  readonly difference: ChargeDifferenceView | null;
+  /** The card is held, and something said that this hold was charged: two people at Fixora check it. */
+  readonly chargeInDoubt: boolean;
+  /** What the person's bank gave back of a recorded charge; `null` for every other payment. */
+  readonly bankReturn: BankReturnView | null;
   /** Whether any provider request of the payment still waits for its answer (WAITING). */
   readonly waiting: boolean;
 }
@@ -189,6 +228,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const status = own(item, 'status');
     const requestedAt = own(item, 'requested_at');
     const completedAt = own(item, 'completed_at');
+    const notPaid = own(item, 'not_paid');
     if (amount === undefined || !isInstant(requestedAt)) return bad;
     if (status !== 'REQUESTED' && status !== 'COMPLETED') return bad;
     if (completedAt !== null && !isInstant(completedAt)) return bad;
@@ -198,6 +238,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completed: status === 'COMPLETED',
         requestedAt,
         completedAt: completedAt,
+        // absent: paid, on its way, or an API older than this page
+        notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
       }),
     );
   }
@@ -213,6 +255,36 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     if (chargedFor !== null && !isChargedFor(chargedFor)) return bad;
     if (amount === undefined || !isInstant(decidedAt)) return bad;
     unfinishedCharge = Object.freeze({ amount, chargedFor, decidedAt });
+  }
+
+  // absent: an API older than this page, which records no such charge
+  const rawDifference = own(raw, 'charge_difference') ?? null;
+  let difference: ChargeDifferenceView | null = null;
+  if (rawDifference !== null) {
+    if (!isRecord(rawDifference) || capture === null) return bad;
+    const reason = own(rawDifference, 'reason');
+    const authorized = readAmount(own(rawDifference, 'authorized'), currency);
+    const owedBack = readOwedBack(own(rawDifference, 'owed_back'), currency);
+    const undecided = own(rawDifference, 'dispute_undecided');
+    const otherCharged = own(rawDifference, 'other_payment_charged');
+    if (!isDifferenceReason(reason) || authorized === undefined || owedBack === undefined)
+      return bad;
+    if (typeof undecided !== 'boolean' || typeof otherCharged !== 'boolean') return bad;
+    difference = Object.freeze({ reason, authorized, owedBack, undecided, otherCharged });
+  }
+
+  // absent: an API older than this page, which says nothing about it
+  const chargeInDoubt = own(raw, 'charge_in_doubt') ?? false;
+  if (typeof chargeInDoubt !== 'boolean') return bad;
+  // absent: an API older than this page, which says nothing of it
+  const rawReturn = own(raw, 'dispute_return') ?? null;
+  let bankReturn: BankReturnView | null = null;
+  if (rawReturn !== null) {
+    if (!isRecord(rawReturn)) return bad;
+    const undecided = own(rawReturn, 'undecided');
+    const amount = readOwedBack(own(rawReturn, 'amount'), currency);
+    if (typeof undecided !== 'boolean' || amount === undefined) return bad;
+    bankReturn = Object.freeze({ undecided, amount });
   }
 
   const rawRequests = own(raw, 'requests');
@@ -236,6 +308,9 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
       capture,
       refunds: Object.freeze(refunds),
       unfinishedCharge,
+      difference,
+      chargeInDoubt,
+      bankReturn,
       waiting,
     }),
   };
