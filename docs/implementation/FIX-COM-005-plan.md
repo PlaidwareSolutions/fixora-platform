@@ -1225,22 +1225,28 @@ Tests: RC = `refund-checks.integration.test.ts`.
 | --- | --- | --- |
 | NT-1 | A `READ` sends nothing, for every kind of request. `SEND_AGAIN` is an order of its own | A question must not move money. It completes RC-7 |
 | NT-2 | `SEND_AGAIN` never sends a first hold | The homeowner enters the card again; a hold that comes days later surprises them |
-| NT-3 | The proof is the provider's own record, one per kind: the customer's whole list of holds, the charge's whole list of refunds, the hold that still stands uncharged, or the hold that still has its earlier amount | "Not found" by an id is no proof (ADR-0019 PC-5), and a search can lag behind |
+| NT-3 | The proof is the provider's own record, one per kind: the customer's whole list of holds, the charge's whole list of refunds (each of them known to Fixora), the hold that still stands uncharged, or the hold that still has its earlier amount, also after an earlier raise | "Not found" by an id is no proof (ADR-0019 PC-5), and a search can lag behind |
 | NT-4 | Only a read that began after the 23 hours in which Fixora may send the request, and after its last answer could come, counts (`TOO_EARLY`) | A late arrival is excluded by a limit that exists already. No new time is invented |
 | NT-5 | Another person confirms exactly that read. The database holds it too | Two people where a judgement is needed; the check in the program alone could be passed by |
 | NT-6 | Refused when anything ever said that the money moved, also after its item was closed (`REPORT_DISAGREES`) | Such a case has a way of its own: `CONFIRM`, or the open points above |
 | NT-7 | The request is closed as one that took nothing, and no fact is invented for the provider | A later report still opens an item and stands in the way again |
-| NT-8 | A charge that is ended this way opens a `PROVIDER_NOT_APPLIED` item | The charge is still owed, and nothing else would show it |
-| NT-9 | Reads can overlap. One counts only if it began after every read that did not prove it was kept, and a read that is kept after the two people were done and does not agree opens an item | The same as RC-9 |
+| NT-8 | A charge or a refund that is ended this way opens a `PROVIDER_NOT_APPLIED` item. Asking for it again closes it; for a refund, one that covers its amount | It is still owed, and nothing else would show it |
+| NT-9 | Reads can overlap. One counts only if it began after every read that did not prove it was kept, and a read that is kept after the two people were done opens an item when it shows something of the request. One that only proves nothing opens none | The same as RC-9. A read that shows nothing is no sign, and for a charge its item would stand in the way until the hold ran out |
 | NT-10 | For a refund, the read's list of refunds counts as in RC-6 and RC-10. Once the request is ended, its `READ` reads the list again when a list did not agree or an unknown refund was reported since | No dead end, and no further refund on old knowledge |
 
-**Broken by hand (16), each restored.** For NT-4 to NT-6 and NT-8 to NT-10: a test fails for each.
+| NT-11 | A raise is also ended when its hold is gone and was never charged. Its payment ends with it | Whether the raise arrived does not matter then. Otherwise no charge, no new card and no release was possible |
+| NT-12 | The confirmation is read after the request's lock, in a statement of its own | A lock that waited sees the locked row as it is now, but another table as it was before |
+| NT-13 | The homeowner reads that a refund did not go through and is still owed, until a later refund covers it or a staff member closes the item. Then, and while the bank decides a dispute, only that it did not go through | "Waiting for the card provider" was not true any more |
+
+**Broken by hand, each restored.** The first version said here that NT-4 to NT-6 were all held by tests. That was wrong: a review broke 24 rules, and 14 were caught by no test, because in a full case several signs come together and hide each other. Each sign and each time limit is now asked for alone (`not-taken.test.ts`), and the rest in the full cases. 34 rules were broken again, one at a time, and a test fails for each.
 
 **Open, by area.**
 
+- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends.
+- A raise that the provider **refused** because its hold is gone leaves the payment as it was. While the job goes on at the new price, nothing ends that payment yet: the hold is not charged, and no new card is asked for.
 - A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.
 - A refund paid with another amount than asked, or shown under a reference that another refund holds: G-COM-005-17, G-COM-005-20 and point 6 of G-COM-005-13, the next pull request.
 - Whether the provider's lists are complete after 23 hours can only be seen in its sandbox (Z-63).
 - After an incident the provider may still make something later (ADR-0021, amendment of 2026-12-29). Fixora sees it only once it is reported.
 
-Tests: NT = `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.
+Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.

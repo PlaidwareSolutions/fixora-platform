@@ -1071,7 +1071,11 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           return read('DECLINED', null);
         case 'requires_capture':
           // no capture to report, and the hold is still there (FIX-COM-005 box 4)
-          return Object.freeze({ found: false, holdStands: true as const });
+          return Object.freeze({
+            found: false,
+            holdStands: true as const,
+            heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+          });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
           return Object.freeze({ found: false });

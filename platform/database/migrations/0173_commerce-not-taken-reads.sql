@@ -18,6 +18,9 @@ CREATE TABLE commerce.not_taken_reads (
   read_by_user_id uuid NOT NULL,
   -- true: the provider's own record shows that this request never arrived
   nothing_taken boolean NOT NULL,
+  -- true, for a raise only: the provider shows its hold as gone, and never charged
+  hold_gone boolean NOT NULL DEFAULT false CONSTRAINT not_taken_reads_hold_gone_check
+    CHECK (nothing_taken OR NOT hold_gone),
   -- the database's clock, before the provider was asked
   started_at timestamptz NOT NULL CONSTRAINT not_taken_reads_started_at_check
     CHECK (isfinite(started_at)),

@@ -1218,13 +1218,19 @@ Recorded as "recommended option taken under the part-owner's standing instructio
   - when the read does not prove it, or the outcome is known (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
   - while the request may still arrive (`TOO_EARLY`): only a read that began after the 23 hours in which Fixora may send it, and after the last answer it may still give, counts;
   - when anything ever said that the money moved: a report, an answer, another read, or a conflict item, also a closed one, unless it was about another refund in the provider's list and a newer list agrees (`REPORT_DISAGREES`). Reads can overlap: one counts only if it began after every read that did not prove it was kept.
-- **What proves it.** "Not found" alone never does. A first hold: the customer's whole list of holds since the request, read to its end, has none with its id. A refund: the same for the charge's list of refunds. A charge: the hold still stands uncharged. A raise: the hold still has its earlier amount.
+- **What proves it.** "Not found" alone never does. A first hold: the customer's whole list of holds since the request, read to its end, has none with its id. A refund: the same for the charge's list of refunds, and Fixora knows every refund in it. A charge: the hold still stands uncharged. A raise: the hold still has its earlier amount, or it is gone and was never charged.
 - **What follows. No money moves.** The request is closed as one that took nothing, and its open items are closed under the second person.
   - **First hold:** the payment ends (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again.
-  - **Raise:** it can be asked for again.
+  - **Raise:** it can be asked for again. When its hold is gone, the payment ends as well, and the homeowner can enter a card again.
   - **Charge:** it can be tried again (`RetryDeclinedCapture`). An open `PROVIDER_NOT_APPLIED` item goes on saying that it is owed.
-  - **Refund:** it no longer counts against what may be refunded. A further refund still needs the check of the amendment above.
-- **News that comes later all the same** opens an item and stands in the way again.
-- **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`), and when it was ended (`not_taken_at`).
+  - **Refund:** it no longer counts against what may be refunded, and an open `PROVIDER_NOT_APPLIED` item says that it is owed, until a refund that covers it is asked for. The payer reads that it did not go through (`not_paid`) and that Fixora still owes it, until a later refund covers it or a staff member closes the item. A further refund still needs the check of the amendment above.
+- **One arrow is added to section 5,** for a raise whose hold is gone. The payment ends as in the amendment of 2026-12-28 about a hold that ended, and what is said there about the next payment holds here too:
+
+```text
+AUTHORIZED -> AUTH_FAILED
+```
+
+- **News that comes later all the same** opens an item and stands in the way again. So does a slow read that shows something of the request; one that shows nothing does not. A colleague who confirms at the same moment reads `RESOLVED`.
+- **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.

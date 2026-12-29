@@ -19,6 +19,7 @@ import {
   neverTaken,
   tookNothing,
 } from './capture-attempts.js';
+import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -161,7 +162,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return true;
@@ -192,6 +193,8 @@ export async function isSaidToHaveArrived(
     );
     return reported !== null && reported >= read.startedAt;
   }
+  // the hold of a raise is gone, and something says that it was charged before
+  if (read.holdGone && (await isEverSaidCharged(runtime, tx, payment))) return true;
   if (intent.providerOperation !== 'capture') return false;
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,

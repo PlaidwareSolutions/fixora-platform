@@ -1108,7 +1108,7 @@ export class PaymentStub {
         : i,
     );
     payment.version += 1;
-    if (intent.command === 'AuthorizePayment') payment.state = 'AUTH_FAILED';
+    if (intent.command === 'AuthorizePayment' || read.hold_gone) payment.state = 'AUTH_FAILED';
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }

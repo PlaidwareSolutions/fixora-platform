@@ -60700,6 +60700,14 @@
             "description": "FIX-COM-005: present when the refund failed: the provider declined it and another one replaced it, or staff withdrew it before it was sent (G-COM-005-13). The status then still reads REQUESTED, and the refund no longer counts. Only staff see such a refund in a payment.",
             "type": "string",
             "format": "date-time"
+          },
+          "not_paid": {
+            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
+            "type": "string",
+            "enum": [
+              "OWED",
+              "CLOSED"
+            ]
           }
         }
       },
@@ -62034,6 +62042,7 @@
                       "required": [
                         "id",
                         "nothing_taken",
+                        "hold_gone",
                         "read_at",
                         "read_by_user_id"
                       ],
@@ -62044,6 +62053,10 @@
                           "format": "uuid"
                         },
                         "nothing_taken": {
+                          "type": "boolean"
+                        },
+                        "hold_gone": {
+                          "description": "A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.",
                           "type": "boolean"
                         },
                         "read_at": {

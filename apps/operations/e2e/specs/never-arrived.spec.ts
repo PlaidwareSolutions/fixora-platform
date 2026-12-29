@@ -25,14 +25,18 @@ const READ_ID = operationId(91);
 const id = operationId(1);
 
 function lost(
-  command: 'AuthorizePayment' | 'CapturePayment',
-  read: { by: string; nothingTaken: boolean } | null,
+  command: 'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment',
+  read: { by: string; nothingTaken: boolean; holdGone?: true } | null,
 ): PaymentStub {
   const ps = new PaymentStub();
   const hold = command === 'AuthorizePayment';
   ps.payments = [
     stubPayment(1, {
-      state: hold ? 'AUTHORIZATION_PENDING' : 'CAPTURE_PENDING',
+      state: {
+        AuthorizePayment: 'AUTHORIZATION_PENDING',
+        AdjustAuthorization: 'AUTHORIZED',
+        CapturePayment: 'CAPTURE_PENDING',
+      }[command] as 'AUTHORIZED',
       version: 6,
       ...(hold ? { authorizations: [] } : {}),
       intents: [
@@ -47,6 +51,7 @@ function lost(
                 : {
                     id: READ_ID,
                     nothing_taken: read.nothingTaken,
+                    hold_gone: read.holdGone ?? false,
                     read_at: '2026-12-21T09:30:00.000Z',
                     read_by_user_id: read.by,
                   },
@@ -110,9 +115,27 @@ test('a card hold that never arrived: a second person ends it by naming the read
     },
   ]);
   await expect(page.locator(`[data-request="${id}"]`)).toContainText(
-    'Two staff members saw at the provider that it never arrived',
+    'Two staff members saw at the provider that nothing came of it',
   );
   await expect(panel(page)).toHaveCount(0);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a higher hold whose hold is gone: the page says that nothing is held, and that a card is entered again', async ({
+  page,
+}) => {
+  const ps = lost('AdjustAuthorization', {
+    by: OTHER_STAFF_ID,
+    nothingTaken: true,
+    holdGone: true,
+  });
+  await open(page, ps);
+  await expect(page.getByTestId(`not-taken-found-${id}`)).toContainText(
+    'the hold is gone from the card and was never charged',
+  );
+  await axe(page);
+  await confirm(page);
+  await expect(page.getByTestId('done')).toContainText('the customer can enter a card again');
   expect(ps.violations).toEqual([]);
 });
 

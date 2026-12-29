@@ -112,16 +112,28 @@ export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
-function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
+/** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
+function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.completed && refund.completedAt !== null) {
+    return `refunded, ${when(refund.completedAt)}`;
+  }
+  if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
+  return disputed || refund.notPaid === 'CLOSED'
+    ? 'refund did not go through'
+    : 'refund did not go through. Fixora still owes you this money.';
+}
+
+function Refunds({
+  payment: { refunds, state },
+}: {
+  readonly payment: Pick<PaymentView, 'refunds' | 'state'>;
+}) {
   if (refunds.length === 0) return null;
   return (
     <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
       {refunds.map((refund, index) => (
         <li key={index} data-testid="payment-refund">
-          {formatAmount(refund.amount)}{' '}
-          {refund.completed && refund.completedAt !== null
-            ? `refunded, ${when(refund.completedAt)}`
-            : 'refund asked; waiting for the card provider'}
+          {formatAmount(refund.amount)} {refundWords(refund, state === 'DISPUTED')}
         </li>
       ))}
     </ul>
@@ -171,7 +183,7 @@ export function UnfinishedChargeSection({
           <p aria-live="polite" data-testid="payment-unfinished-state">
             {STATUS_COPY[key].title}.
           </p>
-          <Refunds refunds={payment.refunds} />
+          <Refunds payment={payment} />
         </>
       ) : null}
       <p data-testid="payment-unfinished-object">
@@ -214,7 +226,7 @@ export function PastPaymentSection({ payment }: { readonly payment: PaymentView 
         </dl>
       )}
       <Charged payment={payment} />
-      <Refunds refunds={payment.refunds} />
+      <Refunds payment={payment} />
       <p>
         <Support />
       </p>
@@ -287,7 +299,7 @@ export function StatusSection({
         </dl>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
-      {payment === null ? null : <Refunds refunds={payment.refunds} />}
+      {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
         <p>

@@ -47,6 +47,16 @@ const PROOF: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze(
   RefundPayment: 'no refund of this request, and no refund that Fixora does not know',
 });
 
+/** A raise whose hold is gone: whether it arrived does not matter any more. */
+const HOLD_GONE = Object.freeze({
+  proof:
+    'the hold is gone from the card and was never charged, so nothing is held or charged by the request',
+  next: 'This payment ends without a charge, and the customer can enter a card again.',
+});
+
+const RAISED_AT_PROVIDER =
+  ' If the provider already shows the higher hold, the request did arrive: its report settles it. If that does not come, tell the commerce lead.';
+
 export function notTakenWords(
   intent: Pick<PaymentIntent, 'command' | 'amount'>,
   notTaken: NotTaken,
@@ -55,13 +65,19 @@ export function notTakenWords(
   const what = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
   const { possible_from: from, read } = notTaken;
   const asked = read === null ? '' : `Asked ${at(read.read_at)}. `;
+  const gone = read?.hold_gone === true;
+  const next = gone ? HOLD_GONE.next : NEXT[intent.command];
   return {
     what,
-    title: `Confirm that the request never reached the provider: ${what}`,
+    title: gone
+      ? `Confirm that the hold is gone and nothing was charged: ${what}`
+      : `Confirm that the request never reached the provider: ${what}`,
     ask: `Nobody knows whether the request to ${what} reached the provider. It may still arrive until ${at(from)}. If there is still no answer after that, ask the provider again here. When its records show that the request never arrived, another staff member can confirm that.`,
-    noProof: `${asked}The provider’s records did not prove that the request to ${what} never arrived. Look at the provider, or ask again later. Until it is clear, it stays open, so that nobody pays or is paid twice.`,
-    found: `${asked}The provider’s records show ${PROOF[intent.command]}, so the request to ${what} never arrived.`,
-    effect: `Confirming ends this request under your name and closes the open items about it. ${NEXT[intent.command]}`,
-    applied: `The request is ended. ${NEXT[intent.command]}`,
+    noProof: `${asked}The provider’s records did not prove that the request to ${what} never arrived. Look at the provider, or ask again later.${intent.command === 'AdjustAuthorization' ? RAISED_AT_PROVIDER : ''} Until it is clear, it stays open, so that nobody pays or is paid twice.`,
+    found: gone
+      ? `${asked}The provider’s records show that ${HOLD_GONE.proof} to ${what}.`
+      : `${asked}The provider’s records show ${PROOF[intent.command]}, so the request to ${what} never arrived.`,
+    effect: `Confirming ends this request under your name and closes the open items about it. ${next}`,
+    applied: `The request is ended. ${next}`,
   };
 }

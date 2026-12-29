@@ -61,13 +61,16 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 
 /**
  * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
- * the one that is about to be sent again, which is left out, as is one that was given up.
+ * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
+ * the provider paid nothing is no second refund either.
  */
 export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund): string {
   const others =
     again === undefined
-      ? refunds
-      : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined);
+      ? refunds.filter((r) => r.not_paid === undefined)
+      : refunds.filter(
+          (r) => r.id !== again.id && r.failed_at === undefined && r.not_paid === undefined,
+        );
   return others.length === 0
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
@@ -78,6 +81,11 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
   if (refund.completed_at !== null) return `refunded ${at(refund.completed_at)}`;
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  if (refund.not_paid !== undefined) {
+    return refund.not_paid === 'OWED'
+      ? 'did not go through, and the customer still has to get it'
+      : 'did not go through, and a staff member closed it';
   }
   return 'asked for, not known to be refunded';
 }

@@ -24,7 +24,8 @@ import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js'
  *   to its end (never a search, which can lag behind);
  * - a refund: the same for the refunds of the charge;
  * - a charge: the hold is still on the card and was not charged. A hold is charged at most once;
- * - a raise: the hold still has the amount it had before.
+ * - a raise: the hold still has the amount it had before; or it is gone and was never charged, so the raise
+ *   keeps nothing on the card, whether it arrived or not (`holdGone`).
  *
  * Nothing is kept here, nothing moves, and no fact comes of it: the owning domain decides who may ask, keeps
  * the answer, and has another person confirm it. It counts only for a request that cannot arrive any more
@@ -39,6 +40,13 @@ export interface NotTakenScope extends StatusReadScope {
 
 export interface NotTakenRead {
   readonly nothingTaken: boolean;
+  /** A raise: the provider shows its hold as gone, and never charged. No charge and no raise can follow. */
+  readonly holdGone: boolean;
+  /**
+   * The provider shows something that the request may have done. Without it, a read that is no proof says
+   * nothing either way.
+   */
+  readonly showsRequest: boolean;
   /** The database's clock, before the provider was asked. */
   readonly startedAt: Date;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
@@ -66,6 +74,7 @@ function proofOf(
         context: ProviderCallContext,
       ) => Promise<StatusAnswer>;
       readonly proves: (answer: StatusAnswer) => boolean;
+      readonly showsRequest: (answer: StatusAnswer) => boolean;
     }
   | undefined {
   const { holdReference, heldAmount, ...byId } = scope;
@@ -75,32 +84,48 @@ function proofOf(
     return {
       ask: (providers, context) => readBoundStatus(providers, subject, query, context),
       proves: (answer) => !answer.found && answer.nothingTaken === true,
+      showsRequest: (answer) => answer.found,
     };
   }
   if (row.operation !== 'capture' && row.operation !== 'adjustAuthorization') return undefined;
   if (!isProviderReference(holdReference)) {
     throw new TypeError(`${where}: a charge or a raise is read by the reference of its hold`);
   }
-  const query = { providerReference: holdReference };
+  // the hold itself, as a charge of it is read: it also says how much a hold keeps that was raised before
+  const ask = (providers: RegisteredPaymentProviders, context: ProviderCallContext) =>
+    readBoundStatus(providers, 'CAPTURE', { providerReference: holdReference }, context);
+  const charged = (answer: StatusAnswer) => answer.found && answer.status !== 'DECLINED';
   if (row.operation === 'capture') {
     return {
-      ask: (providers, context) => readBoundStatus(providers, 'CAPTURE', query, context),
+      ask,
       proves: (answer) => !answer.found && answer.holdStands === true,
+      showsRequest: charged,
     };
   }
   if (heldAmount === undefined || sameMoney(heldAmount, asked)) {
     throw new TypeError(`${where}: a raise is read against another amount held before it`);
   }
+  const keeps = (answer: StatusAnswer) =>
+    !answer.found && answer.holdStands === true ? (answer.heldAmount ?? null) : null;
   return {
-    ask: (providers, context) => readBoundStatus(providers, 'AUTHORIZATION', query, context),
-    proves: (answer) =>
-      answer.found &&
-      answer.subject === 'AUTHORIZATION' &&
-      answer.status === 'SUCCEEDED' &&
-      answer.providerReference === holdReference &&
-      sameMoney(answer.amount, heldAmount),
+    ask,
+    proves: (answer) => {
+      const now = keeps(answer);
+      return isHoldGone(answer, holdReference) || (now !== null && sameMoney(now, heldAmount));
+    },
+    showsRequest: (answer) => {
+      const now = keeps(answer);
+      return charged(answer) || (now !== null && !sameMoney(now, heldAmount));
+    },
   };
 }
+
+/** A hold that was cancelled or ran out before it was charged: the provider's answer about its charge. */
+const isHoldGone = (answer: StatusAnswer, holdReference: ProviderReference | undefined): boolean =>
+  answer.found &&
+  answer.subject === 'CAPTURE' &&
+  answer.status === 'DECLINED' &&
+  answer.providerReference === holdReference;
 
 /** `undefined`: no such call is recorded, it is still out, or it is of a kind this does not serve. */
 export async function readNothingTaken(
@@ -135,10 +160,22 @@ export async function readNothingTaken(
   if (proof === undefined) return undefined;
   try {
     const answer = await proof.ask(providers, context);
-    return Object.freeze({ nothingTaken: proof.proves(answer), startedAt, failureCode: null });
+    return Object.freeze({
+      nothingTaken: proof.proves(answer),
+      holdGone: row.operation === 'adjustAuthorization' && isHoldGone(answer, scope.holdReference),
+      showsRequest: proof.showsRequest(answer),
+      startedAt,
+      failureCode: null,
+    });
   } catch (error) {
     if (!isProviderFailure(error)) throw error;
-    return Object.freeze({ nothingTaken: false, startedAt, failureCode: error.code });
+    return Object.freeze({
+      nothingTaken: false,
+      holdGone: false,
+      showsRequest: false,
+      startedAt,
+      failureCode: error.code,
+    });
   }
 }
 

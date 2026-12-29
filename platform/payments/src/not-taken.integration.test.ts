@@ -70,7 +70,10 @@ const KINDS: readonly {
   readonly scope: NotTakenScope;
   readonly asks: object;
   readonly proof: unknown;
-  readonly noProof: readonly unknown[];
+  /** Neither a proof nor a sign of the request. */
+  readonly silent: readonly unknown[];
+  /** What the request may have done. */
+  readonly shown: readonly unknown[];
 }[] = [
   {
     call: (operationId) => ({
@@ -89,7 +92,8 @@ const KINDS: readonly {
       notBefore: expect.any(Date) as unknown,
     },
     proof: nothing({ nothingTaken: true }),
-    noProof: [nothing(), hold()],
+    silent: [nothing()],
+    shown: [hold()],
   },
   {
     call: (operationId) => ({
@@ -99,10 +103,8 @@ const KINDS: readonly {
     scope: { paymentReference: 'ch_1' },
     asks: { subject: 'REFUND', paymentReference: 'ch_1', notBefore: expect.any(Date) as unknown },
     proof: nothing({ nothingTaken: true }),
-    noProof: [
-      nothing(),
-      hold(USD(500n), { subject: 'REFUND', providerReference: 're_1', status: 'PENDING' }),
-    ],
+    silent: [nothing()],
+    shown: [hold(USD(500n), { subject: 'REFUND', providerReference: 're_1', status: 'PENDING' })],
   },
   {
     call: (operationId) => ({
@@ -117,7 +119,12 @@ const KINDS: readonly {
     scope: { holdReference: 'pi_1' },
     asks: { subject: 'CAPTURE', providerReference: 'pi_1' },
     proof: nothing({ holdStands: true }),
-    noProof: [nothing(), hold(HELD, { subject: 'CAPTURE' })],
+    // a hold that is gone proves that nothing was charged, and that is answered another way
+    silent: [nothing(), hold(HELD, { subject: 'CAPTURE', status: 'DECLINED', amount: null })],
+    shown: [
+      hold(HELD, { subject: 'CAPTURE' }),
+      hold(HELD, { subject: 'CAPTURE', status: 'PENDING', amount: null }),
+    ],
   },
   {
     call: (operationId) => ({
@@ -125,9 +132,15 @@ const KINDS: readonly {
       input: { operationId, authorizationReference: 'pi_1', amount: RAISED },
     }),
     scope: { holdReference: 'pi_1', heldAmount: HELD },
-    asks: { subject: 'AUTHORIZATION', providerReference: 'pi_1' },
-    proof: hold(),
-    noProof: [nothing(), hold(RAISED), hold(HELD, { status: 'DECLINED' })],
+    asks: { subject: 'CAPTURE', providerReference: 'pi_1' },
+    proof: nothing({ holdStands: true, heldAmount: HELD }),
+    silent: [nothing(), nothing({ heldAmount: HELD }), nothing({ holdStands: true })],
+    shown: [
+      nothing({ holdStands: true, heldAmount: RAISED }),
+      nothing({ holdStands: true, heldAmount: USD(1n) }),
+      hold(HELD, { subject: 'CAPTURE' }),
+      hold(HELD, { subject: 'CAPTURE', status: 'PENDING', amount: null }),
+    ],
   },
 ];
 
@@ -182,7 +195,7 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
 
   test.each(KINDS.map((kind) => [kind.call('').operation, kind] as const))(
     '%s: only its own proof counts, and nothing is sent',
-    async (operation, { call: request, scope, asks, proof, noProof }) => {
+    async (operation, { call: request, scope, asks, proof, silent, shown }) => {
       const fake = createScriptedPaymentProvider();
       const id = randomUUID();
       const call = request(id);
@@ -191,14 +204,28 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
       fake.scripts.getPaymentStatus.script(proof as never);
       const before = Date.now() - 1_000;
       const found = await read();
-      expect(found).toMatchObject({ nothingTaken: true, failureCode: null });
+      expect(found).toMatchObject({
+        nothingTaken: true,
+        holdGone: false,
+        showsRequest: false,
+        failureCode: null,
+      });
       expect(found?.startedAt.getTime()).toBeGreaterThan(before);
       expect(fake.sentInputs('getPaymentStatus')).toEqual([
         { ...asks, ...('providerReference' in asks ? {} : { operationId: id }) },
       ]);
-      for (const answer of noProof) {
-        fake.scripts.getPaymentStatus.script(answer as never);
-        expect(await read()).toMatchObject({ nothingTaken: false });
+      for (const [answers, showsRequest] of [
+        [silent, false],
+        [shown, true],
+      ] as const) {
+        for (const answer of answers) {
+          fake.scripts.getPaymentStatus.script(answer as never);
+          expect(await read()).toMatchObject({
+            nothingTaken: false,
+            holdGone: false,
+            showsRequest,
+          });
+        }
       }
       fake.scripts.getPaymentStatus.script(
         scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
@@ -210,6 +237,21 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
       expect(fake.scripts[operation].callCount).toBe(1);
     },
   );
+
+  test('a raise whose hold is gone and was never charged holds nothing; another hold says nothing', async () => {
+    const fake = createScriptedPaymentProvider();
+    const id = randomUUID();
+    const raise = kindAt(3);
+    await lost(fake, raise.call(id));
+    const gone = { subject: 'CAPTURE', status: 'DECLINED', amount: null };
+    fake.scripts.getPaymentStatus.script(
+      hold(HELD, gone) as never,
+      hold(HELD, { ...gone, providerReference: 'pi_2' }) as never,
+    );
+    const read = () => readNothingTaken(db(), fake.providers, id, CONTEXT, raise.scope);
+    expect(await read()).toMatchObject({ nothingTaken: true, holdGone: true, showsRequest: false });
+    expect(await read()).not.toMatchObject({ nothingTaken: true });
+  });
 
   test('no call, one that is still out, and one of another kind are not asked about', async () => {
     const fake = createScriptedPaymentProvider();

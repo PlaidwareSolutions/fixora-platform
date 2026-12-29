@@ -113,6 +113,12 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
 
 const isOptionalUuid = optional(isUuid);
 const SELECT_SQL = `SELECT ${COLUMNS} FROM commerce.provider_call_intents WHERE operation_id = $1`;
+/**
+ * The row alone: a lock that waited sees the row as it is now, but whatever the same statement reads from
+ * another table as it was before the wait (READ COMMITTED). The confirmation is read after it.
+ */
+const LOCK_SQL =
+  'SELECT operation_id FROM commerce.provider_call_intents WHERE operation_id = $1 FOR UPDATE';
 
 function assertNewIntent(input: NewProviderCallIntent, operation: string): void {
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -221,8 +227,8 @@ export function createIntentRepository(): IntentRepository {
     async lockIntent(tx: Transaction, operationId) {
       assertTransaction(tx, 'lockIntent');
       assertThat(isUuid(operationId), 'lockIntent', 'operationId', 'a lowercase uuid');
-      const row = (await tx.query<IntentRow>(`${SELECT_SQL} FOR UPDATE`, [operationId])).rows[0];
-      return row === undefined ? undefined : toIntent(row);
+      const { rows } = await tx.query<{ readonly operation_id: string }>(LOCK_SQL, [operationId]);
+      return rows[0] === undefined ? undefined : reload(tx, operationId, 'lockIntent');
     },
 
     async listIntentsForPayment(tx: Transaction, paymentId) {
@@ -517,12 +523,13 @@ export function createIntentRepository(): IntentRepository {
         'nothingTaken',
         'true or false',
       );
+      assertThat(typeof input.holdGone === 'boolean', operation, 'holdGone', 'true or false');
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
       await write(
         tx,
         `INSERT INTO commerce.not_taken_reads
-           (id, payment_id, operation_id, read_by_user_id, nothing_taken, started_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+           (id, payment_id, operation_id, read_by_user_id, nothing_taken, started_at, hold_gone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           input.id,
           input.paymentId,
@@ -530,6 +537,7 @@ export function createIntentRepository(): IntentRepository {
           input.readByUserId,
           input.nothingTaken,
           input.startedAt,
+          input.holdGone,
         ],
       );
     },
@@ -543,13 +551,14 @@ export function createIntentRepository(): IntentRepository {
           {
             readonly id: string;
             readonly nothing_taken: boolean;
+            readonly hold_gone: boolean;
             readonly started_at: Date;
             readonly read_by_user_id: string;
           } & QueryRow
         >(
           // reads can overlap: one shows that nothing was taken only if it began after every read that
           // did not show it was kept
-          `SELECT r.id, r.started_at, r.read_by_user_id,
+          `SELECT r.id, r.started_at, r.read_by_user_id, r.hold_gone,
                   r.nothing_taken AND NOT EXISTS (
                     SELECT 1 FROM commerce.not_taken_reads o
                      WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
@@ -564,6 +573,7 @@ export function createIntentRepository(): IntentRepository {
         : Object.freeze({
             id: row.id,
             nothingTaken: row.nothing_taken,
+            holdGone: row.hold_gone,
             startedAt: row.started_at,
             readByUserId: row.read_by_user_id,
           });

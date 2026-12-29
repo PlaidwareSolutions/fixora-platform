@@ -977,8 +977,24 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-      // FIX-COM-005 box 4: and it says that this very hold is still on the card
-    ).toEqual({ found: false, holdStands: true });
+      // FIX-COM-005 box 4: and it says that this very hold is still on the card, and how much it keeps
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
+  });
+
+  test('a hold that was raised says what it keeps now (G-COM-002-16)', async () => {
+    const p = ports([
+      ok({
+        ...object('payment_intent_requires_capture'),
+        amount_capturable: 15_500,
+        metadata: { fixora_adjustment_operation_id: OP },
+      }),
+    ]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n) });
   });
 
   test('a refund read by its reference names that refund', async () => {

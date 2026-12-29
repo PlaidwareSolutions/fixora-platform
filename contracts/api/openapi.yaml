@@ -42803,6 +42803,10 @@ components:
           description: 'FIX-COM-005: present when the refund failed: the provider declined it and another one replaced it, or staff withdrew it before it was sent (G-COM-005-13). The status then still reads REQUESTED, and the refund no longer counts. Only staff see such a refund in a payment.'
           type: string
           format: date-time
+        not_paid:
+          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
+          type: string
+          enum: [OWED, CLOSED]
     PaymentResponse:
       description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
       type: object
@@ -43422,11 +43426,14 @@ components:
                   possible_from: { type: string, format: date-time }
                   read:
                     type: [object, 'null']
-                    required: [id, nothing_taken, read_at, read_by_user_id]
+                    required: [id, nothing_taken, hold_gone, read_at, read_by_user_id]
                     additionalProperties: false
                     properties:
                       id: { type: string, format: uuid }
                       nothing_taken: { type: boolean }
+                      hold_gone:
+                        description: 'A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.'
+                        type: boolean
                       read_at: { type: string, format: date-time }
                       read_by_user_id: { type: string, format: uuid }
               not_taken_at:

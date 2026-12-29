@@ -176,14 +176,17 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     return { operation, job, id, hold, ask, amount };
   }
 
-  /** What the provider shows of a hold: how much is held. */
-  const held = (of: Asked, amount: Money) =>
+  /** What the provider shows of a hold: it still stands, and how much it keeps. */
+  const held = (amount: Money) =>
+    succeed({ found: false as const, holdStands: true as const, heldAmount: amount });
+  /** The hold was cancelled or ran out, and was never charged. */
+  const gone = (of: Asked) =>
     succeed({
       found: true as const,
-      subject: 'AUTHORIZATION' as const,
-      status: 'SUCCEEDED' as const,
+      subject: 'CAPTURE' as const,
+      status: 'DECLINED' as const,
       providerReference: of.hold,
-      amount,
+      amount: null,
       occurredAt: AT,
     });
 
@@ -194,9 +197,8 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       case 'refund':
         return succeed({ found: false as const, nothingTaken: true as const });
       case 'adjustAuthorization':
-        return held(of, of.job.price);
       case 'capture':
-        return succeed({ found: false as const, holdStands: true as const });
+        return held(of.job.price);
     }
   }
 
@@ -300,7 +302,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect(after).toMatchObject({ resolution: 'RECONCILIATION', not_taken: null });
       expect(after.not_taken_at).not.toBeNull();
       expect((await itemsOf(of.id)).sort()).toEqual(
-        operation === 'capture'
+        operation === 'capture' || operation === 'refund'
           ? ['PROVIDER_NOT_APPLIED:OPEN', 'PROVIDER_OUTCOME_UNKNOWN:RESOLVED']
           : ['PROVIDER_OUTCOME_UNKNOWN:RESOLVED'],
       );
@@ -312,10 +314,12 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       ]);
       // once only
       expect(await refusalOf(reconcile(of, 'CONFIRM_NOT_TAKEN', THIRD_STAFF, read?.id))).toEqual({
-        reason: 'NOTHING_TO_CONFIRM',
+        reason: 'RESOLVED',
       });
 
       await again(of);
+      // what was still owed is asked for, so nothing says so any more
+      expect(await itemsOf(of.id)).not.toContain('PROVIDER_NOT_APPLIED:OPEN');
     });
 
     test('a read that proves nothing cannot be confirmed: not found, no answer, or an older one', async () => {
@@ -444,6 +448,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
           operationId: of.ask.operationId,
           readByUserId: STAFF,
           nothingTaken,
+          holdGone: false,
           startedAt: new Date(startedAt),
         }),
       );
@@ -456,75 +461,495 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
   });
 
-  test.each(['authorize', 'refund'] as const)(
-    '%s: a slow read that does not agree is kept after two people ended it: a person is told',
-    async (operation) => {
-      const of = await lost(operation);
-      await age(of, WINDOW + 1);
-      const { gateway, payouts } = fake.providers;
-      let release: () => void = () => undefined;
-      let begun: () => void = () => undefined;
-      const started = new Promise<void>((resolve) => (begun = resolve));
-      const gate = new Promise<void>((resolve) => (release = resolve));
-      const before = fake.scripts.getPaymentStatus.callCount;
-      const slow = composeFor(
-        db(),
-        world,
-        registerPaymentProviders({
-          payouts,
-          gateway: Object.freeze({
-            ...gateway,
-            getPaymentStatus: async (...input: Parameters<typeof gateway.getPaymentStatus>) => {
-              const answer = await gateway.getPaymentStatus(...input);
-              if (fake.scripts.getPaymentStatus.callCount === before + 2) {
-                begun();
-                await gate;
-              }
-              return answer;
-            },
-          }),
+  const listed = (refunds: readonly { providerReference: string; amount: Money }[] = []) =>
+    succeed({
+      complete: true as const,
+      refunds: refunds.map((r) => ({ ...r, status: 'SUCCEEDED' as const })),
+    });
+  const conflicts = async (id: string) =>
+    (await itemsOf(id)).filter((i) => i === 'PROVIDER_ANSWER_CONFLICT:OPEN').length;
+
+  /** Somebody's question whose last answer from the provider is on its way until `arrive`. */
+  async function slowLook(of: Asked, shows: unknown, unknownRefund?: string) {
+    const { gateway, payouts } = fake.providers;
+    const others = of.operation === 'capture' ? 2 : 1;
+    const before = fake.scripts.getPaymentStatus.callCount;
+    let release: () => void = () => undefined;
+    let begun: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow = composeFor(
+      db(),
+      world,
+      registerPaymentProviders({
+        payouts,
+        gateway: Object.freeze({
+          ...gateway,
+          getPaymentStatus: async (...input: Parameters<typeof gateway.getPaymentStatus>) => {
+            const answer = await gateway.getPaymentStatus(...input);
+            if (fake.scripts.getPaymentStatus.callCount === before + others + 1) {
+              begun();
+              await gate;
+            }
+            return answer;
+          },
         }),
-      );
-      fake.scripts.getPaymentStatus.script(
-        NOT_FOUND,
-        operation === 'refund' ? untouched(of) : NOT_FOUND,
-      );
-      const asked = followUpOf(await reconcile(of, 'READ', THIRD_STAFF));
-      const late = runWithContext({ correlation_id: randomUUID() }, () =>
-        slow.providerCalls.advance(asked, { resolverUserId: THIRD_STAFF }),
-      );
-      await started;
-      await look(of);
-      await confirm(of);
-      expect(await itemsOf(of.id)).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
-      if (operation === 'refund') {
+      }),
+    );
+    fake.scripts.getPaymentStatus.script(
+      ...(Array.from({ length: others }, () => NOT_FOUND) as never[]),
+      shows as never,
+    );
+    const asked = followUpOf(await reconcile(of, 'READ', THIRD_STAFF));
+    const late = runWithContext({ correlation_id: randomUUID() }, () =>
+      slow.providerCalls.advance(asked, { resolverUserId: THIRD_STAFF }),
+    );
+    await started;
+    return async () => {
+      if (of.operation === 'refund') {
         fake.scripts.listRefunds.script(
-          succeed({
-            complete: true as const,
-            refunds: [{ providerReference: 're_unknown', amount: of.amount, status: 'SUCCEEDED' }],
-          }),
+          listed(
+            unknownRefund === undefined
+              ? []
+              : [{ providerReference: unknownRefund, amount: of.amount }],
+          ),
         );
       }
       release();
       await late;
-      expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
-      if (operation === 'refund') {
-        await closeConflict(of);
-        expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
-          precondition: 'EARLIER_REFUND_NOT_CHECKED',
-        });
-        // nothing else is left to ask about it, so a question reads the provider's list again
-        expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
-        fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [] }));
-        await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
-          resolverUserId: STAFF,
-        });
-        // one person saw it, so somebody else may ask for the refund; a second one may still look
-        expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
+    };
+  }
+
+  /** What the provider shows once the request did arrive. */
+  function arrived(of: Asked) {
+    if (of.operation === 'adjustAuthorization') return held(of.amount);
+    return succeed({
+      found: true as const,
+      subject: ({ authorize: 'AUTHORIZATION', capture: 'CAPTURE', refund: 'REFUND' } as const)[
+        of.operation
+      ],
+      status: 'SUCCEEDED' as const,
+      providerReference: of.hold,
+      amount: of.amount,
+      occurredAt: AT,
+    });
+  }
+
+  describe.each(OPERATIONS)(
+    '%s: a slow read that is kept after two people ended it',
+    (operation) => {
+      test('it shows the request after all: a person is told', async () => {
+        const of = await lost(operation);
+        await age(of, WINDOW + 1);
+        const arrive = await slowLook(of, arrived(of));
+        await look(of);
+        await confirm(of);
+        expect(await conflicts(of.id)).toBe(0);
+        await arrive();
+        expect(await conflicts(of.id)).toBe(1);
+      });
+
+      test('it proves nothing: it says nothing against the proof, and the way on stays open', async () => {
+        const of = await lost(operation);
+        await age(of, WINDOW + 1);
+        const arrive = await slowLook(of, NOT_FOUND);
+        await look(of);
+        await confirm(of);
+        await arrive();
+        expect(await conflicts(of.id)).toBe(0);
         await again(of);
-      }
+      });
+
+      test('it was waiting for the confirmation itself: it sees it, and a person is told', async () => {
+        const of = await lost(operation);
+        await age(of, WINDOW + 1);
+        const arrive = await slowLook(of, arrived(of));
+        await look(of);
+        const { version, readId } = await toConfirm(of);
+        let late: Promise<void> | undefined;
+        await inTx(async (tx) => {
+          await app.commands.reconcilePayment(tx, confirmation(of, OTHER_STAFF, version, readId));
+          late = arrive();
+          await someoneWaits();
+        });
+        await late;
+        expect((await requestOf(of)).not_taken_at).not.toBeNull();
+        expect(await conflicts(of.id)).toBe(1);
+      });
+
+      test('two people confirm it at the same moment: one does, and the other one reads that it is done', async () => {
+        const of = await lost(operation);
+        await age(of, WINDOW + 1);
+        await look(of);
+        const { version, readId } = await toConfirm(of);
+        let second: Promise<unknown> | undefined;
+        await inTx(async (tx) => {
+          await app.commands.reconcilePayment(tx, confirmation(of, OTHER_STAFF, version, readId));
+          second = appRejection(
+            inTx((other) =>
+              app.commands.reconcilePayment(other, confirmation(of, THIRD_STAFF, version, readId)),
+            ),
+          );
+          await someoneWaits();
+        });
+        expect(await second).toMatchObject(
+          // a payment that moved with it has a new version, and that is asked first
+          operation === 'authorize'
+            ? { code: 'VERSION_CONFLICT' }
+            : { details: { reason: 'RESOLVED' } },
+        );
+        await again(of);
+      });
     },
   );
+
+  const toConfirm = async (of: Asked) => ({
+    version: (await paymentOf(of.id)).version,
+    readId: (await requestOf(of)).not_taken?.read?.id,
+  });
+  const confirmation = (of: Asked, actor: string, expectedVersion: number, readId?: string) => ({
+    actor: person(actor),
+    paymentId: of.id,
+    operationId: of.ask.operationId,
+    action: 'CONFIRM_NOT_TAKEN' as const,
+    reason: 'what became of it',
+    expectedVersion,
+    providerReadId: readId,
+  });
+  /** Another transaction of this database really waits for a lock. */
+  const someoneWaits = async () => {
+    await expect
+      .poll(
+        async () =>
+          inTx(async (tx) => {
+            const { rows } = await tx.query<{ readonly waits: boolean }>(
+              `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock') AS waits`,
+            );
+            return rows[0]?.waits;
+          }),
+        { timeout: 10_000, interval: 20 },
+      )
+      .toBe(true);
+  };
+
+  test('refund: the slow read shows a refund that nobody knows: the list is read again before another one', async () => {
+    const of = await lost('refund');
+    await age(of, WINDOW + 1);
+    const arrive = await slowLook(of, untouched(of), 're_unknown');
+    await look(of);
+    await confirm(of);
+    await arrive();
+    expect(await conflicts(of.id)).toBe(1);
+    await closeConflict(of);
+    expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
+      precondition: 'EARLIER_REFUND_NOT_CHECKED',
+    });
+    // nothing else is left to ask about it, so a question reads the provider's list again
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
+    fake.scripts.listRefunds.script(listed());
+    await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+      resolverUserId: STAFF,
+    });
+    // one person saw it, so somebody else may ask for the refund; a second one may still look
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
+    await again(of);
+  });
+
+  describe('a raise whose hold is gone from the card and was never charged', () => {
+    const cancelJob = (job: Job) => {
+      const scope = world.scopes.get(job.workOrderId);
+      if (scope === undefined) throw new Error('no scope');
+      world.scopes.set(job.workOrderId, { ...scope, workOrderState: 'CANCELLED' });
+    };
+
+    test('two people end it with its payment, and the homeowner pays with a new card', async () => {
+      const of = await lost('adjustAuthorization');
+      // the dead end: no new payment, no charge and no other raise
+      await appRejection(newPayment(of.job));
+      await appRejection(askFor('capture', of.job, of.id));
+      await appRejection(askFor('adjustAuthorization', of.job, of.id));
+      await age(of, WINDOW + 1);
+      expect(await look(of, gone(of))).toMatchObject({ nothing_taken: true, hold_gone: true });
+      expect(await refusalOf(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      expect((await confirm(of)).data).toMatchObject({ payment: { state: 'AUTH_FAILED' } });
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([]);
+
+      const next = await newPayment(of.job);
+      const hold = `pi_${randomUUID().slice(0, 12)}`;
+      fake.scripts.authorize.script(done(hold, of.amount));
+      expect(
+        await app.providerCalls.advance(await askFor('authorize', of.job, next)),
+      ).toMatchObject({ kind: 'APPLIED' });
+      fake.scripts.capture.script(done(hold, of.amount));
+      expect(await app.providerCalls.advance(await askFor('capture', of.job, next))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect((await paymentOf(next)).state).toBe('CAPTURED');
+      expect(fake.scripts.capture.callCount).toBe(1);
+    });
+
+    test('the job was cancelled: once it is ended nothing is left to free', async () => {
+      const of = await lost('adjustAuthorization');
+      cancelJob(of.job);
+      await age(of, WINDOW + 1);
+      await look(of, gone(of));
+      await confirm(of);
+      await app.jobs.releaseHolds({ now: world.now });
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test.each(['before', 'after'] as const)(
+      'it was reported as charged %s the read: nobody ends it',
+      async (when) => {
+        const of = await lost('adjustAuthorization');
+        await age(of, WINDOW + 1);
+        const charged = () =>
+          report({
+            subject: 'CAPTURE',
+            outcome: 'CONFIRMED',
+            providerReference: of.hold,
+            amount: of.job.price,
+          });
+        if (when === 'before') await charged();
+        await look(of, gone(of));
+        if (when === 'after') await charged();
+        expect(await refusalOf(confirm(of))).toEqual({ reason: 'REPORT_DISAGREES' });
+        expect((await paymentOf(of.id)).state).toBe('AUTHORIZED');
+        await appRejection(newPayment(of.job));
+      },
+    );
+
+    test('reported as charged after it was ended: no other card is held', async () => {
+      const of = await lost('adjustAuthorization');
+      await age(of, WINDOW + 1);
+      await look(of, gone(of));
+      await confirm(of);
+      const next = await newPayment(of.job);
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: of.hold,
+        amount: of.job.price,
+      });
+      await appRejection(askFor('authorize', of.job, next));
+    });
+
+    test('the newest read counts: gone and then standing again leaves the payment as it is', async () => {
+      const of = await lost('adjustAuthorization');
+      await age(of, WINDOW + 1);
+      await look(of, gone(of));
+      expect(await look(of)).toMatchObject({ nothing_taken: true, hold_gone: false });
+      expect((await confirm(of)).data).toMatchObject({ payment: { state: 'AUTHORIZED' } });
+    });
+
+    test('the database refuses "gone" for a read that proves nothing', async () => {
+      const of = await lost('adjustAuthorization');
+      await expect(
+        inTx((tx) =>
+          runtimeFor(db(), world, fake.providers).intents.recordNotTakenCheck(tx, {
+            id: randomUUID(),
+            paymentId: of.id,
+            operationId: of.ask.operationId,
+            readByUserId: STAFF,
+            nothingTaken: false,
+            holdGone: true,
+            startedAt: new Date(),
+          }),
+        ),
+      ).rejects.toThrow();
+    });
+  });
+
+  test('a second raise that never arrived is ended by the amount of the first one', async () => {
+    const of = await lost('adjustAuthorization');
+    await age(of, WINDOW + 1);
+    await look(of);
+    await confirm(of);
+    await again(of);
+    const more = usd(RAISED + 2_500n);
+    approveChange(world, of.job, more);
+    const ask = await askFor('adjustAuthorization', of.job, of.id);
+    fake.scripts.adjustAuthorization.script(
+      scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+    );
+    await app.providerCalls.advance(ask);
+    const second = { ...of, ask, amount: more };
+    await age(second, WINDOW + 1);
+    expect(await look(second, held(of.job.price))).toMatchObject({ nothing_taken: false });
+    expect(await look(second, held(of.amount))).toMatchObject({ nothing_taken: true });
+    await confirm(second);
+    await again(second);
+  });
+
+  test('a charge that was ended: the hold of a job that ends then is freed', async () => {
+    const of = await lost('capture');
+    await age(of, WINDOW + 1);
+    const scope = world.scopes.get(of.job.workOrderId);
+    if (scope === undefined) throw new Error('no scope');
+    world.scopes.set(of.job.workOrderId, { ...scope, workOrderState: 'CANCELLED' });
+    await app.jobs.releaseHolds({ now: world.now });
+    expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    await look(of);
+    await confirm(of);
+    fake.scripts.releaseAuthorization.script(
+      succeed({
+        status: 'SUCCEEDED' as const,
+        providerReference: of.hold,
+        amount: of.job.price,
+        occurredAt: AT,
+        holdAlreadyEnded: false,
+      }) as never,
+    );
+    await app.jobs.releaseHolds({ now: world.now });
+    expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+  });
+
+  test('a first hold that was never sent is not sent by a person: the card is entered again', async () => {
+    const job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    const id = await newPayment(job);
+    const ask = await askFor('authorize', job, id);
+    const of = {
+      operation: 'authorize' as const,
+      job,
+      id,
+      hold: 'pi_none',
+      ask,
+      amount: job.price,
+    };
+    expect(await refusalOf(reconcile(of, 'SEND_AGAIN', STAFF))).toMatchObject({
+      reason: 'NOTHING_TO_SEND',
+    });
+    expect(fake.scripts.authorize.callCount).toBe(0);
+  });
+
+  describe('a refund that was ended is still owed', () => {
+    const asPayer = async (of: Asked) =>
+      (await app.queries.getPayment({ kind: 'payer', userId: of.job.payerUserId }, of.id)).refunds;
+    const later = () => (world.now = new Date(world.now.getTime() + 60_000));
+    const refundOf = async (of: Asked, amount: bigint) => {
+      later();
+      const { version } = await paymentOf(of.id);
+      const ask = followUpOf(
+        await inTx((tx) =>
+          app.commands.refundPayment(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.id,
+            expectedVersion: version,
+            amount: { amount_minor: Number(amount), currency: 'USD' },
+            reason: 'the customer gets it back',
+          }),
+        ),
+      );
+      fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, usd(amount)));
+      expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
+    };
+    const endRefund = async () => {
+      const of = await lost('refund');
+      expect((await asPayer(of))[0]).not.toHaveProperty('not_paid');
+      await age(of, WINDOW + 1);
+      await look(of);
+      await confirm(of);
+      return of;
+    };
+
+    test('the homeowner reads that it did not go through, until a later refund covers it', async () => {
+      const of = await endRefund();
+      expect(await asPayer(of)).toMatchObject([
+        { status: 'REQUESTED', not_paid: 'OWED', amount: { amount_minor: Number(REFUNDED) } },
+      ]);
+      expect(await itemsOf(of.id)).toContain('PROVIDER_NOT_APPLIED:OPEN');
+      // a part of it: the rest is still owed, and staff are still told
+      await refundOf(of, REFUNDED - 1_000n);
+      expect(await asPayer(of)).toMatchObject([{ not_paid: 'OWED' }, { status: 'COMPLETED' }]);
+      expect(await itemsOf(of.id)).toContain('PROVIDER_NOT_APPLIED:OPEN');
+      await refundOf(of, 1_000n);
+      expect((await asPayer(of)).map((r) => r.status)).toEqual(['COMPLETED', 'COMPLETED']);
+      // staff go on seeing all three, and that nothing is left to do
+      expect((await paymentOf(of.id)).refunds).toMatchObject([{ not_paid: 'CLOSED' }, {}, {}]);
+      expect(await itemsOf(of.id)).not.toContain('PROVIDER_NOT_APPLIED:OPEN');
+    });
+
+    test('a staff member closes it, because nothing is owed after all: it is not promised any more', async () => {
+      const of = await endRefund();
+      const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.status === 'OPEN');
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.id,
+          reconciliationItemId: item?.id,
+          reason: 'it was asked for by mistake',
+          expectedVersion: item?.version,
+        }),
+      );
+      expect(await asPayer(of)).toMatchObject([{ not_paid: 'CLOSED' }]);
+      // and it can still be asked for
+      await again(of);
+    });
+
+    test('ended a second time: only the newest one is told, and one item is left', async () => {
+      const of = await endRefund();
+      later();
+      const ask = await askFor('refund', of.job, of.id, THIRD_STAFF);
+      expect(await itemsOf(of.id)).not.toContain('PROVIDER_NOT_APPLIED:OPEN');
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance(ask);
+      const second = { ...of, ask };
+      await age(second, WINDOW + 1);
+      await look(second);
+      await confirm(second);
+      const shown = await asPayer(of);
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toMatchObject({ not_paid: 'OWED' });
+      expect((await itemsOf(of.id)).filter((i) => i === 'PROVIDER_NOT_APPLIED:OPEN')).toHaveLength(
+        1,
+      );
+    });
+
+    test('sent again as the same refund: the item is closed with it', async () => {
+      const of = await endRefund();
+      const { version, refunds } = await paymentOf(of.id);
+      const ask = followUpOf(
+        await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.id,
+            refundId: refunds[0]?.id,
+            expectedVersion: version,
+            reason: 'it never arrived',
+          }),
+        ),
+      );
+      expect(await itemsOf(of.id)).not.toContain('PROVIDER_NOT_APPLIED:OPEN');
+      fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
+      expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
+      expect(await asPayer(of)).toMatchObject([{ status: 'COMPLETED' }]);
+    });
+
+    test('a slow read shows it as paid after all: nobody says that it is owed until that is settled', async () => {
+      const of = await lost('refund');
+      await age(of, WINDOW + 1);
+      const arrive = await slowLook(of, arrived(of));
+      await look(of);
+      await confirm(of);
+      await arrive();
+      expect((await asPayer(of))[0]).not.toHaveProperty('not_paid');
+    });
+
+    test('reported as paid after all: the homeowner is not told that it did not go through', async () => {
+      const of = await endRefund();
+      await report({
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        amount: of.amount,
+        operationId: of.ask.operationId,
+      });
+      expect((await asPayer(of))[0]).not.toHaveProperty('not_paid');
+    });
+  });
 
   test('a refund that nobody knows is reported after two people ended this one: the list is read again', async () => {
     const of = await lost('refund');
@@ -555,7 +980,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
   test('a hold that already has the raised amount: the raise did arrive', async () => {
     const of = await lost('adjustAuthorization');
     await age(of, WINDOW + 1);
-    expect(await look(of, held(of, of.amount))).toMatchObject({ nothing_taken: false });
+    expect(await look(of, held(of.amount))).toMatchObject({ nothing_taken: false });
   });
 
   test('a read that began while the request could still arrive proves nothing', async () => {
@@ -569,6 +994,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         operationId: of.ask.operationId,
         readByUserId: STAFF,
         nothingTaken: true,
+        holdGone: false,
         startedAt: new Date(Date.now() - 3_600_000),
       }),
     );
@@ -674,7 +1100,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         amount: of.amount,
         operationId: of.ask.operationId,
       });
-      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
+      expect(await conflicts(of.id)).toBe(1);
       expect(await refusalOf(askFor('refund', of.job, of.id, THIRD_STAFF))).toMatchObject({
         precondition: 'EARLIER_ANSWER_IN_CONFLICT',
       });
