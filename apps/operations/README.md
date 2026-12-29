@@ -200,7 +200,9 @@ invented). Any other request is opened there by its full identifier. `/ops/dispa
 request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
 (`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
 the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
-that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). While
+a request waits for a person, the assign form can list the technicians of its trade and area
+(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Eleven
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
@@ -530,7 +532,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
 `confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`,

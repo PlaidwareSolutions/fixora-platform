@@ -47,6 +47,7 @@ import type {
   PolicyPreview,
   PolicyValues,
 } from '../ports/policy.js';
+import type { AreaTechniciansPort } from '../ports/area-technicians.js';
 import type { JobPartiesPort } from '../ports/job-parties.js';
 import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
@@ -104,6 +105,8 @@ export interface FulfillmentRuntime {
   readonly regionTimeZones?: RegionTimeZonePort | undefined;
   /** G-FUL-002-1: who has a tie to a job; absent: nobody is shown to be independent. */
   readonly jobParties?: JobPartiesPort | undefined;
+  /** Who works in the trade and area of a request, for the staff list; absent: the list is unavailable. */
+  readonly areaTechnicians?: AreaTechniciansPort | undefined;
   /** Q7a: whether a policy version marked as a placeholder counts; `false` in Production. */
   readonly acceptPlaceholderValues: boolean;
   readonly transitions: TransitionSink;

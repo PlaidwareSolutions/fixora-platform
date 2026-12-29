@@ -13,6 +13,7 @@ import {
   isProviderReference,
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
+  readRefundListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
   readPayeeOnboardingAnswer,
@@ -62,7 +63,8 @@ export type PortOutcome =
   | 'OTHER_AMOUNT'
   /**
    * A search for a lost record: exactly one record carries the operation id, or two do. A list of a
-   * charge's disputes: one that is won, or that one and one that is still open.
+   * charge's disputes: one that is won, or that one and one that is still open. A list of its refunds:
+   * one that was paid, or that one and one that is still pending.
    */
   | 'FOUND'
   | 'SEVERAL'
@@ -249,6 +251,29 @@ function disputeAnswers(): MethodCases['answers'] {
   return { FOUND: read('WON'), SEVERAL: read('WON', 'OPEN'), NOT_FOUND: read() };
 }
 
+/**
+ * Every refund of one charge (G-COM-005-13), read to its end. A second refund can go on this answer, so
+ * one that was paid or may still be is never left out and never shown as declined.
+ */
+function refundListAnswers(): MethodCases['answers'] {
+  const read =
+    (...statuses: readonly MoneyCallStatus[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readRefundListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      assert.deepEqual(
+        valid.refunds.map((one) => one.status),
+        statuses,
+        'every refund, each as the provider shows it',
+      );
+      for (const one of valid.refunds) assertAmount(one.amount, AMOUNTS.refund);
+      if (statuses.length > 0) {
+        assert.equal(valid.refunds[0]?.providerReference, references.refund, 'the refund read');
+      }
+    };
+  return { FOUND: read('SUCCEEDED'), SEVERAL: read('SUCCEEDED', 'PENDING'), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -336,6 +361,10 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     call: ({ gateway }, { capture }) =>
       gateway.listDisputes({ disputedReference: capture }, CONTEXT),
     answers: disputeAnswers(),
+  },
+  listRefunds: {
+    call: ({ gateway }, { capture }) => gateway.listRefunds({ captureReference: capture }, CONTEXT),
+    answers: refundListAnswers(),
   },
   findCustomerReferences: {
     call: ({ gateway }, { payee }) =>

@@ -36,6 +36,7 @@ import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-reque
 import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
+import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -617,6 +618,7 @@ export async function refundPaymentCommand(
       requestedAt: now,
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
+    await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),

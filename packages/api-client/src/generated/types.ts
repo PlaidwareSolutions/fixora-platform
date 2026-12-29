@@ -2567,7 +2567,7 @@ export type ServiceRequestResponse = {
   readonly version: number;
 };
 
-/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b). */
+/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none), and the home and the diagnostic case it was made for, by id: each is read under its own permission. No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b). */
 export type HomeownerServiceRequestResponse = {
   readonly id: string;
   readonly state: string;
@@ -2575,6 +2575,8 @@ export type HomeownerServiceRequestResponse = {
   readonly trade_code: string;
   readonly postal_code: string | null;
   readonly version: number;
+  readonly property_id: string;
+  readonly diagnostic_case_id: string;
   readonly current_appointment_id: string | null;
   readonly allowed_actions?: {
     readonly cancel: {
@@ -2621,6 +2623,18 @@ export type MatchCandidatesResponse = {
     readonly withdrawn: boolean;
     readonly assignment_ended_by_takeover: boolean;
   }>;
+};
+
+/** One page of the technicians staff can choose from for a request, the one who has been with Fixora longest first. Staff only. */
+export type TechniciansForRequestResponse = {
+  readonly technicians: ReadonlyArray<{
+    readonly technician_id: string;
+    readonly company_name: string;
+    readonly eligible_now: "YES" | "NO" | "UNKNOWN";
+    readonly reason_codes: readonly string[];
+  }>;
+  readonly next_after: string | null;
+  readonly limit_reached: boolean;
 };
 
 /** Requests that automation could not place, oldest first. */
@@ -3213,11 +3227,11 @@ export type KeptHoldOptionsResponse = {
   } | null;
 };
 
-/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM or SEND_AGAIN (a refund only), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
-  readonly action: "READ" | "CONFIRM";
+  readonly action: "READ" | "CONFIRM" | "SEND_AGAIN";
   readonly reason: string;
   readonly provider_read_id?: string;
 };
@@ -3605,6 +3619,7 @@ export type StaffPaymentResponse = {
     readonly allows_payout: boolean;
     readonly checked_at: string;
   } | null;
+  readonly refund_list_operation_id?: string;
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
@@ -6650,6 +6665,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: TakeOverServiceRequestRequest;
     readonly data: TakeOverServiceRequestResponse;
+  };
+  readonly listTechniciansForRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: TechniciansForRequestResponse;
   };
   readonly listWorkOrdersForServiceRequestAsStaff: {
     readonly params: { readonly requestId: string; };

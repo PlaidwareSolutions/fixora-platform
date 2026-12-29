@@ -971,6 +971,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ) =>
         advancePaymentIntent(runtime, followUp.operationId, {
           read: followUp.read,
+          ...(followUp.sendAgain === true ? { sendAgain: true } : {}),
           ...(followUp.paymentMethodReference === undefined
             ? {}
             : { paymentMethodReference: followUp.paymentMethodReference }),

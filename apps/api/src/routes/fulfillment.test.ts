@@ -18,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 the two staff routes of G-FUL-002-1 and the two of its Q7a', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 the two staff routes of G-FUL-002-1, the two of its Q7a and the staff list of technicians', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -50,6 +50,8 @@ describe('fulfillmentRoutes', () => {
       'listOpenDispatchExceptions',
       // FIX-SVC-008 D-11: the equipment a part may name, under the brief's access rule
       'listTechnicianPropertyEquipment',
+      // the technicians staff can choose from for a request in manual dispatch
+      'listTechniciansForRequest',
       'listVisitsForStaff',
       'markTechnicianArrived',
       'markTechnicianEnRoute',
@@ -78,6 +80,7 @@ describe('fulfillmentRoutes', () => {
       escalateManualDispatch: 'dispatch.escalate',
       // Part B
       assignTechnician: 'dispatch.assign',
+      listTechniciansForRequest: 'dispatch.assign',
       getAppointment: 'service-request.read',
       getTechnicianEta: 'service-request.read',
       rescheduleAppointmentAsHomeowner: 'appointment.reschedule',

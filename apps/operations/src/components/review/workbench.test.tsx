@@ -49,6 +49,7 @@ function body(
         onRefetch={noop}
         onBlock={noop}
         onNotice={noop}
+        onSend={noop}
         notice={undefined}
       />
     </ShellContext.Provider>,
@@ -303,6 +304,7 @@ describe('actions are switched off while the lists may be out of date (minor 2)'
           onRefetch={noop}
           onBlock={noop}
           onNotice={noop}
+          onSend={noop}
           notice={undefined}
         />
       </ShellContext.Provider>,

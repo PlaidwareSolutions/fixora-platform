@@ -163,6 +163,7 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createServiceAddressAdapter } from '../composition/customer-disclosure.js';
+import { createAreaTechniciansAdapter } from '../composition/area-technicians.js';
 import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
@@ -1195,6 +1196,9 @@ export async function startIdentityApi(
     jobParties: createJobPartiesAdapter(
       createMarketplaceSupplyFacade({ database: decision }),
       identityFacade,
+    ),
+    areaTechnicians: createAreaTechniciansAdapter(
+      createMarketplaceSupplyFacade({ database: decision }),
     ),
     acceptPlaceholderValues: options.fulfillmentReal?.acceptPlaceholderValues ?? true,
     // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
