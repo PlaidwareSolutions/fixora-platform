@@ -61,6 +61,12 @@ export function ChargeAgainForm({
       <p data-testid="charge-not-made">
         {said} of {when(earlier.asked_at)}. Fixora does not try again by itself.
       </p>
+      {payment.reported_charge?.shown === 'CHARGED' ? (
+        <p data-testid="charge-again-shown">
+          The latest check with the provider showed a charge of this card, so the server refuses
+          another one. Confirm what that check showed first.
+        </p>
+      ) : null}
       <ReasonField id="payment-charge-again" reason={reason} />
     </PaymentCommand>
   );

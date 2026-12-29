@@ -5,19 +5,22 @@ import { getContext, runWithContext } from '@fixora/platform-observability';
 
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
-import { RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
+import { chargeJobOf } from './false-charge.js';
+import { type JobEnd, RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
 import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
 
 /**
  * G-COM-004-1 step 3 (ADR-0023; test money only): the regular check that frees the hold of every job
  * that ended before a charge. It needs no news: whatever a consumer missed, a late hold or a job taken
- * back without a cancelled work order, the next run finds. Each run does two things, oldest first:
+ * back without a cancelled work order, the next run finds. Each run does three things:
  *
  * 1. sends each release that was asked for and never sent, and applies an answer nobody applied. One the
  *    provider did not take is not sent again here: that is a person's READ;
  * 2. looks at the payments that still hold money, asks what became of each job, and asks for and sends
  *    the release of those that ended. The database allows one release for each payment, so this, the
- *    consumer and a second worker never release twice.
+ *    consumer and a second worker never release twice;
+ * 3. looks at the charges that two people took into the record (G-COM-005-16), and corrects what each is for
+ *    when its job ended or was completed after that. What the homeowner and the company are shown follows.
  *
  * A run is bounded and goes on where the last one of this process stopped, so rows that stay as they are
  * never keep later ones from being looked at. A job that ended whose hold cannot be freed reaches a person
@@ -90,6 +93,29 @@ async function tellOnce(
   return true;
 }
 
+/** Corrects what a recorded charge is for, under the payment's lock, and records when and by what. */
+async function correct(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  job: 'ENDED' | 'APPROVED_PRICE',
+  end: JobEnd,
+): Promise<boolean> {
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment === undefined) return false;
+  const before = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
+  if (!(await runtime.keptHolds.correctChargeJob(tx, paymentId, job))) return false;
+  await runtime.audit(tx, {
+    actor: { type: ACTOR.type, id: ACTOR.id },
+    action: 'payment.recorded-charge.correct',
+    resource: { type: 'payment', id: paymentId },
+    before: { charge_is_for: before },
+    // the reason: what the job turned out to be
+    after: { charge_is_for: job, job: end, corrected_at: runtime.clock().toISOString() },
+  });
+  return true;
+}
+
 /** The failures in a row of one payment, as this process counted them. */
 interface Failures {
   readonly count: number;
@@ -105,6 +131,7 @@ export function createReleaseHoldsSweep(
 ): (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary> {
   let afterRequest: string | undefined;
   let afterPayment: string | undefined;
+  let afterCharge: string | undefined;
   const failures = new Map<string, Failures>();
 
   function keepsFailing(paymentId: string, now: Date): boolean {
@@ -228,12 +255,43 @@ export function createReleaseHoldsSweep(
     }
     // the end was reached: the next run starts from the oldest again
     if (!progress.interrupted && held.length < limit) afterPayment = undefined;
+
+    // 3. what each recorded charge is for
+    const charges = progress.interrupted
+      ? []
+      : await database.transaction((tx) =>
+          runtime.keptHolds.listRecordedCharges(tx, {
+            provider,
+            limit,
+            ...(afterCharge === undefined ? {} : { afterPaymentId: afterCharge }),
+          }),
+        );
+    for (const { paymentId, workOrderId } of charges) {
+      if (stop()) break;
+      examined += 1;
+      afterCharge = paymentId;
+      try {
+        const end = await jobEndOf(runtime, workOrderId);
+        // a job taken back only moments ago may still turn out as completed: the next run looks again
+        const job = end === 'JUST_TAKEN_BACK' ? undefined : chargeJobOf(end);
+        if (job === undefined) count('charge_not_known');
+        else if (await database.transaction((tx) => correct(runtime, tx, paymentId, job, end))) {
+          count('charge_corrected');
+        }
+      } catch (error) {
+        failed('charge_check_failed', error);
+      }
+    }
+    if (!progress.interrupted && charges.length < limit) afterCharge = undefined;
     if (codes.size > 0) {
       try {
         // counts and stable codes only, never an id
         runtime.logger.warn('commerce release-holds: holds were not checked', {
           operation: RELEASE_COMMAND,
-          failed: (outcomes.check_failed ?? 0) + (outcomes.release_failed ?? 0),
+          failed:
+            (outcomes.check_failed ?? 0) +
+            (outcomes.release_failed ?? 0) +
+            (outcomes.charge_check_failed ?? 0),
           error_codes: [...codes].sort().join(','),
         });
       } catch {

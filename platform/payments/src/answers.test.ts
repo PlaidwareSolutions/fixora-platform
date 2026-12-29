@@ -319,5 +319,19 @@ describe('the other answers', () => {
     invalid(() =>
       readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', processingFee: USD(59n) }),
     );
+    // G-COM-005-21: the same rules for the platform fee, which is absent when the provider names none
+    expect(readStatusAnswer({ ...capture, platformFee: null })).not.toHaveProperty('platformFee');
+    for (const fee of [USD(0n), USD(100n)]) {
+      expect(readStatusAnswer({ ...capture, platformFee: fee })).toMatchObject({
+        platformFee: fee,
+      });
+    }
+    invalid(() => readStatusAnswer({ ...capture, platformFee: USD(1_001n) }));
+    invalid(() =>
+      readStatusAnswer({ ...capture, status: 'PENDING', amount: null, platformFee: USD(59n) }),
+    );
+    invalid(() =>
+      readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', platformFee: USD(59n) }),
+    );
   });
 });

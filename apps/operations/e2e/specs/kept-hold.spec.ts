@@ -413,3 +413,62 @@ for (const shows of ['CHARGED', 'HELD'] as const) {
     expect(ps.violations).toEqual([]);
   });
 }
+
+for (const chargeIsFor of ['APPROVED_PRICE', 'OTHER_PAYMENT'] as const) {
+  test(`the hold of an ended payment was charged after all (${chargeIsFor}): two people record it, and the page says what is owed back and that the pay waits`, async ({
+    page,
+  }) => {
+    const ps = new PaymentStub();
+    const operation_id = operationId(1);
+    ps.payments = [
+      stubPayment(1, {
+        state: 'AUTH_FAILED',
+        reported_charge: { operation_id, read_by_user_id: null, shown: null, charged_amount: null },
+        intents: [
+          stubIntent(1, {
+            command: 'AuthorizePayment',
+            amount: usd(4000),
+            resolution: 'APPLIED',
+            resolved_at: '2026-12-21T09:01:00.000Z',
+            provider_answer: { status: 'CONFIRMED', amount: usd(4000), needs_confirmation: false },
+          }),
+        ],
+        reconciliation_items: [stubItem(1, { kind: 'PROVIDER_FACT_REFUSED' })],
+      }),
+    ];
+    ps.requestRead = 'NOTHING';
+    ps.reportedShows = 'CHARGED';
+    ps.chargeIsFor = chargeIsFor;
+    await open(page, ps);
+    await review(page, `reported-check-${operation_id}`);
+    await press(page, `reported-check-${operation_id}`);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId(`reported-second-person-${operation_id}`)).toBeVisible();
+    // a colleague had asked instead
+    const { reported_charge } = ps.payment(1);
+    if (reported_charge === null) throw new Error('no report');
+    ps.payment(1).reported_charge = { ...reported_charge, read_by_user_id: OTHER_STAFF_ID };
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const confirm = `reported-confirm-${operation_id}`;
+    const statement = await review(page, confirm);
+    await expect(statement).toContainText(
+      'what is above $40.00, or all of it if the job has another',
+    );
+    await expect(statement).toContainText('waits for a decision of the commerce lead');
+    await press(page, confirm);
+    await expect(page.getByTestId('done')).toContainText('The charge is recorded');
+    await expect(page.getByTestId('charged')).toContainText('$45.00');
+    await expect(page.getByTestId('authorized')).toHaveText('$40.00');
+    await expect(page.getByTestId('owed-back')).toHaveText(
+      chargeIsFor === 'OTHER_PAYMENT' ? '$45.00' : '$5.00',
+    );
+    await expect(page.getByTestId('pay-waits')).toContainText(
+      chargeIsFor === 'OTHER_PAYMENT'
+        ? 'not charged before all of this charge was given back'
+        : 'waits for a decision of the commerce lead',
+    );
+    await expect(panel(page, 'payment-refund')).toBeVisible();
+    await axe(page);
+    expect(ps.violations).toEqual([]);
+  });
+}
