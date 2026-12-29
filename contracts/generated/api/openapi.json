@@ -57063,7 +57063,8 @@
                 "technician_id",
                 "eligibility_result",
                 "rank",
-                "withdrawn"
+                "withdrawn",
+                "assignment_ended_by_takeover"
               ],
               "additionalProperties": false,
               "properties": {
@@ -57085,6 +57086,10 @@
                   ]
                 },
                 "withdrawn": {
+                  "type": "boolean"
+                },
+                "assignment_ended_by_takeover": {
+                  "description": "The technician's latest assignment to this request was ended by a staff takeover.",
                   "type": "boolean"
                 }
               }

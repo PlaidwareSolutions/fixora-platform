@@ -151,6 +151,8 @@ export interface MatchCandidateDto {
   readonly eligibility_result: string;
   readonly rank: number | null;
   readonly withdrawn: boolean;
+  /** The technician's latest assignment to this request was ended by a staff takeover. */
+  readonly assignment_ended_by_takeover: boolean;
 }
 
 /** Staff only: who was admitted and in what order. Never shown to a homeowner or a technician. */
@@ -164,6 +166,7 @@ export async function getMatchCandidates(
     throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   }
   const candidates = await runtime.candidates.listCandidates(tx, id);
+  const takenOff = await runtime.assignments.listTechniciansTakenOff(tx, id);
   return Object.freeze(
     candidates.map((c) =>
       Object.freeze({
@@ -172,6 +175,7 @@ export async function getMatchCandidates(
         eligibility_result: c.eligibilityResult,
         rank: c.rank,
         withdrawn: c.withdrawnAt !== null,
+        assignment_ended_by_takeover: takenOff.has(c.technicianId),
       }),
     ),
   );

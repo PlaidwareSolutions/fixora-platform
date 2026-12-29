@@ -240,6 +240,46 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     );
   });
 
+  test('the staff candidate list marks who was taken off, until they are assigned again; no other end and no other request marks anybody', async () => {
+    const [one, two] = [world.technician(), world.technician()];
+    const { requestId } = await world.seedAssigned(one.technicianId);
+    const elsewhere = await world.seedAssigned(two.technicianId);
+    const marked = async (id: string) =>
+      (await app.queries.getMatchCandidates(id))
+        .filter((c) => c.assignment_ended_by_takeover)
+        .map((c) => c.technician_id)
+        .sort();
+    const assign = (technicianId: string) =>
+      inTx((tx) =>
+        app.commands.assignTechnician(tx, {
+          actor: user(STAFF),
+          operationId: randomUUID(),
+          requestId,
+          assigneeTechnicianId: technicianId,
+        }),
+      );
+    expect(await marked(requestId)).toEqual([]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId]);
+    // somebody else has the job now: the first one is still the one who was taken off
+    await assign(two.technicianId);
+    expect(await marked(requestId)).toEqual([one.technicianId]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId, two.technicianId].sort());
+    // assigned again on purpose, the mark goes; taken off again, it is back
+    await assign(one.technicianId);
+    expect(await marked(requestId)).toEqual([two.technicianId]);
+    await takeOver(requestId);
+    expect(await marked(requestId)).toEqual([one.technicianId, two.technicianId].sort());
+    // the same technician on another request is not marked there, nor when that request is cancelled
+    expect(await marked(elsewhere.requestId)).toEqual([]);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE service_request_id = $1",
+      [elsewhere.requestId],
+    );
+    expect(await marked(elsewhere.requestId)).toEqual([]);
+  });
+
   test('then assignTechnician assigns another eligible technician; the displaced technician reads and does nothing, the new one schedules', async () => {
     const visit = await scheduled();
     await takeOver(visit.requestId);
