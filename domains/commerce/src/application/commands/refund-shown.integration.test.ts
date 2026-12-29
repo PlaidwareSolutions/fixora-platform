@@ -833,7 +833,7 @@ describe('a refund that the provider shows otherwise', () => {
       await confirm(first);
       later();
       // the first one was paid already, so this one is a refund of its own
-      const second = await askRefund(first.paymentId, OTHER_STAFF, 3_000);
+      const second = await askRefund(first.paymentId, OTHER_STAFF);
       fake.scripts.refund.script(answer('DECLINED', second.reference, null));
       await app.providerCalls.advance(second.ask);
       expect(await refundOf(second)).toMatchObject({ not_paid: 'OWED' });
