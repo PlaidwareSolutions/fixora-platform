@@ -163,6 +163,14 @@ describe('FIX-HO-012 D-4, D-5: the server answer and what the page says', () => 
       state: 'forbidden',
       reference: C,
     });
+    // refused after a try without an answer: nobody can say that nothing was changed
+    const answers = [failure(503, 'DATABASE_COMMIT_UNKNOWN'), failure(403, 'AUTH_FORBIDDEN')];
+    const late = await submitCommand({
+      session,
+      send: () => Promise.resolve(answers.shift() ?? failure(500, 'X')),
+      sleep: noSleep,
+    });
+    expect(settleDecision(late, 'approve')).toMatchObject({ kind: 'failed', state: 'key_reused' });
     expect(
       settleDecision(await run(failure(404, 'SERVICE_SCOPE_CHANGE_NOT_FOUND')), 'reject'),
     ).toMatchObject({ kind: 'failed', state: 'not_found' });

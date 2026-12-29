@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
-import { submitCommand } from './commands';
+import { type LastSubmission, repeatOf, submitCommand } from './commands';
 
 /**
  * Server reads and submissions of the screens (FIX-CON-001 D-1). Remote data is held only as a
@@ -92,7 +92,7 @@ export function useLoad<T>(
 
 /**
  * A submission (FIX-CON-002; the homeowner app's `useCommand`): one intent per submission, reused on
- * a retry of the same one; a version conflict reloads what the screen shows and never overwrites.
+ * a retry of the same one (`repeatOf`); a version conflict reloads what the screen shows and never overwrites.
  */
 export function useCommand<T>(
   /** Reloads what the screen shows; a version conflict calls it. */
@@ -100,11 +100,14 @@ export function useCommand<T>(
 ): {
   readonly pending: boolean;
   readonly outcome: CommandOutcome<T> | undefined;
-  readonly submit: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<CommandOutcome<T>>;
+  /** `what`: everything the request says, the body and the ids of its address. */
+  readonly submit: (
+    what: object,
+    send: (intent: Intent) => Promise<ApiResult<T>>,
+  ) => Promise<CommandOutcome<T>>;
 } {
   const { session } = useServices();
-  const intent = useRef<Intent | undefined>(undefined);
-  const earlier = useRef<CommandOutcome<T> | undefined>(undefined);
+  const last = useRef<LastSubmission | undefined>(undefined);
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -116,20 +119,18 @@ export function useCommand<T>(
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<CommandOutcome<T> | undefined>(undefined);
   const submit = useCallback(
-    async (send: (intent: Intent) => Promise<ApiResult<T>>) => {
+    async (what: object, send: (intent: Intent) => Promise<ApiResult<T>>) => {
+      const sent = JSON.stringify(what);
       setPending(true);
       const result = await submitCommand({
         session: owner,
         send,
-        ...(intent.current === undefined ? {} : { intent: intent.current }),
-        earlier: earlier.current,
+        ...repeatOf(last.current, sent),
         refetch: () => {
           reload.current?.();
         },
       });
-      // an aborted run's key is never sent again, for anyone
-      intent.current = result.ok || result.state === 'aborted' ? undefined : result.intent;
-      earlier.current = result;
+      last.current = { sent, outcome: result };
       setOutcome(result);
       setPending(false);
       return result;

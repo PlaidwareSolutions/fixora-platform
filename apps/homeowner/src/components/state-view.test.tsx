@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { StateView } from './state-view';
+import { SignInAsked, StateView } from './state-view';
 
 const html = (props: Parameters<typeof StateView>[0]): string =>
   renderToStaticMarkup(<StateView {...props} />);
@@ -35,6 +35,16 @@ describe('StateView', () => {
       'Try again',
     );
     expect(html({ state: 'forbidden', onRetry: () => undefined })).not.toContain('Try again');
+  });
+
+  it('points to the panel that asks to sign in, where one is above, and does not repeat it', () => {
+    const view = <StateView state="session_expired" onRetry={() => undefined} />;
+    expect(renderToStaticMarkup(view)).toContain('Your session has ended');
+    const under = renderToStaticMarkup(<SignInAsked value>{view}</SignInAsked>);
+    expect(under).toContain('Sign in above first');
+    expect(under).not.toContain('Your session has ended');
+    expect(under).not.toContain('Try again');
+    expect(under).toContain('data-state="session_expired"');
   });
 
   it('has every screen state: loading, empty, error, retry and access denied', () => {

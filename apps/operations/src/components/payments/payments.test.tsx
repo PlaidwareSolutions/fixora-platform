@@ -321,7 +321,12 @@ describe('what a payout’s page offers (D-4, D-15)', () => {
           release({
             resolution: 'APPLIED',
             provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
-            provider_read: { id: READ_ID, found: 'FAILED', read_at: '2026-12-22T10:00:00.000Z' },
+            provider_read: {
+              id: READ_ID,
+              found: 'FAILED',
+              read_at: '2026-12-22T10:00:00.000Z',
+              read_by_user_id: null,
+            },
           }),
         ],
       }),
@@ -432,7 +437,12 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
       ...more,
     });
   const readAt = (found: 'PAID' | 'FAILED' | 'NOTHING') => ({
-    provider_read: { id: READ_ID, found, read_at: '2026-12-22T10:00:00.000Z' },
+    provider_read: {
+      id: READ_ID,
+      found,
+      read_at: '2026-12-22T10:00:00.000Z',
+      read_by_user_id: null,
+    },
   });
   const text = (markup: string) => markup.replace(/<!-- -->/g, '').replace(/\s+/g, ' ');
 

@@ -1,6 +1,7 @@
 import type { ViewState } from '../../components/state-view';
+import { type ReadSince, withNewest } from '../property-dashboard/read-since';
 import type { RecordResult } from './send';
-import { RECORD_WORDS, RECORD_WORDS_NOT_READ } from './words';
+import { RECORD_WORDS } from './words';
 
 /**
  * What a list section says after an answer (FIX-HO-016 plan D-10, D-12): one notice at a time, in
@@ -12,23 +13,21 @@ export type RecordNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-/** `current`: the entries below are what the last read answered. */
-export function noticeWords(notice: RecordNotice, current = true): string {
+export function noticeWords(notice: RecordNotice, since: ReadSince = 'landed'): string {
   if (notice === undefined) return '';
   if (notice.kind === 'confirm_closed') return RECORD_WORDS.confirmClosed;
   const { result } = notice;
-  const words = current ? RECORD_WORDS : RECORD_WORDS_NOT_READ;
   switch (result.kind) {
     case 'recorded':
       return notice.correction ? RECORD_WORDS.recordedCorrection : RECORD_WORDS.recorded;
     case 'unreadable':
-      return words.unreadableAnswer;
+      return withNewest(RECORD_WORDS.unreadableAnswer, since);
     case 'already_corrected':
-      return words.alreadyCorrected;
+      return withNewest(RECORD_WORDS.alreadyCorrected, since);
     case 'archived':
       return RECORD_WORDS.archived;
     case 'subject_gone':
-      return words.subjectGone;
+      return withNewest(RECORD_WORDS.subjectGone, since);
     case 'refused':
       return RECORD_WORDS.refused;
     case 'invalid':

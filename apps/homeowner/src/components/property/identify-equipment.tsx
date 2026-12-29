@@ -167,6 +167,7 @@ export function IdentifyEquipment({
       {notice === undefined ? null : (
         <StateView
           state={notice.state}
+          change
           reference={notice.reference}
           retryAfterMs={notice.retryAfterMs}
           alwaysRetry

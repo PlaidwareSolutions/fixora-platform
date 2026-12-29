@@ -243,22 +243,38 @@ test('a stale proposal while the change cannot be read again: the page never say
   signInAs,
 }) => {
   await signInAs('homeowner');
-  await install(page, { decision: { status: 409, code: 'SERVICE_SCOPE_VERSION_STALE' } });
+  const stub = await install(page, {
+    decision: { status: 409, code: 'SERVICE_SCOPE_VERSION_STALE' },
+  });
   await openChange(page);
   await page.getByTestId('change-approve').click();
-  // from here on the change cannot be read
+  // from here on the change is read slowly, and then not at all
   let down = true;
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, (route) =>
-    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
-  );
+  let answerReads = (): void => undefined;
+  const slow = new Promise<void>((resolve) => {
+    answerReads = resolve;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, async (route) => {
+    await slow;
+    await (down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback());
+  });
   await page.getByTestId('change-confirm-send').click();
   const said = page.getByTestId('change-conflict');
   await expect(said).toContainText('Nothing was recorded from this answer');
+  await expect(said).toContainText('Reading the newest details.');
+  await expect(said).not.toContainText('now shows');
+  answerReads();
   await expect(said).toContainText('The newest details could not be read just now');
   await expect(said).not.toContainText('now shows');
   down = false;
   await reread(page);
-  await expect(said).toContainText('This page now shows what Fixora holds');
+  await expect(said).toContainText('This page now shows what Fixora has on record');
+  // an answer this app cannot read shows nothing newer either
+  stub.priced = true;
+  stub.priceChange = { ...PRICE_CHANGE, amount_minor: 1 };
+  await reread(page);
+  await expect(page.getByTestId('change-unreadable')).toBeVisible();
+  await expect(said).toContainText('The newest details could not be read just now');
 });
 
 test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and the change between them, and the change again before an approval is sent', async ({
@@ -378,7 +394,9 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   const stub = await install(page, { decision: { status: 403, code: 'AUTH_FORBIDDEN' } });
   await openChange(page);
   await answerWith(page, 'reject');
-  await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You cannot make this change' })).toBeVisible();
+  // the answer is a screen above the button: the focus goes to it
+  await expect(page.getByTestId('change-answer')).toBeFocused();
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
   // the Decline answer sent the reject path, once
   expect(stub.sent.map((p) => p.path)).toEqual([
@@ -409,6 +427,21 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   expect(declines).toHaveLength(1);
   expect(declines.map((p) => p.key)).not.toContain(approvals[0]?.key);
   await expect(page.getByTestId('change-none')).toBeVisible();
+});
+
+test('an answer refused after a try without an answer: the page asks to check first', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { decision: { status: 500, code: 'INTERNAL_UNEXPECTED' } });
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Something went wrong');
+  stub.decision = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Check before you try again');
+  await expect(page.getByTestId('change-answer')).not.toContainText('You cannot make this change');
 });
 
 test('review note-7: a first tap sends nothing; go back sends nothing and returns focus; a re-read naming another change closes the confirm state and says so', async ({
@@ -599,4 +632,17 @@ test('neither answer is put forward: the two controls look the same and have the
   await page.getByTestId('change-approve').click();
   await expect(page.getByTestId('change-confirm')).toBeVisible();
   expect.soft(await largeTextProblems(page), 'the confirm step').toEqual([]);
+});
+
+test('on a phone the answer to a change is said on the screen, not above it', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  await install(page);
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-outcome')).toBeInViewport();
+  await expect(page.getByTestId('change-answer')).toBeFocused();
 });

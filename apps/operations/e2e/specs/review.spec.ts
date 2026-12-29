@@ -372,6 +372,8 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
   await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  // the part that waited is gone, and the focus is on what became of it, not at the top of the page
+  await expect(page.getByRole('group', { name: 'What you did last' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
@@ -459,9 +461,12 @@ test('two commands under way, and the last one is refused: the page does not say
   rs.failNext = { match: /\/complete$/, answer: unroutable };
   refuse();
   await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  const other = page.getByText('Something else you confirmed was sent too.');
+  await expect(other).toBeVisible();
   await expect(page.getByTestId('typed-not-shown')).toBeVisible();
   await claimsNothingOfTheText(page);
   release();
+  await expect(other).toHaveCount(0);
 });
 
 test('a result that is recorded after the case left the page: the page says so', async ({
@@ -875,6 +880,28 @@ test('a safety close refused for the reviewer sends them to another reviewer at 
   await expect(form.getByLabel('Guidance reference')).toHaveValue('GUIDE_ONE');
   await expect(page.getByTestId('done')).toHaveCount(0);
   await axe(page);
+});
+
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { escalation: true })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'safety-close');
+  await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
+  await form.getByLabel('Guidance version').fill('1');
+  const current = rs.find(1);
+  if (current !== undefined) current.case_version = 9;
+  await press(form, 'Review and confirm').click();
+  rs.failNext = { match: /\/manage\/diagnostic-reviews$/, answer: unavailable };
+  await press(form, 'Confirm: Close with safety guidance').click();
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
 });
 
 test('a version conflict reads the lists again, keeps the text and sends the new version under a new key', async ({

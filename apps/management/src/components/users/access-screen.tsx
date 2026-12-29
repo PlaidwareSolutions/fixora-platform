@@ -437,7 +437,12 @@ export function AccessScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <UserOutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       <div className="split">
         <section aria-labelledby="list-heading">
           <h2 id="list-heading">Accounts</h2>

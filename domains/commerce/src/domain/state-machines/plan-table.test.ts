@@ -80,6 +80,6 @@ describe('the plan tables and the code', () => {
     // sixteen arrows, three of them with two operations (G-COM-002-2, G-COM-004-1, FIX-COM-005 box 4), and the
     // amendment of G-COM-005-14
     expect(PAYMENT_TRANSITIONS).toHaveLength(21);
-    expect(PAYOUT_TRANSITIONS).toHaveLength(8);
+    expect(PAYOUT_TRANSITIONS).toHaveLength(10);
   });
 });
