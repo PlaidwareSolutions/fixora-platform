@@ -336,7 +336,7 @@ const BY_DETAIL: Readonly<
       REFUND_COVERED: entry(
         'refetch',
         'Another refund stands in for this one',
-        `The money was given back, or asked for again, with another refund on this page. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+        `Another refund on this page gave the money back, or a newer one counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
       ),
       REFUND_PARTLY_COVERED: entry(
         'refetch',

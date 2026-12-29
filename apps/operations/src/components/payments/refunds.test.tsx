@@ -204,7 +204,7 @@ describe('the buttons on the page', () => {
     expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
     expect(actions(markup)).not.toContain(`refund-withdraw-${REFUND_ID}`);
     const replaced = covered({ covered: true });
-    expect(replaced).toContain('was asked for again: see the newer refund');
+    expect(replaced).toContain('a newer refund counts in its place: see that one');
     expect(replaced).toContain('See the newer refund on this page');
     expect(replaced).not.toContain('Nothing is owed for this refund');
     expect(actions(replaced)).not.toContain(`refund-withdraw-${REFUND_ID}`);

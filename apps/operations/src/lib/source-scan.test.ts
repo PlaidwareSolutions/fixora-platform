@@ -88,6 +88,21 @@ describe('source scans', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
   });
 
+  it('every screen heading has its browser title beside it, and the layout sets none (G-OPSW-015-3)', () => {
+    // the root error page replaces the layout and its services: it writes its own title
+    const own = SOURCES.filter(({ path }) => path !== 'app/global-error.tsx');
+    const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].length;
+    const headed = own.filter(({ text }) => /<h1[\s>]/.test(text));
+    expect(headed.length).toBeGreaterThan(3);
+    for (const { path, text } of headed) {
+      expect(count(text, /<PageTitle /g), path).toBe(count(text, /<h1[\s>]/g));
+    }
+    expect(own.filter(({ text }) => /<title|document\.title/.test(text))).toEqual([]);
+    const layout = SOURCES.find(({ path }) => path === 'app/layout.tsx')?.text ?? '';
+    expect(layout).toContain('export const metadata');
+    expect(layout).not.toMatch(/^\s*title:/m);
+  });
+
   it('every component file under app/ except the root layout is a client component, not async, with no data import (review M6)', () => {
     expect(PAGES.length).toBeGreaterThan(0);
     for (const { path, text } of PAGES) {

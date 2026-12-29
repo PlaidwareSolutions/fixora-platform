@@ -1,4 +1,5 @@
 import type { ScreenState } from './gate.js';
+import { PageTitle } from './page-title.js';
 
 /**
  * One rendering per screen state (FIX-OPSW-001 D6; Client Standard sections 21 and 22). The state
@@ -113,6 +114,7 @@ export function StateView({
       aria-live="polite"
     >
       <span className="icon-chip" data-icon={ICON[state] ?? 'alert'} aria-hidden="true" />
+      <PageTitle name={copy.title} />
       <h1>{copy.title}</h1>
       <p>{copy.body}</p>
       {onRetry === undefined ? null : (

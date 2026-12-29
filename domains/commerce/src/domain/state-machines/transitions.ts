@@ -236,7 +236,7 @@ export function isLegalMove<State extends string, Operation extends string>(
  * refund completion that leaves the payment partially refunded (D-9); a dispute resolution, and one
  * more dispute of the same payment (G-COM-005-5), only on a disputed payment (D-10); a second try of
  * a declined charge only while the capture is pending, and a declined refund sent again where a refund
- * may be asked (owner's answers of 2026-12-24, OD-COM-003-03); a refund that was never sent withdrawn
+ * may be asked (OD-COM-003-03, adopted by the lead for test money); a refund that was never sent withdrawn
  * in every state a refund can be left waiting in (G-COM-005-13); the decided charge of a kept hold after an
  * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
  *

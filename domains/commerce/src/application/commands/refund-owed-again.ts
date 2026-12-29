@@ -26,7 +26,7 @@ async function coveredRequests(
 }
 
 /**
- * Runs `close`, which closes the item of a refund as not owed (RS-17). An earlier refund whose place that one
+ * Runs `close`, which closes the item of a refund as not owed, or withdraws one that was never sent (RS-17). An earlier refund whose place that one
  * had taken is owed again then. When its own item was closed meanwhile, a new one says so: nothing else would.
  * The caller holds the intent's lock; the payment is locked here, so no other refund is asked for in between.
  */
