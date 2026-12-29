@@ -245,10 +245,16 @@ export function AppointmentPanelView({
                 onMode('cancel');
               }}
               data-testid="cancel-open"
+              aria-describedby="cancel-means"
             >
               Cancel this appointment
             </button>
           ) : null}
+        </p>
+      ) : null}
+      {mode === 'view' && hasCancel ? (
+        <p id="cancel-means" className="help cancel-means" data-testid="cancel-means">
+          Cancelling the appointment ends this visit only. Your request stays open.
         </p>
       ) : null}
       {mode === 'reschedule' && hasReschedule ? (

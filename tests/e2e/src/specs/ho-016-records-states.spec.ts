@@ -190,7 +190,7 @@ test('D-12: a correction that lost the race (409 HOME_RECORD_SUPERSEDED) is not 
   await warranties(page).getByTestId('record-confirm-send').click();
   const section = warranties(page);
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora holds.',
+    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-outcome')).toBeFocused();
   await expect(section.getByTestId('record-form')).toHaveCount(0);
@@ -211,7 +211,7 @@ test('D-12: a subject Fixora cannot find (404) and an invalid entry (400) are sh
   await section.getByTestId('record-review').click();
   await section.getByTestId('record-confirm-send').click();
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora holds.',
+    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-provider-input')).toHaveValue('Acme');
   stub.write = { status: 400, code: 'HOME_REQUEST_INVALID' };

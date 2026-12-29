@@ -74,6 +74,10 @@ interface Stub {
   workState?: string;
   /** Set: reading this appointment fails while it stays so. */
   unreadable?: string;
+  /** How it fails; 503 when not set. */
+  unreadableStatus?: 403 | 404 | 503;
+  /** Set: reading the request itself fails with 503 while it stays so. */
+  requestDown?: boolean;
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
@@ -164,8 +168,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answers: {},
     ...over,
   };
-  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
-    answer(route, 200, {
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) => {
+    if (stub.requestDown === true) return answer(route, 503, error('INTERNAL_UNEXPECTED'));
+    return answer(route, 200, {
       data: {
         id: REQUEST,
         state: stub.requestState,
@@ -179,8 +184,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
-    }),
-  );
+    });
+  });
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/cancel`, async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -234,7 +239,11 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     const id = route.request().url().split('/').pop() ?? '';
     const held = stub.appointments[id];
     if (held === undefined) return answer(route, 403, error('AUTH_FORBIDDEN'));
-    if (stub.unreadable === id) return answer(route, 503, error('INTERNAL_UNEXPECTED'));
+    if (stub.unreadable === id) {
+      const status = stub.unreadableStatus ?? 503;
+      const code = { 403: 'AUTH_FORBIDDEN', 404: 'RESOURCE_NOT_FOUND', 503: 'INTERNAL_UNEXPECTED' };
+      return answer(route, status, error(code[status]));
+    }
     return answer(route, 200, {
       data: {
         ...held,
@@ -1250,15 +1259,178 @@ test('the focus is not taken once the form of the visit is done with', async ({
   await page.getByTestId('cancel-reason').first().check();
   await page.getByTestId('cancel-send').click();
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
-  const support = page
-    .getByTestId('request-outcome')
-    .getByRole('link', { name: 'Contact support' });
+  const support = page.getByTestId('request-foot').getByRole('link', { name: 'Contact support' });
   await support.focus();
   stub.requestState = 'CANCELLED';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(support).toBeFocused();
 });
+
+const presentStep = (page: Page) =>
+  page.getByTestId('request-steps').locator('[aria-current="step"]');
+
+test('what happens next: the present step follows the visit, below the visit itself', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await expect(presentStep(page)).toHaveText('Visit planned Now');
+  await expect(page.getByTestId('request-step').first()).toHaveText('Technician assigned Done');
+  const visit = await page.getByTestId('appointment').boundingBox();
+  const steps = await page.getByTestId('request-steps').boundingBox();
+  const foot = await page.getByTestId('request-foot').boundingBox();
+  expect((visit?.y ?? 0) + (visit?.height ?? 0)).toBeLessThanOrEqual(steps?.y ?? 0);
+  expect((steps?.y ?? 0) + (steps?.height ?? 0)).toBeLessThanOrEqual(foot?.y ?? 0);
+  await checkAccessibility();
+  for (const [state, step] of [
+    ['EN_ROUTE', 'Technician on the way Now'],
+    ['ARRIVED', 'Technician arrived Now'],
+  ] as const) {
+    stub.appointments[APPT] = appointment({ state });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(presentStep(page)).toHaveText(step);
+  }
+});
+
+for (const status of [403, 404, 503] as const) {
+  test(`what happens next goes when the visit can no longer be read (${String(status)}), and comes back with it`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page);
+    await open(page);
+    await expect(presentStep(page)).toHaveText('Visit planned Now');
+    const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    stub.unreadable = APPT;
+    stub.unreadableStatus = status;
+    await again();
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+    // a visit that is only out of date keeps its card, a refused one does not
+    await expect(page.getByTestId('appointment')).toHaveCount(status === 503 ? 1 : 0);
+    delete stub.unreadable;
+    await again();
+    await expect(presentStep(page)).toHaveText('Visit planned Now');
+  });
+}
+
+for (const [requestState, now] of [
+  ['MATCHING', 'Looking for a technician Now'],
+  ['ASSIGNED', 'Technician assigned Now'],
+] as const) {
+  test(`what happens next goes while the request itself is out of date: ${requestState} without a visit`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { requestState, current: null });
+    await open(page);
+    await expect(presentStep(page)).toHaveText(now);
+    const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    stub.requestDown = true;
+    await again();
+    await expect(page.getByTestId('request-stale')).toBeVisible();
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+    stub.requestDown = false;
+    await again();
+    await expect(page.getByTestId('request-stale')).toHaveCount(0);
+    await expect(presentStep(page)).toHaveText(now);
+  });
+}
+
+test('the way to the payment of ended work stays on the page beside what happens next, whatever happens to the steps', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  // the work of an earlier technician ended; somebody new is looked for
+  const stub = await install(page, {
+    requestState: 'MATCHING',
+    current: null,
+    workState: 'CANCELLED',
+  });
+  await open(page);
+  const steps = page.getByTestId('request-steps');
+  const payment = page.getByTestId('service-payment-link');
+  await expect(presentStep(page)).toHaveText('Looking for a technician Now');
+  await expect(payment).toBeVisible();
+  const [above, below] = [await steps.boundingBox(), await payment.boundingBox()];
+  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(below?.y ?? 0);
+  await checkAccessibility();
+  const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+  // out of date: no step is claimed, the payment is still in reach
+  stub.requestDown = true;
+  await again();
+  await expect(page.getByTestId('request-stale')).toBeVisible();
+  await expect(steps).toHaveCount(0);
+  await expect(payment).toBeVisible();
+  stub.requestDown = false;
+  await again();
+  await expect(presentStep(page)).toHaveText('Looking for a technician Now');
+
+  // closed: nothing follows any more, but what was charged can still be read
+  stub.requestState = 'CANCELLED';
+  await again();
+  await expect(steps).toHaveCount(0);
+  await expect(payment).toBeVisible();
+});
+
+test('after only the visit was cancelled, cancelling the request no longer speaks of a planned visit', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestCancel: ['OTHER'] });
+  await open(page);
+  const button = page.getByTestId('cancel-request-open');
+  await expect(button).toHaveAccessibleDescription(
+    'This ends the whole request, not only this visit. Nobody will come.',
+  );
+  await expect(page.getByTestId('cancel-open')).toHaveAccessibleDescription(
+    'Cancelling the appointment ends this visit only. Your request stays open.',
+  );
+  stub.appointments[APPT] = appointment({ state: 'CANCELLED' });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+  await expect(button).toHaveAccessibleDescription(
+    'This ends the whole request. Nobody will come.',
+  );
+  await button.click();
+  const terms = page.getByTestId('cancel-terms');
+  await expect(terms).toContainText('closes the whole request');
+  await expect(terms).not.toContainText('planned visit');
+});
+
+for (const [requestState, visitState] of [
+  ['MANUAL_DISPATCH', undefined],
+  ['UNFULFILLED', undefined],
+  ['CANCELLED', undefined],
+  ['SCHEDULED', 'CANCELLED'],
+] as const) {
+  test(`no steps are listed when none follow: ${requestState}, visit ${visitState ?? 'none'}`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, {
+      requestState,
+      ...(visitState === undefined
+        ? { current: null }
+        : { appointments: { [APPT]: appointment({ state: visitState }) } }),
+    });
+    await open(page);
+    if (visitState !== undefined)
+      await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+    await expect(page.getByTestId('request-foot')).toBeVisible();
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+  });
+}
 
 test('no screen of the flow shows a price, an estimate or a payment word', async ({
   page,

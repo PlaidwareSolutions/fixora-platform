@@ -255,7 +255,7 @@ test('D-21: a 409 re-reads and says nothing was changed', async ({ page, signInA
   await service.getByTestId('preference-toggle').click();
   await service.getByTestId('preference-confirm-send').click();
   await expect(page.getByTestId('preference-outcome')).toHaveText(
-    'Nothing was changed. This page now shows what Fixora holds.',
+    'Nothing was changed. This page now shows what Fixora has on record.',
   );
   await expect(service).toHaveAttribute('data-enabled', 'true');
   expect(stub.reads).toBeGreaterThan(reads);
