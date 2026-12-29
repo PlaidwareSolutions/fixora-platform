@@ -105,6 +105,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A: it matches the specification's own assignment rule and limits exposure to people who decline. The period access lasts after completion is the founder's and counsel's.
 - **Placeholder until decided (fails closed).** Technician DTOs carry area-level fields only until the policy says otherwise.
 - **Founder round 20 (2026-11-24): goes to counsel with the next package; does not block the Wave 4 exit.** On synthetic test data the technician sees area only.
+- **Note, 2026-12-28 (still open, with counsel).** Recommendation A is built and off: the address of the job, from the acceptance until the work is completed, for the active technician of the live assignment only. A switch turns it on in Development and Staging, on made-up homes; Production refuses it until the answer is recorded. Name and phone are not told, because Fixora holds neither. How long a technician may look back after the completion is not chosen: today not at all. Plan: `docs/implementation/customer-disclosure-plan.md`.
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 

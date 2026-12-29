@@ -547,3 +547,13 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
 - **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.
+
+# Amendment 2026-12-28: what the assigned technician is told of the customer (OD-W4-09, recommendation A)
+
+Built off, under the open decision OD-W4-09, which is with counsel; no value is chosen and the decision stays open. The text above is unchanged and reads together with it. Plan: `docs/implementation/customer-disclosure-plan.md`. It adds no table, no event, no route and no permission key.
+
+- **Section 18, address exposure.** An offer shows the area only. The technician of a live assignment is told the address of the job in `customer_disclosure` of their own `GetAppointment`, and nowhere else, while the technician is `ACTIVE`, the visit is not over and the work is not completed. In every other case the section is absent, the visit reads as before, and the answer does not say why.
+- **Section 11, a synchronous dependency added.** Home Intelligence `GetServiceAddressForTechnician` through `ServiceAddressPort` (declared in the manifest's `ports:`; composed by `fixora-api` only). How far the work is comes from the route, as for `EndVisitUnderWay`. A source that cannot be read is the retryable `FULFILLMENT_PORT_UNAVAILABLE`.
+- **Audit.** Every answer that carries the section writes one row, `appointment.disclose_customer`: the reader, the visit, the request, the technician and the names of the fields, never a value. The rules are proved again in the transaction of that row, and the address is answered only after it committed.
+- **Contact.** `contact_name` and `contact_phone` are in the contract and nothing fills them: Fixora holds no name and no phone number of a homeowner.
+- **The switch.** `TECHNICIAN_CUSTOMER_DISCLOSURE`, off by default. It starts in Development and Staging only, on made-up homes; Production refuses it at the start and in the manifest check (gate RG-37).

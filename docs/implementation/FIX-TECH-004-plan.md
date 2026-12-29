@@ -116,3 +116,7 @@ No server, contract or migration change. No external calendar sync (out of scope
 | m7 unparseable time | `whenUtc` returns "Time unavailable" instead of the raw string. Unit test. |
 | m8 unencoded id in the link | `encodeURIComponent` on the appointment id; component test with a hostile id. No new e2e (the e2e mock cannot route a hostile id to a neutral state without new handlers); the component test pins the encoding. |
 | m9 focus on first load | The unconfirmed state shown from a stored intent on first load carries `initial: true` and does not take focus (detail and availability); in-session transitions still do. Tests on `takesFocus`. |
+
+## Note 2026-12-28 on H2 and D4 (OD-W4-09, recommendation A, built off)
+
+The contract now names the section: `customer_disclosure` on `getTechnicianAppointment`, with `address` and the optional `contact_name` and `contact_phone`, exactly the names this screen reads. They are no longer provisional, and no screen changes. The section is present only where the switch is on (Development and Staging, made-up homes) and only while the server's rules hold. Nothing fills the two contact fields. The comment in `lib/appointments.ts` that calls the name provisional is corrected with the next change to the technician app. Plan: `docs/implementation/customer-disclosure-plan.md`.

@@ -20,8 +20,8 @@
 | CD-5 | Contact | The contract names both fields as optional and nothing fills them. The email address is not given instead | Collecting a name or phone, which is a privacy decision of its own |
 | CD-6 | Audit | One row for each answer that carries the section: who, which visit, which fields; never a value. The proofs are repeated in the transaction that writes it, and it is committed before the answer is given. No row, no address | A log line |
 | CD-7 | Not a party any more, suspended, work completed, archived home | The section is absent; the visit reads as before | An error, which would say why |
-| CD-8 | A source cannot be read | The read fails with the retryable `FULFILLMENT_PORT_UNAVAILABLE` | An answer that looks like "not given" |
-| CD-9 | The switch | `TECHNICIAN_CUSTOMER_DISCLOSURE`, `off` unless a deployment says `test-data`. The API starts with it in Development and Staging only; the manifest check refuses it in Production. No manifest sets it here | A switch that Production could turn |
+| CD-8 | A source cannot be read | The read fails with the retryable `FULFILLMENT_PORT_UNAVAILABLE`. A work state that was read and says nothing about the work tells nothing, because asking again would not help | An answer that looks like "not given" |
+| CD-9 | The switch | `TECHNICIAN_CUSTOMER_DISCLOSURE`, `off` unless a deployment says `test-data`. The API starts with it in Development and Staging only; the manifest check refuses it in Production. No manifest sets it here. Release gate RG-37 stays open until counsel's answer is recorded | A switch that Production could turn |
 
 ## Where a value may be
 
