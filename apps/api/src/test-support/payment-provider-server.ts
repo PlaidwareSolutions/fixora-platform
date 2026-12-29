@@ -5,9 +5,11 @@
  * the idempotency keys (the same key answers the same object and moves nothing), and a list of the money
  * that moved. No request leaves the machine. Test-only: excluded from the build.
  *
+ * It has one company account, `DRILL_ACCOUNT`, which finished its sign-up. An account is read whatever the mode
+ * takes away from other reads, as long as the server can be reached: Fixora asks for it before it sends money.
+ *
  * What it does not do as the real provider does: it does not look at the account a request names or at its
- * currency (every amount is in US dollars), its search finds a new payment at once, and no drill uses the
- * mode `busy`.
+ * currency (every amount is in US dollars), and its search finds a new payment at once.
  */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -62,7 +64,7 @@ export interface PaymentProviderServer {
   readonly moved: readonly Movement[];
   /** The idempotency key of every request that asks for money, taken or not, oldest first. */
   readonly asked: readonly string[];
-  /** How many reads the provider answered. */
+  /** How many reads the provider answered; those of a company's account are not counted. */
   reads(): number;
   /** Every payout that was sent reaches the bank. */
   payoutsArrive(): void;
@@ -82,6 +84,9 @@ export interface PaymentProviderServer {
 /** The provider's own fee on a charge; a test value. */
 export const PROVIDER_FEE = 300;
 
+/** The one company account the server knows: active, and paid out by hand only. */
+export const DRILL_ACCOUNT = 'acct_Drill';
+
 const id = (prefix: string): string => `${prefix}_${randomUUID().replaceAll('-', '')}`;
 const seconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -100,6 +105,21 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
   let server: http.Server | undefined;
   let port = 0;
   let reads = 0;
+
+  objects.set(DRILL_ACCOUNT, {
+    id: DRILL_ACCOUNT,
+    object: 'account',
+    charges_enabled: true,
+    payouts_enabled: true,
+    details_submitted: true,
+    requirements: {
+      disabled_reason: null,
+      currently_due: [],
+      past_due: [],
+      pending_verification: [],
+    },
+    settings: { payouts: { schedule: { interval: 'manual' } } },
+  });
 
   const metadataOf = (form: URLSearchParams): Obj => ({
     fixora_operation_id: form.get('metadata[fixora_operation_id]'),
@@ -242,19 +262,21 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
     const tooBusy = (): void => {
       json(429, { error: { type: 'invalid_request_error', code: 'rate_limit', message: 'busy' } });
     };
-    if (now === 'busy') {
+    const ofAccount = !changes && url.pathname === `/v1/accounts/${DRILL_ACCOUNT}`;
+    if (now === 'busy' && !ofAccount) {
       tooBusy();
       return;
     }
     const beforeRefund = !changes && url.searchParams.get('expand[0]') === 'latest_charge';
-    if (now === 'gateway-error' || (now !== 'answers' && !changes && !beforeRefund)) {
+    const answersAnyway = ofAccount || beforeRefund;
+    if (now === 'gateway-error' || (now !== 'answers' && !changes && !answersAnyway)) {
       response.writeHead(503, { 'content-type': 'text/html' });
       response.end('<html><body>503 Service Unavailable</body></html>');
       return;
     }
     if (!changes) {
       const found = read(url);
-      reads += 1;
+      if (!ofAccount) reads += 1;
       json(200, found);
       return;
     }
