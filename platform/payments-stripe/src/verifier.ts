@@ -248,7 +248,8 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     const named = namedRequestOf(object);
     return {
       ...fact(subject, outcome, reference(['po']), amount, operationId),
-      ...(named === null ? {} : { named_request: named, provider_account: account }),
+      provider_account: account,
+      ...(named === null ? {} : { named_request: named }),
     };
   };
 

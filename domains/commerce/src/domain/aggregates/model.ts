@@ -845,6 +845,11 @@ export interface ProviderEventFact {
    * stops a retry and is shown to a person; it never applies the report.
    */
   readonly namedRequest: string | null;
+  /**
+   * G-COM-002-20 part 3 (migration 0180): the company whose provider account sent a payout report, when
+   * Fixora holds that account; `null` otherwise and for every other subject.
+   */
+  readonly payeeProviderReferenceId: string | null;
   readonly ask:
     | {
         readonly kind: 'RECORDED';
@@ -927,6 +932,16 @@ export interface PayoutRequestReport {
   readonly providerReference: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
+}
+
+/** G-COM-002-20 part 3: one report about a company's payout that names no request of Fixora. */
+export interface UnplacedPayoutReport {
+  /** The provider payout it names, when it names one. */
+  readonly providerReference: string | null;
+  /** No person has closed its item yet, or it has none yet. */
+  readonly waits: boolean;
+  /** Who closed its item. */
+  readonly closedByUserIds: readonly string[];
 }
 
 /** A kept fact with its event, for the provider sweep. */
@@ -1074,6 +1089,18 @@ export interface ProviderEventRepository {
     payoutId: string,
     named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /**
+   * G-COM-002-20 part 3: the payout reports of this company's account since then that do not say
+   * "failed", joined no call and name no request of Fixora. The payout they name may still be a known one.
+   */
+  listUnplacedPayoutReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly payeeProviderReferenceId: string;
+      readonly since: Date;
+    },
+  ): Promise<readonly UnplacedPayoutReport[]>;
   /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
   findHoldRequestOfReference(
     tx: Transaction,
@@ -1925,6 +1952,11 @@ export interface PayeeReferenceRepository {
     provider: string,
     providerPayeeReference: string,
   ): Promise<PayeeProviderReference | undefined>;
+  /**
+   * G-COM-002-20 part 3: held until the transaction ends by whoever saves an unjoined payout report of
+   * this company and by whoever claims a payout to it. Taken after the locks of the requests.
+   */
+  lockPayoutReports(tx: Transaction, id: string): Promise<void>;
 }
 
 /** The provider's words about a company's account (the payments port's `PAYEE_STATUSES`). */

@@ -717,7 +717,11 @@ async function advanceInContext(
         // one of them holds its lock until it is saved (`lockRequestsOfHeldReport`), so the checks
         // below see it. Oldest first, as every command that locks more than one
         const asked = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
-        if (asked !== undefined) await lockReleaseRequests(runtime, tx, asked.payoutId);
+        if (asked !== undefined) {
+          await lockReleaseRequests(runtime, tx, asked.payoutId);
+          // part 3: and the company, whose report may name none of them (`lockCompanyOfHeldReport`)
+          await runtime.payeeReferences.lockPayoutReports(tx, asked.payeeProviderReferenceId);
+        }
         await intentStillOpen((claim) =>
           runtime.releaseIntents.lockReleaseIntent(claim, operationId),
         )(tx);

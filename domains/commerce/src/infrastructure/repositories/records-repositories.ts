@@ -527,7 +527,7 @@ const FACT_OUTCOMES: readonly string[] = Object.freeze(['CONFIRMED', 'DECLINED',
 
 const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
-  f.ask_operation_echoed, f.named_request, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
+  f.ask_operation_echoed, f.named_request, f.payee_provider_reference_id, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
   f.disposition, f.reconciliation_item_id,
   f.recorded_at`;
 /** The report names the payout request: by its call, by the echoed key, or in the payout's own data. */
@@ -548,6 +548,7 @@ interface FactRow extends QueryRow {
   readonly ask_operation_id: string | null;
   readonly ask_operation_echoed: boolean | null;
   readonly named_request: string | null;
+  readonly payee_provider_reference_id: string | null;
   readonly dispute_stage: ProviderDisputeStage | null;
   readonly disputed_reference: string | null;
   readonly needs_confirmation: boolean;
@@ -575,6 +576,7 @@ function toEventFact(row: FactRow): ProviderEventFact {
         : amountOf(row.amount_minor, row.currency),
     echoedOperationId: row.echoed_operation_id,
     namedRequest: row.named_request,
+    payeeProviderReferenceId: row.payee_provider_reference_id,
     ask,
     dispute:
       row.dispute_stage === null
@@ -618,6 +620,14 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
     operation,
     'namedRequest',
     'on a payout fact a lowercase uuid or UNCLEAR, or null',
+  );
+  assertThat(
+    input.payeeProviderReferenceId === null ||
+      ((input.subject === 'PAYOUT_RELEASE' || input.subject === 'PAYOUT_PAID') &&
+        isUuid(input.payeeProviderReferenceId)),
+    operation,
+    'payeeProviderReferenceId',
+    'on a payout fact a lowercase uuid, or null',
   );
   assertThat(isRecord(input.ask), operation, 'ask', 'an ask');
   if (input.ask.kind === 'RECORDED') {
@@ -948,8 +958,9 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `INSERT INTO commerce.provider_event_facts
            (provider_event_id, subject, outcome, echoed_operation_id, ask_kind, ask_operation_id,
             needs_confirmation, disposition, reconciliation_item_id, recorded_at,
-            ask_operation_echoed, dispute_stage, disputed_reference, named_request)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING provider_event_id`,
+            ask_operation_echoed, dispute_stage, disputed_reference, named_request,
+            payee_provider_reference_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING provider_event_id`,
         [
           input.providerEventId,
           input.subject,
@@ -965,6 +976,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.dispute?.stage ?? null,
           input.dispute?.disputedReference ?? null,
           input.namedRequest,
+          input.payeeProviderReferenceId,
         ],
       );
       if (input.amount !== null) {
@@ -1482,6 +1494,57 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.providerReference],
       );
       return rows[0]?.operation_id;
+    },
+
+    async listUnplacedPayoutReports(tx: Transaction, input) {
+      const operation = 'listUnplacedPayoutReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isUuid(input.payeeProviderReferenceId),
+        operation,
+        'payeeProviderReferenceId',
+        'a lowercase uuid',
+      );
+      assertThat(isDate(input.since), operation, 'since', 'a valid date');
+      const { rows } = await tx.query<
+        {
+          readonly reference: string | null;
+          readonly open: boolean;
+          readonly closed_by: readonly string[] | null;
+        } & QueryRow
+      >(
+        // a plain SELECT: the check in the claim of a send runs nothing else
+        `SELECT e.provider_object_reference AS reference,
+                bool_or(i.status = 'OPEN') IS TRUE AS open,
+                array_agg(DISTINCT i.resolved_by_user_id::text)
+                  FILTER (WHERE i.status = 'RESOLVED') AS closed_by
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+           LEFT JOIN (commerce.reconciliation_items i
+             JOIN commerce.provider_events ie ON ie.id = i.provider_event_id)
+             ON i.kind = 'UNMATCHED_PAYOUT' AND ${COVERS_REPORT}
+          WHERE e.provider = $1 AND f.payee_provider_reference_id = $2 AND e.occurred_at >= $3
+            AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID') AND f.outcome <> 'DECLINED'
+            AND f.ask_kind = 'HELD' AND s.restored_operation_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM commerce.payout_release_intents r
+              WHERE r.provider = e.provider AND ${NAMES_REQUEST('f', 'r')})
+          GROUP BY f.provider_event_id, e.provider_object_reference
+          ORDER BY f.provider_event_id`,
+        [input.provider, input.payeeProviderReferenceId, input.since],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            providerReference: row.reference,
+            waits: row.open || row.closed_by === null,
+            closedByUserIds: Object.freeze([...(row.closed_by ?? [])]),
+          }),
+        ),
+      );
     },
 
     async findPayoutRequestOfReference(tx: Transaction, input) {
