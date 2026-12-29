@@ -528,7 +528,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     await sql(
       `INSERT INTO fulfillment.appointments
          (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at)
-       VALUES ($1, $2, $3, $4, 'CONFIRMED', now() + interval '3 days', now() + interval '3 days 2 hours')`,
+       VALUES ($1, $2, $3, $4, 'CONFIRMED', now(), now() + interval '2 hours')`,
       [appointmentId, requestId, assignmentId, technicianId],
     );
     const enRoute = ok(

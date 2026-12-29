@@ -24,6 +24,8 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       // FIX-TECH-013: the completed work of named technician rows (Commerce's earnings read)
       'createServiceExecutionCompletedWork',
       'createServiceExecutionFacade',
+      // FIX-COM-005 box 4: the photos and parts of one job (the staff decision about a kept hold)
+      'createServiceExecutionJobRecords',
       // G-FUL-002-1: how far the work of a request is (the staff ending of a visit)
       'createServiceExecutionVisitWork',
       // FIX-CON-009: the work-order counts of the contractor job report

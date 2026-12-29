@@ -79,7 +79,8 @@ function AppointmentPanel({
     reset,
     forget,
   } = useAppointmentAction(appointmentId);
-  const [refocus, setRefocus] = useState(false);
+  /** The visit whose refusal the person left: only its own card takes the focus, once, never that of a new visit. */
+  const [backTo, setBackTo] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('view');
   // a change that is being sent finishes first
   if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
@@ -146,7 +147,7 @@ function AppointmentPanel({
         kind={actionRefusalOf(action.outcome.failure) ?? 'other'}
         reference={action.outcome.failure.correlationId}
         onBack={() => {
-          setRefocus(true);
+          setBackTo(appointmentId);
           reset();
           show('view');
           retry();
@@ -170,7 +171,10 @@ function AppointmentPanel({
           forget();
           show(next);
         }}
-        focusOnMount={refocus}
+        focusOnMount={backTo === appointmentId}
+        onFocusTaken={() => {
+          setBackTo(undefined);
+        }}
         yields={yields}
         onReschedule={(w) => {
           void reschedule(w).then(readAgain);
@@ -258,6 +262,21 @@ function ServiceWork({
 }
 
 /**
+ * FIX-COM-005 box 4: nobody is on the request now, but its work may have ended after it was started, and
+ * then the payment page says what was charged. The way there is shown where a work order existed.
+ */
+function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
+  const { api } = useServices();
+  const { state } = useRevalidatingLoad(
+    (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
+    `service-work:${requestId}`,
+  );
+  return state.phase === 'success' && state.data.kind === 'work' ? (
+    <PaymentLink requestId={requestId} />
+  ) : null;
+}
+
+/**
  * `/diagnose/request?request=<uuid>`: the server's state of one request, polled only while it can
  * change. The appointment card is the one the request names as current (FIX-FUL-007 D-6, D-9), never
  * one taken from the address.
@@ -278,6 +297,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         id: requestId,
         state: '',
         outcome: 'neutral' as const,
+        tradeCode: undefined,
         currentAppointmentId: undefined,
         noAppointment: false,
         cancelReasons: [],
@@ -357,6 +377,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       <RequestOutcomeView
         outcome={state.data.outcome}
         closedByFixora={state.data.closedByFixora}
+        tradeCode={state.data.tradeCode}
         noVisit={state.data.noAppointment}
         visitStage={visitStage}
         stale={state.stale}
@@ -386,7 +407,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             )
           }
         </ServiceWork>
-      ) : null}
+      ) : (
+        <EndedWorkPayment requestId={requestId} />
+      )}
       {/* in every other state, not only where it is offered: a refusal is read after the request moved on */}
       {state.data.outcome === 'cancelled' ? null : (
         <CancelRequest

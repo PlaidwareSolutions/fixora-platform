@@ -8,7 +8,12 @@ import { createStartedMemory, refreshesWork, startedFor } from './work-memory';
 
 const R = '33333333-3333-4333-8333-333333333333';
 const R2 = '44444444-4444-4444-8444-444444444444';
-const work = (outcome: WorkOutcome): CurrentWorkOrder => ({ kind: 'work', id: R2, outcome });
+const work = (outcome: WorkOutcome): CurrentWorkOrder => ({
+  kind: 'work',
+  id: R2,
+  outcome,
+  earlierIds: [],
+});
 
 describe('FIX-HO-011 review m4: the arrived card never comes back after work began', () => {
   it('first load with nothing known: the Wave 4 view (the fail-closed placeholder)', () => {

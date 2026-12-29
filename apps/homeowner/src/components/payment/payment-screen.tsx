@@ -42,6 +42,8 @@ import {
   NoticeView,
   OfferSection,
   PaymentInactive,
+  StaleNote,
+  UnfinishedChargeSection,
   PaymentNoWorkOrder,
   PaymentNotOffered,
   PaymentUnreadable,
@@ -406,12 +408,25 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       )}
       <NoticeView notice={shownNotice} />
       {data.kind === 'inactive' ? <PaymentInactive requestId={requestId} /> : null}
+      {data.kind === 'ended' ? (
+        <>
+          {data.charges.map((payment) => (
+            <UnfinishedChargeSection key={payment.id} payment={payment} standalone />
+          ))}
+          {state.stale ? <StaleNote onRetry={retry} /> : null}
+          <DraftWording />
+        </>
+      ) : null}
       {data.kind === 'none' ? <PaymentNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
       {data.kind === 'payment' ? (
         <>
           <ScopeSection scope={data.scope} />
           <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
+          {data.payment === null ? null : <UnfinishedChargeSection payment={data.payment} />}
+          {data.earlier.map((payment) => (
+            <UnfinishedChargeSection key={payment.id} payment={payment} standalone />
+          ))}
           {data.raise === null ? null : (
             <HoldRaiseSection
               standing={data.raise.standing}

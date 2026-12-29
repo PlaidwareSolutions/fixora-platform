@@ -211,7 +211,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
       <div className="page-head">
         <div>
           <h1>Your home</h1>
-          <p className="lead">What Fixora knows about this home, and where it comes from.</p>
+          <p className="lead">The address, the equipment and what Fixora knows about this home.</p>
         </div>
         <p className="actions">
           <Link href={ROUTES.diagnoseFor(property.property_id)} className="button">
@@ -257,7 +257,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
           </section>
           <section aria-labelledby="facts" className="plain">
             <div className="section-title">
-              <h2 id="facts">What we know, and how</h2>
+              <h2 id="facts">What Fixora knows, and where it comes from</h2>
             </div>
             <div className="grid fact-groups">
               {groups.map((group) => (

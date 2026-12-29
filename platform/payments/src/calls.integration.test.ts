@@ -2761,7 +2761,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
-    test('G-COM-004-1: for a refused release the hold is read only for being gone, and gives no fact', async () => {
+    test('G-COM-004-1: for a refused release the hold is read for being gone, or charged with exactly the held amount; only the charge gives a fact', async () => {
       const fake = createScriptedPaymentProvider();
       const amount = USD(ASKED);
       const operationId = randomUUID();
@@ -2773,7 +2773,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         input: { operationId, authorizationReference: 'pi_held', amount },
       });
       for (const [answered, finding] of [
-        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'NOTHING'],
+        // FIX-COM-005 box 4: the provider refuses a release because the hold was charged
+        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED'],
+        [shows('SUCCEEDED', 'pi_held', USD(ASKED - 1n), 'CAPTURE'), 'NOTHING'],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING'],
         [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
         [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED'],
       ] as const) {
@@ -2783,7 +2786,13 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
             holdReference: 'pi_held',
           }),
         ).toMatchObject({ finding });
-        expect(await latest(operationId)).toMatchObject({ finding, fact: null });
+        expect(await latest(operationId)).toMatchObject({
+          finding,
+          fact:
+            finding === 'SUCCEEDED'
+              ? { subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference: 'pi_held', amount }
+              : null,
+        });
       }
     });
 

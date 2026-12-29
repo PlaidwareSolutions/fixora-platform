@@ -142,18 +142,18 @@ describe('the appointment panel (FIX-HO-009)', () => {
     ] as const)
       expect(panel(model('scheduled'), 'view', { statement })).not.toMatch(/confirmed/i);
     expect(panel(model('scheduled'), 'view', { statement: 'time_changed' })).toContain(
-      'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
+      'The time of this visit has changed. The time shown here is the current one.',
     );
     expect(panel(model('scheduled'), 'view', { statement: 'visit_changed' })).toContain(
-      'This visit was changed since. What is shown here is what Fixora holds now.',
+      'This visit has changed. This page shows how it stands now.',
     );
   });
   it('does not say "now" of a visit that may be out of date', () => {
     for (const statement of ['time_changed', 'visit_changed', 'unclear'] as const) {
-      expect(panel(model('scheduled'), 'view', { statement })).toContain('holds now');
+      expect(panel(model('scheduled'), 'view', { statement })).toMatch(/current one|stands now/);
       const old = panel(model('scheduled'), 'view', { statement, stale: true });
-      expect(old).not.toContain('holds now');
-      expect(old).toMatch(/was changed since\.|could not confirm your change\./);
+      expect(old).not.toMatch(/current one|stands now/);
+      expect(old).toMatch(/has changed\.|could not confirm your change\./);
       expect(old).toContain('This may be out of date.');
     }
     const reading = panel(model('replaced'), 'view', { statement: 'replaced' });
@@ -176,7 +176,7 @@ describe('copy that must not mislead (m2, m7, m9)', () => {
     const text = (o: AppointmentOutcome) =>
       /data-testid="appointment-text">([^<]*)</.exec(panel(model(o, false)))?.[1] ?? '';
     expect(text('replaced')).not.toMatch(/reload/i);
-    expect(text('replaced')).toContain('request screen shows the current state');
+    expect(text('replaced')).toContain('Your request shows it.');
     expect(text('neutral')).not.toMatch(/try again/i);
     expect(panel(model('enroute', false))).toContain('Your technician is on the way');
     expect(text('enroute')).toContain('not live tracking');

@@ -150,6 +150,19 @@ describe('outcomes and refusals', () => {
     }
     expect(titles.size).toBe(outcomes.length);
   });
+  it('names the service when the server does, in words, and says nothing without it', () => {
+    const html = (tradeCode?: string) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView
+          outcome="matching"
+          tradeCode={tradeCode}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    expect(html('HVAC')).toContain('Service: AC &amp; heat');
+    expect(html()).not.toContain('Service:');
+  });
   it('only a matching request says it is looking, and none says a technician is booked', () => {
     const text = (o: Outcome) =>
       renderToStaticMarkup(<RequestOutcomeView outcome={o} stale={false} onRetry={noop} />);

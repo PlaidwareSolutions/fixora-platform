@@ -1,6 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
-import type { HoldRaise, PaymentState, PaymentView } from './read';
+import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
@@ -27,8 +27,11 @@ export interface StatusCopy {
   readonly support: boolean;
 }
 
+/** `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. */
+export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking';
+
 /** Each server state's words. A state the contract adds fails `status.test.ts` until placed. */
-export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>> = Object.freeze({
+export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.freeze({
   CREATED: {
     title: 'Not authorized yet',
     text: 'Fixora holds no authorization from your card for this work.',
@@ -58,8 +61,16 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   },
   CAPTURE_PENDING: {
     title: 'Fixora asked to charge your card',
-    text: 'Fixora asked the card provider to charge the held amount and is waiting for its answer.',
+    // the held amount, or less of it for work that was not completed
+    text: 'Fixora asked the card provider to charge your card and is waiting for its answer.',
     support: false,
+  },
+  // CAPTURE_PENDING with no request waiting: it was declined or never sent, or something else came in, and
+  // a person has it. Nobody knows more than that no charge is recorded
+  chargeChecking: {
+    title: 'A person at Fixora is checking this payment',
+    text: 'Fixora has recorded no charge of your card. A person at Fixora checks this payment, and the page shows what Fixora then records.',
+    support: true,
   },
   CAPTURED: {
     title: 'Your card was charged',
@@ -83,11 +94,43 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   },
 });
 
-/** The copy of a payment: an unclear authorization reads as "a person is checking it", never success. */
-export function copyKey(payment: PaymentView): PaymentState | 'checking' {
+/** The copy of a payment: one that a person has reads as "a person is checking it", never as waiting. */
+export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
+  if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
   return payment.state;
 }
+
+/**
+ * `chargeChecking` for the payment of an ended or earlier job: the page may not show what becomes of it, so it
+ * promises nothing and names who can say. The same draft (OD-W6-12).
+ */
+export const CHECKING_ALONE_TEXT =
+  'Fixora has recorded no charge of your card so far. A person at Fixora is checking this payment. Fixora support can tell you the outcome.';
+
+/** FIX-COM-005 box 4: a charge for work that was begun and not completed. Test money only, draft words. */
+export const UNFINISHED_COPY = Object.freeze({
+  title: 'Charge for work that was not completed',
+  text: 'The work ended after it was started and before it was completed. Fixora decided to charge only the amount below. The rest of the amount held on your card is not charged.',
+  /** Nobody decided it: the hold was to be freed, and the card provider had charged it. */
+  undecidedTitle: 'Your card was charged for a job that ended',
+  undecidedText:
+    'Fixora asked the card provider to free the amount held on your card, and nobody at Fixora decided this charge. The card provider charged the amount below all the same.',
+  undecidedAmount: 'Charged',
+  undecidedAt: 'Charged on',
+  undecidedObject:
+    'Tell Fixora support about this charge. A person at Fixora looks at it and can refund a part of the charge or all of it.',
+  amount: 'Decided charge',
+  chargedForLabel: 'What it is for',
+  chargedFor: {
+    WORK: 'Work that was done',
+    MATERIALS: 'Materials that were used',
+    WORK_AND_MATERIALS: 'Work that was done and materials that were used',
+  } satisfies Readonly<Record<ChargedFor, string>>,
+  decided: 'Decided',
+  object:
+    'If you do not agree with this charge, tell Fixora support. A person at Fixora looks at the job again and can refund a part of the charge or all of it.',
+});
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */
@@ -170,6 +213,12 @@ export const PAYMENT_POLL = Object.freeze({ waitingMs: 5_000, movingMs: 60_000 }
  */
 export function refreshDelay(data: ServicePayment, unsettled = false): number | undefined {
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
+  if (data.kind === 'ended') {
+    if (data.charges.some((charge) => charge.waiting)) return PAYMENT_POLL.waitingMs;
+    return data.charges.some((charge) => MOVING.has(charge.state))
+      ? PAYMENT_POLL.movingMs
+      : undefined;
+  }
   if (data.kind !== 'payment') return undefined;
   const payment = data.payment;
   if (payment?.release === 'RELEASED') return undefined;

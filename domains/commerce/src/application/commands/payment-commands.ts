@@ -35,6 +35,7 @@ import { isEndedPaymentCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
+import { endOpenDecision } from './kept-hold-end.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -361,7 +362,7 @@ export async function decidePolicy(
 }
 
 /** OD-W6-05: the rate of the active fee policy version, or "not configured"; never a default. */
-async function feePolicyOf(
+export async function feePolicyOf(
   runtime: CommerceRuntime,
   payment: Payment,
   actor: UserActor,
@@ -418,6 +419,8 @@ export async function capturePaymentCommand(
       amount: held?.amount ?? price.amount,
     });
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // the work was completed, so the agreed price is charged and no decision about the hold is needed
+    await endOpenDecision(runtime, tx, paymentId);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: name,
@@ -519,6 +522,8 @@ export async function retryDeclinedCaptureCommand(
     const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // a decided charge that was declined, or a newer proposal: nobody is told that amount any more
+    await endOpenDecision(runtime, tx, paymentId);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: 'CapturePayment',
@@ -555,7 +560,7 @@ export interface RefundPaymentInput extends PaymentCommandInput {
   readonly reason: unknown;
 }
 
-function wireAmount(value: unknown, field: string): Money {
+export function wireAmount(value: unknown, field: string): Money {
   try {
     return fromWire(value);
   } catch (error) {

@@ -44,7 +44,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
     }
   });
 
-  it('reads only the id and the state', () => {
+  it('reads the id, the state and the trade, and none of the rest', () => {
     const view = readRequest({
       id: ID,
       state: 'MATCHING',
@@ -58,10 +58,15 @@ describe('the state table (FIX-HO-008 D7)', () => {
       id: ID,
       state: 'MATCHING',
       outcome: 'matching',
+      tradeCode: 'T',
       currentAppointmentId: undefined,
       noAppointment: false,
       cancelReasons: [],
     });
+    for (const trade of [undefined, 4, '', '<b>x</b>', '1A', '_A', 'A'.repeat(65)])
+      expect(
+        readRequest({ id: ID, state: 'MATCHING', trade_code: trade })?.tradeCode,
+      ).toBeUndefined();
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
   });

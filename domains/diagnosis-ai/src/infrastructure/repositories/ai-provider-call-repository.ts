@@ -28,6 +28,7 @@ interface TotalsRow extends QueryRow {
   readonly label_cost_micro_usd: string;
   readonly unanswered: string;
   readonly unanswered_cost_micro_usd: string;
+  readonly label_reads: string;
 }
 
 const nullableUuid = (value: unknown): value is string | null => value === null || isUuid(value);
@@ -121,7 +122,9 @@ export const aiProviderCallRepository: AiProviderCallRepository = Object.freeze(
     // the month's limit was held against that month
     const row = (
       await tx.query<TotalsRow>(
-        `SELECT answered.*, waiting.*
+        `SELECT answered.*, waiting.*,
+                (SELECT count(*) FROM diagnosis.label_read_calls s
+                  WHERE s.started_at >= $1 AND s.started_at < $2) AS label_reads
            FROM (SELECT count(*) AS calls,
                         count(*) FILTER (WHERE cost_micro_usd IS NULL) AS unpriced,
                         coalesce(sum(input_units), 0) AS input_units,
@@ -158,6 +161,7 @@ export const aiProviderCallRepository: AiProviderCallRepository = Object.freeze(
       outputUnits: requireNumber(row.output_units),
       costMicroUsd: requireNumber(row.cost_micro_usd) + unansweredCost,
       unansweredCalls: requireNumber(row.unanswered),
+      labelReads: requireNumber(row.label_reads),
       labelReadingCostMicroUsd: requireNumber(row.label_cost_micro_usd) + unansweredCost,
     };
     // a sum past 2^53 would be shown inexactly: refuse to answer it rather than round money

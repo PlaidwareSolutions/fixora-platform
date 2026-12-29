@@ -104,6 +104,27 @@ export interface WorkOrderClaimsPort {
 }
 
 /**
+ * FIX-COM-005 box 4: the records of one job that show that work was done or material was used, for the staff
+ * member who proposes to charge a kept hold: photos and parts (Service Execution) and the visits of its
+ * assignment (Fulfillment). Commerce keeps the kind and the id only. Read on the decision pool, each in a
+ * transaction of its own (ADR-0011 T2, P1); a rejection is unavailable, never "no records".
+ */
+export interface WorkRecord {
+  readonly kind: 'PHOTO' | 'MATERIAL' | 'VISIT';
+  readonly id: string;
+  readonly recordedAt: Date;
+  /** What staff read beside it, such as the name of a part; `null` when there is nothing to say. */
+  readonly label: string | null;
+}
+
+export interface WorkRecordsPort {
+  recordsOf(job: {
+    readonly workOrderId: string;
+    readonly assignmentId: string;
+  }): Promise<readonly WorkRecord[]>;
+}
+
+/**
  * FIX-COM-002 Part 11 (plan P11-D2; G-COM-002-7): Marketplace Supply's `contractorExists`, asked
  * before a provider account is created for a company: the payee is the contractor company (FD-11).
  * Read in a transaction of its own on the decision pool (ADR-0011 T2, P1); a failure is unavailable,

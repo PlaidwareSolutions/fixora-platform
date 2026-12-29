@@ -1269,6 +1269,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
           provider: fake.providers.provider,
           operationIds: [p.first.operationId],
           holdReferences: [p.hold],
+          since: null,
         }),
       );
       expect(found).toBe(false);
@@ -1280,6 +1281,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
             provider,
             operationIds: [],
             holdReferences: [p.hold],
+            since: null,
           }),
         );
       expect(await ask(fake.providers.provider)).toBe(true);

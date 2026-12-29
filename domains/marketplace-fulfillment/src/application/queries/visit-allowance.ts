@@ -125,9 +125,14 @@ export async function visitAllowance(
   visit: LocatedVisit,
   viewer: VisitViewerInput,
   reschedule?: RescheduleFacts,
+  /**
+   * The zone of the visit's area (G-FUL-007-1). The list reads pass none, because they make no outside
+   * read: there "on the way" may be listed on the evening before, and the command still refuses it.
+   */
+  zone: string | null = null,
 ): Promise<readonly VisitAction[]> {
   const now = runtime.clock();
-  const facts = { ...visit, now };
+  const facts = { ...visit, now, zone };
   // first without the policy: the outside reads are made only when they are the last thing that could refuse
   const provisional = allowedVisitActions(facts, viewer, 'ALLOW');
   if (!provisional.includes('RESCHEDULE')) return provisional;
