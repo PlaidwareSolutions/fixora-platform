@@ -36,11 +36,36 @@ function offered(one: Refund, request: Partial<PaymentIntent>): string[] {
   const offer = offerOf(one, request);
   if (offer.request === undefined) return [];
   expect(offer.request.operation_id).toBe(OPERATION_ID);
-  return (['again', 'withdraw', 'check', 'confirm'] as const).filter((name) => {
+  return (['again', 'withdraw', 'check', 'list', 'confirm'] as const).filter((name) => {
     const value = offer[name];
     return value !== false && value !== undefined;
   });
 }
+
+describe('a refund that is recorded as paid', () => {
+  const paid = refund({ status: 'COMPLETED', completed_at: AT });
+  const request = intent({ command: 'RefundPayment', refund_id: paid.id, resolution: 'APPLIED' });
+  const asked = (operation?: string) =>
+    refundOffer(
+      payment({
+        refunds: [paid],
+        intents: [request],
+        ...(operation === undefined ? {} : { refund_list_operation_id: operation }),
+      }),
+      paid,
+    );
+
+  it('offers a new look at the whole list only while the server names its request', () => {
+    expect(asked()).toEqual({ request: undefined });
+    expect(asked(READ_ID)).toEqual({ request: undefined });
+    expect(asked(request.operation_id)).toMatchObject({
+      list: true,
+      check: false,
+      again: false,
+      withdraw: false,
+    });
+  });
+});
 
 describe('a refund whose request was closed with a person', () => {
   // the provider's answer, the latest read, what a waiting refund offers, what a given-up one offers

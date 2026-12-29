@@ -138,6 +138,11 @@ export function EvidencePanel({
         setState({ phase: 'ready', assets: result.data.assets });
         return;
       }
+      // the page says it once for all its parts
+      if (result.refusal.id === 'not_under_review') {
+        onBlock(result.refusal);
+        return;
+      }
       if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
       setState({ phase: 'refused', refusal: result.refusal });
     });

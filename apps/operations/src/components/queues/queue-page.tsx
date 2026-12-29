@@ -149,6 +149,7 @@ function FilterLinks<K extends keyof QueueFilters>({
   labelOf,
   filters,
   base,
+  usual,
 }: {
   readonly name: K;
   readonly label: string;
@@ -156,6 +157,8 @@ function FilterLinks<K extends keyof QueueFilters>({
   readonly labelOf: (value: NonNullable<QueueFilters[K]>) => string;
   readonly filters: QueueFilters;
   readonly base: string;
+  /** What the server does when nothing is chosen, where that is one of the values: then no "Any". */
+  readonly usual?: NonNullable<QueueFilters[K]>;
 }) {
   const hrefFor = (value: NonNullable<QueueFilters[K]> | undefined): string => {
     const next = new URLSearchParams(searchOf(filters));
@@ -164,14 +167,16 @@ function FilterLinks<K extends keyof QueueFilters>({
     // through the allowlist again, so only the server's values reach the URL
     return `${base}${searchOf(filtersFrom(next))}`;
   };
-  const current = filters[name];
+  const current = filters[name] ?? usual;
   const choices: {
     readonly key: string;
     readonly text: string;
     readonly href: string;
     readonly on: boolean;
   }[] = [
-    { key: 'any', text: 'Any', href: hrefFor(undefined), on: current === undefined },
+    ...(usual === undefined
+      ? [{ key: 'any', text: 'Any', href: hrefFor(undefined), on: current === undefined }]
+      : []),
     ...values.map((value) => ({
       key: value,
       text: labelOf(value),
@@ -216,7 +221,7 @@ export function QueueFilterBar({
         />
         <FilterLinks
           name="assignee"
-          label="Assignee"
+          label="Held by"
           values={ASSIGNEE_FILTERS}
           labelOf={(v) => ASSIGNEE_LABEL[v]}
           filters={filters}
@@ -229,6 +234,7 @@ export function QueueFilterBar({
           labelOf={(v) => ORDER_LABEL[v]}
           filters={filters}
           base={base}
+          usual="oldest"
         />
       </ul>
     </nav>
@@ -240,10 +246,13 @@ export function QueuePageBody({
   page,
   now,
   take,
+  narrowed = true,
 }: {
   readonly page: OpsQueueCasePageResponse;
   readonly now: Date;
   readonly take: TakeContext | undefined;
+  /** A state or a holder was chosen, so an empty list is not an empty queue. */
+  readonly narrowed?: boolean;
 }) {
   return (
     <section aria-labelledby="queue-cases-title" data-section="queue-cases">
@@ -257,7 +266,9 @@ export function QueuePageBody({
       ) : null}
       {page.cases.length === 0 ? (
         <Empty icon="inbox" testId="queue-empty">
-          No case matches these filters.
+          {narrowed
+            ? 'No case matches these filters. Choose “Any” to see the others.'
+            : 'No case is waiting in this queue.'}
         </Empty>
       ) : (
         <Records
@@ -373,7 +384,12 @@ function QueuePageForFilters({
         <>
           {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-            <QueuePageBody page={state.data} now={new Date()} take={take} />
+            <QueuePageBody
+              page={state.data}
+              now={new Date()}
+              take={take}
+              narrowed={filters.state !== undefined || filters.assignee !== undefined}
+            />
           </ShellContext.Provider>
         </>
       ) : null}

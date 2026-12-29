@@ -6,7 +6,7 @@ import {
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 
 import { useServices } from '../app-context';
 import {
@@ -16,6 +16,7 @@ import {
   reduceKeyed,
   viewKeyed,
 } from './revalidating-load';
+import { useAttempts } from './use-attempts';
 
 /**
  * Server data of one screen (FIX-HO-003 D6): component state only, no shared cache, no storage.
@@ -34,6 +35,8 @@ export function useRevalidatingLoad<T>(
 ): {
   readonly state: DataState<T>;
   readonly retry: () => void;
+  /** `retry`, with a promise that is settled once that read has answered, whatever it answered. */
+  readonly reread: () => Promise<void>;
   /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
   readonly revision: number;
   /** A failure a child saw (a history read answering 404): drops the data like any failed load. */
@@ -51,15 +54,12 @@ export function useRevalidatingLoad<T>(
     },
     [key],
   );
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, again: run, reread, settled } = useAttempts();
   const loader = useRef(load);
   useEffect(() => {
     loader.current = load;
   });
   const expiredLoad = useRef(false);
-  const run = useCallback(() => {
-    setAttempt((value) => value + 1);
-  }, []);
 
   useEffect(
     () =>
@@ -97,6 +97,7 @@ export function useRevalidatingLoad<T>(
       )
       .then((answer) => {
         if (controller.signal.aborted) return;
+        settled(attempt);
         if (answer === 'pending') {
           dispatch({ type: 'pending' });
           return;
@@ -119,7 +120,7 @@ export function useRevalidatingLoad<T>(
     return () => {
       controller.abort();
     };
-  }, [key, attempt, session, reporter, dispatch]);
+  }, [key, attempt, session, reporter, dispatch, settled]);
 
   const fail = useCallback(
     (failureState: ClientState, failure: ApiFailure) => {
@@ -127,5 +128,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry: run, revision: view.loads, fail };
+  return { state, retry: run, reread, revision: view.loads, fail };
 }

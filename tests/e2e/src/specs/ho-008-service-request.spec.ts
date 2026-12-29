@@ -195,6 +195,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answer(route, 200, {
       data: requestBody(stub.requestState, {
         // the household's read names the current appointment (FIX-FUL-007 D-6); none here
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: null,
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',

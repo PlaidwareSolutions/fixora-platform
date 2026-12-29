@@ -139,7 +139,12 @@ interface PaymentView {
   readonly authorizations: readonly { sequence_number: number; amount: unknown }[];
   readonly refunds: readonly { id: string; state: string; amount: unknown }[];
   readonly fee_splits: readonly Record<string, unknown>[];
-  readonly intents: readonly { operation_id: string; command: string; resolution: string | null }[];
+  readonly intents: readonly {
+    operation_id: string;
+    command: string;
+    resolution: string | null;
+    refund_id: string | null;
+  }[];
   readonly reconciliation_items: readonly {
     id: string;
     kind: string;
@@ -1827,12 +1832,14 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
     expect((await paymentOf(F)).state).toBe('CAPTURED');
     await onStaffList(F, 'PROVIDER_OUTCOME_UNKNOWN');
-    await reconciled(F, 'REFUND', reference('re'), 2_000);
+    const paid = reference('re');
+    await reconciled(F, 'REFUND', paid, 2_000);
     await paymentIn(F, 'PARTIALLY_REFUNDED');
     expect(await openItems()).toEqual([]);
 
     const rest = FIRST - 2_000;
-    fake.scripts.refund.script(succeed(declined(reference('re'))));
+    const no = reference('re');
+    fake.scripts.refund.script(succeed(declined(no)));
     ok(await refund(rest), 202);
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_DECLINED:OPEN']);
     // never shown as refunded
@@ -1850,8 +1857,50 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         (one) => JSON.stringify(one.amount) === JSON.stringify(usd(rest)),
       ),
     );
+    // the provider's "declined" is no proof: its record of every refund of this payment is looked at first
+    const again = () => onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`);
+    const early = await again();
+    expect([early.status, JSON.stringify(early.body)]).toEqual([
+      409,
+      expect.stringContaining('EARLIER_REFUND_NOT_CHECKED'),
+    ]);
+    const { operation_id: asked } = only(
+      (await paymentOf(F)).intents.filter((one) => one.refund_id === refused.id),
+    );
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'DECLINED',
+        providerReference: no,
+        amount: null,
+        occurredAt: new Date(),
+      }),
+    );
+    fake.scripts.listRefunds.script(
+      succeed({
+        complete: true,
+        refunds: [
+          { providerReference: paid, status: 'SUCCEEDED', amount: money(2_000n, 'USD') },
+          { providerReference: no, status: 'DECLINED', amount: money(BigInt(rest), 'USD') },
+        ],
+      }),
+    );
+    ok(
+      await onPayment(F, 'reconcilePayment', '/reconcile', { operation_id: asked, action: 'READ' }),
+      202,
+    );
+    await until(
+      'the check of the declined refund to be kept',
+      async () =>
+        (
+          await sql('SELECT 1 FROM commerce.refund_checks WHERE operation_id = $1 AND clear', [
+            asked,
+          ])
+        ).length === 1,
+    );
     fake.scripts.refund.script(succeed(taken(reference('re'), rest)));
-    ok(await onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`), 202);
+    ok(await again(), 202);
     await paymentIn(F, 'REFUNDED');
     expect(await openItems()).toEqual([]);
     expect(fake.scripts.refund.callCount).toBe(refunds + 3);

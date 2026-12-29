@@ -31,7 +31,7 @@ test('the home prompts a holder to look, and the page shows every list with the 
   await expect(page.getByRole('heading', { level: 1, name: 'Service exceptions' })).toBeVisible();
   await expect(list(page, 'needs-person').locator('tbody tr')).toHaveCount(2);
   await expect(list(page, 'refused-completions')).toContainText(
-    'No completion policy version is active',
+    'No rule for finishing a job is in force',
   );
   await expect(list(page, 'rejection-paths')).toContainText('Can be confirmed now');
   await expect(

@@ -258,6 +258,241 @@ test('AC-04 (FIX-OPSW-015): a video and an audio element play from the storage o
   noViolations(rs);
 });
 
+test('a case that leaves the review while a person looks at it: said once for the page, with the way on; axe', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  // the answers to the safety questions are still being read when the case leaves
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/safety-answers', async (route) => {
+    if (route.request().method() === 'GET') await held;
+    await route.fallback();
+  });
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  const second = page.waitForResponse(
+    (r) => r.url().endsWith('/safety-answers') && r.request().method() === 'GET',
+  );
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const said = page.locator('main [data-refusal="not_under_review"]');
+  await expect(said).toHaveCount(1);
+  await expect(said).toHaveAttribute('role', 'alert');
+  release();
+  await second;
+  await expect(said).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  // the parts of the page are gone without a word of their own, and nothing can be decided any more
+  await expect(page.locator('main [data-section]')).toHaveCount(0);
+  await expect(page.locator('main [data-action]')).toHaveCount(0);
+  await expect(page.getByTestId('not-in-queue')).toHaveCount(0);
+  await expect(page.getByTestId('typed-not-shown')).toHaveCount(0);
+  await axe(page);
+  const wayOn = page.getByTestId('left-review-way-on');
+  await expect(wayOn).toBeFocused();
+  await wayOn.press('Enter');
+  await expect(page.getByTestId('queue-empty')).toBeVisible();
+});
+
+/** The page cannot know whether typed text was sent or recorded, so it says neither. */
+async function claimsNothingOfTheText(page: Page): Promise<void> {
+  await expect(page.locator('main')).not.toContainText(/typed was not (sent|recorded)/);
+}
+
+/** Fills the result of review 1, confirms it, and lets the case leave while the answer is held back. */
+async function leaveWhileSending(page: Page, rs: ReviewStub) {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  const { stubs } = await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
+  await form.getByLabel(/Private note/).fill('my private note');
+  await press(form, 'Review and confirm').click();
+  await press(form, 'Confirm: Write the result').click();
+  await expect(page.getByText('Sending.')).toBeVisible();
+  const kept = rs.reviews;
+  rs.reviews = [];
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  return { release, kept, stubs };
+}
+
+test('a result under way when the case leaves: the page waits for its answer, says when there is none, and the same can be sent again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, kept } = await leaveWhileSending(page, rs);
+  const waiting = page.getByText('What you confirmed was sent. Waiting for the answer.');
+  await expect(waiting).toBeVisible();
+  await claimsNothingOfTheText(page);
+
+  // no answer: whether the result was recorded is not known, with a reference, also after a Refresh
+  rs.failNext = { match: /\/conclude-with-result$/, answer: unavailable, times: 3 };
+  release();
+  const answer = page.locator('main [data-refusal="unavailable"]');
+  await expect(answer).toContainText('its result is not known');
+  await expect(answer.getByTestId('support-reference')).toBeVisible();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  // no form is on the page, so nothing is said of one
+  await expect(answer).not.toContainText(/is kept|send it again only|read the record/);
+  await claimsNothingOfTheText(page);
+  await axe(page);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('not-in-queue')).toBeVisible();
+  await expect(answer).toBeVisible();
+  await claimsNothingOfTheText(page);
+
+  // the same request under the same key says what became of it
+  rs.reviews = kept;
+  let answerIt: () => void = () => undefined;
+  const again = new Promise<void>((resolve) => {
+    answerIt = resolve;
+  });
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await again;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Send the same again' }).press('Enter');
+  // the button is gone, and the focus is on the part that waits for the answer
+  await expect(waiting).toBeVisible();
+  await expect(page.getByTestId('last-step')).toBeFocused();
+  answerIt();
+  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  const sent = rs.requestsTo(/conclude-with-result$/);
+  expect(sent).toHaveLength(4);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(new Set(sent.map((r) => JSON.stringify(r.body))).size).toBe(1);
+  noViolations(rs);
+});
+
+for (const [when, answered] of [
+  ['got no answer', true],
+  ['is still under way', false],
+] as const) {
+  test(`a result that ${when}, then the queue and the browser's Back: the page does not say that it was not sent`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const rs = new ReviewStub();
+    const { release } = await leaveWhileSending(page, rs);
+    if (answered) {
+      rs.failNext = { match: /\/conclude-with-result$/, answer: unavailable, times: 3 };
+      release();
+      await expect(page.locator('main [data-refusal="unavailable"]')).toBeVisible();
+    }
+    await page.getByTestId('left-review-way-on').click();
+    await expect(page.getByTestId('queue-empty')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('not-in-queue')).toBeVisible();
+    await expect(page.getByTestId('typed-not-shown')).toBeVisible();
+    await claimsNothingOfTheText(page);
+    release();
+  });
+}
+
+test('a result whose first try got no answer and whose retries were too many: the page does not say that it was not recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, stubs } = await leaveWhileSending(page, rs);
+  let tries = 0;
+  stubs.handler = (request) => {
+    if (request.method !== 'POST' || !request.path.endsWith('/conclude-with-result'))
+      return rs.handler(request);
+    tries += 1;
+    return tries === 1 ? unavailable : tooMany;
+  };
+  release();
+  const answer = page.locator('main [data-refusal="rate_limited"]');
+  await expect(answer).toBeVisible({ timeout: 20_000 });
+  await expect(answer).not.toContainText('is kept');
+  expect(tries).toBeGreaterThan(1);
+  await claimsNothingOfTheText(page);
+});
+
+test('two commands under way, and the last one is refused: the page does not say that the text was not recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let refuse: () => void = () => undefined;
+  const second = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  await page.route('**/complete', async (route) => {
+    if (route.request().method() === 'POST') await second;
+    await route.fallback();
+  });
+  await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
+  await confirm(page, 'conclude', 'Write the result');
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  rs.reviews = [];
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  rs.failNext = { match: /\/complete$/, answer: unroutable };
+  refuse();
+  await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  await expect(page.getByTestId('typed-not-shown')).toBeVisible();
+  await claimsNothingOfTheText(page);
+  release();
+});
+
+test('a result that is recorded after the case left the page: the page says so', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, kept } = await leaveWhileSending(page, rs);
+  rs.reviews = kept;
+  release();
+  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+});
+
+test('a case that leaves while something is typed: the page says that it is no longer shown', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await panel(page, 'conclude').getByLabel('Scope note for the household').fill('inspect the fan');
+  rs.reviews = [];
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  await expect(page.getByTestId('typed-not-shown')).toHaveText(
+    'What you typed is no longer shown here.',
+  );
+  await claimsNothingOfTheText(page);
+  expect(rs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+});
+
 test('evidence refused once the case is no longer under review', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
@@ -265,11 +500,36 @@ test('evidence refused once the case is no longer under review', async ({ page }
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
   rs.reviews = [];
+  // the safety questions read again at any moment and may say the same, so the proof is the answer to
+  // the evidence itself; the page then says it once for all its parts
+  const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
   await page.getByRole('button', { name: 'Show evidence' }).click();
-  // the safety questions read again at any moment and may say the same in their own section
-  await expect(
-    page.getByRole('region', { name: 'Evidence', exact: true }).getByRole('alert'),
-  ).toContainText('no longer under review');
+  const answer = await evidence;
+  expect(answer.status()).toBe(409);
+  expect(await answer.json()).toMatchObject({ error: { code: 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW' } });
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toContainText('no longer under review');
+  await expect(page.locator('main img, main video, main audio')).toHaveCount(0);
+});
+
+test('Refresh after the case left the review reads the queue again, and shows the review when it is back', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const held = review(1, { hold_reasons: HELD_PERSON });
+  rs.reviews = [held];
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('not-in-queue')).toBeVisible();
+  await expect(page.locator('main [data-refusal]')).toHaveCount(0);
+  rs.reviews = [held];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'conclude')).toBeVisible();
 });
 
 test('a written result for a case held for a person: the exact request, then the review leaves the queue', async ({
@@ -822,6 +1082,21 @@ const unavailable = {
   status: 503,
   body: {
     error: { code: 'AUTH_AUTHORIZER_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+  },
+} as const;
+const tooMany = {
+  status: 429,
+  body: { error: { code: 'RATE_LIMITED', message: 'x', retryable: true, details: {} } },
+} as const;
+const unroutable = {
+  status: 409,
+  body: {
+    error: {
+      code: 'DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE',
+      message: 'x',
+      retryable: false,
+      details: {},
+    },
   },
 } as const;
 const mfa = {

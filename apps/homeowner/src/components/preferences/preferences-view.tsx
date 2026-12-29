@@ -38,28 +38,36 @@ export type PreferenceNotice =
   | { readonly kind: 'confirm_closed'; readonly key: string }
   | undefined;
 
-export function preferenceNoticeWords(notice: PreferenceNotice): string {
+/** `stale`: the last read of the choices failed, so the page shows nothing newer. */
+export function preferenceNoticeWords(notice: PreferenceNotice, stale = false): string {
   if (notice === undefined) return '';
+  const words = stale ? CHANGE_COPY.notRead : CHANGE_COPY;
   switch (notice.kind) {
     case 'recorded':
       return CHANGE_COPY.recorded(notice);
     case 'conflict':
-      return CHANGE_COPY.conflict;
+      return words.conflict;
     case 'refused':
-      return CHANGE_COPY.refused;
+      return words.refused;
     case 'unreadable_answer':
-      return CHANGE_COPY.unreadable;
+      return words.unreadable;
     case 'unconfirmed':
-      return CHANGE_COPY.unconfirmed;
+      return words.unconfirmed;
     case 'confirm_closed':
       return CHANGE_COPY.confirmClosed;
   }
 }
 
-export function PreferenceNoticeRegion({ notice }: { readonly notice: PreferenceNotice }) {
+export function PreferenceNoticeRegion({
+  notice,
+  stale,
+}: {
+  readonly notice: PreferenceNotice;
+  readonly stale: boolean;
+}) {
   return (
     <p aria-live="polite" data-testid="preference-outcome">
-      {preferenceNoticeWords(notice)}
+      {preferenceNoticeWords(notice, stale)}
     </p>
   );
 }
