@@ -98,6 +98,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   charge_difference: null,
   charge_in_doubt: false,
   dispute_return: null,
+  recorded_charge: false,
   kept_hold_decisions: [],
   reported_charge: null,
   intents: [],
@@ -846,6 +847,7 @@ export class PaymentStub {
         payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
         payment.charge_difference = this.recordedAs(intent.amount);
         payment.dispute_return = { undecided: false, amount: usd(0) };
+        payment.recorded_charge = true;
       }
       return ok({ payment, result: 'APPLIED' });
     }

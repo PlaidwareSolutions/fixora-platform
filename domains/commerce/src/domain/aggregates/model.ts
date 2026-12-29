@@ -270,6 +270,8 @@ export interface DisputeReport {
   readonly occurredAt: Date;
   /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
   readonly recorded: boolean;
+  /** Whether the provider confirmed it: one that it does not confirm tells of no dispute. */
+  readonly confirmed: boolean;
   /** Whether an item about it is still `OPEN`. */
   readonly itemOpen: boolean;
   /** Fixora's time (database clock) when the report was received. */
@@ -285,7 +287,7 @@ export interface DisputeCheck {
   readonly knownReports: number;
   /**
    * What the bank gave back in all, when the provider showed exactly the known disputes and every one ended
-   * (G-COM-005-16); `null` otherwise.
+   * (G-COM-005-16), or no dispute at all of an ordinary payment (G-COM-005-34); `null` otherwise.
    */
   readonly returned: Money | null;
 }

@@ -1593,6 +1593,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly provider_reference: string | null;
           readonly occurred_at: Date;
           readonly recorded: boolean;
+          readonly confirmed: boolean;
           readonly item_open: boolean;
           readonly received_at: Date;
         } & QueryRow
@@ -1605,6 +1606,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                   WHEN s.outcome IS NULL THEN e.payment_id IS NOT NULL
                   ELSE s.outcome IN ('APPLIED', 'ALREADY_APPLIED')
                 END AS recorded,
+                f.outcome <> 'DECLINED' AS confirmed,
                 EXISTS (SELECT 1 FROM commerce.reconciliation_items i
                   WHERE i.status = 'OPEN' AND (i.provider_event_id = e.id
                     OR i.id IN (f.reconciliation_item_id, s.reconciliation_item_id))) AS item_open
@@ -1626,6 +1628,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.provider_reference,
             occurredAt: row.occurred_at,
             recorded: row.recorded,
+            confirmed: row.confirmed,
             itemOpen: row.item_open,
             receivedAt: row.received_at,
           }),

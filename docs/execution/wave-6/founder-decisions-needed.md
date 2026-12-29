@@ -1532,7 +1532,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 
 ### G-COM-005-34 Disputes of a payment that was partly refunded (lead item; raised by the review of the G-COM-005-16 change, 2026-12-29). **Blocks live keys.**
 
-Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead.
+Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead. **Built 2026-12-29 (plan O-16, O-17; closed when its pull request merges):** the same rule as for a charge that two people recorded. The proof with the provider's sandbox stays open.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

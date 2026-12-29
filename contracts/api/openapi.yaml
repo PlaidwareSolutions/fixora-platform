@@ -42610,7 +42610,7 @@ components:
         dispute_undecided: { type: boolean }
         other_payment_charged: { type: boolean }
     DisputeReturn:
-      description: 'G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. Null for every other payment: then this says nothing about its disputes.'
+      description: 'G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. In the staff view also for an ordinary payment that does not read DISPUTED and of which a dispute was reported (G-COM-005-34). Null for every other payment: then this says nothing about its disputes.'
       type: [object, 'null']
       required: [undecided, amount]
       additionalProperties: false
@@ -42945,7 +42945,7 @@ components:
           type: string
           format: date-time
         not_paid:
-          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
+          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it, and to the payer also while a dispute of the charge leaves open what is owed, or gave money back. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
           type: string
           enum: [OWED, CLOSED]
     PaymentResponse:
@@ -43410,6 +43410,7 @@ components:
           dispute_return,
           kept_hold_decisions,
           reported_charge,
+          recorded_charge,
           payer_user_id,
           payee_organization_id,
           fee_splits,
@@ -43477,6 +43478,9 @@ components:
           type: boolean
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
+        recorded_charge:
+          description: 'G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.'
+          type: boolean
         reported_charge:
           description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
           type: [object, 'null']

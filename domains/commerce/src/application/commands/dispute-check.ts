@@ -16,7 +16,7 @@ import type { Payment } from '../../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
-import { isRefusedDisputeToCheck } from './given-back.js';
+import { isNoDisputeAnAnswer, isRefusedDisputeToCheck } from './given-back.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -101,7 +101,7 @@ export async function checkPaymentDisputesCommand(
   });
 }
 
-/** A disputed payment, or a recorded charge of which a dispute was reported and refused (G-COM-005-16). */
+/** A disputed payment, or a charge of which a dispute was reported and refused (G-COM-005-16, G-COM-005-34). */
 const isToCheck = async (
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -195,7 +195,12 @@ export async function runDisputeCheck(
       finding,
       startedAt: begun.startedAt,
       knownReports,
-      returned: returnedByList(payment, listed, finding),
+      returned: returnedByList(
+        payment,
+        listed,
+        finding,
+        begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
+      ),
     });
     return finding;
   });

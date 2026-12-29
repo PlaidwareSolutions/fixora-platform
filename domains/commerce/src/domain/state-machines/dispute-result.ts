@@ -195,12 +195,17 @@ export function disputeCheckFinding(
   return 'ALL_WON';
 }
 
-/** What the bank gave back in all, by a list that shows exactly the known disputes and every one ended. */
+/**
+ * What the bank gave back in all, by a list that shows exactly the known disputes and every one ended.
+ * `noneIsNothing`: a list read to its end that shows no dispute at all says that the bank gave nothing back.
+ */
 export function returnedByList(
   payment: Pick<Payment, 'currency'>,
   listed: readonly ListedDispute[] | null,
   finding: DisputeCheckFinding,
+  noneIsNothing = false,
 ): Money | null {
+  if (noneIsNothing && listed?.length === 0) return zero(payment.currency);
   if (listed === null || !['ALL_WON', 'LOST', 'OTHER'].includes(finding)) return null;
   const lost = listed.filter((d) => d.standing === 'LOST').map((d) => d.amount);
   return lost.every((amount) => amount.currency === payment.currency)

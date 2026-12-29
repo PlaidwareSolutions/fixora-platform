@@ -285,6 +285,7 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     providerReference: won.providerReference,
     occurredAt: at(minutes),
     recorded: true,
+    confirmed: true,
     itemOpen: false,
     receivedAt: at(minutes),
     ...overrides,
