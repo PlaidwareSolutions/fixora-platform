@@ -44,7 +44,7 @@ describe('withoutRandomIds', () => {
     ['joined to an identifier by a hyphen, before', `${CODE}-${UUID}`],
     ['joined to an identifier by a hyphen, after', `${UUID}-${CODE}`],
     ['between two identifiers', `${UUID}${CODE}${UUID_END}`],
-    ['a part of an identifier only', `${UUID.slice(0, 13)}`],
+    ['a part of an identifier only', UUID.slice(0, 13)],
     ['an identifier of another version', UUID.replace('-4e2f-', '-7e2f-')],
     ['an identifier of no known variant', UUID.replace('-9a3b-', '-0a3b-')],
     ['an identifier cut short', UUID.slice(0, -1)],
