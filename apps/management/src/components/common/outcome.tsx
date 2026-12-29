@@ -59,6 +59,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
           id={outcome.refusal.id}
           copy={saidOf(outcome.refusal, copyOf, read)}
           reference={outcome.refusal.reference}
+          sent
         />
       ) : (
         <section className="notice-box" role="status" data-tone="good" data-testid="outcome">

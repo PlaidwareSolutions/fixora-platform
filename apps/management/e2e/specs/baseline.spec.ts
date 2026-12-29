@@ -325,6 +325,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       const alert = page.locator('[data-refusal]').first();
       await expect(alert).toBeVisible();
       await expect(alert).toHaveAttribute('role', 'alert');
+      // a page was read: nothing is said of something sent
+      await expect(alert).not.toContainText('sending');
       const reference = alert.getByTestId('support-reference');
       await expect(reference).not.toBeEmpty();
       // the failure is reported under its catalogue name, with the same correlation id
