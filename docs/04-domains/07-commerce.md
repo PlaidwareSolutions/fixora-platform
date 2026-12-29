@@ -1235,6 +1235,18 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
 
+# Amendment 2026-12-29: a charge that was sent more than once and then declined (G-COM-005-12 d; sections 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. It widens the amendment "a request that never arrived can be ended by two people" to one more case; no action, state, event, table or permission is new.
+
+**The case.** A charge got no answer, was sent again under the same number, and that try was declined. The decline answers the last try only. The earlier one may have charged the card, so the charge was not tried again and nobody could end it.
+
+- **Section 7: `CONFIRM_NOT_TAKEN` serves it too,** with every condition of that amendment. The proof is the hold itself: the provider shows it still on the card and not charged, in a read that began after the 23 hours and after the last possible answer. A hold is charged at most once, so this answers for every try.
+- **Not proof:** a hold that was freed or ran out, that was charged with any amount, or that the provider does not show clearly. No new charge follows from this path. A hold that is gone ends its payment as before (G-COM-005-14).
+- **When only a report said "declined"** and no try had an answer of its own, it is asked about as any lost answer, and the report refuses the confirmation (`REPORT_DISAGREES`). A charge declined at its only try needs none of this.
+- **What follows.** The charge is still owed, and a `PROVIDER_NOT_APPLIED` item says so. A further try is `RetryDeclinedCapture`, with all its checks, by another person than the one who confirmed (`SECOND_PERSON_NEEDED`).
+- **Section 8.** `not_taken` and `not_taken_at` are shown for it as well. The page says that the card was not charged, not that the request never arrived: it did arrive.
+
 # Amendment 2026-12-29: a payout whose reports contradict each other (FIX-COM-005 box 4; G-COM-005-19, G-COM-005-26; sections 5, 7, 8 and 15)
 
 Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29" (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`). **In force for test money only; the owner confirms it before live keys.** The text above is unchanged except where it says so.
