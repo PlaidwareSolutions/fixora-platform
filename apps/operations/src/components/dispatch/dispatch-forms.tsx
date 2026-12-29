@@ -124,7 +124,7 @@ function Decision<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<DispatchResult<T>>;
   readonly done: (data: T) => string;
-  /** Takes in a first answer; a replay tells what was so then, not now. */
+  /** Takes in what an answer tells. It must stay true later: a replay is an earlier answer. */
   readonly learned?: (data: T) => void;
   /**
    * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
@@ -147,7 +147,7 @@ function Decision<T>({
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
             const said = done(data);
-            if (!replayed) learned?.(data);
+            learned?.(data);
             context.onDone(
               replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
             );
