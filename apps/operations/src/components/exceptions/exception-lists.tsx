@@ -304,18 +304,17 @@ export function ExceptionLists() {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: EXCEPTIONS_ROUTE });
   }, [reporter]);
 
+  const readAgain = (): void => {
+    setTick((value) => value + 1);
+  };
+
   return (
     <>
       <PageHead
         title="Service exceptions"
         lead="Records a person must look at. Nothing can be changed on this page."
       >
-        <RefreshButton
-          busy={anyBusy}
-          onRefresh={() => {
-            setTick((value) => value + 1);
-          }}
-        />
+        <RefreshButton busy={anyBusy} onRefresh={readAgain} />
       </PageHead>
       <details className="more">
         <summary>How a record is resolved</summary>
@@ -325,7 +324,7 @@ export function ExceptionLists() {
         </p>
       </details>
       {secondFactor === undefined ? null : (
-        <SecondFactorNeeded reference={secondFactor.reference} />
+        <SecondFactorNeeded reference={secondFactor.reference} onRetry={readAgain} />
       )}
       {offline ? (
         <OfflineNotice>The lists are read again when you are back online.</OfflineNotice>

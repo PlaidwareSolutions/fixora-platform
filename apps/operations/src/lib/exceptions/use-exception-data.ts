@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 
 import type { CaseDeps, CaseResult } from '../cases/case-api';
+import type { CaseRefusal } from '../cases/refusals';
 import { useCaseDeps } from '../cases/use-case-data';
 import type { CaseRead } from '../cases/use-case-data';
 import { useRead } from '../use-read';
@@ -18,14 +19,27 @@ export type ListReader<T> = (deps: CaseDeps, after: string | undefined) => Promi
 
 export const EXCEPTIONS_ROUTE = '/ops/exceptions';
 
+/** A list of a person's own words keeps them only when an answer was lost, never after a refusal. */
+export const dropUnlessRetry = (refusal: Pick<CaseRefusal, 'effect'>): boolean =>
+  refusal.effect !== 'retry';
+
 export function useExceptionList<T>(
   reader: ListReader<T>,
   after: string | undefined,
   enabled: boolean,
   reportName: string,
   route: string = EXCEPTIONS_ROUTE,
+  confidential = false,
 ): CaseRead<T> {
   const deps = useCaseDeps();
   const read = useCallback((d: CaseDeps) => reader(d, after), [reader, after]);
-  return useRead(deps, enabled ? read : undefined, { name: reportName, route });
+  return useRead(
+    deps,
+    enabled ? read : undefined,
+    { name: reportName, route },
+    undefined,
+    false,
+    undefined,
+    confidential ? dropUnlessRetry : undefined,
+  );
 }

@@ -245,6 +245,103 @@ test('what customers reported leaves the screen once the server refuses the read
   await expect(page.getByText('drips')).toHaveCount(0);
 });
 
+test('words the server refused do not come back when a later read is lost, only when one succeeds', async ({
+  page,
+  context,
+}) => {
+  expectConsoleErrors(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  await expect(problem(page, 1)).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  /** Reads again and waits until the answer is on the screen. */
+  const readAgain = async (): Promise<void> => {
+    const before = problemReads(cs).length;
+    await refresh.click();
+    await expect.poll(() => problemReads(cs).length).toBeGreaterThan(before);
+    await expect(refresh).toBeEnabled();
+  };
+  const gone = async (): Promise<void> => {
+    await expect(problems(page).getByRole('alert')).toBeVisible();
+    await expect(problem(page, 1)).toHaveCount(0);
+    await expect(page.getByText('drips')).toHaveCount(0);
+  };
+
+  cs.problemsRefused = err(403, 'AUTH_FORBIDDEN');
+  await readAgain();
+  await gone();
+
+  for (const lost of [err(503, 'DATABASE_UNAVAILABLE'), err(429, 'RATE_LIMITED')]) {
+    cs.problemsRefused = lost;
+    await readAgain();
+    await gone();
+  }
+
+  // no connection at all: the read never reaches the server
+  await context.setOffline(true);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await gone();
+
+  cs.problemsRefused = undefined;
+  await context.setOffline(false);
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(problems(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a code entered in another tab: "Enter the code" reads the problems again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  cs.problemsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  await expect(enterCode).toBeVisible();
+  // still refused: the page goes on asking for the code
+  const before = problemReads(cs).length;
+  await enterCode.click();
+  await expect.poll(() => problemReads(cs).length).toBeGreaterThan(before);
+  await expect(enterCode).toBeVisible();
+  // the server now accepts this session
+  cs.problemsRefused = undefined;
+  await enterCode.click();
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(enterCode).toHaveCount(0);
+});
+
+test('a code entered in another tab: the page returns after a refused opening or a refused lookup, with what was typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ComplaintStub();
+  await enter(page, cs, '/ops/complaints');
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  const open = panel(page, 'complaint-open');
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
+  await open.getByLabel('What it is about').selectOption('WORK_ORDER');
+  await open.getByLabel(/Category code/).fill('FIXTURE_LATE');
+  cs.complaintsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await confirm(page, 'complaint-open');
+  await expect(enterCode).toBeVisible();
+  cs.complaintsRefused = undefined;
+  await enterCode.click();
+  await expect(open.getByLabel(/Category code/)).toHaveValue('FIXTURE_LATE');
+  // nothing is sent again by itself
+  expect(posts(cs)).toHaveLength(1);
+
+  cs.complaintsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await page.locator('#complaint-lookup').fill(workOrderId(1));
+  await expect(enterCode).toBeVisible();
+  cs.complaintsRefused = undefined;
+  await enterCode.click();
+  await expect(page.getByTestId('complaint-list-empty')).toBeVisible();
+  await expect(enterCode).toHaveCount(0);
+  noViolations(cs);
+});
+
 test('each key on its own: the problems without the key to open, and no read without the key to read', async ({
   page,
 }) => {

@@ -69,6 +69,10 @@ export function useClaimRefusalHandler(
   };
 }
 
+/** Being confirmed or sent: what the action's form holds must not change under it. */
+export const inUse = (action: { readonly confirming: boolean; readonly busy: boolean }): boolean =>
+  action.confirming || action.busy;
+
 /** One confirmed command: the panel, the statement and the fields. */
 export function ClaimCommand<T>({
   context,
@@ -102,7 +106,7 @@ export function ClaimCommand<T>({
   readonly onHeld?: (held: boolean) => void;
 }) {
   const action = useAction<ClaimRefusal>(reports);
-  const held = action.confirming || action.busy;
+  const held = inUse(action);
   useEffect(() => {
     onHeld?.(held);
   }, [held, onHeld]);

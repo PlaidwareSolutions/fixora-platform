@@ -28,7 +28,7 @@ interface ListProps<T> {
   readonly route?: string;
   /**
    * The rows hold a person's own words: once the server refuses the read, nothing of an earlier
-   * answer stays on the screen. A lost connection or a slow answer keeps it, as on every list.
+   * answer is kept, and only a new answer shows rows again. A lost connection or a slow answer keeps it, as on every list.
    */
   readonly confidential?: boolean;
   readonly reader: ListReader<T>;
@@ -63,7 +63,7 @@ function ListPage<T extends { readonly next_after: string | null }>({
   readonly onNext: (cursor: string) => void;
   readonly onFirst: () => void;
 }) {
-  const read: CaseRead<T> = useExceptionList(reader, after, true, reportName, route);
+  const read: CaseRead<T> = useExceptionList(reader, after, true, reportName, route, confidential);
   const { state, refresh, busy } = read;
   const [shownTick] = useState(refreshTick);
   useEffect(() => {
@@ -85,8 +85,7 @@ function ListPage<T extends { readonly next_after: string | null }>({
   const notice =
     refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
   if (state.phase === 'loading') return <Loading>Reading the list.</Loading>;
-  const withdrawn = confidential && refusal !== undefined && refusal.effect !== 'retry';
-  if (state.phase === 'failed' || withdrawn) {
+  if (state.phase === 'failed') {
     return (
       <>
         {notice}

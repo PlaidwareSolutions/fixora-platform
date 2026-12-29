@@ -179,6 +179,8 @@ export class ComplaintStub {
   problems: StubProblem[] = [];
   /** The next answer to the read of the problems, instead of the list. */
   problemsRefused: ApiAnswer | undefined;
+  /** The answer to every read or opening of a complaint, instead of the usual one. */
+  complaintsRefused: ApiAnswer | undefined;
   /** Work orders Service Execution knows. */
   workOrders = new Set<string>([workOrderId(1), workOrderId(2)]);
   /** The approved category codes in force (null: no active version, OD-W6-15 placeholder). */
@@ -217,6 +219,9 @@ export class ComplaintStub {
     ) {
       this.violations.push(`${method} ${path}: not a complaint or incident route`);
       return undefined;
+    }
+    if (this.complaintsRefused !== undefined && path === '/api/v1/manage/complaints') {
+      return this.complaintsRefused;
     }
     return method === 'GET' ? this.read(request) : this.write(request, key);
   };

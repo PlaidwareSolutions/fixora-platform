@@ -1,9 +1,10 @@
 import type { OpenCustomerConcernListResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
+import { inUse } from '../claims/claim-forms';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
-import { ComplaintList } from './complaint-list';
+import { ComplaintList, draftFor } from './complaint-list';
 import { ProblemCards } from './reported-problems';
 
 /**
@@ -26,10 +27,11 @@ const DATA: OpenCustomerConcernListResponse = {
   next_after: null,
 };
 
-const page = (permissions: readonly string[]): string => {
+/** `configured`: with an API client, so that a read counts as being made. */
+const page = (permissions: readonly string[], configured = false): string => {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
   return render(
-    services,
+    configured ? { ...services, api: {} as NonNullable<typeof services.api> } : services,
     <ShellContext.Provider
       value={{ userId: '11111111-1111-4111-8111-111111111111', permissions: [...permissions] }}
     >
@@ -66,5 +68,39 @@ describe('the problems customers reported', () => {
     const other = page(['risk.complaint.read']);
     expect(other).not.toContain('data-list="reported-problems"');
     expect(other).toContain('problems-not-yours');
+  });
+
+  it('leaves Refresh to a person without the queue key, whose count is never asked for', () => {
+    const refresh = (markup: string): string => {
+      const button = /<button(?:(?!<button).)*?Refresh.*?<\/button>/s.exec(markup)?.[0];
+      if (button === undefined) throw new Error('no Refresh button');
+      return button;
+    };
+    const keys = ['risk.complaint.read', 'work-order.staff-read'];
+    expect(refresh(page(keys, true))).not.toContain('disabled');
+    // the count of a holder is being read, so the button waits for it
+    expect(refresh(page([...keys, 'ops-queue.read'], true))).toContain('disabled');
+  });
+
+  it('fills the form with the job alone, and keeps what was chosen only for the same job', () => {
+    const job = '00000601-0000-4000-8000-000000000000';
+    const chosen = { subject: 'TECHNICIAN', category: 'LATE_ARRIVAL' };
+    expect(draftFor({ workOrder: ` ${job.toUpperCase()} `, ...chosen }, job)).toEqual({
+      workOrder: job,
+      ...chosen,
+    });
+    for (const workOrder of ['', 'not a reference', '00000602-0000-4000-8000-000000000000']) {
+      expect(draftFor({ workOrder, ...chosen }, job)).toEqual({
+        workOrder: job,
+        subject: '',
+        category: '',
+      });
+    }
+  });
+
+  it('counts the form as in use while its action is confirmed or sent', () => {
+    expect(inUse({ confirming: false, busy: false })).toBe(false);
+    expect(inUse({ confirming: true, busy: false })).toBe(true);
+    expect(inUse({ confirming: false, busy: true })).toBe(true);
   });
 });

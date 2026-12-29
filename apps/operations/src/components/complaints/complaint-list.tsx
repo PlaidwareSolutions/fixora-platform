@@ -84,6 +84,19 @@ function useOpenDraft() {
   return { workOrder, setWorkOrder, subject, setSubject, category, setCategory };
 }
 
+interface OpenDraft {
+  readonly workOrder: string;
+  readonly subject: string;
+  readonly category: string;
+}
+
+/** Only the reference goes into the form; what was chosen for another job does not stay with it. */
+export function draftFor(draft: OpenDraft, id: string): OpenDraft {
+  return workOrderOf(draft.workOrder) === id
+    ? { workOrder: id, subject: draft.subject, category: draft.category }
+    : { workOrder: id, subject: '', category: '' };
+}
+
 function OpenComplaintForm({
   draft: { workOrder, setWorkOrder, subject, setSubject, category, setCategory },
   onHeld,
@@ -221,13 +234,11 @@ export function ComplaintList() {
     setProblems(status);
   }, []);
 
-  /** Only the reference goes into the form; what was chosen for another job does not stay with it. */
   const openOn = (id: string): void => {
-    if (workOrderOf(draft.workOrder) !== id) {
-      draft.setSubject('');
-      draft.setCategory('');
-    }
-    draft.setWorkOrder(id);
+    const next = draftFor(draft, id);
+    draft.setWorkOrder(next.workOrder);
+    draft.setSubject(next.subject);
+    draft.setCategory(next.category);
     // the complaints this job already has are shown before another is opened
     setLookup(id);
     document.getElementById('complaint-work-order')?.focus();
@@ -251,7 +262,17 @@ export function ComplaintList() {
     problems.secondFactor ??
     (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
+    return (
+      <SecondFactorNeeded
+        reference={secondFactor.reference}
+        onRetry={() => {
+          // the lists are not on the screen now: without this nothing would ever read them again
+          setBlocked(undefined);
+          setProblems({ busy: false });
+          if (shown) refresh();
+        }}
+      />
+    );
   }
   return (
     <>
