@@ -76,6 +76,8 @@ interface Stub {
   unreadable?: string;
   /** How it fails; 503 when not set. */
   unreadableStatus?: 403 | 404 | 503;
+  /** Set: reading the request itself fails with 503 while it stays so. */
+  requestDown?: boolean;
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
@@ -166,8 +168,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answers: {},
     ...over,
   };
-  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
-    answer(route, 200, {
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) => {
+    if (stub.requestDown === true) return answer(route, 503, error('INTERNAL_UNEXPECTED'));
+    return answer(route, 200, {
       data: {
         id: REQUEST,
         state: stub.requestState,
@@ -183,8 +186,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
-    }),
-  );
+    });
+  });
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/cancel`, async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -1445,6 +1448,30 @@ for (const status of [403, 404, 503] as const) {
     delete stub.unreadable;
     await again();
     await expect(presentStep(page)).toHaveText('Visit planned Now');
+  });
+}
+
+for (const [requestState, now] of [
+  ['MATCHING', 'Looking for a technician Now'],
+  ['ASSIGNED', 'Technician assigned Now'],
+] as const) {
+  test(`what happens next goes while the request itself is out of date: ${requestState} without a visit`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { requestState, current: null });
+    await open(page);
+    await expect(presentStep(page)).toHaveText(now);
+    const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    stub.requestDown = true;
+    await again();
+    await expect(page.getByTestId('request-stale')).toBeVisible();
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+    stub.requestDown = false;
+    await again();
+    await expect(page.getByTestId('request-stale')).toHaveCount(0);
+    await expect(presentStep(page)).toHaveText(now);
   });
 }
 
