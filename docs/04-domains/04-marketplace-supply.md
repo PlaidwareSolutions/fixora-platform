@@ -501,3 +501,9 @@ Owner decision 2026-12-25, statement 3 (`docs/01-business/founder-decisions/owne
 # Amendment 2026-12-28: C-10 (two trade reads for other domains)
 
 The text above is unchanged and reads together with this note. The public facade gains `tradeIdOfCode` (a retired trade included: a booked job keeps its trade) and `activeTradeExists` (for something new). Both answer ids only and write nothing.
+
+# Amendment 2026-12-29: the technicians of a trade and area, for Fulfillment's staff list
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds no command, event, table, route or permission.
+
+- **In-process read, no route.** `techniciansForArea`, a second form of `ListEligibleTechnicians` for Marketplace Fulfillment: the `ACTIVE` technicians of a trade whose zones cover an area by Supply's own coverage rule, oldest record first, up to the limit asked for, each with the legal name of the company. It says when there may be more. It decides no eligibility and carries no user, person's name, contact, credential or zone. A failed read rejects and is never read as "none".

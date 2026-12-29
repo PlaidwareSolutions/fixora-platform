@@ -31,7 +31,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   });
   const fx = createFixtures(world, () => app);
 
-  test('the query inventory: twelve take a user or a viewer; six take none and are authorised at the route', () => {
+  test('the query inventory: thirteen take a user or a viewer; six take none and are authorised at the route', () => {
     const takesNoActor = [
       'getServiceRequest',
       'getMatchCandidates',
@@ -57,6 +57,8 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
       'listMyAssignments',
       // FIX-FUL-006: the caller's own requests of one case
       'listCaseServiceRequests',
+      // authorised at the route; the user only leaves out their own technician records and is audited
+      'listTechniciansForRequest',
       // G-FUL-002-1: authorised at the route; the user only tells whose endings are the reader's own
       'listVisitsForStaff',
     ];
