@@ -588,3 +588,7 @@ Built off, under the open decision OD-W4-09, which is with counsel; no value is 
 - **What the technician is shown (section 8).** `GetAppointment` for the technician lists `MARK_EN_ROUTE` by the same rule. `ListMyAppointments` makes no outside read and so knows no zone: in the 25 hours before a visit it can still list the word. The command decides.
 - **Limit.** A visit that starts just after midnight cannot be set out for on the evening before. No offered block starts at such an hour today.
 - **A mistaken tap on the day itself** has no undo by the technician. Staff end the visit (`EndVisitUnderWay`, `REPLACE`) and assign again.
+
+# Amendment 2026-12-29: who was taken off a request, in `GetMatchCandidates`
+
+- **Section 8, Queries.** Each candidate of `GetMatchCandidates` says in `assignment_ended_by_takeover` whether the technician's latest assignment to this request ended with `STAFF_TAKEOVER`. Assigning them again clears it. It is a mark for staff and refuses nothing.
