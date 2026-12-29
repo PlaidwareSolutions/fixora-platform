@@ -10,17 +10,20 @@ import {
 } from '@fixora/platform-payments';
 
 import type {
-  Payment,
   ProviderCallIntent,
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
+import { isCaptureAttempt, isReplacedHoldRelease, itemsAbout } from './capture-attempts.js';
 import {
-  isCaptureAttempt,
+  holdSubjectOf,
+  holdsOf,
   isHoldShownCharged,
-  isReplacedHoldRelease,
-  itemsAbout,
-} from './capture-attempts.js';
+  makesHold,
+  namedHolds,
+  referencesOf,
+  reportsCountFrom,
+} from './holds.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -34,7 +37,9 @@ import type { CommerceRuntime } from './runtime.js';
  *   amendment). The hold it was asked on is read: it can be charged once only, so it answers for the
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
- *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
+ *   read only to see that it is gone; then a person may end the payment, and a card is entered again. The same
+ *   for a new hold in place of an earlier one (ADR-0023 RH-14): the payment then stays on the earlier one, and
+ *   the homeowner may ask for a new hold again.
  * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read to see that it is
  *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
  *   charged (FIX-COM-005 box 4); then a person records that.
@@ -134,15 +139,17 @@ export async function wrongHoldReference(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
-  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return undefined;
+  if (!makesHold(intent) || intent.resolution === 'APPLIED') return undefined;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
-  if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  // while a new hold is asked for, the payment stands on the earlier one (ADR-0023 RH-11)
+  const waiting = intent.providerOperation === 'authorize' ? 'AUTHORIZATION_PENDING' : 'AUTHORIZED';
+  if (payment?.state !== waiting) return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (intent.resolution === null && call?.status !== 'UNKNOWN') return undefined;
   const answered = call?.status === 'SUCCEEDED' && call.fact !== null ? [call.fact] : [];
   const reported = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
-    subject: 'AUTHORIZATION',
+    subject: holdSubjectOf(intent),
     operationIds: [intent.operationId],
     providerReference: null,
   });
@@ -176,7 +183,7 @@ export async function providerReadStanding(
   intent: ProviderCallIntent,
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
-  if (intent.providerOperation === 'authorize') {
+  if (makesHold(intent)) {
     if ((await wrongHoldReference(runtime, tx, intent)) === undefined) return 'NO';
   } else if (isReplacedHoldRelease(intent)) {
     // the payment waits for nothing here, and no confirmed read would move it
@@ -224,7 +231,7 @@ export async function isStepRecorded(
  * item may be closed.
  */
 export async function isShownDoneOnly(
-  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -232,8 +239,7 @@ export async function isShownDoneOnly(
     // the hold answers for every request to charge the payment
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'CAPTURE_PENDING') return false;
-    const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-    return isHoldShownCharged(runtime, tx, payment.id, since);
+    return isHoldShownCharged(runtime, tx, payment);
   }
   if (intent.providerOperation !== 'refund') return false;
   if ((await readRefundRecord(tx, intent.operationId)).paid !== 'AS_ASKED') return false;
@@ -409,7 +415,7 @@ export async function holdReportedSince(
 ): Promise<boolean> {
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: 'AUTHORIZATION',
+    subject: holdSubjectOf(input.intent),
     operationIds: [input.intent.operationId],
     providerReference: input.holdReference,
   });
@@ -428,48 +434,31 @@ export async function holdReportedSince(
  * A dispute that names the hold says the same, because only a charge can be disputed (G-COM-005-27).
  */
 export async function isHoldReportedCharged(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
-  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return false;
+  if (!makesHold(intent) || intent.resolution === 'APPLIED') return false;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) return false;
   const { provider } = payment;
   const holdReferences = await namedHolds(runtime, tx, payment, intent);
+  // no second hold is known of: what is said is about the one that is recorded
+  if (intent.providerOperation === 'replaceAuthorization' && holdReferences.length === 0) {
+    return false;
+  }
   return (
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider,
       operationIds: [intent.operationId],
       holdReferences,
-      since: await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
+      otherHolds: referencesOf(await holdsOf(runtime, tx, payment)).filter(
+        (reference) => !holdReferences.includes(reference),
+      ),
+      since: await reportsCountFrom(runtime, tx, payment.id, [intent]),
     })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
   );
-}
-
-/** Every hold that an answer to this request, or a report about it, names. */
-export async function namedHolds(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
-  tx: Transaction,
-  payment: Payment,
-  intent: ProviderCallIntent,
-): Promise<readonly string[]> {
-  const call = await readPaymentCall(tx, intent.operationId);
-  const named = [
-    call !== undefined && 'fact' in call ? call.fact : null,
-    ...(await listOwnAnswers(tx, intent.operationId)),
-    ...(await runtime.providerEvents.listRequestReports(tx, {
-      provider: payment.provider,
-      subject: 'AUTHORIZATION',
-      operationIds: [intent.operationId],
-      providerReference: null,
-    })),
-  ];
-  return named.flatMap((n) => {
-    const reference = n?.providerReference ?? null;
-    return reference === null ? [] : [reference];
-  });
 }
 
 /**

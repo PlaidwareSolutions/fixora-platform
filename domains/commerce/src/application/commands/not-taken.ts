@@ -233,9 +233,10 @@ export async function isSaidToHaveArrived(
     runtime,
     tx,
     payment,
-    await runtime.payments.listAuthorizations(tx, payment.id),
     attempts,
     await itemsAbout(runtime, tx, attempts, all),
-    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
+    false,
+    // what is said about another hold of the payment does not say that this charge arrived
+    intent,
   );
 }

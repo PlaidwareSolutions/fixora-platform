@@ -272,7 +272,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
     expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
     expect(askers('closedCallLastShown').sort()).toEqual(everyKind);
     // whether a hold was shown as charged is asked in one place too, for every request about it
-    expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
+    expect(askers('closedCallShowedCharge')).toEqual(['commands/holds.ts']);
     // the other one asks whether an unclear report is there at all
     expect(askers('hasReportedRefund').sort()).toEqual([
       'commands/earlier-requests.ts',

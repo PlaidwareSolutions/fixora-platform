@@ -15,6 +15,7 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { makesHold } from './holds.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
@@ -115,7 +116,7 @@ export async function requestInTheWay(
   // not who confirmed it. One kept since that does not show the hold gone counts against it
   if (
     open.length === 0 &&
-    request.providerOperation === 'authorize' &&
+    makesHold(request) &&
     (await latestClosedCallRead(tx, operationId))?.finding === 'DECLINED'
   ) {
     return undefined;

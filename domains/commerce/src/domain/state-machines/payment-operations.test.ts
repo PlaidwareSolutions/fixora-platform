@@ -304,6 +304,7 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
       askedUnder: OPERATION_ID,
       authorizations: [HELD_1, HELD_2],
       replacedAuthorizationId: AUTH_1,
+      chargedReference: null,
       fact: confirmed({
         subject: 'AUTHORIZATION_RELEASE',
         amount: PRICE_1.amount,

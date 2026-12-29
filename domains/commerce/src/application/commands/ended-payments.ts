@@ -3,13 +3,9 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
-import {
-  isCaptureAttempt,
-  isChargeReported,
-  isHoldShownCharged,
-  itemsAbout,
-} from './capture-attempts.js';
+import { isCaptureAttempt, isChargeReported, itemsAbout } from './capture-attempts.js';
 import { isGivenBack } from './given-back.js';
+import { isHoldShownCharged } from './holds.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -26,7 +22,7 @@ type Records = Pick<
 /**
  * Whether anything ever said that the hold of this payment was charged: an answer, a report, the
  * provider's record, or a dispute of it, because only a charge can be disputed. Once two people found at the
- * provider that such a report is false, only what came after their read counts, and a dispute always
+ * provider that such a report is false, only what came after their read of that hold counts, and a dispute always
  * (`confirmFalseCharge`, FIX-COM-005 box 4).
  */
 export async function isEverSaidCharged(
@@ -38,14 +34,14 @@ export async function isEverSaidCharged(
   for (const intent of intents) {
     if (await isHoldReportedCharged(runtime, tx, intent)) return true;
   }
-  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   // a hold that Fixora never recorded: only its request was read
-  if (authorizations.length === 0) return isHoldShownCharged(runtime, tx, payment.id, since);
+  if ((await runtime.payments.listAuthorizations(tx, payment.id)).length === 0) {
+    return isHoldShownCharged(runtime, tx, payment);
+  }
   const attempts = intents.filter(isCaptureAttempt);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  return isChargeReported(runtime, tx, payment, authorizations, attempts, about, since);
+  return isChargeReported(runtime, tx, payment, attempts, about);
 }
 
 /**

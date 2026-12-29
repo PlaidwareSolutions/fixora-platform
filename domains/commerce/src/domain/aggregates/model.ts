@@ -1001,6 +1001,8 @@ export interface ProviderEventRepository {
       readonly provider: string;
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
+      /** The other holds of the payment: a report that names one of them is about that one (ADR-0023 RH-14). */
+      readonly otherHolds: readonly string[];
       /** Only reports recorded from this moment on (the database's clock); null: every report. */
       readonly since: Date | null;
     },
@@ -1045,7 +1047,12 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION' | 'AUTHORIZATION_RELEASE';
+      readonly subject:
+        | 'REFUND'
+        | 'CAPTURE'
+        | 'AUTHORIZATION'
+        | 'AUTHORIZATION_REPLACEMENT'
+        | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
       /** `null`: only the reports that joined one of these requests. */
       readonly providerReference: string | null;
@@ -1679,6 +1686,13 @@ export interface NewKeptHoldDecision {
   readonly decided: boolean;
 }
 
+/** A read of one hold that two people confirmed: it was not charged (FIX-COM-005 box 4). */
+export interface FalseChargeFinding {
+  readonly providerReadId: string;
+  readonly operationId: string;
+  readonly readAt: Date;
+}
+
 /** What a read showed of a hold that was reported as charged: `FALSE`, it was not; `CHARGED`, it was. */
 export interface FalseChargeRead {
   readonly providerReadId: string;
@@ -1772,8 +1786,11 @@ export interface KeptHoldRepository {
     providerReadId: string,
     input: { readonly userId: string; readonly at: Date; readonly job?: RecordedChargeJob },
   ): Promise<boolean>;
-  /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
-  falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
+  /**
+   * The confirmed reads that showed no charge of a hold of the payment, each with the request it was made for:
+   * that says which hold it was about.
+   */
+  listFalseChargeReads(tx: Transaction, paymentId: string): Promise<readonly FalseChargeFinding[]>;
   /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
   /** The payments with such a charge that is for the job itself, by id, for the regular check. */

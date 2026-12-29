@@ -52,6 +52,7 @@ import {
   failAuthorization,
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
@@ -73,19 +74,16 @@ import {
   refundsShown,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
-import {
-  isEndedPaymentCharged,
-  isEverSaidCharged,
-} from './ended-payments.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
   holdToReadOf,
-  isHeldSaidCharged,
-  isSaidChargedAfterTheEnd,
+  holdToCheckOf,
   readStandingOf,
   isSaidChargedWhileFreed,
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
+import { makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import {
   AWAITS_PERSON,
@@ -755,6 +753,8 @@ export async function applyFact(
         confirmReplacedHoldRelease(payment, {
           authorizations,
           replacedAuthorizationId: intent.paymentAuthorizationId,
+          chargedReference:
+            (await runtime.payments.listCaptures(tx, payment.id))[0]?.providerReference ?? null,
           fact: evidence,
           ...confirmation,
         });
@@ -1763,15 +1763,7 @@ async function earlierAttemptsStillDeclined(
   if (await isEverSaidCharged(runtime, tx, payment)) throw new CaptureRetryBlocked();
   if (earlier.length === 0) return;
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-  const standing = await readCaptureStanding(
-    runtime,
-    tx,
-    payment,
-    authorizations,
-    earlier,
-    undefined,
-    decided,
-  );
+  const standing = await readCaptureStanding(runtime, tx, payment, earlier, undefined, decided);
   try {
     requireRetryStillSafe({ standing, authorizations, now: runtime.clock() });
   } catch (error) {
@@ -1811,11 +1803,9 @@ async function noChargeSinceFirstTry(
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,
   );
-  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about, since)) {
+  if (await isChargeReported(runtime, tx, payment, attempts, about)) {
     throw new CaptureRetryBlocked();
   }
 }
@@ -2200,7 +2190,7 @@ async function askTheRecord(
       return undefined;
     }
     const scope = await statusReadScopeOf(runtime, tx, operationId);
-    if (intent.providerOperation === 'authorize') {
+    if (makesHold(intent)) {
       const holdReference = await holdToReadOf(runtime, tx, intent);
       if (holdReference === undefined) throw new Error('advance: the hold has no reference');
       return { scope: { holdReference } };
@@ -2290,7 +2280,7 @@ async function onReadKept(
     const told = await keepFalseChargeRead(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
   }
-  if (read.finding === 'NOTHING' && intent.providerOperation === 'authorize') {
+  if (read.finding === 'NOTHING' && makesHold(intent)) {
     const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
   }
@@ -2376,12 +2366,14 @@ async function keepFalseChargeRead(
   const read = await latestClosedCallRead(tx, intent.operationId);
   if (actor.type !== 'user' || read?.id !== readId) return undefined;
   if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
-    if (intent.providerOperation !== 'authorize') return undefined;
-    if (await isSaidChargedAfterTheEnd(runtime, tx, payment)) {
-      if (read.finding !== 'DECLINED' && read.ofHold !== 'CHARGED') return undefined;
-    } else if (!(await isHeldSaidCharged(runtime, tx, payment))) {
-      return undefined;
-    }
+    const hold = await holdToCheckOf(runtime, tx, payment, intent);
+    if (hold === undefined || payment === undefined) return undefined;
+    const charged = read.ofHold === 'CHARGED';
+    // that it is still on the card ends nothing for a payment that ended, or a hold that was never recorded
+    const stands = payment.state !== 'AUTH_FAILED' && hold.rows.length > 0;
+    if (read.finding !== 'DECLINED' && !charged && !stands) return undefined;
+    // one payment records one charge: a second one is not taken into the record here
+    if (charged && PAYMENT_STATES_CHARGED.includes(payment.state)) return undefined;
   }
   await runtime.keptHolds.recordFalseChargeRead(tx, {
     providerReadId: readId,
@@ -2458,7 +2450,11 @@ async function tellOfUnclearHold(
   readId: string,
 ): Promise<AdvanceOutcome | undefined> {
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (payment?.state !== 'AUTH_FAILED') return undefined;
+  const settledBefore =
+    payment?.state === 'AUTH_FAILED' ||
+    // a new hold that was not recorded: the payment stands on the earlier one (ADR-0023 RH-14)
+    (payment?.state === 'AUTHORIZED' && intent.resolution === 'RECONCILIATION');
+  if (!settledBefore) return undefined;
   if ((await latestClosedCallRead(tx, intent.operationId))?.id !== readId) return undefined;
   const open = (await itemsAboutRequest(runtime, tx, intent)).find((i) => i.status === 'OPEN');
   return Object.freeze({
