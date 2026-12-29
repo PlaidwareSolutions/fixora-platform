@@ -42,10 +42,17 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
     ReleaseAuthorization: 'releaseAuthorization',
   });
 
-const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
+/** `table`: what the query calls `commerce.provider_call_intents`, when that is a short name. */
+const columns = (
+  table = 'provider_call_intents',
+): string => `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
   split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
-  kept_hold_decision_id, withdrawn_at, asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+  kept_hold_decision_id, withdrawn_at,
+  (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
+    WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
+  asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {
   readonly operation_id: string;
@@ -63,6 +70,7 @@ interface IntentRow extends QueryRow {
   readonly asked_by_user_id: string | null;
   readonly kept_hold_decision_id: string | null;
   readonly withdrawn_at: Date | null;
+  readonly not_taken_at: Date | null;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
   readonly resolved_at: Date | null;
@@ -94,6 +102,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     askedByUserId: row.asked_by_user_id,
     keptHoldDecisionId: row.kept_hold_decision_id,
     withdrawnAt: row.withdrawn_at,
+    notTakenAt: row.not_taken_at,
     askedAt: row.asked_at,
     resolution: row.resolution,
     resolvedAt: row.resolved_at,
@@ -104,6 +113,12 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
 
 const isOptionalUuid = optional(isUuid);
 const SELECT_SQL = `SELECT ${COLUMNS} FROM commerce.provider_call_intents WHERE operation_id = $1`;
+/**
+ * The row alone: a lock that waited sees the row as it is now, but whatever the same statement reads from
+ * another table as it was before the wait (READ COMMITTED). The confirmation is read after it.
+ */
+const LOCK_SQL =
+  'SELECT operation_id FROM commerce.provider_call_intents WHERE operation_id = $1 FOR UPDATE';
 
 function assertNewIntent(input: NewProviderCallIntent, operation: string): void {
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -212,8 +227,8 @@ export function createIntentRepository(): IntentRepository {
     async lockIntent(tx: Transaction, operationId) {
       assertTransaction(tx, 'lockIntent');
       assertThat(isUuid(operationId), 'lockIntent', 'operationId', 'a lowercase uuid');
-      const row = (await tx.query<IntentRow>(`${SELECT_SQL} FOR UPDATE`, [operationId])).rows[0];
-      return row === undefined ? undefined : toIntent(row);
+      const { rows } = await tx.query<{ readonly operation_id: string }>(LOCK_SQL, [operationId]);
+      return rows[0] === undefined ? undefined : reload(tx, operationId, 'lockIntent');
     },
 
     async listIntentsForPayment(tx: Transaction, paymentId) {
@@ -263,7 +278,7 @@ export function createIntentRepository(): IntentRepository {
         'an integer from 1 to 1000',
       );
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+        `SELECT ${columns('i')} FROM commerce.provider_call_intents i
           WHERE i.resolution IS NOT NULL AND i.resolved_at >= $1 AND i.resolved_at < $2
             AND i.command IN ('AuthorizePayment', 'AdjustAuthorization', 'RefundPayment')
             AND ($4::timestamptz IS NULL OR (i.resolved_at, i.operation_id) > ($4, $5::uuid))
@@ -350,7 +365,7 @@ export function createIntentRepository(): IntentRepository {
       // FIX-COM-004 Part 3 (P3-D6): unresolved, already with a person, asked before the margin; not
       // concluded by an examination, under the attempt limit and past the spacing; oldest first
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+        `SELECT ${columns('i')} FROM commerce.provider_call_intents i
            WHERE i.resolution IS NULL AND i.reconciliation_item_id IS NOT NULL AND i.asked_at < $1
              AND NOT EXISTS (
                SELECT 1 FROM commerce.provider_call_read_attempts r
@@ -493,6 +508,102 @@ export function createIntentRepository(): IntentRepository {
         [operationId, withdrawnAt],
       );
       return updated.rowCount === 1;
+    },
+
+    async recordNotTakenCheck(tx: Transaction, input) {
+      const operation = 'recordNotTakenCheck';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      for (const field of ['id', 'paymentId', 'operationId', 'readByUserId'] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(
+        typeof input.nothingTaken === 'boolean',
+        operation,
+        'nothingTaken',
+        'true or false',
+      );
+      assertThat(typeof input.holdGone === 'boolean', operation, 'holdGone', 'true or false');
+      assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      await write(
+        tx,
+        `INSERT INTO commerce.not_taken_reads
+           (id, payment_id, operation_id, read_by_user_id, nothing_taken, started_at, hold_gone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          input.id,
+          input.paymentId,
+          input.operationId,
+          input.readByUserId,
+          input.nothingTaken,
+          input.startedAt,
+          input.holdGone,
+        ],
+      );
+    },
+
+    async latestNotTakenCheck(tx: Transaction, operationId) {
+      const operation = 'latestNotTakenCheck';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const row = (
+        await tx.query<
+          {
+            readonly id: string;
+            readonly nothing_taken: boolean;
+            readonly hold_gone: boolean;
+            readonly started_at: Date;
+            readonly read_by_user_id: string;
+          } & QueryRow
+        >(
+          // reads can overlap: one shows that nothing was taken only if it began after every read that
+          // did not show it was kept
+          `SELECT r.id, r.started_at, r.read_by_user_id, r.hold_gone,
+                  r.nothing_taken AND NOT EXISTS (
+                    SELECT 1 FROM commerce.not_taken_reads o
+                     WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
+                       AND o.created_at >= r.started_at) AS nothing_taken
+             FROM commerce.not_taken_reads r
+            WHERE r.operation_id = $1 ORDER BY r.started_at DESC, r.id DESC LIMIT 1`,
+          [operationId],
+        )
+      ).rows[0];
+      return row === undefined
+        ? undefined
+        : Object.freeze({
+            id: row.id,
+            nothingTaken: row.nothing_taken,
+            holdGone: row.hold_gone,
+            startedAt: row.started_at,
+            readByUserId: row.read_by_user_id,
+          });
+    },
+
+    async confirmNotTaken(tx: Transaction, input) {
+      const operation = 'confirmNotTaken';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.confirmedByUserId),
+        operation,
+        'confirmedByUserId',
+        'a lowercase uuid',
+      );
+      const { check } = input;
+      await write(
+        tx,
+        `INSERT INTO commerce.not_taken_confirmations
+           (operation_id, read_id, read_by_user_id, nothing_taken, confirmed_by_user_id)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          input.operationId,
+          check.id,
+          check.readByUserId,
+          check.nothingTaken,
+          input.confirmedByUserId,
+        ],
+      );
     },
   });
 }

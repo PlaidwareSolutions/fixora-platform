@@ -90,7 +90,7 @@ export function CaseFacts({ view, userId }: DetailsProps) {
                 href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
                 data-testid="claim-link"
               >
-                Open the claim workbench
+                Open the claim
               </Link>
             </>
           ) : null}
@@ -102,7 +102,7 @@ export function CaseFacts({ view, userId }: DetailsProps) {
                 href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
                 data-testid="complaint-link"
               >
-                Open the complaint workbench
+                Open the complaint
               </Link>
             </>
           ) : null}
@@ -126,7 +126,7 @@ export function CaseFacts({ view, userId }: DetailsProps) {
               {' '}
               <span data-testid="incident-no-access">
                 Your account cannot open this incident. Under &apos;Assign to a staff member&apos;,
-                choose a person marked platform_admin, and tell them yourself: no message is sent.
+                choose a person marked Platform admin, and tell them yourself: no message is sent.
               </span>
             </>
           ) : null}
@@ -154,14 +154,32 @@ export function CaseFacts({ view, userId }: DetailsProps) {
         <Fact label="Last change">
           <When iso={c.state_changed_at} />
         </Fact>
-        <Fact label="Version">{c.version}</Fact>
+        {view.escalations.length === 0 ? <Fact label="Escalated">No</Fact> : null}
       </dl>
+      <details className="support" data-testid="case-support">
+        <summary>Details for support</summary>
+        <dl className="facts">
+          <Fact label="Version">{c.version}</Fact>
+          <Fact label="State code">
+            <code>{c.state}</code>
+          </Fact>
+          <Fact label="Kind code">
+            <code>{c.case_kind}</code>
+          </Fact>
+          {view.escalations.map((e) => (
+            <Fact key={e.id} label="Escalation code">
+              <code>{e.reason_code}</code>
+            </Fact>
+          ))}
+        </dl>
+      </details>
       {c.state === 'ASSIGNED' ||
       c.state === 'IN_PROGRESS' ||
       c.state === 'WAITING_EXTERNAL' ||
       c.state === 'WAITING_CUSTOMER' ? (
         <p className="hint" data-testid="no-work-moves">
-          Starting work, waiting and resuming cannot be recorded here yet (G-OPSW-010-1).
+          Starting work, waiting and resuming cannot be recorded here yet. Use an internal note to
+          say where the case stands.
         </p>
       ) : null}
     </section>
@@ -197,23 +215,20 @@ export function CaseAssignments({ view, userId }: DetailsProps) {
   );
 }
 
-/** Why it was escalated: read before anything is done with the case. */
+/** Why it was escalated: read before anything is done with the case. Without one, the facts say so. */
 export function CaseEscalations({ view, userId }: DetailsProps) {
+  if (view.escalations.length === 0) return null;
   return (
     <section className="card" aria-labelledby="escalations-title" data-section="escalations">
       <h2 id="escalations-title">Escalations</h2>
-      {view.escalations.length === 0 ? (
-        <p className="nothing-yet">The case has not been escalated.</p>
-      ) : (
-        <ul className="plain-rows">
-          {view.escalations.map((e) => (
-            <li key={e.id}>
-              {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
-              {personLabel(e.escalated_by_user_id, userId)}, <When iso={e.escalated_at} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="plain-rows">
+        {view.escalations.map((e) => (
+          <li key={e.id}>
+            {reasonLabel(e.reason_code)}, by {personLabel(e.escalated_by_user_id, userId)},{' '}
+            <When iso={e.escalated_at} />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

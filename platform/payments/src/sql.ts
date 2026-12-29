@@ -172,6 +172,10 @@ export const CLOSED_CALL_DOUBTS_SQL =
 export const IN_REPEAT_WINDOW_SQL =
   'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
 
+/** The end of that window (`paymentCallRepeatableUntil`). */
+export const REPEATABLE_UNTIL_SQL =
+  'SELECT created_at + make_interval(secs => $2::integer) AS until FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
+
 /** G-COM-002-13: the provider's own answer to an attempt, kept once (`call-answers.ts`). */
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';

@@ -296,7 +296,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     expect(kinds.filter((kind) => kind.endsWith(':OPEN'))).toHaveLength(1);
   }
 
-  async function reconcile(paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') {
+  async function reconcile(
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
+  ) {
     const { version } = await paymentOf(paymentId);
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -428,7 +432,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect((await paymentOf(p.paymentId)).intents).toHaveLength(2);
     });
 
-    test('a retry the provider did not take is sent again only by a staff READ, after the same check', async () => {
+    test('a retry the provider did not take is sent again only by a staff SEND_AGAIN, after the same check', async () => {
       const p = await declined();
       const second = await retried(p.paymentId);
       fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
@@ -437,7 +441,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         resolved: false,
       });
       expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-      const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'READ'));
+      const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'SEND_AGAIN'));
       fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
       expect(await app.providerCalls.advance(read, { resolverUserId: STAFF })).toMatchObject({
         kind: 'APPLIED',
@@ -447,7 +451,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
   });
 
   describe('the age of the hold is checked again when the call is sent', () => {
-    /** A second try the provider did not take: only a staff READ sends it again. */
+    /** A second try the provider did not take: only a staff SEND_AGAIN sends it again. */
     const notTaken = async () => {
       const p = await declined();
       const madeAt = world.now.getTime();
@@ -455,7 +459,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
       await app.providerCalls.advance(second);
       const send = async () => {
-        const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'READ'));
+        const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'SEND_AGAIN'));
         return app.providerCalls.advance(read, { resolverUserId: STAFF });
       };
       return { p, madeAt, send, item: 'PROVIDER_NOT_APPLIED' };
@@ -470,7 +474,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     };
 
     test.each([
-      ['the provider was unavailable, and staff press READ later', notTaken],
+      ['the provider was unavailable, and staff order it again later', notTaken],
       ['the call was never sent, and the request is replayed later', neverSent],
     ])('%s', async (_name, start) => {
       for (const age of [HOLD_VALIDITY_MS, HOLD_VALIDITY_MS + 2 * 24 * 3_600_000]) {
@@ -748,7 +752,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       const first = await captureAsked(p);
       fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
       await app.providerCalls.advance(first);
-      const read = followUpOf(await reconcile(p.paymentId, first.operationId, 'READ'));
+      const read = followUpOf(await reconcile(p.paymentId, first.operationId, 'SEND_AGAIN'));
       fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
       await app.providerCalls.advance(read, { resolverUserId: STAFF });
       expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
@@ -1078,11 +1082,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
   });
 
   describe('a charge that was sent more than once and then declined (ruling of 2026-12-24)', () => {
-    /** The provider did not take the first send; a staff READ sends it again, and it is declined. */
+    /** The provider did not take the first send; a staff SEND_AGAIN sends it again, and it is declined. */
     async function sentTwice(payment: Held, ask: FollowUp): Promise<void> {
       fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
       await app.providerCalls.advance(ask);
-      const read = followUpOf(await reconcile(payment.paymentId, ask.operationId, 'READ'));
+      const read = followUpOf(await reconcile(payment.paymentId, ask.operationId, 'SEND_AGAIN'));
       fake.scripts.capture.script(answer('DECLINED', payment.hold, null));
       await app.providerCalls.advance(read, { resolverUserId: STAFF });
       // FIX-COM-005 box 4: nothing moves the payment, so its last alert stays in sight

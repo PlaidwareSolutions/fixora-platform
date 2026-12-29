@@ -807,6 +807,18 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-not-taken-read',
+    'commerce.not_taken_reads',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked whether a request with an unknown outcome ever arrived: who asked, when, and yes or no. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-confirmation',
+    'commerce.not_taken_confirmations',
+    'CONFIDENTIAL',
+    'The second staff member who confirmed that a request never arrived at the payment provider, by which read, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-payout-outcome-review',
     'commerce.payout_outcome_reviews',
     'CONFIDENTIAL',

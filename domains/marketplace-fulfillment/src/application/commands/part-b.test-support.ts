@@ -20,6 +20,7 @@ import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-
 import { makeOffer, toOffering } from '../../infrastructure/repositories/rules.test-support.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import type { CandidateAssessment, CandidatePoolPort, TimeSpan } from '../ports/candidate-pool.js';
+import type { AreaTechniciansPort } from '../ports/area-technicians.js';
 import type { JobPartiesPort } from '../ports/job-parties.js';
 import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
@@ -93,6 +94,8 @@ export interface WorldOptions {
   readonly refusalDatabase?: Pick<Database, 'transaction'> | null;
   /** FIX-TECH-020: the zone port of this app (absent: every zone is unknown). */
   readonly regionTimeZones?: RegionTimeZonePort;
+  /** Who works in the trade and area of a request (absent: the staff list is unavailable). */
+  readonly areaTechnicians?: AreaTechniciansPort;
 }
 
 export function createWorld(env: {
@@ -257,6 +260,9 @@ export function createWorld(env: {
       // FIX-FUL-006: the fixture zone port by default (only the two fixture regions are known)
       regionTimeZones: options.regionTimeZones ?? FIXTURE_REGION_ZONES,
       ...(options.noParties === true ? {} : { jobParties }),
+      ...(options.areaTechnicians === undefined
+        ? {}
+        : { areaTechnicians: options.areaTechnicians }),
       acceptPlaceholderValues: options.acceptPlaceholderValues ?? true,
       clock: options.clock ?? (() => clockNow),
     });

@@ -13,6 +13,9 @@ export interface RequestView {
   readonly outcome: Outcome;
   /** The server's code of the trade; absent when it names none. */
   readonly tradeCode: string | undefined;
+  /** The home and the case the request was made for, by id; absent when the server names none. */
+  readonly propertyId: string | undefined;
+  readonly caseId: string | undefined;
   /**
    * The request's CURRENT appointment, as the server names it (FIX-FUL-007 D-6; closes FIX-HO-009
    * H-1): the card is found from the request, never from the address. Absent when the server names
@@ -76,6 +79,9 @@ function readClosedByFixora(raw: unknown): ClosedByFixora | undefined {
   return reason === 'HOMEOWNER_NOT_REACHED' || reason === 'HOMEOWNER_ASKED' ? reason : null;
 }
 
+const uuidOf = (raw: unknown): string | undefined =>
+  typeof raw === 'string' && UUID.test(raw) ? raw : undefined;
+
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
@@ -89,7 +95,9 @@ export function readRequest(raw: unknown): RequestView | undefined {
     state,
     outcome: outcomeOf(state),
     tradeCode: typeof trade === 'string' && TRADE_CODE.test(trade) ? trade : undefined,
-    currentAppointmentId: typeof current === 'string' && UUID.test(current) ? current : undefined,
+    propertyId: uuidOf(record.property_id),
+    caseId: uuidOf(record.diagnostic_case_id),
+    currentAppointmentId: uuidOf(current),
     noAppointment: current === null,
     cancelReasons: Object.hasOwn(record, 'allowed_actions')
       ? readCancelReasons(record.allowed_actions)

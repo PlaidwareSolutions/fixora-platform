@@ -404,7 +404,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 
 | Exception | Register | Stays in sight? |
 | --- | --- | --- |
-| A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | Yes (`INTENT_OPEN`): SR "no command clears it" |
+| A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | **Built 2026-12-29:** two people end it (last part of this file) |
 | A charge whose hold the provider shows as cancelled | G-COM-005-14 | Ended by `CONFIRM` of that read since 2026-12-28 (`ended-charge.integration`); until then it stays in sight |
 | A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29, new | Yes, **since this pull request**: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
 | A charge whose id already carried another request | G-COM-005-29 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
@@ -474,7 +474,7 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
 2. **Box 2, read as written:** the two refund cases named under "Box 2" above. Done before: the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
-3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-005-16 and G-COM-002-16.
+3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-005-16. G-COM-002-16 is built since 2026-12-29 (last part of this file).
 4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
@@ -1174,7 +1174,7 @@ Why a cell waits:
 
 **Box 4 is not ticked with this.** The box says: "Each exception kind is resolved by the fallback through commands only." In the cells (A) the provider's record is clear and no command resolves it. The reading of 2026-12-25 above allows such a case to stay blocked, in sight, until a rule is agreed; that is an engineering reading, so it is not used here to close the box. It closes with the owner's rule for (A) and its command, or with the owner's own word that (A) may stay blocked until live keys.
 
-**A first hold whose answer was lost** is not in the table, because Fixora does not know the hold yet. Shown as held as asked, or as not held, one person confirms it. When the provider shows nothing, for example because the request never arrived, it waits (C): no command ends it, and the homeowner cannot enter another card for that job (G-COM-002-16, the same for a raise and a refund). The homeowner reads "Waiting for the card provider" and is offered nothing. The way out is a change of its own.
+**A first hold whose answer was lost** is not in the table, because Fixora does not know the hold yet. Shown as held as asked, or as not held, one person confirms it. When the provider shows nothing, for example because the request never arrived, it waits (C) until two people end it (G-COM-002-16, built 2026-12-29, last part of this file; the same for a raise, a charge and a refund). Until then the homeowner reads "Waiting for the card provider" and is offered nothing.
 
 Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
 
@@ -1211,9 +1211,45 @@ Beside the table: a report or an answer that names **another** hold as charged s
 - **A recorded refund that later fails at the provider, or is not in its list:** a person has an item, and no further refund of the payment goes out. No command takes the recorded refund back yet, so it ends only when the list agrees again.
 - A report of a refund that nothing connects asks for new checks on other payments too, because it cannot be told which payment it is about.
 - A read that failed counts as a doubt, so a second person is needed from then on.
-- `READ` still sends a raise or a charge again, under the same id and within 23 hours. Both are limited by the hold they name.
+- ~~`READ` still sends a raise or a charge again.~~ Closed by the next part.
 
 Tests: RC = `refund-checks.integration.test.ts`.
+
+## A request that never arrived can be ended by two people (2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** Closes G-COM-002-16 for a first hold, a raise, a charge and a refund.
+
+**The rule in one line.** One person asks the provider, another one confirms what it showed, and only when the request cannot arrive any more.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| NT-1 | A `READ` sends nothing, for every kind of request. `SEND_AGAIN` is an order of its own | A question must not move money. It completes RC-7 |
+| NT-2 | `SEND_AGAIN` never sends a first hold | The homeowner enters the card again; a hold that comes days later surprises them |
+| NT-3 | The proof is the provider's own record, one per kind: the customer's whole list of holds, the charge's whole list of refunds (each of them known to Fixora), the hold that still stands uncharged, or the hold that still has its earlier amount, also after an earlier raise | "Not found" by an id is no proof (ADR-0019 PC-5), and a search can lag behind |
+| NT-4 | Only a read that began after the 23 hours in which Fixora may send the request, and after its last answer could come, counts (`TOO_EARLY`) | A late arrival is excluded by a limit that exists already. No new time is invented |
+| NT-5 | Another person confirms exactly that read. The database holds it too | Two people where a judgement is needed; the check in the program alone could be passed by |
+| NT-6 | Refused when anything ever said that the money moved, also after its item was closed (`REPORT_DISAGREES`) | Such a case has a way of its own: `CONFIRM`, or the open points above |
+| NT-7 | The request is closed as one that took nothing, and no fact is invented for the provider | A later report still opens an item and stands in the way again |
+| NT-8 | A charge or a refund that is ended this way opens a `PROVIDER_NOT_APPLIED` item. Asking for it again closes it; for a refund, one that covers its amount | It is still owed, and nothing else would show it |
+| NT-9 | Reads can overlap. One counts only if it began after every read that did not prove it was kept, and a read that is kept after the two people were done opens an item when it shows something of the request. One that only proves nothing opens none | The same as RC-9. A read that shows nothing is no sign, and for a charge its item would stand in the way until the hold ran out |
+| NT-10 | For a refund, the read's list of refunds counts as in RC-6 and RC-10. Once the request is ended, its `READ` reads the list again when a list did not agree or an unknown refund was reported since | No dead end, and no further refund on old knowledge |
+
+| NT-11 | A raise is also ended when its hold is gone and was never charged. Its payment ends with it | Whether the raise arrived does not matter then. Otherwise no charge, no new card and no release was possible |
+| NT-12 | The confirmation is read after the request's lock, in a statement of its own | A lock that waited sees the locked row as it is now, but another table as it was before |
+| NT-13 | The homeowner reads that a refund did not go through and is still owed, until a later refund covers it or a staff member closes the item. Then, and while the bank decides a dispute, only that it did not go through | "Waiting for the card provider" was not true any more |
+
+**Broken by hand, each restored.** The first version said here that NT-4 to NT-6 were all held by tests. That was wrong: a review broke 24 rules, and 14 were caught by no test, because in a full case several signs come together and hide each other. Each sign and each time limit is now asked for alone (`not-taken.test.ts`), and the rest in the full cases. 34 rules were broken again, one at a time, and a test fails for each.
+
+**Open, by area.**
+
+- A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends.
+- A raise that the provider **refused** because its hold is gone leaves the payment as it was. While the job goes on at the new price, nothing ends that payment yet: the hold is not charged, and no new card is asked for.
+- A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.
+- A refund paid with another amount than asked, or shown under a reference that another refund holds: G-COM-005-17, G-COM-005-20 and point 6 of G-COM-005-13, the next pull request.
+- Whether the provider's lists are complete after 23 hours can only be seen in its sandbox (Z-63).
+- After an incident the provider may still make something later (ADR-0021, amendment of 2026-12-29). Fixora sees it only once it is reported.
+
+Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.
 
 # Box 4: a payout whose reports contradict each other (G-COM-005-19, G-COM-005-26; 2026-12-29)
 

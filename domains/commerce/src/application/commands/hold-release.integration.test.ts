@@ -208,7 +208,11 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       }),
     );
   };
-  const reconcile = async (paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') => {
+  const reconcile = async (
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
+  ) => {
     const { version } = await view(paymentId);
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -1017,7 +1021,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await app.providerCalls.advance(charge);
       fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
       await app.providerCalls.advance(
-        followUpOf(await reconcile(paymentId, charge.operationId, 'READ')),
+        followUpOf(await reconcile(paymentId, charge.operationId, 'SEND_AGAIN')),
       );
       expect(fake.scripts.capture.callCount).toBe(2);
       cancelled(job);
@@ -1157,9 +1161,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1184,9 +1191,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         ),
       ).toEqual([{ resolution: null }]);
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+        {
+          resolverUserId: STAFF,
+        },
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(await itemsOf(paymentId)).toEqual([]);
     });
@@ -1257,7 +1267,9 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       await inTx((tx) => ageTestPaymentCall(tx, operationId, 48 * 3_600));
       fake.scripts.releaseAuthorization.script(freed(job.price, true));
-      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')));
+      await app.providerCalls.advance(
+        followUpOf(await reconcile(paymentId, operationId, 'SEND_AGAIN')),
+      );
       expect(await stateOf(paymentId)).toBe('VOIDED');
       expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
       await nothingCharged(paymentId);

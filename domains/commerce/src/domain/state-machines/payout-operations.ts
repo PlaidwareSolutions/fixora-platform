@@ -294,7 +294,7 @@ export interface PayoutResult {
 
 function move(payout: Payout, operation: PayoutOperation, fact?: EstablishedFact): PayoutResult {
   const to = moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  // written once, but for an earlier request that two people found to be the paid one (migration 0173)
+  // written once, but for an earlier request that two people found to be the paid one (migration 0174)
   const writes = payout.providerPayoutReference === null || operation === 'confirmFailedPayoutPaid';
   const reference =
     fact?.providerReference !== null && fact?.providerReference !== undefined && writes

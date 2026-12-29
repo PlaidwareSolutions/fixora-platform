@@ -77,8 +77,11 @@ test('a case is taken, escalated, noted, resolved and closed, each confirmed by 
   await confirm(page, 'escalate', 'Escalate');
   await expect(page.getByTestId('case-state')).toHaveText('Escalated');
   await expect(page.locator('[data-section="escalations"]')).toContainText(
-    'Customer complaint (CUSTOMER_COMPLAINT)',
+    'Customer complaint, by',
   );
+  // the code itself is one step away, for support
+  await page.getByTestId('case-support').locator('summary').click();
+  await expect(page.getByTestId('case-support')).toContainText('CUSTOMER_COMPLAINT');
 
   // a note, shown as text after the server has it; the draft is then empty
   await panel(page, 'note').getByLabel('Note (staff only)').fill('Called <b>them</b> back.');
@@ -126,8 +129,8 @@ test('assigning to another staff member picks from the server’s staff list', a
   // the current holder is not offered
   await expect(select.locator('option')).toHaveText([
     'Choose a staff member',
-    `${AGENT_ID.slice(0, 8)} (you): ops_agent`,
-    `${ADMIN_ID.slice(0, 8)}: platform_admin`,
+    `${AGENT_ID.slice(0, 8)} (you): Ops agent`,
+    `${ADMIN_ID.slice(0, 8)}: Platform admin`,
   ]);
   await expect(
     panel(page, 'assign').getByRole('button', { name: 'Review and confirm' }),
@@ -286,7 +289,7 @@ test('a case about an incident says so under its title until it is resolved (G-O
   await expect(page.getByTestId('incident-no-access')).toContainText('no message is sent.');
   // the form and the mark the sentence names are on the same page
   await expect(page.getByRole('heading', { name: 'Assign to a staff member' })).toBeVisible();
-  await expect(page.locator('#assign-staff option', { hasText: 'platform_admin' })).not.toHaveCount(
+  await expect(page.locator('#assign-staff option', { hasText: 'Platform admin' })).not.toHaveCount(
     0,
   );
   await expectAccessible(page, 'a case about an incident');

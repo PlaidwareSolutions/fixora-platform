@@ -1018,8 +1018,11 @@ describe('a second refund of a payment', () => {
     fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
     await app.providerCalls.advance(of.ask);
     await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, 24 * 3_600));
-    fake.scripts.getPaymentStatus.script(succeed({ found: false }), succeed({ found: false }));
-    fake.scripts.listRefunds.script(listed(), listed());
+    // each question is followed by the one whether the request ever arrived (G-COM-002-16)
+    fake.scripts.getPaymentStatus.script(
+      ...Array.from({ length: 4 }, () => succeed({ found: false as const })),
+    );
+    fake.scripts.listRefunds.script(...Array.from({ length: 4 }, () => listed()));
     await ask(of, STAFF);
     await ask(of, STAFF);
     await closeItems(of.paymentId, OTHER_STAFF);

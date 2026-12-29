@@ -4,7 +4,7 @@ import {
   type OrganizationMembersResponse,
   type OrganizationMembershipsResponse,
   type RemovedOrganizationMemberResponse,
-  isOutcomeUnknown,
+  mayBeCarriedOut,
 } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
@@ -126,7 +126,8 @@ function Row({
   readonly organizationId: string;
   readonly member: Member;
   readonly identity: Identity;
-  readonly reload: () => void;
+  /** `removed`: the server confirmed the removal. */
+  readonly reload: (removed: boolean) => void;
 }) {
   const { api, reporter } = useServices();
   const command = useCommand<RemovedOrganizationMemberResponse>();
@@ -140,8 +141,8 @@ function Row({
         ? 'The last administrator cannot be removed. Add another administrator first.'
         : removalRefusal(failed.failure) === 'already_gone'
           ? 'This member is no longer in the company.'
-          : isOutcomeUnknown(failed.failure)
-            ? `We could not confirm whether this member was removed. Try again. Support reference ${failed.failure.correlationId}.`
+          : mayBeCarriedOut(failed)
+            ? `We could not confirm whether this member was removed. Reload the page to check, or remove them again. Support reference ${failed.failure.correlationId}.`
             : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
   return (
     <MemberRow
@@ -175,7 +176,7 @@ function Row({
             }
             // the list is what the server says now after a removal or when the member is already
             // gone; any other refusal keeps the row, so its message stays beside it
-            if (reloadsAfter(outcome)) reload();
+            if (reloadsAfter(outcome)) reload(outcome.ok);
           });
       }}
     />
@@ -193,14 +194,23 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
     (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
     'members-me',
   );
+  // the last removal was confirmed: said while the list that would show it cannot be read
+  const [removed, setRemoved] = useState(false);
   if (members.result.phase === 'loading') return <StateView state="loading" />;
   if (members.result.phase === 'error') {
     return (
-      <StateView
-        state={members.result.state}
-        reference={members.result.failure.correlationId}
-        onRetry={members.retry}
-      />
+      <>
+        {removed ? (
+          <p className="done" role="status" data-testid="member-removed">
+            The member was removed. The list could not be read again just now.
+          </p>
+        ) : null}
+        <StateView
+          state={members.result.state}
+          reference={members.result.failure.correlationId}
+          onRetry={members.retry}
+        />
+      </>
     );
   }
   const self = me.result.phase === 'success' ? me.result.data.user_id : undefined;
@@ -220,7 +230,10 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
           organizationId={organizationId}
           member={member}
           identity={identityOf(member.user_id, self)}
-          reload={members.retry}
+          reload={(confirmed) => {
+            setRemoved(confirmed);
+            members.retry();
+          }}
         />
       ))}
     </ul>

@@ -303,7 +303,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   const reconcile = async (
     paymentId: string,
     operationId: string,
-    action: 'READ' | 'CONFIRM' = 'READ',
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM' = 'READ',
   ) => {
     const expectedVersion = await versionOf(paymentId);
     return inTx((tx) =>
@@ -699,7 +699,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
       await app.providerCalls.advance(asked);
       expect(await openKinds(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
-      const pressed = followUpOf(await reconcile(paymentId, asked.operationId));
+      const pressed = followUpOf(await reconcile(paymentId, asked.operationId, 'SEND_AGAIN'));
       fake.scripts.adjustAuthorization.script(succeed(answered('DECLINED', null, null) as never));
       await app.providerCalls.advance(pressed, { resolverUserId: STAFF });
       expect(

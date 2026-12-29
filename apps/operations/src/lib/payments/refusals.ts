@@ -468,7 +468,7 @@ const BY_DETAIL: Readonly<
       NOTHING_TO_SEND: entry(
         'refetch',
         'There is no refund to send again',
-        `Only a refund the provider did not take, and whose request is still open, can be sent again. ${NOTHING}`,
+        `Only a request the provider did not take, and which is still open, can be sent again. A first hold never can: the customer enters a card again. ${NOTHING}`,
       ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
@@ -538,7 +538,12 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+      ),
+      TOO_EARLY: entry(
+        'refetch',
+        'The request may still reach the provider',
+        `Nobody can end it yet, because it could still move money. The page says from when it cannot arrive any more. Ask the provider again after that. ${NOTHING}`,
       ),
       OTHER_REQUEST_UNDECIDED: entry(
         'refetch',

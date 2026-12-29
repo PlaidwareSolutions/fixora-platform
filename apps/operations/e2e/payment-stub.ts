@@ -150,6 +150,8 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
   provider_read: null,
+  not_taken: null,
+  not_taken_at: null,
   ...overrides,
 });
 
@@ -306,6 +308,8 @@ export class PaymentStub {
   refundReportedPaid = false;
   /** Nobody checked the earlier refund with the provider yet: no new one goes out. */
   refundNotChecked = false;
+  /** Something reported a request that the provider's records had not shown (G-COM-002-16). */
+  arrivedAfterAll = false;
   /** What the next question about the whole list of refunds finds. */
   refundListMatches = true;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
@@ -483,7 +487,9 @@ export class PaymentStub {
       const allowed = FIELDS[name] ?? [];
       const sent = Object.keys(fields).sort();
       const extra = sent.filter((f) => !allowed.includes(f));
-      const confirmsRead = name.endsWith('-reconcile') && fields.action === 'CONFIRM';
+      const confirmsRead =
+        name.endsWith('-reconcile') &&
+        (fields.action === 'CONFIRM' || fields.action === 'CONFIRM_NOT_TAKEN');
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -830,13 +836,17 @@ export class PaymentStub {
       }
       return ok({ payment, result: 'APPLIED' });
     }
+    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'SEND_AGAIN') {
       const { status } = intent.provider_answer;
-      if (refund === undefined || (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')) {
+      if (
+        intent.command === 'AuthorizePayment' ||
+        (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')
+      ) {
         return refused('NOTHING_TO_SEND');
       }
       if (this.refundNotChecked) {
@@ -1083,6 +1093,30 @@ export class PaymentStub {
   }
 
   /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
+  /** A request that never arrived: ended by another person than the one who asked (G-COM-002-16). */
+  private endUnarrived(
+    payment: StubPayment,
+    intent: StubIntent,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    const read = intent.not_taken?.read ?? null;
+    if (read?.nothing_taken !== true) return refused('NOTHING_TO_CONFIRM');
+    if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    if (read.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    if (this.arrivedAfterAll) return refused('REPORT_DISAGREES');
+    payment.intents = payment.intents.map((i) =>
+      i === intent
+        ? { ...i, resolution: 'RECONCILIATION', resolved_at: AT, not_taken: null, not_taken_at: AT }
+        : i,
+    );
+    payment.version += 1;
+    if (intent.command === 'AuthorizePayment' || read.hold_gone) payment.state = 'AUTH_FAILED';
+    this.closeItems(payment, intent.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
   private reconcileClosedRefund(
     payment: StubPayment,
     refund: StubPayment['refunds'][number],

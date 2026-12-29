@@ -134,6 +134,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
+        // G-COM-002-16 (migration 0173)
+        'not_taken_reads',
+        'not_taken_confirmations',
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
         'payout_outcome_reviews',
       ].sort(),
@@ -406,8 +409,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
+    // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
-    expect(comments).toHaveLength(35);
+    expect(comments).toHaveLength(37);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -470,6 +474,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
+        'not_taken_reads.read_by_user_id',
+        'not_taken_confirmations.read_by_user_id',
+        'not_taken_confirmations.confirmed_by_user_id',
         'payout_outcome_reviews.paid_reference',
         'payout_outcome_reviews.read_by_user_id',
         'payout_outcome_reviews.confirmed_by_user_id',
@@ -884,6 +891,24 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refunds_shown',
         'started_at',
         'created_at',
+      ],
+      not_taken_reads: [
+        'id',
+        'payment_id',
+        'operation_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'hold_gone',
+        'started_at',
+        'created_at',
+      ],
+      not_taken_confirmations: [
+        'operation_id',
+        'read_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'confirmed_by_user_id',
+        'confirmed_at',
       ],
       payout_outcome_reviews: [
         'provider_read_id',
