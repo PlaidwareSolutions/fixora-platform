@@ -20,7 +20,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
 import {
@@ -55,6 +55,8 @@ const ANSWERED = new Date('2026-11-27T09:59:58.000Z');
 const REPORTED = new Date('2026-11-27T09:59:59.000Z');
 const OTHER_STAFF = randomUUID();
 const ROUNDS = 12;
+// each round seeds a paid job of its own: a race takes 12 to 24 s in CI, and more on a slow machine
+vi.setConfig({ testTimeout: 120_000 });
 const FIFTY = usd(5_000n);
 
 const answer = (
