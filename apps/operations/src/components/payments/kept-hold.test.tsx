@@ -175,35 +175,63 @@ describe('the words of a decision', () => {
   });
 });
 
-describe('a reported charge of an ended payment', () => {
+describe('a charge that only a report tells of', () => {
+  const OPERATION = '0c1d2e3f-4a5b-4c6d-8e7f-000000800301';
+  const reported = (
+    reader: string,
+    overrides: Partial<StaffPaymentResponse> = {},
+    shown: Partial<NonNullable<StaffPaymentResponse['reported_charge']>> = {},
+  ) =>
+    payment({
+      state: 'AUTH_FAILED',
+      reported_charge: {
+        operation_id: OPERATION,
+        read_by_user_id: reader,
+        shown: 'GONE',
+        charged_amount: null,
+        ...shown,
+      },
+      intents: [
+        {
+          operation_id: OPERATION,
+          command: 'AuthorizePayment',
+          amount: usd(30000),
+          asked_by_user_id: PERSON_ID,
+          asked_at: '2026-12-20T11:00:00.000Z',
+          resolution: 'APPLIED',
+          resolved_at: '2026-12-20T11:00:01.000Z',
+          reconciliation_item_id: null,
+          refund_id: null,
+          provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
+          provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },
+        },
+      ],
+      ...overrides,
+    });
+
   it('whoever asked the provider is told that another person confirms', () => {
-    const OPERATION = '0c1d2e3f-4a5b-4c6d-8e7f-000000800301';
-    const ended = (reader: string) =>
-      payment({
-        state: 'AUTH_FAILED',
-        reported_charge: { operation_id: OPERATION, read_by_user_id: reader },
-        intents: [
-          {
-            operation_id: OPERATION,
-            command: 'AuthorizePayment',
-            amount: usd(30000),
-            asked_by_user_id: PERSON_ID,
-            asked_at: '2026-12-20T11:00:00.000Z',
-            resolution: 'APPLIED',
-            resolved_at: '2026-12-20T11:00:01.000Z',
-            reconciliation_item_id: null,
-            refund_id: null,
-            provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
-            provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },
-          },
-        ],
-      });
-    const mine = page(ended(PERSON_ID), ['payment.reconcile']);
+    const mine = page(reported(PERSON_ID), ['payment.reconcile']);
     expect(actions(mine)).toEqual([`reported-check-${OPERATION}`]);
     expect(mine).toContain('Another staff member must confirm that');
-    expect(actions(page(ended('somebody-else'), ['payment.reconcile']))).toEqual([
+    expect(actions(page(reported('somebody-else'), ['payment.reconcile']))).toEqual([
       `reported-confirm-${OPERATION}`,
       `reported-check-${OPERATION}`,
     ]);
+  });
+
+  it('of a kept hold: the words fit what the provider showed, and never say that the payment ended', () => {
+    const kept = { state: 'AUTHORIZED', reconciliation_items: KEPT.reconciliation_items } as const;
+    const charged = page(
+      reported('somebody-else', kept, { shown: 'CHARGED', charged_amount: usd(700) }),
+      ['payment.reconcile'],
+    );
+    expect(charged).toContain('Confirm that the hold was charged: $7.00');
+    expect(charged).toContain('although nobody at Fixora charged it');
+    const held = page(reported('somebody-else', kept, { shown: 'HELD' }), ['payment.reconcile']);
+    expect(held).toContain('is still on the card and was not charged');
+    for (const html of [charged, held]) {
+      expect(html).not.toContain('The payment stays ended');
+      expect(html).not.toContain('enter a card again');
+    }
   });
 });

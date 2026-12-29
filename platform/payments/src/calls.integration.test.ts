@@ -2761,7 +2761,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
-    test('G-COM-004-1: for a refused release the hold is read only for being gone, and gives no fact', async () => {
+    test('G-COM-004-1: for a refused release the hold is read for being gone, or charged with exactly the held amount; only the charge gives a fact', async () => {
       const fake = createScriptedPaymentProvider();
       const amount = USD(ASKED);
       const operationId = randomUUID();
@@ -2773,7 +2773,10 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         input: { operationId, authorizationReference: 'pi_held', amount },
       });
       for (const [answered, finding] of [
-        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'NOTHING'],
+        // FIX-COM-005 box 4: the provider refuses a release because the hold was charged
+        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED'],
+        [shows('SUCCEEDED', 'pi_held', USD(ASKED - 1n), 'CAPTURE'), 'NOTHING'],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING'],
         [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
         [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED'],
       ] as const) {
@@ -2783,7 +2786,84 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
             holdReference: 'pi_held',
           }),
         ).toMatchObject({ finding });
-        expect(await latest(operationId)).toMatchObject({ finding, fact: null });
+        expect(await latest(operationId)).toMatchObject({
+          finding,
+          fact:
+            finding === 'SUCCEEDED'
+              ? { subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference: 'pi_held', amount }
+              : null,
+        });
+      }
+    });
+
+    test('FIX-COM-005 box 4: of the hold itself it also keeps "still there", and "charged" with the amount', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 'pi_kept',
+          amount,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await run(fake, {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: 'cus_1',
+          paymentMethodReference: 'pm_1',
+          amount,
+        },
+      });
+      const less = USD(ASKED - 1n);
+      for (const [answered, finding, showed, charged] of [
+        [succeed({ found: false as const, holdStands: true as const }), 'NOTHING', 'HELD', null],
+        [shows('SUCCEEDED', 'pi_kept', amount, 'CAPTURE'), 'NOTHING', 'CHARGED', amount],
+        [shows('SUCCEEDED', 'pi_kept', less, 'CAPTURE'), 'NOTHING', 'CHARGED', less],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING', null, null],
+        [shows('SUCCEEDED', 'pi_kept', null, 'CAPTURE'), 'NOTHING', null, null],
+        [shows('PENDING', 'pi_kept', null, 'CAPTURE'), 'NOTHING', null, null],
+        [succeed({ found: false as const }), 'NOTHING', null, null],
+        [shows('DECLINED', 'pi_kept', null, 'CAPTURE'), 'DECLINED', null, null],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        const read = await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          holdReference: 'pi_kept',
+        });
+        expect(read).toMatchObject({ finding });
+        const kept = await latest(operationId);
+        expect(kept).toMatchObject({
+          finding,
+          fact: null,
+          ofHold: showed,
+          holdCharge:
+            charged === null
+              ? null
+              : {
+                  subject: 'CAPTURE',
+                  outcome: 'CONFIRMED',
+                  providerReference: 'pi_kept',
+                  amount: charged,
+                  ask: { kind: 'RECORDED', operationId, amount },
+                  needsConfirmation: true,
+                },
+        });
+      }
+      const inTable = (sql: string) =>
+        db()
+          .transaction((tx) => tx.query(sql))
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+      for (const sql of [
+        'UPDATE platform.payment_closed_call_charges SET amount_minor = 1',
+        'DELETE FROM platform.payment_closed_call_charges',
+        'TRUNCATE platform.payment_closed_call_charges',
+      ]) {
+        expect(await inTable(sql), sql).toBeDefined();
       }
     });
 
