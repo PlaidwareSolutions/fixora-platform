@@ -1412,6 +1412,8 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 **Changed 2026-12-25 (FIX-COM-005 box 4).** Case (c) is solved for test money: a charge that the provider rejected at its only send may be tried again by staff. Cases (a) and (d) stay, and the last item about them can no longer be closed (`REQUEST_STUCK`).
 
+**Changed 2026-12-29 (FIX-COM-005 box 4).** Case (d) is solved for test money when the provider shows the hold still on the card and not charged: one staff member asks, another one confirms it, and the charge can be tried again by a person who did not confirm it (amendment of that day in `docs/04-domains/07-commerce.md`). Still needed before live keys: the sandbox proof (G-COM-005-11).
+
 ### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
 
 1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice. The provider also lists a refund as pending first and may report its failure later. Such a report is no proof under the rule, so that refund cannot be sent again; whether it should be is part of this check. **The check must also establish which reference Stripe returns with a refusal** (point 5).

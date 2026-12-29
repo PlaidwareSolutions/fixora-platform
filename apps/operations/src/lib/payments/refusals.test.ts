@@ -169,6 +169,11 @@ describe('payment refusals (D-8)', () => {
     expect(body).toContain('If there is no such button');
     expect(body).toContain('tell the commerce lead');
   });
+  it('a decline that is not proven: the way on is the check, and another person who confirms it', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'DECLINE_NOT_PROVEN' });
+    expect(body).toMatch(/Check with the provider.*another staff member confirms.*tried again/);
+    expect(body).not.toContain('cannot be tried again');
+  });
   it('a wrong hold that was charged: no asking again, and why the item stays', () => {
     const body = bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'CHARGE_REPORTED' });
     expect(body).toContain('The customer may have paid');
@@ -202,7 +207,7 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
     );
   });
 
