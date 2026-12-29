@@ -1,5 +1,6 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -13,6 +14,7 @@ import { useOpen } from '../../lib/use-open';
  */
 export function ScreenHead({
   title,
+  tab,
   kind,
   code,
   lead,
@@ -22,7 +24,9 @@ export function ScreenHead({
   about,
   aboutTitle = 'About this page',
 }: {
-  readonly title: ReactNode;
+  readonly title: string;
+  /** The browser's title, where the name on the page is a record's own text. */
+  readonly tab?: string;
   /** What the record is, over its name: "Policy", "Account". */
   readonly kind?: string | undefined;
   /** The record's own name in the system, small under the plain one. */
@@ -48,6 +52,7 @@ export function ScreenHead({
       <div className="page-head">
         <div>
           {kind === undefined ? null : <p className="kind">{kind}</p>}
+          <PageTitle name={tab ?? title} />
           <h1>{title}</h1>
           {code === undefined ? null : <code className="raw">{code}</code>}
           <p className="lead">{lead}</p>

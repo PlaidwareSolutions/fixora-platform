@@ -1,6 +1,7 @@
 'use client';
 
 import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -265,6 +266,7 @@ export function QueueOverview({
     <>
       <div className="page-head">
         <div>
+          <PageTitle name="Home" />
           <h1>Operations</h1>
           <p className="lead">What is waiting for a person now.</p>
         </div>

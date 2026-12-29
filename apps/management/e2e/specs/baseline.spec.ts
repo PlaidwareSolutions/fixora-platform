@@ -368,3 +368,53 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     });
   }
 });
+
+test('moving between pages: the title follows, and a screen reader is told it (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const stubs = await stub(page, CAMPAIGNS_ME);
+  stubs.handler = CampaignsStub.seeded().handler;
+  await page.goto('/manage/campaigns');
+  await expect(page).toHaveTitle('Sign in to continue - Fixora management');
+  await signInWithEmailCode(page);
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  const told = page.locator('next-route-announcer');
+  await page.locator(`main a[href="/manage/campaigns/${SEEDED_CAMPAIGN}"]`).first().click();
+  await expect(h1(page, 'Autumn heating check')).toBeVisible();
+  // the campaign's own name is a record's text: it is on the page and not in the browser's history
+  await expect(page).toHaveTitle('Campaign - Fixora management');
+  await expect(told).toHaveText('Campaign - Fixora management');
+  await page.goBack();
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  await expect(told).toHaveText('Campaigns - Fixora management');
+});
+
+test('from metric to metric: the new metric is named at the move, before its read answers (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const answer = new AnalyticsStub().handler;
+  let slow = false;
+  await enter(page, '/manage/analytics', ANALYTICS_ME, (request) => {
+    const given = answer(request);
+    return given === undefined || !slow ? given : { ...given, delayMs: 1500 };
+  });
+  const told = page.locator('next-route-announcer');
+  const metric = (key: string) => page.locator(`main a[href="/manage/analytics/${key}"]`).first();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  await metric('SAFETY_ESCALATIONS').click();
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await page.getByRole('link', { name: 'All analytics' }).click();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  slow = true;
+  await metric('HUMAN_REVIEW_RATE').click();
+  await expect(told).toHaveText('Human review rate - Fixora management');
+  // straight from the one metric to the other
+  await page.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await expect(page.getByText('Reading the metric.')).toBeVisible();
+  // a key this app has no words for: the neutral name, and nothing of the address
+  await page.goto('/manage/analytics/SOME_NEW_METRIC');
+  await expect(page).toHaveTitle('Metric - Fixora management');
+});

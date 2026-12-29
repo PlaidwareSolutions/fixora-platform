@@ -157,11 +157,26 @@ export async function openPanel(page: Page, id: string): Promise<void> {
   await openAll(page);
 }
 
+/**
+ * The browser's title names the screen that is shown: one title, the page's own h1 and the app
+ * (G-OPSW-015-3). Two pages differ: the home, and a campaign, whose name is not kept in the history.
+ */
+export async function expectTitle(page: Page): Promise<void> {
+  const shown = async (): Promise<string> => {
+    const h1 = (await page.locator('h1').first().innerText()).replace(/\.$/, '');
+    const kind = await page.locator('.page-head .kind').allInnerTexts();
+    const name = h1 === 'Management' ? 'Home' : kind.includes('Campaign') ? 'Campaign' : h1;
+    return `${name} - Fixora management`;
+  };
+  await expect
+    .poll(async () => (await page.title()) === (await shown()), 'the title names this screen')
+    .toBe(true);
+  await expect(page.locator('title')).toHaveCount(1);
+}
+
 /** axe with the WCAG 2.2 AA rule tags (OD-W8-26 A), on the page as it is now. */
 export async function axe(page: Page): Promise<void> {
-  // a client-side navigation re-renders the head: wait for the title, so a scan in that gap does
-  // not report `document-title` (a page with no title still fails here)
-  await expect(page).toHaveTitle(/\S/);
+  await expectTitle(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
