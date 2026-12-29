@@ -192,7 +192,10 @@ export async function reportsAboutPayout(
  * `userId` undefined: the staff view asks about the payout alone, before anybody presses.
  */
 export async function earlierPayoutInTheWay(
-  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
+  runtime: Pick<
+    PayoutRuntime,
+    'releaseIntents' | 'reconciliation' | 'providerEvents' | 'payoutReviews'
+  >,
   tx: Transaction,
   input: {
     readonly payoutId: string;
@@ -200,37 +203,9 @@ export async function earlierPayoutInTheWay(
     readonly except?: string;
   },
 ): Promise<Precondition | undefined> {
-  const { payoutId, userId, except } = input;
-  const earlier = (await runtime.releaseIntents.listReleaseIntents(tx, payoutId)).filter(
-    (request) => request.operationId !== except,
-  );
-  if (earlier.length === 0) return undefined;
-  // G-COM-005-9: a person read every payout named for this request at the provider, all had failed, and
-  // nothing said otherwise since. That answers its reports and its own answers
-  const confirmed = new Set<string>();
-  for (const request of earlier) {
-    if (await payoutFailureConfirmed(runtime, tx, request)) confirmed.add(request.operationId);
-  }
-  const unconfirmed = earlier.filter(({ operationId }) => !confirmed.has(operationId));
-  for (const { operationId } of unconfirmed) {
-    if (!(await isSettled(tx, operationId))) return 'EARLIER_REQUEST_UNDECIDED';
-  }
-  // a report that names none of these requests, nor a payout known for one, is unexplained
-  const reports = await runtime.providerEvents.listPayoutRequestReports(
-    tx,
-    payoutId,
-    await payoutsNamedByCalls(tx, earlier),
-  );
-  if (reports.some((r) => !earlier.some((request) => request.operationId === r.operationId))) {
-    return 'EARLIER_REQUEST_UNDECIDED';
-  }
-  for (const { operationId } of earlier) {
-    const about = reports.filter((r) => r.operationId === operationId);
-    // also when a person confirmed the failure: they read the payouts that were named, not this one
-    if (await attemptUnexplained(tx, operationId, about)) return 'EARLIER_REQUEST_UNDECIDED';
-    if (confirmed.has(operationId)) continue;
-    if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
-  }
+  const { payoutId, userId } = input;
+  const { confirmed, undecided, unexplained } = await judgeEarlierRequests(runtime, tx, input);
+  if (undecided.length > 0 || unexplained) return 'EARLIER_REQUEST_UNDECIDED';
   if (userId === undefined) return undefined;
   // G-COM-005-9: whoever confirmed that a request failed does not also send the payout again
   for (const operationId of confirmed) {
@@ -239,8 +214,80 @@ export async function earlierPayoutInTheWay(
     }
   }
   // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
-  if (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId)) {
+  if (
+    (await hasOtherRequests(runtime, tx, input)) &&
+    (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId))
+  ) {
     return 'SECOND_PERSON_NEEDED';
   }
   return undefined;
+}
+
+async function hasOtherRequests(
+  runtime: Pick<PayoutRuntime, 'releaseIntents'>,
+  tx: Transaction,
+  input: { readonly payoutId: string; readonly except?: string },
+): Promise<boolean> {
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId);
+  return requests.some((request) => request.operationId !== input.except);
+}
+
+/**
+ * Which requests of the payout may still turn out to have paid. `except` is not one of them: it is about
+ * to be sent. `judged` is one that a person reads at the provider: it is not judged here, but the
+ * payouts it names are known.
+ */
+export async function judgeEarlierRequests(
+  runtime: Pick<
+    PayoutRuntime,
+    'releaseIntents' | 'reconciliation' | 'providerEvents' | 'payoutReviews'
+  >,
+  tx: Transaction,
+  input: {
+    readonly payoutId: string;
+    readonly except?: string;
+    readonly judged?: string;
+    readonly itemsAside?: boolean;
+  },
+): Promise<{
+  /** Those whose failure a person confirmed at the provider. */
+  readonly confirmed: readonly string[];
+  readonly undecided: readonly string[];
+  /** A report about the payout names none of its requests. */
+  readonly unexplained: boolean;
+}> {
+  const { payoutId, except, judged } = input;
+  const known = (await runtime.releaseIntents.listReleaseIntents(tx, payoutId)).filter(
+    (request) => request.operationId !== except,
+  );
+  if (known.length === 0)
+    return Object.freeze({ confirmed: [], undecided: [], unexplained: false });
+  const earlier = known.filter((request) => request.operationId !== judged);
+  // G-COM-005-9: a person read every payout named for this request at the provider, all had failed, and
+  // nothing said otherwise since. That answers its reports and its own answers
+  const confirmed = new Set<string>();
+  for (const request of earlier) {
+    if (await payoutFailureConfirmed(runtime, tx, request, input.itemsAside))
+      confirmed.add(request.operationId);
+  }
+  // a report that names none of these requests, nor a payout known for one, is unexplained
+  const reports = await runtime.providerEvents.listPayoutRequestReports(
+    tx,
+    payoutId,
+    await payoutsNamedByCalls(tx, known),
+  );
+  const unexplained = reports.some(
+    (r) => !known.some((request) => request.operationId === r.operationId),
+  );
+  const undecided: string[] = [];
+  for (const { operationId } of earlier) {
+    const about = reports.filter((r) => r.operationId === operationId);
+    // also when a person confirmed the failure: they read the payouts that were named, not this one
+    const decided =
+      !(await attemptUnexplained(tx, operationId, about)) &&
+      (confirmed.has(operationId) ||
+        ((await isSettled(tx, operationId)) && (await statementsAllow(tx, operationId, about))));
+    if (!decided) undecided.push(operationId);
+  }
+  return Object.freeze({ confirmed: [...confirmed], undecided, unexplained });
 }

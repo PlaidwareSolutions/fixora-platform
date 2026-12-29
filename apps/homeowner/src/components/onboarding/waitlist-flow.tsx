@@ -144,6 +144,7 @@ export function WaitlistFlow() {
           </p>
           <StateView
             state={failure.state}
+            change
             reference={failure.failure.correlationId}
             alwaysRetry
             onRetry={() => {

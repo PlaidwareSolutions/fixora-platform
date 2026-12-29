@@ -178,10 +178,14 @@ export function CredentialQueue() {
         </select>
       </div>
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="credential-queue-title" data-section="credential-queue">
-          {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : (
+            <CredentialNotice refusal={state.stale} reads="unsaid" />
+          )}
           <h2 id="credential-queue-title">Technicians waiting for staff</h2>
           {state.data.items.length === 0 ? (
             <Empty icon="badge" testId="credential-queue-empty">
@@ -220,7 +224,9 @@ export function CredentialQueue() {
               </button>
             </p>
           )}
-          {moreRefusal === undefined ? null : <CredentialNotice refusal={moreRefusal} />}
+          {moreRefusal === undefined ? null : (
+            <CredentialNotice refusal={moreRefusal} reads="unsaid" />
+          )}
         </section>
       ) : null}
       <div className="desk even">
@@ -233,7 +239,12 @@ export function CredentialQueue() {
           <OpenCompany />
         </section>
       </div>
-      {notice === undefined ? null : <CredentialNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <CredentialNotice
+          refusal={notice}
+          reads={{ failed: listRefusal !== undefined, running: busy }}
+        />
+      )}
       {context === undefined ? null : (
         <ShellContext.Provider value={{ ...shell, staleLists: offline }}>
           <CreateCompany context={context} />

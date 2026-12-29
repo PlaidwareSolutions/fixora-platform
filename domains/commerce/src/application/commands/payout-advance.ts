@@ -54,14 +54,14 @@ import {
   repeatRefusal,
 } from './payout-repeat.js';
 import { earlierRequestsRefuse, lockReleaseRequests } from './payout-start-again.js';
-import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
+import { type PayoutReadWay, readWayOf } from './payout-outcome.js';
+import { openSilenceItem } from './payout-silence.js';
 import {
   closeRepeatedItem,
   isStuck,
   openItemOfRelease,
   payoutFailureInDoubt,
   resolveApplied,
-  stuckBasis,
 } from './payout-stuck.js';
 import { closedItemHoldingPayout, refundsThatMayTakeMoney } from './refund-unpaid.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
@@ -738,7 +738,8 @@ async function advanceInContext(
 
 /**
  * A person's READ of a payout the provider accepted and never reported on (G-COM-002-10; ADR-0019
- * PC-5, amendment 2026-12-24), or of a stuck one whose answers disagree (G-COM-005-9): the provider's record of exactly that payout, read outside any
+ * PC-5, amendment 2026-12-24), of a stuck one whose answers disagree (G-COM-005-9), or of a request whose
+ * reports contradict each other (G-COM-005-19; the read is kept under this person's id): the provider's record of exactly that payout, read outside any
  * transaction and kept beside the call record. Nothing moves: a finding waits for `CONFIRM`, with
  * the item a person already holds or one opened here. `undefined` when the payout is not one that
  * may be asked about; the ordinary READ then answers.
@@ -750,21 +751,33 @@ async function askAboutSilentPayout(
   actor: CommerceEventActor,
 ): Promise<AdvanceOutcome | undefined> {
   const database = requireDatabase(runtime);
-  const load = async (tx: Transaction, lock: boolean) => {
+  const load = async (
+    tx: Transaction,
+    lock: boolean,
+  ): Promise<
+    | {
+        readonly intent: PayoutReleaseIntent;
+        readonly payout: Payout;
+        readonly about: PayoutReadWay;
+      }
+    | undefined
+  > => {
     const intent = lock
       ? await runtime.releaseIntents.lockReleaseIntent(tx, operationId)
       : await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
     if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
-    const basis = await stuckBasis(runtime, tx, payout, intent);
-    if (basis !== undefined) return { intent, payout, basis };
-    return (await mayAskAboutPayout(runtime, tx, payout, intent))
-      ? { intent, payout, basis }
-      : undefined;
+    const about = await readWayOf(runtime, tx, payout, intent);
+    return about === undefined ? undefined : { intent, payout, about };
   };
-  const about = await database.transaction((tx) => load(tx, false));
-  if (about === undefined) return undefined;
+  const found = await database.transaction((tx) => load(tx, false));
+  if (found === undefined) return undefined;
+  const { about } = found;
+  const reader = actor.type === 'user' ? actor.id : undefined;
+  if (about.way === 'OUTCOME' && reader === undefined) {
+    throw new TypeError('advancePayoutRelease: this read needs the person who asked');
+  }
   const context = {
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
@@ -772,7 +785,19 @@ async function askAboutSilentPayout(
   const read =
     about.basis === undefined
       ? await readSilentPayout(database, providers, operationId, context)
-      : await readStuckPayout(database, providers, operationId, about.basis, context);
+      : await readStuckPayout(database, providers, operationId, about.basis, context, (tx, kept) =>
+          about.way === 'OUTCOME' && reader !== undefined
+            ? runtime.payoutReviews.recordRead(tx, {
+                providerReadId: kept.id,
+                payoutId: found.payout.id,
+                operationId,
+                finding: kept.finding,
+                paidReference: kept.paidReference,
+                readAt: kept.readAt,
+                readByUserId: reader,
+              })
+            : Promise.resolve(),
+        );
   if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
   if (about.basis !== undefined && read.shownNotFailed) {
@@ -792,7 +817,7 @@ async function askAboutSilentPayout(
     // a report applied while the provider was read: nothing is left to confirm
     if (release === undefined) return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
     const itemId =
-      (release.basis === undefined
+      (release.about.basis === undefined
         ? await openSilenceItem(runtime, tx, release.intent)
         : await openItemOfRelease(runtime, tx, operationId)) ??
       (await openItemForRelease(runtime, tx, release, 'CONFIRMATION_REQUIRED', { actor }));

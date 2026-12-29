@@ -56,10 +56,13 @@ const WHY_RESULT_NOT_OFFERED = {
  */
 export function LastStep({
   last,
+  running: underWay,
   notice,
   typed,
 }: {
   readonly last: LastSend | undefined;
+  /** How many commands of this page still wait for an answer. */
+  readonly running: number;
   readonly notice: Refusal | undefined;
   readonly typed: boolean;
 }) {
@@ -76,7 +79,9 @@ export function LastStep({
       data-testid="last-step"
     >
       {running ? <Loading>What you confirmed was sent. Waiting for the answer.</Loading> : null}
-      {running || notice === undefined ? null : <ReviewNotice refusal={notice} noForm="send" />}
+      {running || notice === undefined ? null : (
+        <ReviewNotice refusal={notice} reads="unsaid" noForm="send" />
+      )}
       {!running && last !== undefined && notice?.effect === 'retry' ? (
         <p>
           <button
@@ -91,6 +96,9 @@ export function LastStep({
           </button>{' '}
           If Fixora already has it, it is not recorded twice.
         </p>
+      ) : null}
+      {!running && underWay > 0 ? (
+        <Loading>Something else you confirmed was sent too. Waiting for its answer.</Loading>
       ) : null}
       {typed && !running ? (
         <p data-testid="typed-not-shown">What you typed is no longer shown here.</p>
@@ -117,7 +125,7 @@ function LeftReview({
   }, []);
   return (
     <>
-      <ReviewNotice refusal={refusal} />
+      <ReviewNotice refusal={refusal} reads="unsaid" />
       {children}
       <p>
         <Link ref={wayOn} href="/ops/ai-review" data-testid="left-review-way-on">
@@ -125,6 +133,20 @@ function LeftReview({
         </Link>
       </p>
     </>
+  );
+}
+
+/** The review ended here: the button that ended it is gone, so its answer takes a focus that was lost. */
+function Ended({ children }: { readonly children: string }) {
+  const part = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      part.current?.focus();
+  }, []);
+  return (
+    <div ref={part} role="group" aria-label="What you did last" tabIndex={-1}>
+      <Done>{children}</Done>
+    </div>
   );
 }
 
@@ -138,6 +160,12 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
   const [left, setLeft] = useState<Refusal | undefined>(undefined);
   const [last, setLast] = useState<LastSend | undefined>(undefined);
+  const [running, setRunning] = useState(0);
+  // told once when a command goes and once when its answer is there
+  const onSend = useCallback((next: LastSend | undefined) => {
+    setRunning((count) => count + (next?.running === true ? 1 : -1));
+    setLast(next);
+  }, []);
   const code = useSecondFactor(refresh, setNotice);
   const blockedByCode = code.onBlock;
   const onBlock = useCallback(
@@ -171,12 +199,14 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
     return (
       <>
         <PageHead title="AI review" back={{ href: '/ops/ai-review', label: 'Back to the queue' }} />
-        <Done>{done}</Done>
+        <Ended>{done}</Ended>
       </>
     );
   }
 
-  const lastStep = <LastStep last={last} notice={notice} typed={hasTyped(drafts, reviewId)} />;
+  const lastStep = (
+    <LastStep last={last} running={running} notice={notice} typed={hasTyped(drafts, reviewId)} />
+  );
   const readWithoutForm = entry === undefined || left !== undefined ? 'read' : undefined;
 
   return (
@@ -210,9 +240,11 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         </OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the review.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} noForm="read" /> : null}
+      {state.phase === 'failed' ? (
+        <ReviewNotice refusal={state.refusal} reads="unsaid" noForm="read" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ReviewNotice refusal={state.stale} noForm={readWithoutForm} />
+        <ReviewNotice refusal={state.stale} reads="unsaid" noForm={readWithoutForm} />
       ) : null}
       {left !== undefined ? <LeftReview refusal={left}>{lastStep}</LeftReview> : null}
       {state.phase === 'ready' && entry === undefined && left === undefined ? (
@@ -228,6 +260,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
           value={{
             ...shell,
             staleLists: (state.phase === 'ready' && state.stale !== undefined) || offline,
+            readFailed: state.phase === 'ready' && state.stale !== undefined,
             readingAgain: busy,
           }}
         >
@@ -242,7 +275,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
             onRefetch={refresh}
             onBlock={onBlock}
             onNotice={setNotice}
-            onSend={setLast}
+            onSend={onSend}
             notice={notice}
             deps={deps}
           />

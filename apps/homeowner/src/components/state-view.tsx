@@ -2,8 +2,10 @@
 
 import type { ClientState } from '@fixora/api-client';
 import Link from 'next/link';
+import { createContext, useContext } from 'react';
 
 import { ROUTES } from '../lib/routes';
+import { TryAgain } from './try-again';
 
 /**
  * The shared state view (FIX-HO-001 D9; Client Standard sections 21 and 22): one rendering per
@@ -44,7 +46,10 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'This changed in the meantime',
     body: 'Someone changed this while you were working, so your change was not saved. Review the latest version and try again.',
   },
-  key_reused: { title: 'Something went wrong', body: 'Please reload the page and try again.' },
+  key_reused: {
+    title: 'Check before you try again',
+    body: 'An earlier try may already have gone through. Open another page, come back, and check what is shown here.',
+  },
   in_progress: { title: 'Still working', body: 'Your earlier request is still being processed.' },
   rate_limited: { title: 'Too many attempts', body: 'Please wait a moment and try again.' },
   unavailable: { title: 'Fixora is temporarily unavailable', body: 'Try again in a moment.' },
@@ -63,9 +68,23 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
 };
 
+/** A change that is not allowed: the page itself is open, so it does not say that it cannot be. */
+const CHANGE_NOT_ALLOWED = {
+  title: 'You cannot make this change',
+  body: 'Your account does not have access to do this.',
+};
+
 /** The same, when there is a reference to name. */
 const UNEXPECTED_WITH_REFERENCE =
   'Try again. If it keeps happening, contact support with the reference below.';
+
+/**
+ * True under the panel that asks to sign in again (`Protected`): the panel has said that the session
+ * has ended, so a part that could not be read or sent for that reason only points to it.
+ */
+export const SignInAsked = createContext(false);
+
+const SIGN_IN_ABOVE = { title: 'Sign in above first', body: 'Then go on here.' };
 
 const ICON: Readonly<Partial<Record<ViewState, string>>> = {
   loading: 'sync',
@@ -99,6 +118,7 @@ export function StateView({
   alwaysRetry = false,
   retryAfterMs,
   pageHeading,
+  change = false,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -113,8 +133,15 @@ export function StateView({
    * an `h2` under it.
    */
   readonly pageHeading?: string;
+  /** It answers a change the person sent, not the opening of a page. */
+  readonly change?: boolean;
 }) {
-  const copy = COPY[state];
+  const signInAbove = useContext(SignInAsked) && state === 'session_expired';
+  const copy = signInAbove
+    ? SIGN_IN_ABOVE
+    : change && state === 'forbidden'
+      ? CHANGE_NOT_ALLOWED
+      : COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   const view = (
     <section
@@ -134,10 +161,8 @@ export function StateView({
           again.
         </p>
       ) : null}
-      {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>
+      {onRetry !== undefined && !signInAbove && (alwaysRetry || RETRYABLE.has(state)) ? (
+        <TryAgain inRegion onRetry={onRetry} />
       ) : null}
       {state !== 'loading' && reference !== undefined ? (
         <p>

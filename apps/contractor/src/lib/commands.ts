@@ -39,6 +39,28 @@ export interface SubmitOptions<T> {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
+/** The last submission of a form: what was sent (body and address), and how it ended. */
+export interface LastSubmission {
+  readonly sent: string;
+  readonly outcome: CommandOutcome<unknown>;
+}
+
+/**
+ * One `Idempotency-Key` per submission, as the homeowner app's intent book: the key of the last one
+ * that did not succeed is used again only for the very same thing. Anything else gets a new key: the
+ * server refuses a known key with another body before it looks at the version. An aborted run's key
+ * is never sent again, for anyone.
+ */
+export function repeatOf(
+  last: LastSubmission | undefined,
+  sent: string,
+): Pick<SubmitOptions<unknown>, 'intent' | 'earlier'> {
+  if (last?.sent !== sent) return {};
+  const { outcome } = last;
+  if (outcome.ok || outcome.state === 'aborted') return {};
+  return { intent: outcome.intent, earlier: outcome };
+}
+
 /** A session already bound by the caller's user action (it has `current`), else the controller. */
 export function boundOf(session: SubmitSession): BoundSession {
   return 'current' in session ? session : session.bind();

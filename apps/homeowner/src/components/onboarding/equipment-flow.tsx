@@ -25,6 +25,7 @@ import {
   type EquipmentValues,
   type UnfinishedItem,
 } from './equipment-step-view';
+import { TryAgain } from '../try-again';
 
 interface Notice {
   readonly state: ViewState;
@@ -94,9 +95,7 @@ export function EquipmentFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button className="secondary" type="button" onClick={recheck}>
-          Check again
-        </button>
+        <TryAgain inRegion onRetry={recheck} label="Check again" />
       </section>
     );
   if (access.phase === 'error')
@@ -304,6 +303,7 @@ export function EquipmentFlow() {
         ) : null}
         <StateView
           state={value.mismatch ? 'validation' : value.state}
+          change
           reference={value.reference}
           retryAfterMs={value.retryAfterMs}
           alwaysRetry

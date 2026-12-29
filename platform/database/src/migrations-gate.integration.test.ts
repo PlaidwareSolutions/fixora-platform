@@ -621,7 +621,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // FIX-COM-005 box 4 (migration 0169): the decisions about a kept hold, the charge one asks for, and
         // the checks of a false report of a charge
         // G-COM-005-13 (migration 0172): the staff checks of an earlier refund make 34; G-COM-002-16 (0173): 36
-      ).toEqual([{ tables: '36', rows: '0' }]);
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other make 37
+      ).toEqual([{ tables: '37', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

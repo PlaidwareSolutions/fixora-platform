@@ -346,6 +346,29 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
 });
 
+/** The refusals above that name a case or a list, for a screen that shows one record of another kind. */
+const RECORD_COPY: Readonly<Partial<Record<RefusalId, RefusalCopy>>> = Object.freeze({
+  conflict: {
+    title: 'This changed since you opened it',
+    body: 'What is shown was read again. Check what you see, then send again. What you typed is kept and nothing was overwritten.',
+  },
+  state_changed: {
+    title: 'This is no longer in the state this action needs',
+    body: 'What is shown was read again. Check what you see before you act.',
+  },
+  not_found: {
+    title: 'That record was not found',
+    body: 'It may have been closed. What is shown was read again.',
+  },
+  refused: {
+    title: REFUSAL_COPY.refused.title,
+    body: 'What you typed is kept. Refresh before you act. If it keeps happening, contact your administrator with the reference below.',
+  },
+});
+
+/** The shared words of a refusal on a screen other than the review's. */
+export const recordCopy = (id: RefusalId): RefusalCopy => RECORD_COPY[id] ?? REFUSAL_COPY[id];
+
 const NOTHING_HERE = 'Nothing can be changed on this page now.';
 const NO_CLEAR_ANSWER = 'What you sent has no clear answer, so its result is not known.';
 const READ_AGAIN = 'Choose Refresh to try again.';

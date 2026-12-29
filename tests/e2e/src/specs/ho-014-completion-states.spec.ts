@@ -529,14 +529,16 @@ test('H-6: a stale version (409) while the work cannot be read again: the page n
   await page.getByTestId('completion-signoff-send').click();
   const notice = page.getByTestId('completion-action-notice');
   await expect(notice).toContainText(
-    'Nothing was recorded. The work changed in the meantime, and the newest details could not be read just now.',
+    'Nothing was recorded. The work changed in the meantime. The newest details could not be read just now.',
   );
   await expect(notice).not.toContainText('now shows');
   stub.refuse = null;
   await page.evaluate(() => {
     window.dispatchEvent(new Event('online'));
   });
-  await expect(notice).toContainText('this page now shows what Fixora has on record');
+  await expect(notice).toContainText(
+    'This page now shows what Fixora has on record. Check it, then try again.',
+  );
 });
 
 test('H-6, H-8 offline never commits: with the browser offline nothing is sent and the page says it needs a connection; a lost send keeps its key, and the next confirm sends the same key', async ({
@@ -628,6 +630,29 @@ test('H-8: report a problem: the labelled field with its counter; Review opens t
   await expect(page.locator('main textarea')).toHaveCount(0);
   await expect(page.getByTestId('completion-problem-open')).toBeVisible();
   await expect(page.locator('main')).not.toContainText(MONEY);
+});
+
+test('a report refused after a try without an answer: the page asks to check first, and does not say that nothing was recorded', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canReport: true,
+    concern: { status: 500, code: 'INTERNAL_UNEXPECTED' },
+  });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('The cabinet floor is wet again.');
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  stub.concern = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="key_reused"]')).toContainText(
+    'Check before you try again',
+  );
+  await expect(page.locator('main')).not.toContainText('Nothing was recorded');
 });
 
 test('H-8 bounded text: an empty statement and one over 4000 characters are stopped by Review with an error summary and nothing is sent; exactly 4000 characters reach the confirm state', async ({
@@ -844,4 +869,32 @@ test('text at 200% on the smallest phone: the completed work, signing off and re
   await expect(page.getByTestId('completion-request-link')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
   expect(await largeTextProblems(page)).toEqual([]);
+});
+
+test('on a phone a sign-off that did not go through says so beside its button', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  const send = page.getByTestId('completion-signoff-send');
+  await context.setOffline(true);
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
+  await expect(send).toBeFocused();
+  await context.setOffline(false);
+  stub.signoff = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await send.click();
+  await expect(page.locator('[data-state="unavailable"]')).toBeInViewport({ timeout: 15_000 });
+  // recorded: the confirm state is gone, and the page's top says so
+  stub.signoff = { status: 200 };
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
 });

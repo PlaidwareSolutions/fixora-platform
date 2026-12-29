@@ -124,10 +124,12 @@ export function DispatchList() {
         <OfflineNotice>The list is read again when you are back online.</OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the requests.</Loading> : null}
-      {state.phase === 'failed' ? <DispatchNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <DispatchNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="dispatch-list-title" data-section="dispatch-list">
-          {state.stale === undefined ? null : <DispatchNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : (
+            <DispatchNotice refusal={state.stale} reads="unsaid" />
+          )}
           <h2 id="dispatch-list-title">Requests that need a person</h2>
           {state.data.length === 0 ? (
             <Empty icon="route" testId="dispatch-list-empty">

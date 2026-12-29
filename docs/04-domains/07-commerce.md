@@ -1246,3 +1246,30 @@ AUTHORIZED -> AUTH_FAILED
 - **When only a report said "declined"** and no try had an answer of its own, it is asked about as any lost answer, and the report refuses the confirmation (`REPORT_DISAGREES`). A charge declined at its only try needs none of this.
 - **What follows.** The charge is still owed, and a `PROVIDER_NOT_APPLIED` item says so. A further try is `RetryDeclinedCapture`, with all its checks, by another person than the one who confirmed (`SECOND_PERSON_NEEDED`).
 - **Section 8.** `not_taken` and `not_taken_at` are shown for it as well. The page says that the card was not charged, not that the request never arrived: it did arrive.
+
+# Amendment 2026-12-29: a payout whose reports contradict each other (FIX-COM-005 box 4; G-COM-005-19, G-COM-005-26; sections 5, 7, 8 and 15)
+
+Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29" (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`). **In force for test money only; the owner confirms it before live keys.** The text above is unchanged except where it says so.
+
+It goes further than the owner's decision of 2026-12-02. That decision let a report move a released payout to `FAILED`, and left open what follows when a payout already `PAID` is reported failed ("Not decided" in the amendment "a failed payout and its retry"). It is decided now for one way only: two staff members, on the provider's own record. A report still never does it.
+
+- **Section 5: two arrows are added to the Payout machine.**
+
+```text
+PAID -> FAILED
+FAILED -> PAID
+```
+
+- **When.** The reports about a request contradict each other, came in an order that proves nothing, name a payout that nobody reported, or leave an answer unexplained. No rule picks one of them. Also when the payout was released by a report while the request itself was turned down.
+- **Section 7: `ReconcilePayout`, `READ`,** for any request of the payout, also one that a later request replaced. The provider is asked about every payout named for that request. The read is kept with the person who asked. An open item shows the request from then on.
+- **`CONFIRM` needs a second person** (`SECOND_PERSON_NEEDED`; the database refuses it too). Neither may be the payer or a member of the paid company. It names the read, and that must be the newest read of any request of this payout (`READ_REPLACED`; from now on also for the reads of the amendments above). A report or an answer added since refuses it (`REPORT_SINCE_READ`).
+- **Found failed:** `PAID -> FAILED` or `RELEASED -> FAILED`. For a request that a later one replaced, or a payout that is `FAILED` already, the finding is recorded and no state moves. **No new money follows by itself:** another person than the one who confirmed starts the retry, with every check of a retry.
+- **Found paid:** `FAILED -> PAID`, or `RELEASED` then `PAID`, only when exactly one payout is paid with exactly the asked amount and currency, every other one named for the request failed, and no other request of the payout can have paid (`OTHER_REQUEST_UNDECIDED`).
+- **The recorded reference on `FAILED -> PAID`.** A payout keeps the reference of its last request, written once; until now only a retry could clear it (amendment "a failed payout and its retry"). Second exception: when an earlier request is found paid, the payout takes the reference of that one. The database allows `FAILED -> PAID` only when the newest confirmed check of this payout found exactly this reference paid, and it refuses every other change of a recorded reference. Amount, currency, company and payment stay fixed. The replaced reference stays on its own request's call record.
+- **Paid twice is not settled.** When two requests of the payout may have paid, neither is confirmed and the item stays open. When a second one is reported paid after the payout was recorded as paid, an item opens again.
+- **One item stays open until then.** `ResolveReconciliationItem` refuses the items of such a request (`PAYOUT_STUCK`). `ReconcilePayments` opens one when a request that was sent again is undecided and nothing shows it, once no answer can come any more. It asks the provider nothing.
+- **`RepeatPayoutRelease`** is refused (`PROVIDER_REPORTED`) only by a report about the request that is sent again, or one that names no request of the payout. This replaces "any provider report about the payout" in point 4 of the amendment "a second person sends a stuck payout again". A report about an earlier request is judged by the rules of a retry. The same request number, the 23 hours and the second person stay.
+- **Section 8.** Each release request also carries `outcome_step` (`ASK_PROVIDER`, `CONFIRM_FOUND` or null), `outcome` (`PAID`, `NOT_PAID`, or null while it is not certain), and `provider_read` carries `read_by_user_id` when another person must confirm.
+- **Section 9.** No new event: `PAYOUT_FAILED` and `PAYOUT_PAID` announce the two moves, so the last event says what is true.
+- **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
+- **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.

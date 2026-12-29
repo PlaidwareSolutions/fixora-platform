@@ -1,9 +1,11 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 
 import { ROUTES } from '../../lib/routes';
 import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
+import { TryAgain } from '../try-again';
 
 /**
  * The plain-words work status (FIX-HO-011 section 3; OD-W5-10 option A). Copy is presentation only:
@@ -105,10 +107,8 @@ export function WorkStatusCard({
       </div>
       {stale ? (
         <p className="notice stale" data-testid="service-work-stale">
-          This may be out of date.{' '}
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <span id="service-work-stale-text">This may be out of date.</span>{' '}
+          <TryAgain onRetry={onRetry} about="service-work-stale-text" />
         </p>
       ) : null}
       {change === undefined ? null : (
@@ -126,7 +126,7 @@ export function WorkStatusCard({
         </p>
       )}
       {copy.support || scopeHref !== undefined ? (
-        <p>
+        <p className="foot-links">
           {scopeHref === undefined ? null : (
             <Link href={scopeHref} data-testid="service-work-scope-link">
               See the work
@@ -146,14 +146,13 @@ export function WorkStatusCard({
 
 /** A failed read of the work on the request page: its own line, never the shared state view (D-8). */
 export function WorkUnavailable({ onRetry }: { readonly onRetry: () => void }) {
+  const about = useId();
   return (
     <section data-testid="service-work-failed" aria-labelledby="service-work-failed-heading">
       <h2 id="service-work-failed-heading">The work on this visit</h2>
-      <p>Where the work stands could not be shown.</p>
+      <p id={about}>Where the work stands could not be shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
+        <TryAgain onRetry={onRetry} about={about} />{' '}
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>

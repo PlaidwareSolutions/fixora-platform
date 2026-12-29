@@ -1,9 +1,10 @@
 'use client';
 
+import { type ScreenReads, useReadSince, withReadAgain } from '@fixora/staff-shell';
 import { useLayoutEffect, useRef } from 'react';
 
 import { type QueueRefusal, queueCopy } from '../../lib/queues/refusals';
-import { useShell } from '../../lib/shell-context';
+import { useReads, useShell } from '../../lib/shell-context';
 
 /**
  * The staff home could not read how many AI reviews are open: it says so, and offers to read again.
@@ -77,13 +78,21 @@ export function ReviewCountNotice({
 }
 
 /** One refusal of the server, in its own words and with the support reference (FIX-OPSW-002 D-5). */
-export function QueueNotice({ refusal }: { readonly refusal: QueueRefusal }) {
+export function QueueNotice({
+  refusal,
+  reads,
+}: {
+  readonly refusal: QueueRefusal;
+  /** The reads this notice speaks of, where they are not the ones of the screen around it. */
+  readonly reads?: ScreenReads | 'unsaid';
+}) {
+  const read = useReadSince(refusal, useReads(reads));
   const copy = queueCopy(refusal.id);
   const { retryAccess } = useShell();
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>
-      <p>{copy.body}</p>
+      <p>{withReadAgain(copy.body, read)}</p>
       {refusal.effect === 'second_factor' && retryAccess !== undefined ? (
         <button type="button" onClick={retryAccess}>
           Enter the code
