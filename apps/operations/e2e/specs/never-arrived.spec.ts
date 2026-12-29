@@ -164,6 +164,31 @@ for (const [name, read, testId, words] of [
   });
 }
 
+test('a charge declined after an unanswered try: the page says "not charged", and never "it never arrived"', async ({
+  page,
+}) => {
+  const ps = lost('CapturePayment', { by: OTHER_STAFF_ID, nothingTaken: true });
+  const payment = ps.payment(1);
+  payment.intents = payment.intents.map((intent) => ({
+    ...intent,
+    resolution: 'RECONCILIATION' as const,
+    resolved_at: '2026-12-20T09:00:00.000Z',
+    provider_answer: { status: 'DECLINED' as const, amount: null, needs_confirmation: false },
+  }));
+  payment.reconciliation_items = [stubItem(1, { kind: 'PROVIDER_DECLINED' })];
+  await open(page, ps);
+  await expect(page.getByTestId(`not-taken-found-${id}`)).toContainText('The card was not charged');
+  await expect(page.locator('main')).not.toContainText('never arrived');
+  await axe(page);
+  await confirm(page);
+  await expect(page.getByTestId('done')).toContainText('a staff member can charge it again');
+  await expect(page.locator(`[data-request="${id}"]`)).toContainText(
+    'Two staff members saw at the provider that the card was not charged',
+  );
+  await expect(page.locator('main')).not.toContainText('never arrived');
+  expect(ps.violations).toEqual([]);
+});
+
 test('refused when something reported it after all: the page says so in plain words', async ({
   page,
 }) => {

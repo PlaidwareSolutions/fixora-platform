@@ -6,6 +6,7 @@ import { intakeUrl } from '../../lib/diagnose/flow';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
 import { ResultLink } from '../result/result-link';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the progress screen (FIX-HO-006 D6, D10). **Every title and sentence about a step,
@@ -20,10 +21,7 @@ type Status = AnalysisStatusResponse;
 export function StaleNotice({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <p data-testid="status-stale" className="stale">
-      This may be out of date.{' '}
-      <button type="button" className="secondary" onClick={onRetry}>
-        Try again
-      </button>
+      This may be out of date. <TryAgain inRegion onRetry={onRetry} />
     </p>
   );
 }
@@ -123,10 +121,7 @@ export function NeutralView({ onRetry }: { readonly onRetry: () => void }) {
       <h1>Progress</h1>
       <p>We could not show your progress.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Get help</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Get help</Link>
       </p>
     </section>
   );

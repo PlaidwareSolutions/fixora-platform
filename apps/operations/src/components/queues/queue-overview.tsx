@@ -110,10 +110,10 @@ export function QueueSections({
   readonly now: Date;
 }) {
   if (state.phase === 'loading') return <Loading>Reading the queues.</Loading>;
-  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} reads="unsaid" />;
   return (
     <>
-      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
       <section aria-labelledby="my-cases-title" data-section="my-cases">
         <h2 id="my-cases-title">My cases</h2>
         <MyCases queues={state.data} />

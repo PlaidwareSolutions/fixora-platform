@@ -162,7 +162,12 @@ export function ReviewQueue() {
           online.
         </OfflineNotice>
       ) : null}
-      {rowRefusal === undefined ? null : <ReviewNotice refusal={rowRefusal} />}
+      {rowRefusal === undefined ? null : (
+        <ReviewNotice
+          refusal={rowRefusal}
+          reads={{ failed: listRefusal !== undefined, running: busy }}
+        />
+      )}
       {routed === undefined ? null : (
         <p className="done" role="status" data-testid="routed">
           Case {shortRef(routed.caseId)} is in the queue.{' '}
@@ -171,10 +176,10 @@ export function ReviewQueue() {
         </p>
       )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <ReviewNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ReviewNotice refusal={state.stale} reads="unsaid" />}
           <section aria-labelledby="queue-title" data-section="queue">
             <h2 id="queue-title">Reviews waiting for a person</h2>
             {state.lists.reviews.length === 0 ? (

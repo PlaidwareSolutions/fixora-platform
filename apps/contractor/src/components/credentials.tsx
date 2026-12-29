@@ -8,6 +8,7 @@ import type {
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
+import { mayBeCarriedOut } from '@fixora/api-client';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
@@ -306,6 +307,7 @@ function RenewCredential({
   route,
   headingLevel,
   onSending,
+  onUnclear,
   onRenewed,
   onCancel,
 }: {
@@ -316,6 +318,8 @@ function RenewCredential({
   readonly headingLevel: 2 | 3;
   /** True while the answer is awaited: no other row opens then. */
   readonly onSending: (sending: boolean) => void;
+  /** The answer leaves open whether it was added: the list is read again. */
+  readonly onUnclear: () => void;
   readonly onRenewed: () => void;
   readonly onCancel: () => void;
 }) {
@@ -324,7 +328,7 @@ function RenewCredential({
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
-      <CommandFailure failed={failed} />
+      <CommandFailure failed={failed} adds />
       <AddCredentialForm
         headingLevel={headingLevel}
         renewal={renewal}
@@ -340,9 +344,10 @@ function RenewCredential({
           const body = toSubmission(form);
           onSending(true);
           void command
-            .submit((intent) => submitCredential(api, scope, body, intent))
+            .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
             .then((outcome) => {
               onSending(false);
+              if (mayBeCarriedOut(outcome)) onUnclear();
               if (!outcome.ok) return;
               reporter.report({ kind: 'funnel', name: 'credential_submitted', route });
               onRenewed();
@@ -411,7 +416,7 @@ export function UploadStatus({
         )}
         <p className="help">
           Support reference: <code data-testid="support-reference">{state.reference}</code>. Quote
-          it when you contact Fixora support.
+          it when you <Link href={ROUTES.support}>contact Fixora support</Link>.
         </p>
       </div>
     );
@@ -665,6 +670,7 @@ export function CredentialsPanel({
             setRenewing(undefined);
           }}
           onSending={setSending}
+          onUnclear={retry}
           onRenewed={() => {
             setRenewing(undefined);
             save(renewing.credential_code);
@@ -673,7 +679,7 @@ export function CredentialsPanel({
       )}
       {/* the add form keeps what was typed while a renewal is open */}
       <div hidden={renewal !== undefined}>
-        <CommandFailure failed={failed} />
+        <CommandFailure failed={failed} adds />
         <AddCredentialForm
           headingLevel={headingLevel}
           key={formKey}
@@ -685,8 +691,9 @@ export function CredentialsPanel({
             const body = toSubmission(form);
             setSaved(undefined);
             void command
-              .submit((intent) => submitCredential(api, scope, body, intent))
+              .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
               .then((outcome) => {
+                if (mayBeCarriedOut(outcome)) retry();
                 if (!outcome.ok) return;
                 reporter.report({
                   kind: 'funnel',

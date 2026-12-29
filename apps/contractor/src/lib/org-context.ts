@@ -158,8 +158,8 @@ export interface NavEntry {
 }
 
 export const NAV: readonly NavEntry[] = Object.freeze([
-  // in the order of the dashboard: the work, the people, the company. Every entry but the dashboard is
-  // for the company's administrators; the server refuses anyone else
+  // in the order of the dashboard: the work, the people, the company. Every entry but the dashboard and
+  // support is for the company's administrators; the server refuses anyone else
   { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
   { label: 'Jobs', href: '/jobs', roles: ['contractor_admin'] },
   { label: 'Payouts', href: '/payouts', roles: ['contractor_admin'] },
@@ -170,6 +170,7 @@ export const NAV: readonly NavEntry[] = Object.freeze([
   { label: 'Service areas', href: '/service-zones', roles: ['contractor_admin'] },
   { label: 'Credentials', href: '/credentials', roles: ['contractor_admin'] },
   { label: 'Insurance', href: '/insurance', roles: ['contractor_admin'] },
+  { label: 'Support', href: '/support', roles: ['contractor_admin', 'technician'] },
 ]);
 
 export function navFor(role: PartnerRole): readonly NavEntry[] {

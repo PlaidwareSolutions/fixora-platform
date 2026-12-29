@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type { AiRolloutResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
@@ -69,8 +70,14 @@ export const SECOND_PERSON_TEXT =
 export const SAFETY_TEXT =
   'Whatever versions run, a person still reviews the result where review is required and the deterministic safety rules still apply: a rollout removes neither.';
 
-export function AiOutcomeView({ outcome }: { readonly outcome: Outcome<AiRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => aiCopy(refusal.id)} />;
+export function AiOutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome<AiRefusal>;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={(refusal) => aiCopy(refusal.id)} />;
 }
 
 /** A version set in words: one line per kind. */

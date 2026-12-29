@@ -157,6 +157,15 @@ describe('after the signature (SC-5, SC-10)', () => {
     for (const body of [
       event('transfer.reversed', { id: 'tr_Fx0000000001', object: 'transfer' }),
       event('account.updated', object('account')),
+      // Accounts v2 also has events without the object ("thin"): the endpoint takes none of them
+      JSON.stringify({
+        id: 'evt_Fx0000000001',
+        object: 'v2.core.event',
+        type: 'v2.core.account[requirements].updated',
+        created: '2026-12-01T12:00:00.000Z',
+        livemode: false,
+        related_object: { id: ACCOUNT, type: 'v2.core.account' },
+      }),
       event('payment_intent.succeeded', object('payment_intent_captured'), {
         api_version: '2020-08-27',
       }),
@@ -206,6 +215,26 @@ describe('the mapping (SC-6)', () => {
       operation_id: null,
     });
   });
+
+  test.each(['requires_reauthorization', 'expired', 'processing', undefined])(
+    'a hold or a raise reported with the status %s: no amount, so it is unclear and never held',
+    async (status) => {
+      for (const operation of ['authorize', 'adjustAuthorization']) {
+        const delivered = await verified(
+          event(
+            'payment_intent.amount_capturable_updated',
+            object('payment_intent_requires_capture', { status }),
+            {},
+            `fixora.v1.${operation}.${OP}`,
+          ),
+        );
+        // it stays the report of that very request, so the person's item is about it
+        expect(delivered.payload).toMatchObject({ amount: null, operation_id: OP });
+        const tx = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as never;
+        expect((await readPaymentWebhook(tx, delivered, 'stripe')).fact.outcome).toBe('UNKNOWN');
+      }
+    },
+  );
 
   test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
     for (const key of [`fixora.v1.capture.${OP}`, 'fixora.v1.authorize.not-a-uuid', 'fixora.v1.']) {

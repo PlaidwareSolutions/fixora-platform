@@ -951,7 +951,7 @@
     {
       "id": "RG-20",
       "class": "gate",
-      "title": "The homeowner support page has no contact",
+      "title": "The support pages have no contact",
       "who": "Owner",
       "stage": "unpaid beta and paid pilot",
       "why": "FD-15, OD-W11-09.",
@@ -959,6 +959,10 @@
         {
           "file": "apps/homeowner/src/app/support/page.tsx",
           "text": "<Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/contractor/src/app/support/page.tsx",
+          "text": "<small data-status=\"not-for-release\">(Placeholder)</small>"
         }
       ]
     },
