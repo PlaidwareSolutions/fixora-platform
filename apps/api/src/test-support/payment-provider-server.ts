@@ -4,6 +4,10 @@
  * silent server and a repeated request are the real thing. It keeps what a provider keeps: the objects,
  * the idempotency keys (the same key answers the same object and moves nothing), and a list of the money
  * that moved. No request leaves the machine. Test-only: excluded from the build.
+ *
+ * What it does not do as the real provider does: it does not look at the account a request names or at its
+ * currency (every amount is in US dollars), its search finds a new payment at once, and no drill uses the
+ * mode `busy`.
  */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -72,7 +76,8 @@ const seconds = (): number => Math.floor(Date.now() / 1000);
 
 export async function createPaymentProviderServer(): Promise<PaymentProviderServer> {
   const objects = new Map<string, Obj>();
-  const answersByKey = new Map<string, Obj>();
+  /** What a key was used for, and what was answered: the same key never does something else. */
+  const answersByKey = new Map<string, { readonly asked: string; readonly body: Obj }>();
   const moved: Movement[] = [];
   const asked: string[] = [];
   const mistakes: string[] = [];
@@ -228,10 +233,18 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
       json(200, found);
       return;
     }
-    let body = answersByKey.get(key);
+    const form = Buffer.concat(chunks).toString('utf8');
+    const details = `${url.pathname}?${form}`;
+    const earlier = answersByKey.get(key);
+    if (earlier !== undefined && earlier.asked !== details) {
+      const message = 'this key was used for other details';
+      json(400, { error: { type: 'idempotency_error', message } });
+      return;
+    }
+    let body = earlier?.body;
     if (body === undefined) {
-      body = change(url.pathname, new URLSearchParams(Buffer.concat(chunks).toString('utf8')), key);
-      answersByKey.set(key, body);
+      body = change(url.pathname, new URLSearchParams(form), key);
+      answersByKey.set(key, { asked: details, body });
       const hook = taken;
       taken = undefined;
       await hook?.();

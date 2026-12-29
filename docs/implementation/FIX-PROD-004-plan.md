@@ -119,7 +119,6 @@ holds that rule (`domains/commerce/src/application/commands/sweep.integration.te
 | A lost connection in use ended the API or worker process | Fixed with tests in #786 |
 | Both outage runbooks named health words that never appear (`failed`, `ok`). The real ones are `pass`, `fail` and `timeout`, and a lost Redis reads `timeout` | Runbooks corrected |
 | `redis-unavailable.md` and `postgresql-restore.md` said no tool sends lost jobs again; FIX-EVT-003B does | Runbooks corrected |
-
 | **Part 2.** A file store that never answers kept the API's database connection after the request had ended; ten such uploads would stop the API | Fixed with tests in #798. The other waits inside a transaction are G-PROD-004-1; the privacy export blocks live use |
 | When R2 is down, confirming a homeowner's or a contractor's upload answers `PROVIDER_UNAVAILABLE` (503, retryable), a code those operations do not publish. Both apps show the general "unavailable" state, so people are not misled | Open: publish the code, or answer the domain's own; a change of the API contract, for its owners (G-PROD-004-5) |
 | An email with an unknown outcome is flagged once, in the audit log only: no Operations case, no count | Open: Engagement; nobody sees it without looking (G-PROD-004-3) |
@@ -127,8 +126,7 @@ holds that rule (`domains/commerce/src/application/commands/sweep.integration.te
 | `messaging-provider-outage.md` said a refused email (429) is sent again by itself. It is not: it ends `FAILED_FINAL` and is escalated. It also named a delivery state `UNKNOWN` that does not exist, and a missing count that exists since G-ENG-005-3 | Runbook corrected |
 | `ai-provider-outage.md` said an outage shows as failed and exhausted jobs. It does not: the job succeeds and the case goes to a person, so those signals stay silent. The log also never names the provider's error code: an outage and a rejected request differ only in the number of `error` lines | Runbook corrected; naming the code in the log is open, for Diagnosis & AI (G-PROD-004-4). A case with nothing to send also gives one `error` line |
 | `r2-upload-failure.md` did not name a store that never answers | Runbook corrected |
-
-| **Part 3.** A hold that the provider never got, behind an error page, stays unclear for good: `READ` finds nothing, the item cannot be closed, and the homeowner cannot enter another card for that job | Open: already recorded as G-COM-002-16 for raises and refunds; the drill shows it for a first hold too. It blocks live keys; no money moves |
+| **Part 3.** A hold that the provider never got, behind an error page, stays unclear for good: `READ` finds nothing, the item cannot be closed, and the homeowner cannot enter another card for that job | Open: recorded as G-COM-002-16, which now names a first hold and a charge as well. It blocks live keys; no money moves |
 | The payment runbook did not say that `READ` finds nothing for a payout that was sent and has not arrived | Runbook corrected |
 
 Not covered here: raising and freeing a hold during an outage, and the started worker with the real payment

@@ -73,7 +73,7 @@ interface PaymentView {
   readonly intents: readonly Intent[];
   readonly authorizations: readonly unknown[];
   readonly capture: unknown;
-  readonly reconciliation_items: readonly { kind: string; status: string }[];
+  readonly reconciliation_items: readonly { id: string; kind: string; status: string }[];
 }
 
 describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
@@ -433,6 +433,24 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(await homeownerSees(job)).toBe('AUTHORIZATION_PENDING');
     expect(await openItems(job)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
     expect((await hold(job)).status).toBe(409);
+    // section 5: nobody can close the item, and the homeowner cannot enter another card for the job
+    const item = only((await view(job)).reconciliation_items);
+    const close = await byStaff(
+      job,
+      'resolveReconciliationItem',
+      `/reconciliation-items/${item.id}/resolve`,
+    );
+    expect([close.status, close.body]).toMatchObject([
+      409,
+      { error: { details: { reason: 'INTENT_OPEN' } } },
+    ]);
+    const another = await post(
+      'createPayment',
+      `/work-orders/${job.workOrderId}/payments`,
+      owner.principal,
+    );
+    expect(another.status).toBe(409);
+    expect(await openItems(job)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
     expect(movedSince(moves)).toEqual([]);
     expect(provider.asked.length - asks).toBe(1);
   }, 120_000);
@@ -527,7 +545,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(movedSince(moves).filter(([kind]) => kind === 'PAYOUT')).toEqual([
       ['PAYOUT', PRICE - FEE - PROVIDER_FEE],
     ]);
-    // both attempts named the same request
+    // only the repeat reached the provider, and it carried the number of the first request
     expect(provider.asked.filter((key) => key.includes('.createPayout.'))).toEqual([
       expect.stringContaining(operationId),
     ]);
