@@ -52,7 +52,7 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
-import { isEndedPaymentCharged } from './ended-payments.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { holdToReadOf, isSaidChargedAfterTheEnd, readStandingOf } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
@@ -1584,9 +1584,9 @@ export class RefundRetryBlocked extends Error {
 }
 
 /**
- * A second try of a declined charge that must not be sent (FIX-COM-005, plan R-9): since the staff
- * member asked, something said that an earlier attempt charged the card, or the hold reached the age at
- * which the provider ends it.
+ * A second try of a declined charge, or the decided charge of a kept hold, that must not be sent
+ * (FIX-COM-005, plan R-9 and box 4): since the staff member asked, something said that the card was charged,
+ * or the hold reached the age at which the provider ends it.
  */
 export class CaptureRetryBlocked extends Error {
   constructor() {
@@ -1601,7 +1601,9 @@ export class CaptureRetryBlocked extends Error {
  * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
  * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
  * the claim. One that names only the hold joins no attempt; it locks the payment as well, before it is
- * committed, once Fixora knows whose hold it is (G-COM-005-24).
+ * committed, once Fixora knows whose hold it is (G-COM-005-24). The decided charge of a kept hold
+ * (FIX-COM-005 box 4) asks the same with no attempt before it: a report of a charge, or a dispute, that came
+ * since the second person confirmed stops it.
  */
 async function earlierAttemptsStillDeclined(
   runtime: CommerceRuntime,
@@ -1615,9 +1617,12 @@ async function earlierAttemptsStillDeclined(
   // G-COM-005-24: an ended payment of the same job was charged after all
   if (await isEndedPaymentCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
   const earlier = await otherCaptureAttempts(runtime, tx, intent);
-  if (earlier.length === 0) return;
+  const decided = intent.keptHoldDecisionId !== null;
+  if (earlier.length === 0 && !decided) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
+  if (decided && (await isEverSaidCharged(runtime, tx, payment))) throw new CaptureRetryBlocked();
+  if (earlier.length === 0) return;
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const standing = await readCaptureStanding(
     runtime,
@@ -1626,7 +1631,7 @@ async function earlierAttemptsStillDeclined(
     authorizations,
     earlier,
     undefined,
-    intent.keptHoldDecisionId !== null,
+    decided,
   );
   try {
     requireRetryStillSafe({ standing, authorizations, now: runtime.clock() });

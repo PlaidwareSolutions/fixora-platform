@@ -82,10 +82,13 @@ export interface PaymentDto {
 /**
  * FIX-COM-005 box 4: staff decided to charge a part or all of the hold for work that was started and not
  * completed. The charge itself is `capture`, once the provider made it. Never who decided it or why in words.
+ * It also tells of a charge nobody decided: the hold was to be freed, and the provider had charged it.
  */
 export interface UnfinishedWorkChargeDto {
   readonly amount: MoneyWire;
-  readonly charged_for: ChargedFor;
+  /** `null` when nobody decided the charge. */
+  readonly charged_for: ChargedFor | null;
+  /** When it was decided; for a charge nobody decided, when the provider made it. */
   readonly decided_at: string;
 }
 
@@ -306,7 +309,20 @@ type AskedIntent = ProviderCallIntent & { readonly askedByUserId: string };
 const askedByPerson = (intent: ProviderCallIntent): intent is AskedIntent =>
   intent.askedByUserId !== null && intent.command !== RELEASE;
 
+/** The request to free the hold that stands: one that was taken back was never done, and never will be. */
+const standingRelease = (facts: PaymentFacts): ProviderCallIntent | undefined =>
+  facts.intents.find((i) => i.command === RELEASE && i.withdrawnAt === null);
+
 function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
+  const capture = facts.captures[0];
+  // the hold was to be freed, and the provider had charged it: nobody decided that charge
+  if (capture !== undefined && standingRelease(facts) !== undefined) {
+    return Object.freeze({
+      amount: toWire(capture.amount),
+      charged_for: null,
+      decided_at: iso(capture.capturedAt),
+    });
+  }
   const decided = facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
   const charge = decided?.charge ?? null;
   if (charge === null || decided?.decidedAt === undefined || decided.decidedAt === null)
@@ -314,7 +330,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   // the hold ended before it was charged: nothing is taken
   if (facts.payment.state === 'AUTH_FAILED') return null;
   return Object.freeze({
-    amount: toWire(charge.amount),
+    amount: toWire(capture?.amount ?? charge.amount),
     charged_for: charge.chargedFor,
     decided_at: iso(decided.decidedAt),
   });
@@ -375,8 +391,7 @@ const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_r
     : Object.freeze({ id: read.id, found: read.finding, read_at: iso(read.readAt) });
 
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
-  // one that was taken back was never done, and never will be
-  const release = facts.intents.find((i) => i.command === RELEASE && i.withdrawnAt === null);
+  const release = standingRelease(facts);
   return Object.freeze({
     ...toPaymentDto(facts),
     authorizations: holdsOf(facts),

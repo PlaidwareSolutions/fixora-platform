@@ -34,6 +34,8 @@ export interface PolicySummaryDto {
   readonly activeVersions: readonly string[];
   /** Each declared parameter's kind, by name; `null` when the policy is not declared here. */
   readonly parameters: Readonly<Record<string, ParameterKind>> | null;
+  /** A version of it may be for one trade only (C-10; ADR-0010 PE-2 as amended). */
+  readonly tradeScopes: boolean;
 }
 
 export interface ListPoliciesResult {
@@ -88,6 +90,7 @@ export function createListPolicies(
               registered: true,
               activeVersions: Object.freeze(active.map((version) => version.label)),
               parameters: parametersOf(declared.get(definition.name)?.definition),
+              tradeScopes: declared.get(definition.name)?.tradeScopes === true,
             }),
           );
         }
@@ -102,6 +105,7 @@ export function createListPolicies(
               registered: false,
               activeVersions: Object.freeze([]),
               parameters: parametersOf(definition),
+              tradeScopes: declared.get(definition.name)?.tradeScopes === true,
             }),
           );
         }

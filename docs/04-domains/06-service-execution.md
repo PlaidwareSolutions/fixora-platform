@@ -605,6 +605,13 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Query contract.** The facade read also answers `workStart`. It reaches no client. A reader that decides about money treats every value except `NOT_STARTED` as started.
 - **Older rows.** A work order that was cancelled before this note and has no task, part or scope change is `NOT_KNOWN`. It is never counted as "not started".
 
+# Amendment 2026-12-28: C-10 (the minimum job price by trade)
+
+Recorded under the founder direction of 2026-12-28, point 6 and the amendment of ADR-0010 of the same day. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **Policy integration (section 14).** `service.minimum-job-price` is evaluated for the geography and the trade of the service request. The trade comes from Marketplace & Supply through a port, by the code stored at the booking. A version for the trade and the area counts before one for the area alone. A placeholder hides neither.
+- **An unknown trade.** The versions for every trade apply. While one for a single trade is in force, the price is refused as `SERVICE_MINIMUM_PRICE_NOT_USABLE`.
+
 # Amendment 2026-12-28: G-FUL-002-1 step 3 (started work that stops before it is completed is announced)
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28. The text above is unchanged and reads together with this note, which adds no command, state, permission or migration (`docs/implementation/G-FUL-002-1-step-3-plan.md`).

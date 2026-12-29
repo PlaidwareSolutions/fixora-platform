@@ -7,18 +7,20 @@ import type { CommerceRuntime } from './runtime.js';
 export const KEPT_HOLD_ITEM = 'HOLD_NOT_RELEASED';
 
 /**
- * Something else came first, for example the ordinary charge of completed work: a proposal that waits for
- * its second person ends. Under the payment's lock.
+ * The ordinary charge of completed work is asked for, so what staff decided about the hold is over: a
+ * proposal that waits for its second person was overtaken, and a decided charge took nothing, or the ordinary
+ * one could not follow it. Under the payment's lock.
  */
-export async function overtakeProposal(
+export async function endOpenDecision(
   runtime: CommerceRuntime,
   tx: Transaction,
   paymentId: string,
 ): Promise<void> {
   const decisions = await runtime.keptHolds.listDecisions(tx, paymentId);
-  const open = decisions.find((d) => d.status === 'PROPOSED');
+  const open = decisions.find((d) => d.status === 'PROPOSED' || d.status === 'DECIDED');
   if (open === undefined) return;
-  await runtime.keptHolds.endDecision(tx, open.id, 'OVERTAKEN', runtime.clock());
+  const end = open.status === 'PROPOSED' ? 'OVERTAKEN' : 'NOT_CHARGED';
+  await runtime.keptHolds.endDecision(tx, open.id, end, runtime.clock());
 }
 
 /** The decision that a request carried out ends with the request. */

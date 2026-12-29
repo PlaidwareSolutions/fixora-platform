@@ -135,20 +135,22 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
       readPayouts(body({ unfinished_jobs: list }), ORG)?.unfinishedJobs;
     expect(readPayouts(body(), ORG)?.unfinishedJobs).toEqual([]);
     expect(
-      jobs(job(), job({ outcome: 'NOTHING_CHARGED', amount: null }))?.map((row) => [
-        row.outcome,
-        row.amount,
-        row.decidedText,
-      ]),
+      jobs(
+        job(),
+        job({ outcome: 'NOTHING_CHARGED', amount: null }),
+        job({ outcome: 'BEING_CHECKED', amount: null }),
+      )?.map((row) => [row.outcome, row.amount, row.decidedText]),
     ).toEqual([
       ['CHARGED', '40.00', 'Nov 30, 2026, 10:00 AM UTC'],
       ['NOTHING_CHARGED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
+      ['BEING_CHECKED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
     ]);
     for (const over of [
       { outcome: 'LATER' },
       { outcome: 'toString' },
       { amount: null },
       { outcome: 'NOTHING_CHARGED' },
+      { outcome: 'BEING_CHECKED' },
       { amount: { amount_minor: 4_000, currency: 'EUR' } },
       { decided_at: 'yesterday' },
       { work_order_id: '=1+1' },

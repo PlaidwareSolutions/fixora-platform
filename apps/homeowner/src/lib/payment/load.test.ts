@@ -216,6 +216,20 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
       ]);
     });
 
+    it('the hold of the ended job was to be freed and was charged all the same: the page tells it', async () => {
+      const undecided = {
+        state: 'CAPTURED',
+        capture: 18550,
+        unfinished: { minor: 18550, for: null },
+      };
+      const seen = await load(byWork('CANCELLED', two, { [WO]: paymentBody(undecided) }).api);
+      expect(seen.kind).toBe('ended');
+      if (seen.kind !== 'ended') return;
+      expect(seen.charges.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([
+        [PAY, null],
+      ]);
+    });
+
     it('a new work order took its place: the earlier charge stands beside the current payment', async () => {
       const seen = await load(
         byWork('SCHEDULED', two, {

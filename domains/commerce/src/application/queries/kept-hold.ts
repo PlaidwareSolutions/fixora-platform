@@ -43,7 +43,8 @@ import {
 
 /**
  * FIX-COM-005 box 4: what staff may decide about the kept hold of one payment now, and what they need to see
- * for it. It decides nothing: each command asks everything again. No amount is suggested.
+ * for it. It decides nothing: each command asks everything again. No amount is suggested. A staff member who
+ * is the payer, or a member of the paid company, sees only that nothing is theirs to decide.
  */
 export interface WorkRecordDto {
   readonly kind: WorkRecordKind;
@@ -174,7 +175,8 @@ export async function getKeptHoldOptions(
         most.found = await requireChargeable(runtime, tx, payment, price, actor.userId, amount);
       }));
     const open = await openDecisionOf(runtime, tx, payment);
-    const proposal = open?.decision.status === 'PROPOSED' ? open.decision : undefined;
+    const proposal =
+      outsider === null && open?.decision.status === 'PROPOSED' ? open.decision : undefined;
     const asked = proposal?.charge ?? null;
     const charge =
       (await refusalOf(() => keptHoldOf(runtime, tx, payment))) ?? (await chargeable(null));
@@ -195,7 +197,7 @@ export async function getKeptHoldOptions(
       release_refusal: release,
       charge_refusal: charge,
       records: Object.freeze(
-        [...job.records]
+        [...(outsider === null ? job.records : [])]
           .sort((a, b) => b.recordedAt.getTime() - a.recordedAt.getTime())
           .map((record) =>
             Object.freeze({

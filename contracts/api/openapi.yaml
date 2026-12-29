@@ -23364,7 +23364,7 @@ paths:
     post:
       operationId: confirmScopeV2
       summary: 'Confirm the scope with its price'
-      description: "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts."
+      description: "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, or the trade of the job is not known and a minimum for a single trade is in force, or two minimums apply and neither is the more specific (one narrower by area, one by trade), the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts."
       security:
         - bearerAuth: []
       parameters:
@@ -23565,7 +23565,7 @@ paths:
     post:
       operationId: requestScopeChangeV2
       summary: 'Request a scope change with its price'
-      description: "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts."
+      description: "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. G-SVC-006-1 (OD-W6-05): a total below the minimum job price in force is SERVICE_PRICE_BELOW_MINIMUM (details.minimum, details.placeholder; exactly the minimum is accepted), and while the version for the area of the job is invalid or in another currency, or that area is not known, no version applies everywhere and a minimum is in force somewhere, or the trade of the job is not known and a minimum for a single trade is in force, or two minimums apply and neither is the more specific (one narrower by area, one by trade), the price is SERVICE_MINIMUM_PRICE_NOT_USABLE; nothing is written. With no active version for the area no minimum applies. An amount that waits for a decision, or a placeholder in Production, is no minimum: the next wider area counts."
       security:
         - bearerAuth: []
       parameters:
@@ -36979,7 +36979,7 @@ components:
         fact:
           $ref: '#/components/schemas/FactResponse'
     PolicyScopeNodeRequest:
-      description: 'The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other key, a trade node included, is refused. The route reads a market or service region path from Home Intelligence.'
+      description: 'The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other combination is refused. The route reads a market or service region path from Home Intelligence. With `trade`, the id of an active trade, the version is for that trade only (C-10); a policy that does not take trades refuses it (POLICY_SCOPE_INVALID, trade-not-supported).'
       type: object
       additionalProperties: false
       properties:
@@ -36991,6 +36991,9 @@ components:
           type: string
           format: uuid
         service_region:
+          type: string
+          format: uuid
+        trade:
           type: string
           format: uuid
     PolicyValues:
@@ -37171,7 +37174,7 @@ components:
             - retire
             - abandon
     PolicyScopeResponse:
-      description: "A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global."
+      description: "A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. `trade` is the one trade it is for; absent, it is for every trade."
       type: object
       required:
         - geography
@@ -37191,6 +37194,9 @@ components:
             service_region:
               type: string
               format: uuid
+        trade:
+          type: string
+          format: uuid
     PolicyVersionDetailResponse:
       description: 'One policy version with its stored scope path, its own values and its lifecycle instants (FIX-RISK-005); never an actor id.'
       type: object
@@ -37283,6 +37289,7 @@ components:
               - registered
               - active_versions
               - parameters
+              - trade_scopes
             additionalProperties: false
             properties:
               name:
@@ -37298,6 +37305,9 @@ components:
                 items:
                   type: string
                   pattern: '^v[1-9][0-9]*$'
+              trade_scopes:
+                description: Whether a version of this policy may be for one trade only (C-10).
+                type: boolean
               parameters:
                 description: "FIX-MGMT-004 D-2: each declared parameter's kind by name, from the policy's code definition (structure, never a value); null for a registered policy this deployable does not declare."
                 type:
@@ -42200,7 +42210,7 @@ components:
         kind: { type: string, enum: [PHOTO, MATERIAL, VISIT] }
         id: { type: string, format: uuid }
     UnfinishedWorkCharge:
-      description: 'FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. Null when nothing was decided or nothing will be taken.'
+      description: 'FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided or nothing will be taken.'
       type: [object, 'null']
       required: [amount, charged_for, decided_at]
       additionalProperties: false
@@ -42208,7 +42218,8 @@ components:
         amount:
           $ref: '#/components/schemas/PositiveMoney'
         charged_for:
-          $ref: '#/components/schemas/UnfinishedWorkChargedFor'
+          type: [string, 'null']
+          enum: [WORK, MATERIALS, WORK_AND_MATERIALS, null]
         decided_at: { type: string, format: date-time }
     KeptHoldDecision:
       description: 'One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.'
@@ -42878,16 +42889,17 @@ components:
         unfinished_jobs:
           type: array
           maxItems: 100
-          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. CHARGED: `amount` was charged to the homeowner; it is not a payout.'
+          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
           items:
             type: object
             required: [work_order_id, outcome, amount, decided_at]
             additionalProperties: false
             properties:
               work_order_id: { type: string, format: uuid }
-              outcome: { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, CHARGED] }
+              outcome:
+                { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, BEING_CHECKED, CHARGED] }
               amount:
-                description: 'The amount charged, or asked for; null when nothing is charged.'
+                description: 'The amount charged, or asked for; null when nothing is charged and while it is checked.'
                 type: [object, 'null']
                 required: [amount_minor, currency]
                 additionalProperties: false

@@ -353,8 +353,8 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
         },
       );
     const html = view(true);
-    expect(html).toContain('This price is too low for a job');
-    expect(html).toContain('The lowest total Fixora accepts for a job is $50.00.');
+    expect(html).toContain('This price is too low for this job');
+    expect(html).toContain('The lowest total Fixora accepts for this job is $50.00.');
     expect(html).toContain('change the price and send it again. (Placeholder)');
     expect(html).toContain('value="49.99"');
     // an approved amount carries no mark

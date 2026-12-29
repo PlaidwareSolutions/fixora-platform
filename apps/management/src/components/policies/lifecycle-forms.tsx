@@ -20,7 +20,7 @@ import {
 } from '../../lib/policies/lifecycle';
 import { POLICIES_SCOPE, type PoliciesResult } from '../../lib/policies/policies-api';
 import type { PolicyRefusal } from '../../lib/policies/refusals';
-import { scopeText } from '../../lib/policies/scope';
+import { storedScopeText } from '../../lib/policies/scope';
 import type { VersionSummary } from '../../lib/policies/use-policies';
 import { instantText } from '../../lib/policies/window';
 import { Command, applied } from '../common/command';
@@ -103,7 +103,7 @@ interface StepSpec {
 function specFor(step: LifecycleStep, props: StepProps): StepSpec {
   const { context, policyName, version, versions, names } = props;
   const label = `${policyName} ${version.policy_version}`;
-  const scope = scopeText(version.scope.geography, names);
+  const scope = storedScopeText(version.scope, names);
   const id = version.policy_version_id;
   const expected = version.version;
   switch (step) {

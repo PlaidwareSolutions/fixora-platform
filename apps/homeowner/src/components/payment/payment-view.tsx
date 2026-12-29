@@ -125,7 +125,8 @@ function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
 }
 
 /**
- * FIX-COM-005 box 4: what was decided about an unfinished job, why, and how to object. `standalone`: the
+ * FIX-COM-005 box 4: what was decided about an unfinished job, why, and how to object, or that the card was
+ * charged although nobody decided it. `standalone`: the
  * page shows no status of this payment beside it, so the state and the refunds are said here.
  */
 export function UnfinishedChargeSection({
@@ -138,23 +139,25 @@ export function UnfinishedChargeSection({
   const charge = payment.unfinishedCharge;
   if (charge === null) return null;
   const heading = `payment-unfinished-${payment.id}`;
+  const { chargedFor } = charge;
+  const decided = chargedFor !== null;
   return (
     <section data-testid="payment-unfinished" aria-labelledby={heading}>
-      <h2 id={heading}>{UNFINISHED_COPY.title}</h2>
-      <p>{UNFINISHED_COPY.text}</p>
+      <h2 id={heading}>{decided ? UNFINISHED_COPY.title : UNFINISHED_COPY.undecidedTitle}</h2>
+      <p>{decided ? UNFINISHED_COPY.text : UNFINISHED_COPY.undecidedText}</p>
       <dl className="amounts">
         <div>
-          <dt>{UNFINISHED_COPY.amount}</dt>
+          <dt>{decided ? UNFINISHED_COPY.amount : UNFINISHED_COPY.undecidedAmount}</dt>
           <dd data-testid="payment-unfinished-amount">{formatAmount(charge.amount)}</dd>
         </div>
+        {chargedFor === null ? null : (
+          <div>
+            <dt>{UNFINISHED_COPY.chargedForLabel}</dt>
+            <dd data-testid="payment-unfinished-for">{UNFINISHED_COPY.chargedFor[chargedFor]}</dd>
+          </div>
+        )}
         <div>
-          <dt>{UNFINISHED_COPY.chargedForLabel}</dt>
-          <dd data-testid="payment-unfinished-for">
-            {UNFINISHED_COPY.chargedFor[charge.chargedFor]}
-          </dd>
-        </div>
-        <div>
-          <dt>{UNFINISHED_COPY.decided}</dt>
+          <dt>{decided ? UNFINISHED_COPY.decided : UNFINISHED_COPY.undecidedAt}</dt>
           <dd>{when(charge.decidedAt)}</dd>
         </div>
       </dl>
@@ -167,7 +170,7 @@ export function UnfinishedChargeSection({
         </>
       ) : null}
       <p data-testid="payment-unfinished-object">
-        {UNFINISHED_COPY.object} <Support inText />
+        {decided ? UNFINISHED_COPY.object : UNFINISHED_COPY.undecidedObject} <Support inText />
       </p>
     </section>
   );

@@ -44,7 +44,7 @@ export interface PaymentOptions {
   readonly holds?: readonly number[];
   readonly capture?: number | null;
   readonly refunds?: readonly { minor: number; completed: boolean }[];
-  /** The minor units charged for work that was not completed; `for` is WORK unless given. */
+  /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
@@ -86,7 +86,7 @@ export function paymentBody(o: PaymentOptions = {}) {
         ? null
         : {
             amount: usd(o.unfinished.minor),
-            charged_for: o.unfinished.for ?? 'WORK',
+            charged_for: o.unfinished.for === undefined ? 'WORK' : o.unfinished.for,
             decided_at: AT,
           },
     requests: (o.requests ?? []).map((status, i) => ({

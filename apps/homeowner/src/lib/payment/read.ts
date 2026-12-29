@@ -55,7 +55,8 @@ const isChargedFor = (value: unknown): value is ChargedFor =>
 
 export interface UnfinishedChargeView {
   readonly amount: Money;
-  readonly chargedFor: ChargedFor;
+  /** `null`: nobody at Fixora decided it. The hold was to be freed, and the card provider charged it. */
+  readonly chargedFor: ChargedFor | null;
   readonly decidedAt: string;
 }
 
@@ -209,7 +210,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const amount = readAmount(own(rawUnfinished, 'amount'), currency);
     const chargedFor = own(rawUnfinished, 'charged_for');
     const decidedAt = own(rawUnfinished, 'decided_at');
-    if (amount === undefined || !isChargedFor(chargedFor) || !isInstant(decidedAt)) return bad;
+    if (chargedFor !== null && !isChargedFor(chargedFor)) return bad;
+    if (amount === undefined || !isInstant(decidedAt)) return bad;
     unfinishedCharge = Object.freeze({ amount, chargedFor, decidedAt });
   }
 

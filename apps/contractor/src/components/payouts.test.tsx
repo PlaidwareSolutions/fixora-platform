@@ -106,10 +106,17 @@ describe('the payouts screen (FIX-CON-010)', () => {
         amount: null,
         decided_at: '2026-11-29T10:00:00.000Z',
       },
+      {
+        work_order_id: '66666666-6666-4666-8666-666666666663',
+        outcome: 'BEING_CHECKED',
+        amount: null,
+        decided_at: '2026-11-28T10:00:00.000Z',
+      },
     ];
     const markup = body({ kind: 'current', report: report([], { unfinished_jobs: jobs }) });
     expect(markup).toContain('The homeowner was charged: 40.00 USD');
     expect(markup).toContain('Nothing was charged to the homeowner');
+    expect(markup).toContain('A person at Fixora is checking the charge');
     expect(markup).toContain('It is not a payout.');
     // no payout came of it, so there is nothing to export
     expect(markup).toContain(NONE_YET);

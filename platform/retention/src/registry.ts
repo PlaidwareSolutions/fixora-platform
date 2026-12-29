@@ -792,7 +792,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce-kept-hold-decision',
     'commerce.kept_hold_decisions',
     'CONFIDENTIAL',
-    'What staff decided about such a hold: freed or charged, who proposed and who confirmed, when, and the reason in staff words (no row deleted).',
+    'What staff decided about such a hold: freed or charged, who proposed, who confirmed and when. Ids, codes and instants only: the reason in staff words is in the audit record (no row deleted).',
   ),
   commerceRecord(
     'commerce-false-charge-review',

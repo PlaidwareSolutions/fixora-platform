@@ -23,12 +23,19 @@ export interface DeclaredPolicyEntry {
   readonly definition: object;
   /** The policy-context schema: the object committed as `contracts/schemas/policy-context/<name>.schema.json`. */
   readonly contextSchema: unknown;
+  /**
+   * `true` when every caller passes the trade of the subject, so that a version may be scoped to a
+   * trade (ADR-0010 PE-2 as amended 2026-12-28). Absent: a trade scope is refused, because a version
+   * nobody asks for would look active and never apply.
+   */
+  readonly tradeScopes?: true;
 }
 
 /** A declared policy after intake: its definition and its read context schema. */
 export interface DeclaredPolicyRecord {
   readonly definition: PolicyDefinition;
   readonly contextSchema: PolicyContextSchema;
+  readonly tradeScopes: boolean;
 }
 
 /** The frozen set of declared policies. */
@@ -75,7 +82,10 @@ export function createDeclaredPolicies(entries: readonly DeclaredPolicyEntry[]):
         { cause: error },
       );
     }
-    byName.set(definition.name, Object.freeze({ definition, contextSchema }));
+    byName.set(
+      definition.name,
+      Object.freeze({ definition, contextSchema, tradeScopes: entry.tradeScopes === true }),
+    );
   });
   const records = [...byName.values()];
   const declared: DeclaredPolicies = Object.freeze({

@@ -250,9 +250,20 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       'an integer from 1 to 1000',
     );
     const { rows } = await tx.query<
-      DecisionRow & { readonly work_order_id: string; readonly payment_state: PaymentState }
+      DecisionRow & {
+        readonly work_order_id: string;
+        readonly payment_state: PaymentState;
+        readonly payment_currency: string;
+        readonly captured_minor: string | null;
+        readonly with_person: boolean;
+      }
     >(
-      `SELECT ${COLUMNS}, p.work_order_id, p.state AS payment_state
+      `SELECT ${COLUMNS}, p.work_order_id, p.state AS payment_state, p.currency AS payment_currency,
+              (SELECT t.amount_minor::text FROM commerce.payment_captures t
+                WHERE t.payment_id = p.id ORDER BY t.captured_at, t.id LIMIT 1) AS captured_minor,
+              EXISTS (SELECT 1 FROM commerce.provider_call_intents i
+                       WHERE i.kept_hold_decision_id = d.id
+                         AND i.resolution = 'RECONCILIATION') AS with_person
          FROM ${FROM} JOIN commerce.payments p ON p.id = d.payment_id
         WHERE p.payee_organization_id = $1 AND d.status = 'DECIDED'
           -- the work was completed after all and charged on another payment: not an unfinished job
@@ -269,6 +280,9 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           decision: toDecision(row),
           workOrderId: row.work_order_id,
           paymentState: row.payment_state,
+          captured:
+            row.captured_minor === null ? null : amountOf(row.captured_minor, row.payment_currency),
+          withPerson: row.with_person,
         }),
       ),
     );

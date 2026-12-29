@@ -255,6 +255,8 @@ export interface DecidedPolicyValuesFacadeResult {
 export interface ActivePolicyValuesFacadeResult {
   readonly policyVersion: string;
   readonly values: DecidedPolicyValuesFacadeResult['values'] | null;
+  /** How far the version is narrowed: levels of geography (0 to 4), and whether to one trade. */
+  readonly scope: { readonly levels: number; readonly trade: boolean };
 }
 
 /** The Trust & Risk operations other domains call (ADR-0011). */
