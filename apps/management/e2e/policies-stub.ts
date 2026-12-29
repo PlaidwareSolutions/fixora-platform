@@ -1,4 +1,4 @@
-import { TRADE_ID, fixtureTrades } from './trades-stub';
+import { fixtureTrades } from './trades-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { ADMIN_ME, MARKET_ID, type Recorded, fixtureMarkets } from './geography-stub';
 
@@ -62,6 +62,18 @@ export const POLICY_LIFECYCLE_ME = me([
   'policy-decision.read',
   'policy.preview',
   'geography.read',
+]);
+
+/** FIX-MGMT-008: every step of a price, the trades and the markets, as `platform_admin` holds them. */
+export const PRICING_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'policy-version.validate',
+  'policy-version.approve',
+  'policy-version.activate',
+  'policy-version.retire',
+  'geography.read',
+  'trade.manage',
 ]);
 
 interface StubVersion {
@@ -145,6 +157,24 @@ export function fixturePolicies(): StubPolicy[] {
   ];
 }
 
+export const PRICES = 'service.minimum-job-price';
+export const HVAC_ID = '40000000-0000-4000-8000-000000000011';
+
+/** The policy of the lowest job prices with no version yet, and a second active trade. */
+export function pricingStub(): PoliciesStub {
+  const stub = new PoliciesStub();
+  stub.policies.push({
+    name: PRICES,
+    owner: 'service-execution',
+    declared: true,
+    parameters: { minimumAmountMinor: 'integer', currency: 'string', placeholder: 'boolean' },
+    tradeScopes: true,
+    versions: [],
+  });
+  stub.trades.push({ id: HVAC_ID, trade_code: 'HVAC', retired_at: null, skills: [] });
+  return stub;
+}
+
 const DECISION = {
   decision_id: DECISION_ID,
   operation_id: NIL,
@@ -197,6 +227,7 @@ let next = 100;
 
 export class PoliciesStub {
   policies: StubPolicy[] = fixturePolicies();
+  trades = fixtureTrades();
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: ApiAnswer | undefined;
@@ -244,7 +275,7 @@ export class PoliciesStub {
       return ok({ markets: fixtureMarkets() });
     }
     if (method === 'GET' && path === '/api/v1/manage/trades') {
-      return ok({ trades: fixtureTrades() });
+      return ok({ trades: this.trades });
     }
     const versions = /^\/api\/v1\/manage\/policies\/([^/]+)\/versions$/.exec(path);
     if (versions !== null) {
@@ -466,7 +497,10 @@ export class PoliciesStub {
     if (trade !== undefined && policy.tradeScopes !== true) {
       return err(400, 'POLICY_SCOPE_INVALID', { reason: 'trade-not-supported' });
     }
-    if (trade !== undefined && trade !== TRADE_ID) {
+    if (
+      trade !== undefined &&
+      !this.trades.some((one) => one.id === trade && one.retired_at === null)
+    ) {
       return err(400, 'POLICY_SCOPE_INVALID', { reason: 'unknown-node' });
     }
     if (typeof scope.market === 'string' && scope.market !== MARKET_ID) {

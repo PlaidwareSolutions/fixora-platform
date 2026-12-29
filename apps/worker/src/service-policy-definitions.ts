@@ -3,6 +3,7 @@ import {
   completionEvidencePolicy,
   minimumJobPriceContextSchema,
   minimumJobPricePolicy,
+  wrongMinimumJobPriceValues,
 } from '@fixora/domain-service-execution/application';
 import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 
@@ -21,5 +22,7 @@ export const SERVICE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object
     definition: minimumJobPricePolicy,
     contextSchema: minimumJobPriceContextSchema,
     tradeScopes: true,
+    // FIX-MGMT-008: a minimum of zero or less is refused when the draft is validated
+    wrongValues: wrongMinimumJobPriceValues,
   },
 ]);

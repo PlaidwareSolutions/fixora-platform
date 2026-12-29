@@ -621,3 +621,9 @@ Recorded under the amendment of ADR-0010 of the same date (founder direction of 
 - **Resolution and conflicts.** ADR-0010 PE-4, PE-5 and PE-7 as written; stored versions now can have a trade.
 - **`ListPolicies`, `ListPolicyVersions`, `GetPolicyVersion` (section 8).** They state whether a policy takes a trade, and the trade of a version. `listActivePolicyValues` of the public facade also states how far each version is narrowed.
 - **`POLICY_VERSION_ACTIVATED`, `POLICY_VERSION_RETIRED` (section 9).** `scope.trade` is present only for a version of one trade.
+
+# Amendment 2026-12-29: values a policy allows no version to hold (FIX-MGMT-008; section 7)
+
+Recorded under the amendment of ADR-0010 of the same date. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **`ValidatePolicyVersion` (section 7).** A draft whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and stays a draft. Today that is a lowest job price of zero or less, or one in a currency that is no code.

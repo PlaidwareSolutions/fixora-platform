@@ -1,11 +1,11 @@
 # FIX-MGMT-008 - Pricing/configuration administration
 
-**Status:** BLOCKED
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 15 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Held in Wave 9, blocked until a price list exists (OD-W9-19, correction W9-C9): a move needs a destination wave, and no later wave has a price list either.
 **Priority:** P1
 **Owner:** platform
-**Participating domains:** none identified: "Pricing config | Relevant policy/config owners | governed commands" (Management App Specification section 8) names no owner
+**Participating domains:** service-execution (the rule), trust-risk (the versions), marketplace-supply (the trades). As drafted: none identified: "Pricing config | Relevant policy/config owners | governed commands" (Management App Specification section 8) names no owner
 **Client applications:** Management
 **Dependencies:** FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005 (Wave 8, round 23); a pricing or configuration owner that does not exist
 **Required reading:** Management App Specification sections 3, 4, 5, 7 and 8 (`docs/03-apps/management-app-specification.md`); Architecture Constitution sections 13 and 33; founder round 21 (`docs/01-business/founder-decisions/founder-round-21.md`); `docs/execution/wave-6/outline.md` (G-1, "With Wave 9"); ADR-0018; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
@@ -13,6 +13,10 @@
 > Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 27 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C2, approved in founder round 27 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Nothing to administer today (outline G-7).** No price list exists: the technician enters the price per job on the scope version (FIX-SVC-006; the technician's price entry that round 21 asked for is FIX-TECH-021, DONE, #459). The fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions through the policy authoring routes (`docs/execution/wave-6/outline.md`, "With Wave 9"), whose screens are FIX-MGMT-004 and 005 (Wave 8, round 23). The API specification lists no pricing route. Operational configuration is load-once environment configuration (FIX-PLAT-007 discrepancy 3). The founder decides the scope (OD-W9-19).
+
+> **Hold lifted 2026-12-29, for a demo price list only** (OD-W9-19; `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`). Plan: `docs/implementation/FIX-MGMT-008-plan.md`. **Scope: the demo price list; no real price is approved.** The sections below that say "set by the plan" are set there; the text above is the draft as it stood.
+
+> **Not delivered by this requirement: general business configuration (`/manage/config`).** The catalogued objective below names it. It is an open item of its own, G-MGMT-008-1 (`docs/execution/wave-9/founder-decisions-needed.md`).
 
 ## Business Objective
 
@@ -71,7 +75,18 @@ As FIX-MGMT-006 once a scope exists.
 
 ## Acceptance Criteria
 
-- [ ] Set by the plan once a price list exists (OD-W9-19 A, founder round 27).
+For the demo price list; no real price is approved.
+
+- [ ] 1. The page shows each active trade's lowest price in force, its placeholder mark, and the trades with none.
+- [ ] 2. A draft is entered in dollars; zero, a negative amount and more than two decimals are refused before anything is sent, and the server refuses zero and less at validation.
+- [ ] 3. Two staff identities take the three demo prices from draft to active; the author's own approval is refused outside Development.
+- [ ] 4. An earlier price comes back as a new version through the same steps.
+- [ ] 5. A price one cent below the lowest price of its trade is refused and the exact price accepted, each trade by its own.
+- [ ] 6. Starting or going back to a price changes no agreed price and creates no payment.
+- [ ] 7. Production refuses to approve or start a placeholder, and one that is active all the same sets no minimum.
+- [ ] 8. A missing permission, an old sign-in, a changed version and a conflicting scope each show a clear message.
+
+**Not delivered:** any real or approved price; whether an amount covers the card fee; general business configuration (G-MGMT-008-1); fees, memberships, dispatch and diagnostic charges; a Staging run.
 
 ## Tests
 
@@ -80,6 +95,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - The fee percentage and any money value (FD-12, the founder).
+- General business configuration, `/manage/config`: not delivered, G-MGMT-008-1.
 - Policy version screens (FIX-MGMT-004, 005, Wave 8).
 - Membership pricing (Constitution section 33; Wave 6 W6-C7).
 
@@ -89,7 +105,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W9-01 (W9-C9), OD-W9-19.
+OD-W9-01 (W9-C9). OD-W9-19: hold lifted 2026-12-29 for demo money. G-MGMT-008-1 (open): general business configuration. OD-W6-05 (open): the real amounts.
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
 

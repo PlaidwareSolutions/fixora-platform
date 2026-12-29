@@ -1,7 +1,11 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import { POLICY_NOT_DECLARED, POLICY_VERSION_NOT_FOUND } from '../../domain/errors/risk-errors.js';
+import {
+  POLICY_NOT_DECLARED,
+  POLICY_VERSION_NOT_FOUND,
+  POLICY_VERSION_VALUES_INVALID,
+} from '../../domain/errors/risk-errors.js';
 import { permittedActor } from '../../domain/state-machines/actor-permissions.js';
 import { createPolicyVersionRepository } from '../../infrastructure/repositories/policy-version-repository.js';
 import { policyVersionReadRepository } from '../../infrastructure/repositories/policy-version-read-repository.js';
@@ -69,8 +73,9 @@ export function createValidatePolicyVersion(
         const stored = await policyVersionReadRepository.load(tx, id);
         if (stored === undefined) throw new AppError(POLICY_VERSION_NOT_FOUND);
         context.policy_name = stored.policyName;
-        const definition = declared.get(stored.policyName)?.definition;
-        if (definition === undefined) throw new AppError(POLICY_NOT_DECLARED);
+        const policy = declared.get(stored.policyName);
+        if (policy === undefined) throw new AppError(POLICY_NOT_DECLARED);
+        const { definition } = policy;
 
         const { version, record } = await lifecycle.validate(tx, {
           expected,
@@ -78,6 +83,13 @@ export function createValidatePolicyVersion(
           at,
           definition,
         });
+        // the kinds are right; a refusal here undoes the step with the caller's transaction
+        const wrong = policy.wrongValues?.(version.conditions) ?? [];
+        if (wrong.length > 0) {
+          throw new AppError(POLICY_VERSION_VALUES_INVALID, {
+            details: { reason: 'value-not-allowed', parameters: Object.freeze([...wrong]) },
+          });
+        }
         await runtime.audit(
           tx,
           versionAudit(POLICY_VERSION_VALIDATE.key, record, {

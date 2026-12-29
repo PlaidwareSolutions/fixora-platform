@@ -236,6 +236,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W9-19 Pricing and configuration administration scope (founder; money; ask, question 1)
 
+- **Hold lifted 2026-12-29 (a part-owner), for demo and test money only.** Asked for the lowest job price of the three pilot trades, the part-owner answered to go ahead with numbers that are not real. A demo price list now exists, so FIX-MGMT-008 is built for that list. The amounts are examples chosen by engineering, not approved prices. Record `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`. **Not delivered by it:** any real price, and general business configuration (G-MGMT-008-1).
 - **Decided, founder round 27 (2026-11-28): A.** FIX-MGMT-008 stays in Wave 9, held until a price list exists; no price or fee is named.
 - **Question.** What should FIX-MGMT-008 administer, given that no price list exists (technicians price each job: FIX-TECH-021, DONE, #459), the fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions?
 - **Why.** Outline G-7; no pricing route exists in the API specification.
@@ -243,6 +244,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Keep the row in Wave 9, held until a price list, membership or other pricing configuration is decided (W9-C9); fee and money values stay policy versions on the Wave 8 policy screens. A move out of the wave is not offered: it needs a destination wave, and no later wave has a price list either. (B) Keep it as a read-only view of the Commerce policy versions (duplicates FIX-MGMT-004). (C) Define a configuration store for non-policy operational values now (a new platform row and ADR-level decision).
 - **Engineering recommendation.** A. No price or fee is proposed.
 - **Placeholder until decided (fails closed).** The row stays in the sequence (15) and cannot be planned for build; no pricing route or screen exists.
+
+### G-MGMT-008-1 General business configuration, `/manage/config` (owner; product scope; open)
+
+- **Status: OPEN, not delivered.** Raised 2026-12-29, when FIX-MGMT-008 was narrowed to the demo price list.
+- **Question.** Does Fixora need a screen for general business configuration that is neither a policy nor a feature flag? If so, for which values?
+- **Why.** The catalogued objective of FIX-MGMT-008 and the Management specification (sections 4 and 5) name it. No owner, no stored value and no route for it exists: policies are versions (FIX-MGMT-004, 005), flags have their own store (FIX-MGMT-006), and everything else loads once from the environment (FIX-PLAT-007 discrepancy 3).
+- **Blocks.** Nothing today.
+- **Options.** (A) Leave it out until a value needs it, then add a requirement of its own. (B) Build a configuration store now (option C of OD-W9-19: a platform row and an ADR).
+- **Engineering recommendation.** A.
+- **Placeholder until decided (fails closed).** No `/manage/config` page exists, and no screen offers such a value.
 
 ### OD-W9-20 AI-written campaign content (owner; product mechanics; adopt)
 
