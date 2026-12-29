@@ -49,6 +49,12 @@ const OPERATIONS = [
   'retryDeclinedRefund',
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
+  // FIX-COM-005 box 4: the staff decisions about a kept hold
+  'getKeptHoldOptions',
+  'freeKeptHold',
+  'proposeKeptHoldCharge',
+  'confirmKeptHoldCharge',
+  'withdrawKeptHoldCharge',
   'reconcilePayment',
   // G-COM-005-5: the staff check of every dispute of a payment
   'checkPaymentDisputes',
@@ -200,6 +206,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'repeatPayoutRelease',
     'startPayoutAgain',
     'reconcilePayout',
+    'freeKeptHold',
+    'confirmKeptHoldCharge',
+    'withdrawKeptHoldCharge',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {
@@ -256,6 +265,69 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // FIX-OPSW-008
     expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
     expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+  });
+});
+
+describe('FIX-COM-005 box 4: the staff decisions about a kept hold', () => {
+  const paymentId = '6f9619ff-8b86-4d01-b42d-00c04fc964ff';
+  const setUp = (onePersonMayDecide?: boolean) => {
+    const asked: { readonly name: string; readonly input: Record<string, unknown> }[] = [];
+    const record = (name: string, answer: unknown) => (_tx: unknown, input: never) => {
+      asked.push({ name, input });
+      return Promise.resolve(answer);
+    };
+    const routes = commerceRoutes({
+      application: {
+        commands: Object.fromEntries(
+          ['freeKeptHold', 'proposeKeptHoldCharge', 'confirmKeptHoldCharge'].map((name) => [
+            name,
+            record(name, { data: {} }),
+          ]),
+        ),
+        queries: {
+          getKeptHoldOptions: (input: never) => record('getKeptHoldOptions', {})(null, input),
+        },
+      } as unknown as CommerceApplication,
+      ...(onePersonMayDecide === undefined ? {} : { onePersonMayDecide }),
+    });
+    const run = (id: string, body?: Record<string, unknown>) =>
+      routes
+        .find((route) => route.operationId === id)
+        ?.handle({
+          params: { paymentId },
+          actor: { kind: 'user', id: 'staff' },
+          transaction: {},
+          body: { expected_version: 1, reason: 'why', ...body },
+          expectedVersion: 1,
+          idempotency: { operationId: paymentId },
+        } as unknown as ApiRequest);
+    return { asked, run };
+  };
+
+  test.each([
+    [undefined, false],
+    [false, false],
+    [true, true],
+  ])('one person may do both steps only when the bootstrap says so: %s', async (set, allowed) => {
+    const { asked, run } = setUp(set);
+    await run('confirmKeptHoldCharge', { decision_id: paymentId });
+    await run('getKeptHoldOptions');
+    expect(asked.map(({ input }) => input.onePersonAllowed)).toEqual([allowed, allowed]);
+  });
+
+  test.each(['freeKeptHold', 'proposeKeptHoldCharge', 'confirmKeptHoldCharge'])(
+    '%s refuses a field it does not know, so no request can say that one person is enough',
+    async (id) => {
+      const { asked, run } = setUp();
+      await expect(run(id, { one_person_allowed: true })).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+      });
+      expect(asked).toEqual([]);
+    },
+  );
+
+  test('a hold that had ended already is answered at once: nothing was sent', async () => {
+    expect(await setUp().run('freeKeptHold')).toMatchObject({ status: 200 });
   });
 });
 
@@ -399,6 +471,9 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'capturePaymentV2',
       // G-COM-005-9: a replayed check reads again and sends nothing
       'checkCaptureAgain',
+      // FIX-COM-005 box 4: the decided charge's call and the release's call, never re-sent on a replay
+      'confirmKeptHoldCharge',
+      'freeKeptHold',
       'reconcilePayment',
       // FIX-COM-002 Part 8: a replayed READ reads again and sends nothing
       'reconcilePayout',

@@ -27,6 +27,7 @@ import {
   type TechnicianWorkPort,
   type TransitionSink,
   type WorkOrderClaimState,
+  type WorkRecord,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -37,6 +38,7 @@ import {
 } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
@@ -86,6 +88,8 @@ export interface World {
   readonly risk: Map<string, PayeeBlockState>;
   /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
   readonly claims: Map<string, WorkOrderClaimState>;
+  /** FIX-COM-005 box 4: the photos, parts and visits of each work order. */
+  readonly records: Map<string, readonly WorkRecord[]>;
   failScope: boolean;
   /** Runs once a work order was read, before its answer is used: what another domain commits then. */
   afterScopeRead?: () => void;
@@ -120,6 +124,7 @@ export function newWorld(): World {
     portCalls: [],
     risk: new Map(),
     claims: new Map(),
+    records: new Map(),
     failScope: false,
     assignmentEnds: new Map(),
     assignmentEndedAt: new Map(),
@@ -258,6 +263,12 @@ export function composeFor(
       },
     },
     policy: policyOf(world),
+    workRecords: {
+      recordsOf: ({ workOrderId }) => {
+        note();
+        return Promise.resolve(world.records.get(workOrderId) ?? []);
+      },
+    },
     ...(options.noRiskPort === true
       ? {}
       : {
@@ -426,12 +437,15 @@ export function runtimeFor(
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    keptHolds: keptHoldRepository,
     database,
     providers,
     approvedScope: undefined,
     parties: undefined,
     memberships: undefined,
     policy: undefined,
+    workOrderClaims: undefined,
+    workRecords: undefined,
     transitions: recordingSink(world),
     logger: createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -439,6 +453,7 @@ export function runtimeFor(
     }),
     counter: NOOP_TELEMETRY.counter(COMMERCE_COMMANDS_COUNTER),
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    auditedReason: () => Promise.resolve(null),
     clock: () => new Date(world.now.getTime()),
     newId: randomUUID,
   });

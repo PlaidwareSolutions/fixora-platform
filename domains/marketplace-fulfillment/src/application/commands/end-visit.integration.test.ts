@@ -99,6 +99,7 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       }),
     );
     const made = { ...base, visitId: visit.data.appointment.id };
+    await world.visitDayHasCome(made.visitId);
     if (stage !== 'CONFIRMED') await setOut(made);
     if (stage === 'ARRIVED') await arrive(made);
     return made;

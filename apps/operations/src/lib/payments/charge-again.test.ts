@@ -42,7 +42,8 @@ describe('charge the card again', () => {
   it.each([
     ['DECLINED', true],
     ['NOT_APPLIED', true],
-    ['NOT_ASKED', false],
+    // over without ever being sent: Fixora held it back (FIX-COM-005 box 4)
+    ['NOT_ASKED', true],
     ['IN_PROGRESS', false],
     ['PENDING', false],
     ['UNKNOWN', false],

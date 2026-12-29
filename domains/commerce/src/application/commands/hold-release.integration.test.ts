@@ -759,9 +759,8 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
 
     test.each([
       ['has no clear answer', PROVIDER_OUTCOME_UNKNOWN],
-      ['did not reach the provider', PROVIDER_UNAVAILABLE],
       ['was refused', PROVIDER_REJECTED],
-    ] as const)('never once a release was sent, also when it %s', async (_n, failure) => {
+    ] as const)('never by itself once the provider has a release that %s', async (_n, failure) => {
       const { job, paymentId } = await held();
       const operationId = await asked(paymentId);
       cancelled(job);
@@ -773,6 +772,23 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect((await appRejection(captureAsk(paymentId))).code).toBe(
         'COMMERCE_INVALID_STATE_TRANSITION',
       );
+    });
+
+    test('also when it did not reach the provider: nothing was freed, and nothing will be (FIX-COM-005 box 4)', async () => {
+      const { job, paymentId } = await held();
+      const operationId = await asked(paymentId);
+      cancelled(job);
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+      );
+      await send(operationId);
+      completedFirst(job);
+      await send(operationId);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      expect((await send(operationId)).kind).toBe('RESOLVED');
+      await captureAsk(paymentId);
+      expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
     });
 
     test('never when the provider reported on it, whatever the record of the call says', async () => {
@@ -1318,7 +1334,10 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       });
 
       test.each([
-        ['the hold as charged', (job: Job) => holdReads('SUCCEEDED', job)],
+        [
+          'the hold as charged for another amount',
+          (job: Job) => holdReads('SUCCEEDED', { ...job, price: usd(1n) }),
+        ],
         ['another hold as gone', (job: Job) => holdReads('DECLINED', job, 'pi_other')],
         ['nothing', () => succeed({ found: false as const })],
         ['no answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never],

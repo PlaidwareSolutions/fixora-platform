@@ -802,6 +802,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             reasonCode: 'NO_LONGER_NEEDED',
           }),
         );
+      await world.visitDayHasCome(visit.data.appointment.id);
       const enRoute = () =>
         inTx((tx) =>
           app.commands.markTechnicianEnRoute(tx, {
@@ -868,6 +869,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
         }),
       );
       const version = (await world.loadRequest(assigned.requestId)).version;
+      await world.visitDayHasCome(visit.data.appointment.id);
       const enRoute = () =>
         inTx((tx) =>
           app.commands.markTechnicianEnRoute(tx, {

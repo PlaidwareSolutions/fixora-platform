@@ -1,6 +1,6 @@
 import { type MoneyWire, toWire } from '@fixora/money';
 
-import type { PayoutRepository } from '../../domain/aggregates/model.js';
+import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
 
@@ -34,10 +34,49 @@ export interface ContractorPayoutsDto {
   /** True when the company has older payouts than the answer lists. */
   readonly has_more: boolean;
   readonly payouts: readonly ContractorPayoutDto[];
+  /** What Fixora decided about jobs that ended unfinished, newest first (FIX-COM-005 box 4). */
+  readonly unfinished_jobs: readonly UnfinishedJobDto[];
+}
+
+/** Whether the homeowner's card was charged for work that was not completed. Never who decided it, or why. */
+export interface UnfinishedJobDto {
+  readonly work_order_id: string;
+  readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED' | 'BEING_CHECKED';
+  /** What the homeowner is charged; `null` when nothing is, or nobody knows. No payout follows from it yet. */
+  readonly amount: MoneyWire | null;
+  readonly decided_at: string;
 }
 
 export interface ContractorPayoutsRuntime extends CommerceRuntime {
   readonly payoutRecords: PayoutRepository;
+}
+
+/** What was really charged comes first: a hold that staff freed can turn out to be charged. */
+function outcomeOf({
+  decision,
+  paymentState,
+  captured,
+  withPerson,
+}: PayeeKeptHoldDecision): Pick<UnfinishedJobDto, 'outcome' | 'amount'> {
+  if (captured !== null) return { outcome: 'CHARGED', amount: toWire(captured) };
+  // the provider refused the request, or nobody knows its answer
+  const asked = paymentState === 'CAPTURE_PENDING' || paymentState === 'VOID_PENDING';
+  if (asked && withPerson) return { outcome: 'BEING_CHECKED', amount: null };
+  // a release, or the hold ended before the charge was made: nothing was taken
+  return decision.charge === null || paymentState === 'AUTH_FAILED'
+    ? { outcome: 'NOTHING_CHARGED', amount: null }
+    : { outcome: 'BEING_CHARGED', amount: toWire(decision.charge.amount) };
+}
+
+function toUnfinishedJob(row: PayeeKeptHoldDecision): readonly UnfinishedJobDto[] {
+  if (row.decision.decidedAt === null) return [];
+  return [
+    Object.freeze({
+      work_order_id: row.workOrderId,
+      ...outcomeOf(row),
+      decided_at: row.decision.decidedAt.toISOString(),
+    }),
+  ];
 }
 
 export async function getContractorPayouts(
@@ -56,6 +95,11 @@ export async function getContractorPayouts(
       contractor_id: contractor,
       as_of: asOf.toISOString(),
       has_more: rows.length > PAYOUT_REPORT_LIMIT,
+      unfinished_jobs: Object.freeze(
+        (await runtime.keptHolds.listDecisionsOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT)).flatMap(
+          toUnfinishedJob,
+        ),
+      ),
       payouts: Object.freeze(
         rows.slice(0, PAYOUT_REPORT_LIMIT).map((row) =>
           Object.freeze({

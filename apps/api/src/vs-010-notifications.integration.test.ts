@@ -54,6 +54,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-010 Part 1 (plan `docs/implementation/FIX-VS-010-plan.md`): the server-side proof that a
@@ -955,6 +956,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
     await record('APPOINTMENT_SCHEDULED', 'appointment_id', appointmentId);
+    await visitDayHasCome(sql, appointmentId);
     ok(
       await step(
         'technician marks en route',
