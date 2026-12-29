@@ -9,6 +9,7 @@ const policy = (overrides: Partial<PolicySummary> = {}): PolicySummary => ({
   registered: true,
   active_versions: [],
   parameters: { limit: 'integer', on: 'boolean' },
+  trade_scopes: false,
   ...overrides,
 });
 

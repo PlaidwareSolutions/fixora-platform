@@ -27,9 +27,9 @@ import { type GeographyNode, PolicyScope } from '../value-objects/policy-scope.j
  * (PE-5). A change is refused only for a violation present after it and not before it, so an older
  * fault never blocks its own repair.
  *
- * The trade field exists only in this input: PE-2 refuses every trade scope, so every stored version
- * has `trade: null`, and in Wave 1 every pair of versions that could both apply is comparable. The
- * unit table proves (b) with synthetic trades (OD-RISK-003-02, hand-off H-7).
+ * A stored version has a trade only where its policy is declared with `tradeScopes` (PE-2 as amended
+ * 2026-12-28, C-10); every other version has `trade: null`, and any two of those that could both
+ * apply are comparable. The unit table proves (b), and the command tests prove it with stored rows.
  */
 
 /** The rules a violation breaks; the domain's values of `POLICY_SCOPE_CONFLICT` `details.rule`. */
@@ -47,7 +47,7 @@ export interface ScopeWindow {
   readonly label: string;
   /** The stored geography path, root first. */
   readonly path: readonly GeographyNode[];
-  /** The trade node; always `null` for a stored version (PE-2). */
+  /** The trade node of a trade-scoped version; `null` for any trade (PE-2 as amended 2026-12-28). */
   readonly trade: string | null;
   readonly from: Date;
   /** `null`: open-ended. */
@@ -72,7 +72,7 @@ export function scopeWindow(
     versionId: version.id,
     label: version.label,
     path: PolicyScope.geographyPath(version.scope),
-    trade: null,
+    trade: version.scope.trade ?? null,
     from: version.effectiveFrom,
     to: version.effectiveTo,
   });

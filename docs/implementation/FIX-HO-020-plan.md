@@ -199,6 +199,8 @@ The theme is shared, so the technician, contractor and staff apps get both repai
 
 ### 8.3 What A11 does not say
 
+**It runs at phone width and for the homeowner app only.** Not checked by it: a wide screen, where a control can look different (the side menu), and the technician, contractor and staff apps. They share the theme, so its colours are measured here, but not their own controls. Axe checks their pages at rest as before.
+
 It checks one control of every kind on a screen, not each one; it needs three of the ring's four sides to be clear, because the round button of the bar crosses one; and it does not check fields being filled in by the browser, or disabled controls.
 
 ### 8.4 Results

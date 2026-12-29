@@ -4,7 +4,7 @@ import { isObjectKey } from './keys.js';
 import type { ObjectBytesStore } from './bytes.js';
 import { isContentType, isSizeBytes } from './metadata.js';
 import type {
-  ObjectStore,
+  ListableObjectStore,
   SignReadInput,
   SignUploadInput,
   SignedRead,
@@ -17,7 +17,7 @@ import type {
  * `memory://` placeholders, `put` stands in for a client's upload and `remove` for a deletion, so an
  * owning domain's tests can run the whole request, upload, verify flow without a bucket.
  */
-export interface MemoryObjectStore extends ObjectStore {
+export interface MemoryObjectStore extends ListableObjectStore {
   put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void;
   remove(key: string): void;
   /** The keys `delete` was asked to remove, in order, for assertions. */
@@ -63,6 +63,10 @@ export function createMemoryObjectStore(
       objects.delete(key);
       deleted.push(key);
       return Promise.resolve();
+    },
+    list(prefix: string): Promise<readonly string[]> {
+      if (!isObjectKey(prefix)) return Promise.reject(new TypeError('list: needs a valid prefix'));
+      return Promise.resolve([...objects.keys()].filter((key) => key.startsWith(`${prefix}/`)));
     },
     put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void {
       if (!isObjectKey(key)) throw new TypeError('put: needs a valid key');

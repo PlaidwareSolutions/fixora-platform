@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 51,
+  version: 52,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1324,6 +1324,24 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 51,
       description:
         "The Operations case intake of WORK_COMPLETED_IN_ENDED_VISIT v1 (Service Execution) (G-FUL-002-1 step 3, D-9): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order (specification section 5, Part A1). It moves no work order and touches no payment.",
+    }),
+    Object.freeze({
+      key: 'marketplace-fulfillment.privacy-export',
+      actor_id: '96889a02-bfe3-428d-9cc5-6dbb10980ae9',
+      kind: 'consumer',
+      owner: 'FIX-PROD-005',
+      since: 52,
+      description:
+        "The Marketplace Fulfillment consumer of PRIVACY_EXPORT_REQUESTED (FIX-PROD-005 plan section 17, FIX-ID-006 Part C): writes the requester's own requests and their appointments as a private export object; reads only fulfillment rows and Customer & Identity's answer; writes its audit row.",
+    }),
+    Object.freeze({
+      key: 'service-execution.privacy-export',
+      actor_id: 'a08313fd-86d6-467a-be85-f8047551b2a2',
+      kind: 'consumer',
+      owner: 'FIX-PROD-005',
+      since: 52,
+      description:
+        "The Service Execution consumer of PRIVACY_EXPORT_REQUESTED (FIX-PROD-005 plan section 17, FIX-ID-006 Part C): writes the jobs of the requester's own requests and their own problem reports as a private export object; reads only service rows and the answers of Fulfillment and Customer & Identity; writes its audit row.",
     }),
   ]),
 });

@@ -216,6 +216,8 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
       [plain, unregistered, hyphenated].map((definition) => ({
         definition,
         contextSchema: JOB_CONTEXT_SCHEMA,
+        // one registered and one unregistered policy take a trade (C-10)
+        ...(definition === hyphenated ? {} : { tradeScopes: true as const }),
       })),
     );
     const ops = operations(observed(), { declared });
@@ -242,6 +244,7 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         registered: true,
         activeVersions: ['v1'],
         parameters: { limit: 'integer' },
+        tradeScopes: false,
       },
       {
         name: `${prefix}.ab`,
@@ -250,6 +253,7 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         registered: true,
         activeVersions: [],
         parameters: { limit: 'integer' },
+        tradeScopes: true,
       },
       {
         name: `${prefix}.zz`,
@@ -258,6 +262,7 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         registered: false,
         activeVersions: [],
         parameters: { limit: 'integer' },
+        tradeScopes: true,
       },
     ]);
     expect(policies.some((item) => !item.declared && item.registered)).toBe(true);

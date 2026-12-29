@@ -605,6 +605,13 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Query contract.** The facade read also answers `workStart`. It reaches no client. A reader that decides about money treats every value except `NOT_STARTED` as started.
 - **Older rows.** A work order that was cancelled before this note and has no task, part or scope change is `NOT_KNOWN`. It is never counted as "not started".
 
+# Amendment 2026-12-28: C-10 (the minimum job price by trade)
+
+Recorded under the founder direction of 2026-12-28, point 6 and the amendment of ADR-0010 of the same day. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **Policy integration (section 14).** `service.minimum-job-price` is evaluated for the geography and the trade of the service request. The trade comes from Marketplace & Supply through a port, by the code stored at the booking. A version for the trade and the area counts before one for the area alone. A placeholder hides neither.
+- **An unknown trade.** The versions for every trade apply. While one for a single trade is in force, the price is refused as `SERVICE_MINIMUM_PRICE_NOT_USABLE`.
+
 # Amendment 2026-12-28: G-FUL-002-1 step 3 (started work that stops before it is completed is announced)
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28. The text above is unchanged and reads together with this note, which adds no command, state, permission or migration (`docs/implementation/G-FUL-002-1-step-3-plan.md`).
@@ -613,3 +620,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 9, Published events.** `WORK_COMPLETED_IN_ENDED_VISIT` v1, with the same fields, is published once for a work order whose work was completed while its assignment ended by a takeover or a cancellation: both were written in the same instant. The work is finished and nobody else is to be sent.
 - **Consumed events (section 10).** `APPOINTMENT_CANCELLED` (Marketplace Fulfillment) and this domain's own `WORK_STARTED`. After each, the domain reads its work orders of that request and, through the Fulfillment port, whether their assignment has ended. Each reader runs after its own side was committed, so the later one always sees both facts, whichever came first. A Fulfillment that cannot answer is retried, never read as "the job goes on".
 - **What it does not do.** No work order moves. Staff close it with `CloseWorkOrderAfterAssignmentEnded`. No payment, hold or fee is touched. The hold is kept for a person to decide.
+
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
+
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+
+- **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `service-execution.privacy-export` under its own registered system actor. It writes a private object `exports/privacy/<export-id>/service-execution.json`, and one audit row. In it: the person's own problem reports; and, while they can still open the home, the jobs they booked, by the rules of the app's own reads (scope and price for whoever booked; findings, parts and the outcome of completed work, without what a correction replaced). Never a technician, a file, a task or a staff record.

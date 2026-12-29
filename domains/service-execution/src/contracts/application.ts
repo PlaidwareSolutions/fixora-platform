@@ -85,6 +85,7 @@ import {
 import type { ServicePolicyPort } from '../application/ports/policy.js';
 import type { ServicePropertyAccessPort } from '../application/ports/property-access.js';
 import type { ServiceTechnicianPort } from '../application/ports/technician-identity.js';
+import type { ServiceTradePort } from '../application/ports/trades.js';
 import {
   PENDING_TRANSITION_SINK,
   type TransitionSink,
@@ -244,6 +245,7 @@ export type {
   ServiceOutcomeInput,
   ServicePropertyAccessPort,
   ServiceTechnicianPort,
+  ServiceTradePort,
   StaffWorkOrderInput,
   TransitionSink,
   WorkOrderCommandData,
@@ -278,6 +280,8 @@ export interface ServiceApplicationDeps {
   readonly fulfillment?: ServiceFulfillmentPort;
   /** Absent: every technician command fails closed. */
   readonly technicians?: ServiceTechnicianPort;
+  /** C-10: Supply's trade ids, so that a minimum price can be for one trade. */
+  readonly trades?: ServiceTradePort;
   /**
    * Trust & Risk `EvaluatePolicy` and the decided values of `service.completion-evidence` (review
    * M4; ADR-0010 PE-22). Absent: completion is refused as unconfigured (OD-W5-08).
@@ -458,6 +462,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     concerns: customerConcernRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
+    trades: deps.trades,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     signoffStatementVersion: deps.signoffStatementVersion ?? null,
@@ -646,6 +651,7 @@ export interface FulfillmentContextLookups {
         readonly id: string;
         readonly propertyId: string;
         readonly requesterUserId: string;
+        readonly tradeCode: string;
         readonly geographyScope: Readonly<Record<string, unknown>> | null;
       }
     | undefined
@@ -694,6 +700,7 @@ export function createServiceFulfillmentPort(
             propertyId: found.propertyId,
             requesterUserId: found.requesterUserId,
             geography: geographyOf(found.geographyScope),
+            tradeCode: found.tradeCode,
           });
     },
   });
@@ -729,3 +736,11 @@ export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorke
   const runtime = createRuntime(options, sink);
   return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }
+
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

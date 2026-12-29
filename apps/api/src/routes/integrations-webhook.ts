@@ -1,3 +1,4 @@
+import { assertPartnerBody } from '@fixora/domain-ecosystem/application';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
@@ -6,10 +7,12 @@ import {
   type SecretKeyring,
   TEST_RECEIVER_PARTNER,
   assertPartnerComposition,
-  createSignedWebhookVerifier,
+  verifySignature,
 } from '@fixora/platform-integrations';
 import {
   type VerifiedWebhook,
+  WEBHOOK_PAYLOAD_INVALID,
+  WEBHOOK_SIGNATURE_INVALID,
   type WebhookVerifier,
   isWebhookProvider,
   isWebhookVerifier,
@@ -116,9 +119,40 @@ export function integrationWebhookRoutes(
  * Staging API itself, at `/webhooks/integrations/fixora-test-receiver`, that verifies Fixora's own
  * outbound `fixora-v1` signature with the test endpoint's signing secrets and records nothing beyond
  * the receipt marker. The scripted partner's outbound deliveries reach it through its public HTTPS
- * address and the same destination guard, with no exception. Composed on Staging by FIX-VS-012
- * Part 2, with an owner-set `INTEGRATION_SECRET_*` variable; refused in Production.
+ * address and the same destination guard, with no exception. Composed only while FIX-VS-012 Part 2b's
+ * switch is on, with an owner-set `INTEGRATION_SECRET_*` variable; refused in Production.
+ *
+ * Its verifier reads what Fixora sends: the partner contract, version 1, through the contract's own
+ * check (`assertPartnerBody`). The signature, with its time window, is checked first, exactly as
+ * `createSignedWebhookVerifier` does, so an unsigned request learns nothing about its body. That
+ * shared verifier reads the other direction, a partner's callback (`{ type, data }`), which this
+ * receiver refuses.
  */
+function testReceiverVerifier(options: {
+  readonly keyring: SecretKeyring;
+  readonly now: () => Date;
+}): WebhookVerifier {
+  return Object.freeze<WebhookVerifier>({
+    verify({ rawBody, header }) {
+      const eventId = verifySignature({
+        header,
+        body: rawBody,
+        keyring: options.keyring,
+        now: options.now(),
+      });
+      if (eventId === undefined) return Promise.reject(new AppError(WEBHOOK_SIGNATURE_INVALID));
+      try {
+        const body: unknown = JSON.parse(Buffer.from(rawBody).toString('utf8'));
+        assertPartnerBody(body);
+        return Promise.resolve({ eventId, eventType: body.event_type, payload: { ...body.data } });
+      } catch {
+        return Promise.reject(new AppError(WEBHOOK_PAYLOAD_INVALID));
+      }
+    },
+  });
+}
+
+/** The test receiver as a partner composition: every verified delivery is taken, nothing is recorded. */
 export function testReceiverComposition(options: {
   readonly keyring: SecretKeyring;
   readonly now: () => Date;
@@ -126,7 +160,7 @@ export function testReceiverComposition(options: {
   return Object.freeze({
     partner: TEST_RECEIVER_PARTNER,
     adapterKey: TEST_RECEIVER_PARTNER,
-    verifier: createSignedWebhookVerifier({ keyring: options.keyring, now: options.now }),
+    verifier: testReceiverVerifier(options),
     recorder: Object.freeze({
       accepting: () => Promise.resolve(true),
       record: () => Promise.resolve(),
