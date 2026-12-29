@@ -61950,7 +61950,7 @@
         }
       },
       "PaymentAuthorization": {
-        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.",
+        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.",
         "type": "object",
         "required": [
           "id",
@@ -61979,6 +61979,13 @@
           "authorized_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "replaces_hold": {
+            "description": "Present on a new hold that took the place of the one before it (ADR-0023 RH-11): the bank may show both for a short time. Absent on a raise, which is the same hold.",
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         }
       },

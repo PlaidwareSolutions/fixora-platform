@@ -326,6 +326,11 @@ export async function adjustAuthorizationCommand(
       expectedVersion: input.expectedVersion,
       otherCard,
     });
+    // G-COM-002-7: a new hold is new money at the company's account, so it is allowed as a first hold is. A raise
+    // of the hold that stands waits for nothing
+    if (asked.replacement !== undefined && (await isPayeeActive(runtime, tx, payment)) !== true) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,

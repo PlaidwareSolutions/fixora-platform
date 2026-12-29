@@ -43658,7 +43658,7 @@ components:
             resolved_at: { type: string, format: date-time }
             version: { type: integer, minimum: 2 }
     PaymentAuthorization:
-      description: 'A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.'
+      description: 'A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.'
       type: object
       required: [id, sequence_number, scope_version_id, amount, authorized_at]
       additionalProperties: false
@@ -43669,6 +43669,10 @@ components:
         amount:
           $ref: '#/components/schemas/PositiveMoney'
         authorized_at: { type: string, format: date-time }
+        replaces_hold:
+          description: 'Present on a new hold that took the place of the one before it (ADR-0023 RH-11): the bank may show both for a short time. Absent on a raise, which is the same hold.'
+          type: boolean
+          enum: [true]
     PaymentRequestStatus:
       description: 'A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person.'
       type: object

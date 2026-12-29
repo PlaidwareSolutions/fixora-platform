@@ -50,7 +50,6 @@ export async function isEverSaidCharged(
 }
 
 /**
-/**
  * ADR-0023 RH-14: whether a new hold took the place of an earlier one of this payment, and anything ever said
  * that a hold of the payment was charged. The new one is not charged then: a person decides.
  */

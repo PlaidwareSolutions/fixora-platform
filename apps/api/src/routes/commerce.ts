@@ -245,9 +245,11 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
 
   /** G-COM-002-7: the stored answer decides in the command; without a provider nobody is asked. */
   async function askBeforeFirstHold(request: ApiRequest): Promise<void> {
+    const body = request.body as { readonly payment_method_reference?: unknown } | null | undefined;
     await payeeStatus.askBeforeFirstHold({
       actor: actingUser(request),
       paymentId: pathId(request, 'paymentId', 'payment_id'),
+      otherCard: body?.payment_method_reference !== undefined,
       cancellation: request.signal,
     });
   }
@@ -557,12 +559,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/adjust-authorization',
       operationId: 'adjustAuthorization',
+      // only a new hold in place of the earlier one asks (ADR-0023 RH-11); a raise asks nothing
+      asks: 'first-hold',
       replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',
       versioned: true,
       recent: true,
-      errors: COMMAND_ERRORS,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYEE_NOT_READY')],
       handle: async (request) => {
         // no amount, as above. The reference is there only when the payer entered another card (RH-11)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);

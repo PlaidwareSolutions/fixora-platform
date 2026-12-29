@@ -38,6 +38,8 @@ export interface AuthorizationDto {
   readonly scope_version_id: string;
   readonly amount: MoneyWire;
   readonly authorized_at: string;
+  /** A new hold in place of the one before it (ADR-0023 RH-11); never present on a raise. */
+  readonly replaces_hold?: true;
 }
 
 export interface CaptureDto {
@@ -418,17 +420,24 @@ function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
   );
 }
 
+/** A raise keeps the provider's reference of the hold; a new hold has its own. */
+const isAnotherHold = (before: PaymentAuthorization | undefined, next: PaymentAuthorization) =>
+  typeof before?.providerReference === 'string' &&
+  next.providerReference !== null &&
+  before.providerReference !== next.providerReference;
+
 const holdsOf = (facts: PaymentFacts): readonly AuthorizationDto[] =>
   Object.freeze(
     [...facts.authorizations]
       .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-      .map((a) =>
+      .map((a, index, holds) =>
         Object.freeze({
           id: a.id,
           sequence_number: a.sequenceNumber,
           scope_version_id: a.scopeVersionId,
           amount: toWire(a.amount),
           authorized_at: iso(a.authorizedAt),
+          ...(isAnotherHold(holds[index - 1], a) ? { replaces_hold: true as const } : {}),
         }),
       ),
   );

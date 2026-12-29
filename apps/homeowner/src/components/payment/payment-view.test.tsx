@@ -326,8 +326,18 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
         onRetry={noop}
       />,
     );
-    expect(raised).toContain('the newest hold');
-    expect(raised).toContain('never charges both');
+    // a raise is the same hold, so nothing is said about a second one
+    expect(raised).toContain('the hold was raised');
+    expect(raised).not.toContain('never charges both');
+    const replaced = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [12500, 18550], newHolds: true })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(replaced).toContain('the newest hold');
+    expect(replaced).toContain('Your bank may still show an earlier one');
     expect(one).not.toContain('never charges both');
     expect(raised).toContain('data-testid="payment-earlier-hold">$125.00');
     expect(raised).toContain('data-testid="payment-hold-amount">$185.50');

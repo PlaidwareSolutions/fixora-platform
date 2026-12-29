@@ -350,6 +350,8 @@ export function StatusSection({
         ? RAN_OUT_COPY
         : statusCopy(payment, owedBeside);
   const several = payment !== null && payment.holds.length > 1;
+  // a raise is the same hold: the bank shows no earlier one then
+  const isNewHold = payment?.holds.some((one) => one.isNewHold) === true;
   // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
   const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
   return (
@@ -368,9 +370,11 @@ export function StatusSection({
                 ? 'Held until it ran out'
                 : key === 'chargeChecking'
                   ? RECORDED_HOLD
-                  : several
+                  : isNewHold
                     ? 'Held now (the newest hold)'
-                    : 'Held on your card'}
+                    : several
+                      ? 'Held now (the hold was raised)'
+                      : 'Held on your card'}
             </dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
           </div>
@@ -384,7 +388,7 @@ export function StatusSection({
             : null}
         </dl>
       ) : null}
-      {several && hold !== undefined ? (
+      {isNewHold && hold !== undefined ? (
         <p>
           Only the newest hold counts. Your bank may still show an earlier one for a short time;
           Fixora never charges both.

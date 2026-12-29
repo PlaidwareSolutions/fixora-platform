@@ -5,10 +5,12 @@ import {
   isProviderFailure,
 } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import { type RegisteredPaymentProviders, readPayeeStatus } from '@fixora/platform-payments';
 
 import type {
+  Payment,
   PayeeProviderReference,
   PayeeStatusWord,
   PayoutRepository,
@@ -16,6 +18,7 @@ import type {
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import { prepareHoldRaise } from './hold-raise.js';
 import { type CommerceRuntime, type UserActor, handOver, requireDatabase } from './runtime.js';
 
 /**
@@ -26,7 +29,7 @@ import { type CommerceRuntime, type UserActor, handOver, requireDatabase } from 
  *   answer is stored; the decision then reads the stored answer in its own transaction.
  * - The answer asked for last counts, and only for `PAYEE_READING_MAX_AGE_MS`. A question that got no
  *   answer stores nothing. No recent answer means "unknown", which allows nothing.
- * - It is asked for before a first hold, before a staff decision about a payout and always again just
+ * - It is asked for before a first hold and before a new hold in place of an earlier one (ADR-0023 RH-11), before a staff decision about a payout and always again just
  *   before a payout is sent. It is never asked for a refund, a release, a charge or a raise of an existing
  *   hold, a dispute or a status read: nothing that already exists waits for it.
  * - When it stops something, one open `PAYEE_NOT_READY` item per company tells a person. Nobody may set the
@@ -46,6 +49,8 @@ type Cancellation = ProviderCallContext['cancellation'];
 export interface FirstHoldQuestion {
   readonly actor: UserActor;
   readonly paymentId: string;
+  /** The payer entered another card for a hold that stands, so a new hold is made and none is raised. */
+  readonly otherCard?: boolean;
   readonly cancellation?: Cancellation;
 }
 
@@ -245,8 +250,9 @@ export async function isPayeeReadyForHold(
 }
 
 /**
- * The step before `AuthorizePayment`'s transaction: asks the provider about the company, for this payer's
- * own payment that still waits for its first hold. It decides nothing: the command reads the stored
+ * The step before the transaction of `AuthorizePayment` or `AdjustAuthorization`: asks the provider about the
+ * company, for this payer's own payment that still waits for its first hold, or that is due a new hold in place of
+ * the one it has (ADR-0023 RH-11). A hold that is only raised asks nothing. It decides nothing: the command reads the stored
  * answer and refuses. For anything else it asks nothing, and the command says why it refuses.
  */
 export async function askBeforeFirstHold(
@@ -257,9 +263,32 @@ export async function askBeforeFirstHold(
   const payment = await requireDatabase(runtime).transaction((tx) =>
     runtime.payments.loadPayment(tx, input.paymentId),
   );
-  if (payment?.payerUserId !== input.actor.userId || payment.state !== 'CREATED') return;
+  if (payment?.payerUserId !== input.actor.userId) return;
   if (payment.provider !== runtime.providers?.provider) return;
+  if (payment.state === 'AUTHORIZED') {
+    if (!(await isNewHoldDue(runtime, payment, input))) return;
+    await isPayeeReadyForHold(runtime, payment, 'AdjustAuthorization', input.cancellation);
+    return;
+  }
+  if (payment.state !== 'CREATED') return;
   await isPayeeReadyForHold(runtime, payment, 'AuthorizePayment', input.cancellation);
+}
+
+/** Whether `AdjustAuthorization` would make a new hold now. Every refusal of it is the command's own to say. */
+async function isNewHoldDue(
+  runtime: CommerceRuntime,
+  payment: Payment,
+  { actor, otherCard = false }: FirstHoldQuestion,
+): Promise<boolean> {
+  try {
+    const asked = await requireDatabase(runtime).transaction((tx) =>
+      prepareHoldRaise(runtime, tx, { payment, actor, otherCard }),
+    );
+    return asked.replacement !== undefined;
+  } catch (error) {
+    if (isAppError(error)) return false;
+    throw error;
+  }
 }
 
 /** The step before a staff decision about a payout. An unknown payout asks nothing; its command says so. */

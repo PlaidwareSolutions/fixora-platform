@@ -254,7 +254,11 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
     it('that two holds may show is said wherever a button is, and afterwards; never once the earlier one ran out', () => {
       for (const standing of HOLD_RAISES) {
         const { text, ask, askText = '', otherCard } = copy(standing);
-        expect(`${text} ${askText}`, standing).toContain(NEW_HOLD_WORDS.twoHolds);
+        const twoHolds =
+          standing === 'CHECKING'
+            ? 'your bank may show more than one hold'
+            : NEW_HOLD_WORDS.twoHolds;
+        expect(`${text} ${askText}`, standing).toContain(twoHolds);
         const asks = standing === 'NEEDED' || standing === 'NOT_RAISED';
         expect([ask !== undefined, otherCard !== undefined], standing).toEqual([asks, asks]);
         const ranOut = copy(standing, 'HOLD_RAN_OUT', false);

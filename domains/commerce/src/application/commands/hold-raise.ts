@@ -20,7 +20,7 @@ import {
   prepareAuthorizationAdjustment,
   prepareAuthorizationReplacement,
 } from '../../domain/state-machines/payment-operations.js';
-import { isEverSaidCharged } from './ended-payments.js';
+import { isEverSaidCharged, isReplacedHoldInDoubt } from './ended-payments.js';
 import {
   earlierRequestInTheWay,
   requestInTheWay,
@@ -118,7 +118,8 @@ export async function prepareHoldRaise(
  * - `WAITING`: asked, there is no final answer yet, and no person was told about it;
  * - `NOT_RAISED`: the last request for this scope version ended without a confirmed raise; it may be
  *   asked again;
- * - `CHECKING`: the outcome is not clear, and an open item about it is with a person.
+ * - `CHECKING`: the outcome is not clear, and an open item about it is with a person; also while something says
+ *   that a hold was charged that a new one took the place of.
  */
 export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
 
@@ -156,6 +157,15 @@ export async function holdOfferOf(
   const { payment } = input;
   // no provider is composed, or the payment holds nothing that could be raised or replaced
   if (runtime.providers === undefined || payment.state !== 'AUTHORIZED') return NOTHING;
+  if (await isReplacedHoldInDoubt(runtime, tx, payment)) {
+    // RH-14: something says that a hold was charged that a new one took the place of. Nothing is asked and nothing
+    // more is charged until a person has settled it, and the payer is told so
+    const [before, last] = (await runtime.payments.listAuthorizations(tx, payment.id)).slice(-2);
+    return offerOf('CHECKING', {
+      more: before !== undefined && last !== undefined && compare(last.amount, before.amount) > 0,
+      heldRanOut: false,
+    });
+  }
   const requests = async () =>
     (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(isMoreHeld);
   try {
