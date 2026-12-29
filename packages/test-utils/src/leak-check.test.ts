@@ -49,6 +49,8 @@ describe('withoutRandomIds', () => {
     ['an identifier of no known variant', UUID.replace('-9a3b-', '-0a3b-')],
     ['an identifier cut short', UUID.slice(0, -1)],
     ['an identifier with a digit too many', `${UUID}0`],
+    ['an identifier with a digit too many in front', `0${UUID}`],
+    ['an identifier without its hyphens', UUID.replaceAll('-', '')],
     ['an identifier in upper case', UUID.toUpperCase()],
   ])('a planted code is still found: %s', (_where, text) => {
     expect(withoutRandomIds(text)).toContain(CODE);
