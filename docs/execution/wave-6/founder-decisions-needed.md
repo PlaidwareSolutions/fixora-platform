@@ -1544,7 +1544,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 
 ### G-COM-005-34 Disputes of a payment that was partly refunded (lead item; raised by the review of the G-COM-005-16 change, 2026-12-29). **Blocks live keys.**
 
-Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead.
+Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead. **Built 2026-12-29 (plan O-16, O-17; closed when its pull request merges):** the same rule as for a charge that two people recorded. The proof with the provider's sandbox stays open. **Left open by it, before live keys:** (a) how the item of a payout that a check holds back ends when the bank gave a part back and the rest was refunded (with G-COM-005-6); (b) a way for the commerce lead to end the wait when the provider's list never settles a dispute that Fixora knows: the screens send staff to the lead, and there is no command yet; (c) what a report alone, without a check, means for the payout (with G-COM-005-4).
 
 ### G-COM-005-37 What a refund recorded as paid becomes when it fails at the provider later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
