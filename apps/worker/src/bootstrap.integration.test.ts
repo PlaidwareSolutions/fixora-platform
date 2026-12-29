@@ -578,6 +578,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-kept-hold-charge',
         'commerce-kept-hold-decision',
         'commerce-false-charge-review',
+        // G-COM-005-13: the staff checks of an earlier refund
+        'commerce-refund-check',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
