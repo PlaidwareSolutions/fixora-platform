@@ -17,7 +17,8 @@ import {
  * `ASSIGNED`/`SCHEDULED` to matching, none out of the terminal states, no `SCHEDULED -> EN_ROUTE`
  * shortcut past `CONFIRMED`. A later requirement adds a row with its source: FIX-FUL-008 added the
  * staff takeover `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH` (founder round 17, GAP-2); G-FUL-002-1 step 1
- * added `EN_ROUTE|ARRIVED -> CANCELLED`, for staff only (founder direction 2026-12-28, statement 4).
+ * added `EN_ROUTE|ARRIVED -> CANCELLED`, for staff only (founder direction 2026-12-28, statement 4), and
+ * its Q7a a staff close from `MANUAL_DISPATCH`, apart from the homeowner's cancellation.
  */
 
 export interface Transition<State extends string, Operation extends string> {
@@ -35,6 +36,7 @@ export const SERVICE_REQUEST_OPERATIONS = Object.freeze([
   'cancelRequest',
   'markUnfulfilled',
   'takeOverAssignment',
+  'closeRequestBeforeWork',
 ] as const);
 export type ServiceRequestOperation = (typeof SERVICE_REQUEST_OPERATIONS)[number];
 
@@ -105,6 +107,8 @@ export const SERVICE_REQUEST_TRANSITIONS: readonly Transition<
   ...fromEach(['MATCHING', 'OFFERING', 'MANUAL_DISPATCH'], 'markUnfulfilled', 'UNFULFILLED'),
   // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, one audited edge back to a person
   ...fromEach(['ASSIGNED', 'SCHEDULED'], 'takeOverAssignment', 'MANUAL_DISPATCH'),
+  // G-FUL-002-1, Q7a: staff close a job that waits for a person, before its work starts
+  row('MANUAL_DISPATCH', 'closeRequestBeforeWork', 'CANCELLED'),
 ]);
 
 export const JOB_OFFER_TRANSITIONS: readonly Transition<JobOfferState, JobOfferOperation>[] =

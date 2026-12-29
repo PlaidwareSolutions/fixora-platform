@@ -343,6 +343,55 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       otherwise: 'TypeError',
     },
     {
+      // G-FUL-002-1, Q7a: the same rule for a note about a try to reach the homeowner
+      command: 'recordHomeownerContact',
+      make: manual,
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'NOT_REACHED',
+          }),
+        ),
+      // no technician was ever on this job, so an offered one has no tie; the requester has
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      command: 'closeServiceRequestBeforeWork',
+      make: async () => {
+        const ctx = await manual();
+        await inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor: user(randomUUID()),
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'ASKED_TO_CLOSE',
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.closeServiceRequestBeforeWork(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            reasonCode: 'HOMEOWNER_ASKED',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      },
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
       // G-FUL-002-1 step 1: the command itself refuses a person with a tie to the job
       command: 'endVisitUnderWay',
       make: async () => {

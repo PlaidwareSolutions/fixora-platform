@@ -104,6 +104,8 @@ export interface FulfillmentRuntime {
   readonly regionTimeZones?: RegionTimeZonePort | undefined;
   /** G-FUL-002-1: who has a tie to a job; absent: nobody is shown to be independent. */
   readonly jobParties?: JobPartiesPort | undefined;
+  /** Q7a: whether a policy version marked as a placeholder counts; `false` in Production. */
+  readonly acceptPlaceholderValues: boolean;
   readonly transitions: TransitionSink;
   /** Where a refusal that rolls back leaves its one record (`own-household-flag.ts`): never the request pool. */
   readonly refusals: Pick<Database, 'transaction'> | undefined;

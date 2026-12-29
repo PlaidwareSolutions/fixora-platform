@@ -48,8 +48,8 @@ Refused on the way, arrived, and after the work, with nothing written; allowed w
 ## Open
 
 - **Before the beta:** a working support contact (RG-20), because "contact Fixora" helps nobody without one; and the staff screens (step 9 of the proposal). Until then staff use `docs/runbooks/staff-script.md`.
-- **A homeowner who cannot be reached:** before the work starts staff can end the visit, but only the homeowner can close the job. Staff may do it for them after recorded contact attempts (Q7a of the proposal, answered yes on 2026-12-28); that is the next pull request.
+- **A homeowner who cannot be reached:** before the work starts staff can end the visit, but only the homeowner can close the job. Staff may do it for them after recorded contact attempts (Q7a of the proposal, answered yes on 2026-12-28); built as its own pull request (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`).
 - **The homeowner's times are over** after a long wait: no command adds new times (step 6 of the proposal). The homeowner can cancel and send a new request.
 - **The work order of a job cancelled before the technician sets out.** If the technician had accepted one already, it is on the staff list of work orders with an ended assignment, and staff close it there, as after every ended assignment.
-- **The hold on the card.** Nothing on `main` frees a hold when a job ends; the bank lets it lapse. The rule that frees it is in pull requests #910 and #912, which are not merged. The screen says nothing about the card.
+- **The hold on the card.** The rule that frees a hold when a job ends before work started, and the job that runs it, are on `main` since 2026-12-28 (#910, #912; test money). Until the job is live the bank lets the hold lapse. The screen says nothing about the card.
 - **Owner, with counsel:** what a cancellation costs from "on the way" on (OD-W4-10, OD-W6-06), and no-shows.

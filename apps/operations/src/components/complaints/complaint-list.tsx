@@ -1,9 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-import { COMPLAINT_OPEN_PERMISSION, holdsAny } from '../../lib/access';
+import {
+  COMPLAINT_OPEN_PERMISSION,
+  WORK_ORDER_STAFF_READ_PERMISSION,
+  holdsAny,
+} from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { isUuid } from '../../lib/claims/claim-api';
 import type { ClaimRefusal } from '../../lib/claims/refusals';
@@ -24,7 +28,9 @@ import { ClaimNotice } from '../claims/claim-notice';
 import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import type { ListStatus } from '../exceptions/list-section';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
+import { ReportedProblems } from './reported-problems';
 import { WorkOrderField, workOrderOf } from './work-order-field';
 import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
@@ -70,18 +76,40 @@ function OpenById() {
   );
 }
 
+/** What is typed in the open form; held by the page, which can fill in the work order. */
+function useOpenDraft() {
+  const [workOrder, setWorkOrder] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-work-order`);
+  const [subject, setSubject] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-subject`);
+  const [category, setCategory] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-category`);
+  return { workOrder, setWorkOrder, subject, setSubject, category, setCategory };
+}
+
+interface OpenDraft {
+  readonly workOrder: string;
+  readonly subject: string;
+  readonly category: string;
+}
+
+/** Only the reference goes into the form; what was chosen for another job does not stay with it. */
+export function draftFor(draft: OpenDraft, id: string): OpenDraft {
+  return workOrderOf(draft.workOrder) === id
+    ? { workOrder: id, subject: draft.subject, category: draft.category }
+    : { workOrder: id, subject: '', category: '' };
+}
+
 function OpenComplaintForm({
+  draft: { workOrder, setWorkOrder, subject, setSubject, category, setCategory },
+  onHeld,
   onBlock,
   onOpened,
 }: {
+  readonly draft: ReturnType<typeof useOpenDraft>;
+  readonly onHeld: (held: boolean) => void;
   readonly onBlock: (refusal: ClaimRefusal) => void;
   readonly onOpened: (workOrderId: string) => void;
 }) {
   const deps = useClaimDeps();
   const [opened, setOpened] = useState<OpenedNow | undefined>(undefined);
-  const [workOrder, setWorkOrder] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-work-order`);
-  const [subject, setSubject] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-subject`);
-  const [category, setCategory] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-category`);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const wo = workOrder.trim().toLowerCase();
   const kind = SUBJECT_KINDS.find((k) => k === subject);
@@ -109,6 +137,7 @@ function OpenComplaintForm({
         }}
         reports={COMPLAINT_REPORTS}
         id="complaint-open"
+        onHeld={onHeld}
         readBack
         reportAs="open_complaint"
         title="Open a complaint on a work order"
@@ -193,7 +222,27 @@ export function ComplaintList() {
   const { state, refresh, busy, offline } = useComplaintList(workOrderId);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
+  const [blocked, setBlocked] = useState<{ readonly reference: string } | undefined>(undefined);
+  const permissions = shell.permissions ?? [];
+  const mayOpen = holdsAny(permissions, COMPLAINT_OPEN_PERMISSION);
+  const mayReadProblems = holdsAny(permissions, WORK_ORDER_STAFF_READ_PERMISSION);
+  const draft = useOpenDraft();
+  const [held, setHeld] = useState(false);
+  const [problems, setProblems] = useState<ListStatus>({ busy: false });
+  const [tick, setTick] = useState(0);
+  const onProblems = useCallback((_id: string, status: ListStatus) => {
+    setProblems(status);
+  }, []);
+
+  const openOn = (id: string): void => {
+    const next = draftFor(draft, id);
+    draft.setWorkOrder(next.workOrder);
+    draft.setSubject(next.subject);
+    draft.setCategory(next.category);
+    // the complaints this job already has are shown before another is opened
+    setLookup(id);
+    document.getElementById('complaint-work-order')?.focus();
+  };
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/complaints' });
@@ -209,18 +258,31 @@ export function ComplaintList() {
         ? state.stale
         : undefined;
   const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
+    blocked ??
+    problems.secondFactor ??
+    (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
+    return (
+      <SecondFactorNeeded
+        reference={secondFactor.reference}
+        onRetry={() => {
+          // the lists are not on the screen now: without this nothing would ever read them again
+          setBlocked(undefined);
+          setProblems({ busy: false });
+          if (shown) refresh();
+        }}
+      />
+    );
   }
   return (
     <>
       <PageHead title="Complaints" lead="What a customer said went wrong with a job.">
-        {shown || waiting.allowed ? (
+        {shown || waiting.allowed || mayReadProblems ? (
           <RefreshButton
-            busy={busy || waiting.busy}
+            busy={busy || waiting.busy || (mayReadProblems && problems.busy)}
             onRefresh={() => {
               if (shown) refresh();
+              setTick((value) => value + 1);
               if (waiting.allowed) waiting.refresh();
             }}
           />
@@ -238,6 +300,19 @@ export function ComplaintList() {
           state={waiting.state}
         />
       ) : null}
+      {mayReadProblems ? (
+        <ReportedProblems
+          refreshTick={tick}
+          onStatus={onProblems}
+          onOpen={mayOpen ? openOn : undefined}
+          openOff={held}
+        />
+      ) : (
+        <p className="notice" data-testid="problems-not-yours">
+          Customers can also report a problem with completed work. Your account cannot read those
+          reports, so ask someone who can.
+        </p>
+      )}
       <p className="notice" data-testid="cannot-list">
         This page cannot list every open complaint. Look them up by work order. Recording one here
         opens a case in the Complaints and claims queue. No message is sent to anyone.
@@ -301,10 +376,12 @@ export function ComplaintList() {
       ) : null}
       <div className="desk">
         <OpenById />
-        {holdsAny(shell.permissions ?? [], COMPLAINT_OPEN_PERMISSION) ? (
+        {mayOpen ? (
           // opening does not depend on the list, so only a lost connection switches it off
           <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
             <OpenComplaintForm
+              draft={draft}
+              onHeld={setHeld}
               onBlock={setBlocked}
               onOpened={(opened) => {
                 // the list shows the work order of the new complaint, read again

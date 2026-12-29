@@ -122,6 +122,8 @@ describe('the PE-25 policy-context schema contract', () => {
       'fulfillment.eligibility-freshness.schema.json',
       'fulfillment.matching.schema.json',
       'fulfillment.scheduling.schema.json',
+      // G-FUL-002-1 (Q7a): when staff may close a job whose homeowner cannot be reached
+      'fulfillment.unreached-homeowner.schema.json',
       // FIX-SVC-002 review M4: the completion evidence conditions (OD-W5-08)
       'service.completion-evidence.schema.json',
       // G-SVC-006-1: the minimum job price (OD-W6-05); no price is in its context

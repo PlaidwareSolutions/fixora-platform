@@ -539,6 +539,107 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     await chargeFor(id, 'pi_cancelled_after');
   }, 60_000);
 
+  test('Q7a and the homeowner cancelling the whole request: the check of the holds frees both, and never one whose work had started', async () => {
+    const requestVersion = async (job: Job) =>
+      (
+        await sql<{ version: number }>(
+          'SELECT version FROM fulfillment.service_requests WHERE id = $1',
+          [job.requestId],
+        )
+      )[0]?.version;
+    const manage = async (operationId: string, job: Job, path: string, body: object) =>
+      ok(
+        await post(
+          operationId,
+          `/manage/service-requests/${job.requestId}${path}`,
+          staff.principal,
+          body,
+        ),
+      );
+    /** Staff close the request before its work, as the homeowner asked. */
+    const closeBeforeWork = async (job: Job) => {
+      await manage('recordHomeownerContact', job, '/homeowner-contacts', {
+        channel: 'PHONE',
+        outcome: 'ASKED_TO_CLOSE',
+      });
+      await manage('closeServiceRequestBeforeWork', job, '/close-before-work', {
+        expected_version: await requestVersion(job),
+        reason_code: 'HOMEOWNER_ASKED',
+      });
+    };
+
+    const cancelled = await jobToCome();
+    const cancelledHold = await holdOn(cancelled, 'pi_end_cancelled');
+    await cancel(cancelled);
+    expect(await endOf(cancelled)).toEqual({ ended: true, end_reason: 'REQUEST_CANCELLED' });
+
+    const closed = await jobToCome();
+    const closedHold = await holdOn(closed, 'pi_end_closed');
+    await takeOver(closed);
+    await closeBeforeWork(closed);
+
+    const running = await holdOn(await jobToCome(), 'pi_end_running');
+
+    // the work had started: the job ends too, and its hold stays for a person
+    const started = await pricedJob(await newRequest(), first);
+    const startedHold = await holdOn(started, 'pi_end_started');
+    await onJob(started, 'startWork', '/start');
+    await manage('endVisitUnderWay', started, '/end-visit', {
+      expected_version: await requestVersion(started),
+      next_step: 'REPLACE',
+      reason_code: 'CUSTOMER_REQUEST',
+      work_started_seen: true,
+    });
+    await cancel(started);
+
+    const released = (providerReference: string) =>
+      succeed({
+        status: 'SUCCEEDED' as const,
+        providerReference,
+        amount: money(12_550n, 'USD'),
+        occurredAt: new Date(),
+        holdAlreadyEnded: false,
+      });
+    const check = () =>
+      runWithContext({ correlation_id: randomUUID() }, async () => {
+        const commerce = a().commerce;
+        if (commerce === undefined) throw new Error('commerce is not composed');
+        await commerce.application.jobs.releaseHolds();
+      });
+    const states = async () => {
+      const rows = await sql<{ id: string; state: string }>(
+        'SELECT id::text AS id, state FROM commerce.payments',
+      );
+      return [cancelledHold, closedHold, running, startedHold].map(
+        (id) => rows.find((row) => row.id === id)?.state,
+      );
+    };
+    // a start may still be on its way: moments after the end nothing is freed
+    await check();
+    expect(await states()).toEqual(Array(4).fill('AUTHORIZED'));
+
+    // an hour passes; the guard that keeps these times fixed is off for this transaction only
+    await runWithContext({ correlation_id: randomUUID() }, () =>
+      a().database.transaction(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          "UPDATE fulfillment.assignments SET assigned_at = assigned_at - interval '1 hour', ended_at = ended_at - interval '1 hour' WHERE id = ANY($1::uuid[])",
+          [[cancelled, closed, started].map((job) => job.assignmentId)],
+        );
+      }),
+    );
+    for (const reference of ['pi_end_cancelled', 'pi_end_closed']) {
+      fake.scripts.releaseAuthorization.script(released(reference));
+    }
+    await check();
+    expect(await states()).toEqual(['VOIDED', 'VOIDED', 'AUTHORIZED', 'AUTHORIZED']);
+    expect(
+      await sql('SELECT kind FROM commerce.reconciliation_items WHERE payment_id = $1', [
+        startedHold,
+      ]),
+    ).toEqual([{ kind: 'HOLD_NOT_RELEASED' }]);
+  }, 60_000);
+
   test('the same request repeated with its key after the takeover answers what was stored and creates no second payment', async () => {
     const requestId = await newRequest();
     const job = await pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));

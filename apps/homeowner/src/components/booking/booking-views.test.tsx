@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
-import type { Outcome } from '../../lib/booking/request-view';
+import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { BookingEntryView } from './booking-entry';
 import {
@@ -189,6 +189,23 @@ describe('outcomes and refusals', () => {
       for (const o of outcomes.filter((x) => x !== 'scheduled'))
         expect(text(o, stage)).toBe(text(o, 'planned'));
     }
+  });
+  it('a request Fixora closed says who closed it and why; a reason the server does not tell is not guessed', () => {
+    const text = (closed: ClosedByFixora | undefined, o: Outcome = 'cancelled') =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} closedByFixora={closed} stale={false} onRetry={noop} />,
+      );
+    for (const [closed, why] of [
+      ['HOMEOWNER_NOT_REACHED', 'We tried to reach you and could not'],
+      ['HOMEOWNER_ASKED', 'Someone in your household asked us to close it'],
+      [null, 'A person at Fixora closed it. Contact support'],
+    ] as const) {
+      expect(text(closed)).toContain('Fixora closed this request');
+      expect(text(closed)).toContain(why);
+      expect(text(closed)).toContain('Nothing further will happen on it.');
+    }
+    expect(text(undefined)).toContain('This request was cancelled');
+    expect(text('HOMEOWNER_ASKED', 'manual')).toBe(text(undefined, 'manual'));
   });
   it('a stale outcome is marked', () => {
     expect(
