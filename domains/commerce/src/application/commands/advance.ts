@@ -301,7 +301,10 @@ async function otherCaptureAttempts(
   return intents.filter((i) => isCaptureAttempt(i) && i.operationId !== intent.operationId);
 }
 
-/** Whether another ask to charge the payment was handed to a person as declined. */
+/**
+ * Whether another ask to charge the payment was handed to a person as declined. Its own answer says so also
+ * after two people confirmed that it took nothing (G-COM-005-12 d; plan R-11: one announcement for each payment).
+ */
 async function anotherChargeWasDeclined(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -309,6 +312,8 @@ async function anotherChargeWasDeclined(
 ): Promise<boolean> {
   for (const other of await otherCaptureAttempts(runtime, tx, intent)) {
     if ((await tookNothing(tx, other)) !== 'REJECTED') return true;
+    if ((await readPaymentCallStanding(tx, other.operationId))?.ownAnswer === 'DECLINED')
+      return true;
   }
   return false;
 }
@@ -670,6 +675,7 @@ export async function applyFact(
         fact: evidence,
         appliedAt,
         ...confirmation,
+        recordedCharge: (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) !== null,
       });
       if (completed.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       if (compare) return 'DIFFERS';
@@ -2284,7 +2290,7 @@ async function keepFalseChargeRead(
   if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
     if (intent.providerOperation !== 'authorize') return undefined;
     if (await isSaidChargedAfterTheEnd(runtime, tx, payment)) {
-      if (read.finding !== 'DECLINED') return undefined;
+      if (read.finding !== 'DECLINED' && read.ofHold !== 'CHARGED') return undefined;
     } else if (!(await isKeptHoldSaidCharged(runtime, tx, payment))) {
       return undefined;
     }

@@ -62,7 +62,7 @@ The browser check at phone width found one fault, now fixed: the two links were 
 
 1. The migrations, then the API and the worker. Then Management, the homeowner app and the contractor app. An app released before the API shows "We could not get our contact details just now".
 2. The two migrations only add. An earlier release does not read the new tables, so going back is a release of the earlier version; the tables stay.
-3. The migration numbers are provisional: other open pull requests use the same ones. Whoever merges second takes the next free numbers.
+3. The migration numbers (0177 and 0178) are provisional: other open pull requests may take them first. Whoever merges second takes the next free numbers.
 
 ## Not delivered
 

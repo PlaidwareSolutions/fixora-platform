@@ -2779,6 +2779,19 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await replaced(old.id, [first])).toBe(false);
       expect(await replaced(newer.id, [first, second])).toBe(false);
       expect(await replaced(old.id, [])).toBe(false);
+      // two reads that began at the same moment: the one kept later is the newer one
+      const { rows } = await db().transaction((tx) =>
+        tx.query<{ readonly read_id: string }>(
+          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at, showed)
+           SELECT $2, 'NOTHING', started_at, 'NONE'
+             FROM platform.payment_closed_call_reads WHERE read_id = $1
+           RETURNING read_id::text AS read_id`,
+          [newer.id, first],
+        ),
+      );
+      const same = String(rows[0]?.read_id);
+      expect(await replaced(newer.id, [first, second])).toBe(true);
+      expect(await replaced(same, [first, second])).toBe(false);
     });
 
     test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {
@@ -2865,6 +2878,45 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
               ? { subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference: 'pi_held', amount }
               : null,
         });
+      }
+    });
+
+    test('G-COM-005-21: the platform fee of the charge is kept with the read, and only of that very hold', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.capture.script(declinedAnswer('pi_hold'));
+      await run(fake, capture(amount, operationId));
+      const charge = (providerReference: string, platformFee: Money | null) =>
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference,
+          amount,
+          occurredAt: PROVIDER_TIME,
+          platformFee,
+        });
+      for (const [answered, expected] of [
+        [charge('pi_hold', USD(7n)), USD(7n)],
+        [charge('pi_hold', USD(0n)), USD(0n)],
+        [charge('pi_hold', null), null],
+        [charge('pi_other', USD(7n)), null],
+        [shows('DECLINED', 'pi_hold', null, 'CAPTURE'), null],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          ...SCOPE,
+          holdReference: 'pi_hold',
+        });
+        expect((await latest(operationId))?.platformFee).toEqual(expected);
+      }
+      for (const sql of [
+        'UPDATE platform.payment_closed_call_fees SET amount_minor = 1',
+        'DELETE FROM platform.payment_closed_call_fees',
+        'TRUNCATE platform.payment_closed_call_fees',
+      ]) {
+        await expect(db().transaction((tx) => tx.query(sql))).rejects.toThrow();
       }
     });
 

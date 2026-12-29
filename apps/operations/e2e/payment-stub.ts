@@ -95,6 +95,8 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   hold_release: null,
   hold_release_request: null,
   unfinished_work_charge: null,
+  charge_difference: null,
+  dispute_return: null,
   kept_hold_decisions: [],
   reported_charge: null,
   intents: [],
@@ -127,6 +129,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
 
 export const stubItem = (n: number, overrides: Partial<StubItem> = {}): StubItem => ({
   about: 'PAYMENT',
+  about_dispute: false,
   id: itemId(n),
   kind: 'DISPUTE_NOT_RECORDED',
   status: 'OPEN',
@@ -290,6 +293,8 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
+  bankGaveBack: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -298,6 +303,8 @@ export class PaymentStub {
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
   reportedShows: 'GONE' | 'HELD' | 'CHARGED' | null = 'GONE';
+  /** What the recorded charge is for; `ENDED`: the job ended, so nothing is measured (G-COM-005-16). */
+  chargeIsFor: 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT' = 'ENDED';
   /** What the read of a refused release shows when it needs a second person (`REPORTED_AMOUNT` if charged). */
   releaseShows: 'GONE' | 'CHARGED' | null = null;
   /** The tries to charge carried different fees: the server lets nobody record the charge. */
@@ -704,7 +711,7 @@ export class PaymentStub {
       return this.waiting({ payment });
     }
     if (name === 'dispute-check') {
-      if (payment.state !== 'DISPUTED') {
+      if (payment.state !== 'DISPUTED' && payment.dispute_return?.undecided !== true) {
         return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOT_DISPUTED' });
       }
       const answer = ok({ payment: { ...payment } }, 202);
@@ -715,6 +722,9 @@ export class PaymentStub {
           allows_payout: this.disputesShown === 'ALL_WON',
           checked_at: `2026-12-22T1${String(this.counter % 10)}:00:00.000Z`,
         };
+        if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
+          payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
+        }
       }
       return answer;
     }
@@ -805,6 +815,7 @@ export class PaymentStub {
       if (this.refundListMatches) delete payment.refund_list_operation_id;
       return this.waiting({ payment });
     }
+    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
@@ -833,10 +844,11 @@ export class PaymentStub {
         payment.version += 1;
         payment.state = 'CAPTURED';
         payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
+        payment.charge_difference = this.recordedAs(intent.amount);
+        payment.dispute_return = { undecided: false, amount: usd(0) };
       }
       return ok({ payment, result: 'APPLIED' });
     }
-    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
@@ -1071,6 +1083,23 @@ export class PaymentStub {
       }),
     ];
     return this.waiting({ payment, refund_id: next });
+  }
+
+  /** What the server states about a recorded charge of `REPORTED_AMOUNT` where `authorized` was authorized. */
+  private recordedAs(authorized: StubIntent['amount']): StubPayment['charge_difference'] {
+    if (this.chargeIsFor === 'ENDED') return null;
+    const { amount_minor: charged, currency } = REPORTED_AMOUNT;
+    const owed =
+      this.chargeIsFor === 'OTHER_PAYMENT'
+        ? charged
+        : Math.max(charged - authorized.amount_minor, 0);
+    return {
+      reason: this.chargeIsFor,
+      authorized: { ...authorized },
+      owed_back: { amount_minor: owed, currency },
+      dispute_undecided: false,
+      other_payment_charged: false,
+    };
   }
 
   /** Stored after the page read the payment once more (`readsWait`). */

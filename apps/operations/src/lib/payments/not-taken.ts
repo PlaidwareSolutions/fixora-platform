@@ -1,6 +1,6 @@
 import { COMMAND_LABEL } from './labels';
 import { amountText } from './money';
-import type { PaymentIntent } from './offer';
+import type { PaymentIntent, ProviderRequest } from './offer';
 
 /**
  * A request whose answer was lost and that may never have reached the provider (FIX-COM-005 box 2;
@@ -30,6 +30,14 @@ export const notTakenOf = (intent: Partial<Pick<PaymentIntent, 'not_taken'>>): N
 export const isNotTaken = (intent: Partial<Pick<PaymentIntent, 'not_taken_at'>>): boolean =>
   (intent.not_taken_at ?? null) !== null;
 
+/**
+ * A charge that was sent more than once, and whose last try the provider declined (G-COM-005-12 d). It did reach
+ * the provider, so what is open is only whether an earlier try charged the card.
+ */
+export const isDeclinedCharge = (
+  intent: Pick<ProviderRequest, 'command' | 'provider_answer'>,
+): boolean => intent.command === 'CapturePayment' && intent.provider_answer.status === 'DECLINED';
+
 /** What confirming lets happen next, in plain words. */
 const NEXT: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze({
   AuthorizePayment:
@@ -58,7 +66,7 @@ const RAISED_AT_PROVIDER =
   ' If the provider already shows the higher hold, the request did arrive: its report settles it. If that does not come, tell the commerce lead.';
 
 export function notTakenWords(
-  intent: Pick<PaymentIntent, 'command' | 'amount'>,
+  intent: Pick<PaymentIntent, 'command' | 'amount' | 'provider_answer'>,
   notTaken: NotTaken,
   at: (instant: string) => string,
 ) {
@@ -67,6 +75,19 @@ export function notTakenWords(
   const asked = read === null ? '' : `Asked ${at(read.read_at)}. `;
   const gone = read?.hold_gone === true;
   const next = gone ? HOLD_GONE.next : NEXT[intent.command];
+  const effect = `Confirming ends this request under your name and closes the open items about it. ${next}`;
+  const applied = `The request is ended. ${next}`;
+  if (isDeclinedCharge(intent)) {
+    return {
+      what,
+      title: `Confirm that the card was not charged: ${what}`,
+      ask: `The provider declined the last try to ${what}. An earlier try got no answer, so nobody knows yet whether it charged the card. It may still do so until ${at(from)}. After that, ask the provider again here. When it shows that the hold is still on the card and was not charged, another staff member can confirm that.`,
+      noProof: `${asked}The provider did not show that the card was not charged. Look at the provider, or ask again later. Until it is clear, the card cannot be charged again, so that nobody pays twice.`,
+      found: `${asked}The provider shows ${PROOF[intent.command]}. The card was not charged by any try to ${what}.`,
+      effect,
+      applied,
+    };
+  }
   return {
     what,
     title: gone
@@ -77,7 +98,7 @@ export function notTakenWords(
     found: gone
       ? `${asked}The provider’s records show that ${HOLD_GONE.proof} to ${what}.`
       : `${asked}The provider’s records show ${PROOF[intent.command]}, so the request to ${what} never arrived.`,
-    effect: `Confirming ends this request under your name and closes the open items about it. ${next}`,
-    applied: `The request is ended. ${next}`,
+    effect,
+    applied,
   };
 }

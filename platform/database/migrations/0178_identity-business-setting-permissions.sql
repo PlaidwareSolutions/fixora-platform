@@ -1,4 +1,4 @@
--- 0176_identity-business-setting-permissions.sql (FIX-MGMT-008 Part 2, G-MGMT-008-1)
+-- 0178_identity-business-setting-permissions.sql (FIX-MGMT-008 Part 2, G-MGMT-008-1)
 -- owner: customer-identity
 --
 -- The three permissions of the business setting routes (plan

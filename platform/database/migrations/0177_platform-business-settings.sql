@@ -1,4 +1,4 @@
--- 0175_platform-business-settings.sql (FIX-MGMT-008 Part 2, G-MGMT-008-1)
+-- 0177_platform-business-settings.sql (FIX-MGMT-008 Part 2, G-MGMT-008-1)
 -- owner: platform
 --
 -- The store of the business settings: values staff change that are neither a policy nor a feature

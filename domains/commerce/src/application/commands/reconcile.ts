@@ -10,7 +10,11 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  ProviderCallIntent,
+  RecordedChargeJob,
+} from '../../domain/aggregates/model.js';
 import {
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
@@ -40,13 +44,13 @@ import { isAboutHold, isCaptureAttempt } from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
+  chargedFeeRule,
   holdReportedSince,
   isHoldReportedCharged,
   isShownDoneOnly,
   itemsAboutRequest,
   mayStillBePaid,
   reportDisagreesWithRead,
-  sentFeesDiffer,
   wrongHoldReference,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
@@ -59,6 +63,7 @@ import {
   isOtherHoldSaidCharged,
   isKeptHoldSaidCharged,
   readStandingOf,
+  recordedChargeFor,
   releaseSaidCharged,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
@@ -77,7 +82,8 @@ import {
   isLastSignOfStuckRequest,
   isUndecidedHold,
 } from './stuck-requests.js';
-import { readReleaseStanding } from './hold-release.js';
+import { returnedOf } from './given-back.js';
+import { type JobEnd, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -195,6 +201,8 @@ interface ConfirmReadInput {
   readonly intent: ProviderCallIntent;
   readonly reason: string;
   readonly providerReadId: string | null;
+  /** What became of the job, asked before any lock, when the read that is named showed a charge; else `null`. */
+  readonly jobEnd: JobEnd | null;
 }
 
 /**
@@ -435,6 +443,7 @@ async function confirmChargeRead(
   tx: Transaction,
   input: ConfirmReadInput,
   read: ClosedCallRead,
+  job?: RecordedChargeJob,
 ): Promise<{ readonly fact: PaymentProviderFact; readonly readByUserId: string }> {
   const { actor, payment, intent } = input;
   const kept = await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
@@ -474,16 +483,18 @@ async function confirmChargeRead(
   await runtime.keptHolds.confirmFalseChargeRead(tx, read.id, {
     userId: actor.userId,
     at: runtime.clock(),
+    ...(job === undefined ? {} : { job }),
   });
   return { fact, readByUserId: kept.readByUserId };
 }
 
 /**
- * CONFIRM by another person that the hold of an ended job was charged (FIX-COM-005 box 4): a kept hold, as it
- * was reported, or one that Fixora asked to free, when the charge is of another amount or something contradicts
- * it; or one of which staff decided to charge another amount. What the provider
- * shows is recorded, also when it is less than the hold, with no fee and so no payout; then it can be refunded as
- * any other. A report since the read that says something else stops it. A dispute does not: it is kept with no
+ * CONFIRM by another person that a hold was charged (FIX-COM-005 box 4): a kept hold, as it was reported, or one
+ * that Fixora asked to free, when the charge is of another amount or something contradicts it; and every charge
+ * of another amount than asked, of a hold that Fixora never recorded, or on a payment that had ended
+ * (G-COM-005-16). What the provider shows is recorded, whatever the amount, with no fee and so no payout: what
+ * the company is paid for it is a named owner's decision. Nobody is charged again, and what is owed back leaves
+ * by a refund as any other. A report since the read that says something else stops it. A dispute does not: it is kept with no
  * payment until its charge is recorded, and the regular check then joins it or gives it to a person.
  */
 async function confirmHoldChargedByTwo(
@@ -493,7 +504,9 @@ async function confirmHoldChargedByTwo(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read);
+  if (input.jobEnd === null) throw notApplicable('READ_REPLACED');
+  const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
+  const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read, job);
   if (intent.resolution === null) {
     // the charge's own answer was lost: the request is closed with a person, never as applied
     await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
@@ -508,6 +521,7 @@ async function confirmHoldChargedByTwo(
     fact: { evidence: fact, source: { kind: 'RECONCILIATION', reconciliationItemId: items[0] } },
     askedUnder: intent.operationId,
     heldAsk: intent.amount,
+    besideLive: job === 'OTHER_PAYMENT',
     confirmer: { kind: 'PERSON', userId: actor.userId },
     appliedAt: runtime.clock(),
   });
@@ -528,6 +542,7 @@ async function confirmHoldChargedByTwo(
   return settled(runtime, tx, input, read, items, {
     read_by_user_id: readByUserId,
     provider_showed: 'CHARGED',
+    charge_is_for: job,
   });
 }
 
@@ -700,11 +715,13 @@ async function confirmRead(
     }
   }
   if (intent.providerOperation === 'authorize') {
-    if (payment.state === 'AUTH_FAILED') return confirmFalseCharge(runtime, tx, input, read);
-    if (await isKeptHoldSaidCharged(runtime, tx, payment)) {
-      return read.ofHold === 'CHARGED'
-        ? confirmHoldChargedByTwo(runtime, tx, input, read)
-        : confirmFalseCharge(runtime, tx, input, read);
+    const kept = await isKeptHoldSaidCharged(runtime, tx, payment);
+    const waits = payment.state === 'AUTH_FAILED' || payment.state === 'AUTHORIZATION_PENDING';
+    if (read.ofHold === 'CHARGED' && (kept || waits)) {
+      return confirmHoldChargedByTwo(runtime, tx, input, read);
+    }
+    if (kept || payment.state === 'AUTH_FAILED') {
+      return confirmFalseCharge(runtime, tx, input, read);
     }
     return confirmHoldGone(runtime, tx, input, read);
   }
@@ -738,10 +755,11 @@ async function confirmRead(
     throw notApplicable('REPORT_DISAGREES');
   }
   // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
-  if (await sentFeesDiffer(runtime, tx, intent)) throw notApplicable('FEES_DIFFER');
+  const feePolicy = await chargedFeeRule(runtime, tx, intent, read.platformFee);
+  if (feePolicy === undefined) throw notApplicable('FEES_DIFFER');
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const open = [itemId, ...others];
-  const applied = await applyFact(runtime, tx, intent, fact, {
+  const applied = await applyFact(runtime, tx, { ...intent, feePolicy }, fact, {
     source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
     confirmer: { kind: 'PERSON', userId: actor.userId },
   });
@@ -844,7 +862,10 @@ async function requireRequestToSend(
     throw notApplicable('NOTHING_TO_SEND');
   }
   if (intent.providerOperation !== 'refund') return;
-  if (payment.state === 'DISPUTED' || (await isDisputeOnlyReported(runtime, tx, payment))) {
+  // a recorded charge whose disputes have ended is still owed as far as the bank did not give it back
+  const disputed =
+    payment.state === 'DISPUTED' && (await returnedOf(runtime, tx, payment)).returned === undefined;
+  if (disputed || (await isDisputeOnlyReported(runtime, tx, payment))) {
     throw precondition('DISPUTE_REPORTED');
   }
   if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
@@ -998,6 +1019,13 @@ export async function reconcilePaymentCommand(
         expectedVersion: input.expectedVersion,
       });
     }
+    // another domain is asked outside every lock (as `FreeKeptHold` does)
+    const named =
+      providerReadId === null
+        ? undefined
+        : await runtime.keptHolds.loadFalseChargeRead(tx, providerReadId);
+    const jobEnd =
+      named?.result === 'CHARGED' ? await jobEndOf(runtime, payment.workOrderId) : null;
     const { intent, byRead } = await intentOf(
       runtime,
       tx,
@@ -1057,6 +1085,7 @@ export async function reconcilePaymentCommand(
         intent,
         reason,
         providerReadId,
+        jobEnd,
       });
     }
     // a read was named and there is none to confirm any more

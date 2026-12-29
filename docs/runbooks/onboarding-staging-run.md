@@ -6,8 +6,8 @@ One joint session of about an hour, the owner and Claude. It proves the technici
 
 ## Who does what
 
-- **The owner** signs in as each person, reads sign-in codes and authenticator codes, pastes each session into their own terminal, and runs every `staff-call` command. No session, code or one-time link is pasted into chat.
-- **Claude** hands over each command with its ids filled in, reads Staging's logs and database (read-only) for the evidence, changes the one Staging variable below at the owner's yes, and writes the run record.
+- **The owner** signs in as each person, reads sign-in codes and authenticator codes, signs in to the staff script in their own terminal, and runs every `staff-call` command. No session, code or one-time link is pasted into chat.
+- **Claude** hands over each command with its ids filled in, reads Staging's logs and database (read-only) for the evidence, and writes the run record.
 
 ## The people
 
@@ -15,18 +15,18 @@ One joint session of about an hour, the owner and Claude. It proves the technici
 | --- | --- | --- |
 | Staff A | the first staff identity (`platform_admin`, authenticator enrolled) | authors policy versions; onboarding decisions |
 | Staff B | the second staff identity (`platform_admin`, authenticator enrolled) | approves and activates policy versions; clears the block |
-| Administrator | a synthetic `kfnawaz+fx…` address | the company's administrator, in the contractor application |
-| Technician | a synthetic `kfnawaz+fx…` address with no Fixora account yet | the invitee, in the technician application |
+| Administrator | a synthetic test address | the company's administrator, in the contractor application |
+| Technician | a synthetic test address with no Fixora account yet | the invitee, in the technician application |
 
 Two browser profiles (or one normal and one private window) keep Staff A and Staff B apart. Approving, activating, retiring and clearing a block each need a sign-in within the last 15 minutes: sign in again when the API answers `AUTH_RECENT_SIGN_IN_REQUIRED`.
 
 ## Before the session
 
-1. **The owner's yes, for this session only:** Claude adds `https://localhost:3003` to the Staging API's allowed origins so the Operations console, run locally over https, can sign staff in. It is removed at the end (step 9). Never an `http://localhost` origin, never a change of `APP_ENV`.
+1. **Nothing is changed on Staging for the staff sign-in.** (Corrected on 2026-12-29. The first run added `https://localhost:3003` to the allowed origins; it was removed on 2026-11-26 and is **not** added again.) Never a change of `APP_ENV`.
 2. `main` is green and the last smoke passed on Staging.
-3. Each terminal that will run the script: `read -rs S`, paste the session cookie, Enter. Staff A, Staff B and the Technician each use their own terminal and their own `--audit-file` (for example `~/.local/state/fixora-staff/run-vs003-staff-a.jsonl`).
+3. Staff A and Staff B each sign in with `node scripts/staff/staff-sign-in.mjs --environment staging` in their own terminal ([Staff script](staff-script.md), "Before a run"). It opens a shell that holds the session; `exit` ends both. No session cookie can be copied from the browser any more. Each uses their own `--audit-file` (for example `~/.local/state/fixora-staff/run-vs003-staff-a.jsonl`). The Technician uses the technician application, not the script.
 
-Every command below is `FIXORA_STAFF_SESSION="$S" node scripts/staff/staff-call.mjs call <operation> --environment staging ...`. `describe <operation>` prints the parameters and the body. Each answer carries the `version` the next call on the same record needs.
+Every command below is `node scripts/staff/staff-call.mjs call <operation> --environment staging ...`. `describe <operation>` prints the parameters and the body. Each answer carries the `version` the next call on the same record needs.
 
 ## The run
 
@@ -108,8 +108,8 @@ The short-lived record expires at 00:00 UTC. The hourly scan then expires it and
 ### 9. Closing
 
 1. Staff B retires the six fixture versions: `retirePolicyVersion`, `versionId`, body `{"expected_version": n, "reason": "End of the FIX-VS-003 Staging run"}`. `listPolicies` shows none active; a step confirmation is `SUPPLY_STEP_GATE_UNDETERMINED` again. (If the Wave 4 run follows directly, retire after it instead and say so in the record.)
-2. Claude removes `https://localhost:3003` from the Staging API's allowed origins and verifies the configuration.
-3. Sign out everywhere; `unset S` in every terminal.
+2. Nothing to do for the allowed origins: the live value equals `deploy/railway/staging.json`.
+3. Sign out everywhere; `exit` every staff shell, which ends its session.
 4. The synthetic company, technician and records stay, marked synthetic by their names; nothing is deleted (OD-W3-09 is unset).
 
 ## Evidence Claude records

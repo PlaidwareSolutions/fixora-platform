@@ -72,6 +72,8 @@ const disputeList = (count: number): Reply =>
       id: `dp_Fx000000000${String(n + 1)}`,
       object: 'dispute',
       status,
+      amount: 700,
+      currency: 'usd',
     })),
   });
 
@@ -156,8 +158,11 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
   },
   findCustomerReferences: searchReplies('customer', 'cus'),
   onboardPayee: {
-    ANSWERED: ok(object('account')),
-    PROVIDER_INVALID_RESPONSE: ok(object('account', { id: 'cus_Fx0000000001' })),
+    ANSWERED: ok(object('account_v2')),
+    PROVIDER_INVALID_RESPONSE: ok(object('account_v2', { id: 'cus_Fx0000000001' })),
+    PROVIDER_UNAVAILABLE: error('v2_rate_limited'),
+    PROVIDER_REJECTED: error('v2_invalid_fields'),
+    PROVIDER_OUTCOME_UNKNOWN: error('v2_server_error'),
   },
   createOnboardingAddress: {
     ANSWERED: ok(object('account_link')),
@@ -171,6 +176,7 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
         requirements: { currently_due: [], disabled_reason: 'requirements.past_due' },
       }),
     ),
+    AUTOMATIC_PAYOUTS: ok(object('account', { settings: null })),
     PROVIDER_INVALID_RESPONSE: ok([]),
   },
   createPayout: {
@@ -203,13 +209,22 @@ function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
 }
 
 function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
-  // a new company also asks for the address of its set-up page
-  const wire = recorder(reply, ...(method === 'onboardPayee' ? [ok(object('account_link'))] : []));
+  // a new company also has its payouts held and asks for the address of its set-up page
+  const held = ok(object('balance_settings_manual'));
+  const replies =
+    method === 'onboardPayee'
+      ? [reply, held, ok(object('account_link'))]
+      : method === 'createOnboardingAddress'
+        ? [held, reply]
+        : [reply];
+  const wire = recorder(...replies);
   const ports = createStripePaymentProviders({
     secretKey: 'rk_test_fixture1234',
     fetch: wire.fetch,
     payeeOnboarding: {
-      controller: { stripe_dashboard: { type: 'express' } },
+      dashboard: 'express',
+      feesCollector: 'stripe',
+      lossesCollector: 'stripe',
       country: 'US',
       refreshUrl: 'https://example.test/refresh',
       returnUrl: 'https://example.test/return',

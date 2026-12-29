@@ -324,7 +324,7 @@ async function leaveWhileSending(page: Page, rs: ReviewStub) {
   await press(form, 'Confirm: Write the result').click();
   await expect(page.getByText('Sending.')).toBeVisible();
   const kept = rs.reviews;
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   return { release, kept, stubs };
@@ -455,7 +455,7 @@ test('two commands under way, and the last one is refused: the page does not say
   await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
   await confirm(page, 'conclude', 'Write the result');
   await confirm(page, 'send-back', 'Send back for more evidence');
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   rs.failNext = { match: /\/complete$/, answer: unroutable };
@@ -488,7 +488,7 @@ test('a case that leaves while something is typed: the page says that it is no l
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
   await enter(page, rs, open(1));
   await panel(page, 'conclude').getByLabel('Scope note for the household').fill('inspect the fan');
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   await expect(page.getByTestId('typed-not-shown')).toHaveText(
@@ -504,7 +504,7 @@ test('evidence refused once the case is no longer under review', async ({ page }
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   // the safety questions read again at any moment and may say the same, so the proof is the answer to
   // the evidence itself; the page then says it once for all its parts
   const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
@@ -526,7 +526,7 @@ test('Refresh after the case left the review reads the queue again, and shows th
   rs.reviews = [held];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Refresh' }).click();

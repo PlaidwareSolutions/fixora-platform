@@ -151,7 +151,7 @@ describe('FIX-MGMT-008 the business settings over PostgreSQL', () => {
     admin = createDatabaseTestAdmin(database, {
       migrations: [
         migrationSql('0002_audit-events.sql'),
-        migrationSql('0175_platform-business-settings.sql'),
+        migrationSql('0177_platform-business-settings.sql'),
       ],
       tables: [
         'platform.audit_events',

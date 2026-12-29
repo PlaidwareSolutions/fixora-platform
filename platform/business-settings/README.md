@@ -8,7 +8,7 @@ address and hours on the support pages.
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Directory    | `platform/business-settings` (Repository & Workspace Specification section 2)                                                           |
 | Preset       | `@fixora/tsconfig/node.json`: server-only                                                                                               |
-| Store        | `platform.business_settings` (versions, append only) and `platform.business_setting_changes` (drafts and their steps), migration `0175` |
+| Store        | `platform.business_settings` (versions, append only) and `platform.business_setting_changes` (drafts and their steps), migration `0177` |
 | Dependencies | `@fixora/platform-database`, `platform-audit`, `platform-errors`, `@fixora/shared-types`                                                |
 | Plan         | `docs/implementation/FIX-MGMT-008-part-2-plan.md`                                                                                       |
 
