@@ -553,3 +553,4 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
 
 - **Section 8, Query contract.** `GetArrivedVisits` (new query, internal; no route): the visits of one assignment on which the technician arrived, each with its id and the time. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No person, address or reason.
+- **After `EndVisitUnderWay` with work started** (amendment of G-FUL-002-1 step 3 above): the command itself still neither frees nor charges the hold. What becomes of it is decided by staff in Commerce (Commerce specification, amendment 2026-12-28): one person frees it, or two people charge a part or all of it, once.
