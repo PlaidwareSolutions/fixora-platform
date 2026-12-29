@@ -1,0 +1,252 @@
+import type { Transaction } from '@fixora/platform-database';
+import {
+  type PayoutReadBasis,
+  type SilentPayoutRead,
+  latestSilentPayoutRead,
+  listOwnAnswers,
+  newestPayoutReadOf,
+  payoutReadOfId,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
+
+import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
+import { openItemForRelease } from './payout-advance.js';
+import type { PayoutRuntime } from './payout-commands.js';
+import { mayAskAboutPayout, reportDisagreesWith } from './payout-silence.js';
+import { isProvenUnpaid, undecidedRequests } from './payout-start-again.js';
+import {
+  isStuck,
+  namedPayoutsOf,
+  openItemOfRelease,
+  readStands,
+  reportsOf,
+  stuckBasis,
+} from './payout-stuck.js';
+import { requireDatabase } from './runtime.js';
+
+/**
+ * G-COM-005-19, G-COM-005-26: a payout whose reports contradict each other, arrived in an order that
+ * proves nothing, or leave an own answer unexplained. No rule may pick one of them, so the provider's own
+ * record decides: one staff member reads it, another one confirms what it showed. Fixora then records
+ * the fact: a payout recorded as paid can turn out failed, one recorded as failed can turn out paid
+ * (owner decision 2026-12-02 and its extension of 2026-12-29). Nothing is ever sent by it.
+ */
+
+/** The request that the payout's state speaks about: the last, unless a confirmed read found another one paid. */
+export async function requestOfState(
+  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'payoutReviews'>,
+  tx: Transaction,
+  payout: Payout,
+): Promise<string | undefined> {
+  if (payout.state === 'PAID') {
+    // newest first: a request whose latest confirmed finding is "paid"
+    const seen = new Set<string>();
+    for (const one of await runtime.payoutReviews.listReads(tx, payout.id)) {
+      if (!one.confirmed || seen.has(one.operationId)) continue;
+      if (one.finding === 'PAID') return one.operationId;
+      seen.add(one.operationId);
+    }
+  }
+  return (await runtime.releaseIntents.listReleaseIntents(tx, payout.id)).at(-1)?.operationId;
+}
+
+/** Whether two people confirmed at the provider that this request paid, and nothing was reported since. */
+async function paymentConfirmed(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  const { operationId } = request;
+  const last = (await runtime.payoutReviews.listReads(tx, request.payoutId)).find(
+    (one) => one.confirmed && one.operationId === operationId,
+  );
+  if (last?.finding !== 'PAID') return false;
+  const read = await payoutReadOfId(tx, operationId, last.providerReadId);
+  const now = await namedPayoutsOf(runtime, tx, request);
+  return read !== undefined && now !== undefined && readStands(read, now);
+}
+
+/** Whether a report about this request says that a payout failed. */
+async function failureReported(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  return (await reportsOf(runtime, tx, request)).reports.some((report) => report.declined);
+}
+
+/**
+ * Whether what became of this request is undecided and only the provider's own record can settle it.
+ * Asked under the request's lock, or for the staff view. Open items do not count: they only show it.
+ */
+export async function isOutcomeUndecided(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  // a stuck payout's last request has its own way (G-COM-005-9); an open one keeps its item anyway
+  if (await isStuck(runtime, tx, payout, request)) return false;
+  const ofState = (await requestOfState(runtime, tx, payout)) === request.operationId;
+  if (request.resolution === null) return false;
+  if (ofState && (payout.state === 'RELEASED' || payout.state === 'PAID')) {
+    return (
+      (await failureReported(runtime, tx, request)) &&
+      !(await paymentConfirmed(runtime, tx, request))
+    );
+  }
+  const { operationIds } = await undecidedRequests(runtime, tx, {
+    payoutId: payout.id,
+    itemsAside: true,
+  });
+  return operationIds.has(request.operationId);
+}
+
+/**
+ * What such a read asks the provider about: every payout named for the request. `undefined`, so it cannot
+ * be read, when an answer may still come, when nobody named a payout, or when one may exist that nobody
+ * named. One request number stands for one payout at the provider, so an attempt whose answer was not kept
+ * is explained by the only payout known; two different ones show that this did not hold.
+ */
+async function outcomeBasis(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+): Promise<PayoutReadBasis | undefined> {
+  const call = await readPaymentCallStanding(tx, request.operationId);
+  if (call === undefined || call.answerExpected) return undefined;
+  const basis = await namedPayoutsOf(runtime, tx, request);
+  if (basis === undefined) return undefined;
+  const named = basis.references.length;
+  const answers = (await listOwnAnswers(tx, request.operationId)).length;
+  if (named > 1 && (answers < call.attempts || call.attempts > named)) return undefined;
+  return basis;
+}
+
+/** How a person's `READ` of this request asks the provider. */
+export type PayoutReadWay =
+  /** An accepted payout never reported on (G-COM-002-10). */
+  | { readonly way: 'SILENT'; readonly basis?: undefined }
+  /** A payout that is stuck: one person reads and confirms (G-COM-005-9). */
+  | { readonly way: 'STUCK'; readonly basis: PayoutReadBasis }
+  /** One whose outcome is undecided: another person confirms. */
+  | { readonly way: 'OUTCOME'; readonly basis: PayoutReadBasis };
+
+/** `undefined`: the provider is not asked about this request, or cannot be. */
+export async function readWayOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<PayoutReadWay | undefined> {
+  const stuck = await stuckBasis(runtime, tx, payout, request);
+  if (stuck !== undefined) return { way: 'STUCK', basis: stuck };
+  const silent = await mayAskAboutPayout(runtime, tx, payout, request);
+  // released by a report while the call itself was turned down: the read of the call cannot serve it
+  const releasedByReport =
+    payout.state === 'RELEASED' &&
+    (await requestOfState(runtime, tx, payout)) === request.operationId;
+  const needsTwo = silent
+    ? await readContradicted(runtime, tx, payout, request)
+    : releasedByReport || (await isOutcomeUndecided(runtime, tx, payout, request));
+  if (needsTwo) {
+    const basis = await outcomeBasis(runtime, tx, request);
+    if (basis !== undefined) return { way: 'OUTCOME', basis };
+  }
+  return silent ? { way: 'SILENT' } : undefined;
+}
+
+/**
+ * Whether a report contradicts what the latest read of this accepted payout showed: one person's read
+ * cannot settle it any more. It stays so once two people are at it.
+ */
+async function readContradicted(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  const read = await latestSilentPayoutRead(tx, request.operationId);
+  if (read === undefined) return false;
+  const reviews = await runtime.payoutReviews.listReads(tx, payout.id);
+  if (reviews.some((one) => one.providerReadId === read.id)) return true;
+  return read.fact !== null && (await reportDisagreesWith(runtime, tx, payout, request, read.fact));
+}
+
+/** Whether this read is still the newest one of any request of the payout. */
+export async function isNewestRead(
+  runtime: Pick<PayoutRuntime, 'releaseIntents'>,
+  tx: Transaction,
+  payoutId: string,
+  read: Pick<SilentPayoutRead, 'id'>,
+): Promise<boolean> {
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payoutId);
+  const newest = await newestPayoutReadOf(
+    tx,
+    requests.map((request) => request.operationId),
+  );
+  return newest === read.id;
+}
+
+/** What the staff view offers for this request, from what `ReconcilePayout` asks itself (`outcome_step`). */
+export async function outcomeStep(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<'ASK_PROVIDER' | 'CONFIRM_FOUND' | null> {
+  const about = await readWayOf(runtime, tx, payout, request);
+  if (about?.way !== 'OUTCOME') return null;
+  const read = await latestSilentPayoutRead(tx, request.operationId);
+  if (!read?.fact || !readStands(read, about.basis)) {
+    return 'ASK_PROVIDER';
+  }
+  const review = (await runtime.payoutReviews.listReads(tx, payout.id)).find(
+    (one) => one.providerReadId === read.id,
+  );
+  const open = review?.confirmed === false && (await isNewestRead(runtime, tx, payout.id, read));
+  return open ? 'CONFIRM_FOUND' : 'ASK_PROVIDER';
+}
+
+/**
+ * What became of this request, for the staff page (`outcome`): a payout sent more than once shows which
+ * request paid the company and which did not. `null` while it is open, undecided or not reported yet, so
+ * nothing uncertain reads as a result.
+ */
+export async function requestOutcome(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<'PAID' | 'NOT_PAID' | null> {
+  if (request.resolution === null) return null;
+  if (await isOutcomeUndecided(runtime, tx, payout, request)) return null;
+  const ofState = (await requestOfState(runtime, tx, payout)) === request.operationId;
+  if (ofState && payout.state === 'PAID') return 'PAID';
+  if (ofState) return payout.state === 'FAILED' ? 'NOT_PAID' : null;
+  return (await isProvenUnpaid(runtime, tx, request)) ? 'NOT_PAID' : null;
+}
+
+/**
+ * The sweep: an undecided request that no open item shows gets one. Not while an answer may still come:
+ * that answer can settle it. `undefined`: nothing to show.
+ */
+export async function showUndecidedRequest(
+  runtime: PayoutRuntime,
+  operationId: string,
+): Promise<string | undefined> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new Error('payout sweep: the intent vanished');
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout sweep: the intent names no payout');
+    if ((await openItemOfRelease(runtime, tx, operationId)) !== undefined) return undefined;
+    if ((await readPaymentCallStanding(tx, operationId))?.answerExpected === true) return undefined;
+    if (!(await isOutcomeUndecided(runtime, tx, payout, intent))) return undefined;
+    await openItemForRelease(runtime, tx, { intent, payout }, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: RECONCILE_PAYMENTS_ACTOR,
+    });
+    return 'payout_item_undecided_shown';
+  });
+}

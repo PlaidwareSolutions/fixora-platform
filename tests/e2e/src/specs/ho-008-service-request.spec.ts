@@ -352,6 +352,12 @@ test('a booking whose answer is lost and which is then refused: the page never s
   );
   await expect(page.getByText('You cannot make this change')).toHaveCount(0);
   expect(stub.created).toHaveLength(4);
+  // a third press is still the same request: the refusal proved nothing of the first one
+  stub.posts = [{ status: 201, body: undefined }];
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByTestId('booking-send').click();
+  await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQUEST}$`));
+  expect(stub.created).toHaveLength(5);
   expect(new Set(stub.created.map((c) => c.key)).size).toBe(1);
 });
 
@@ -391,6 +397,44 @@ test('an open request the server names: it is shown even when its state cannot b
   await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQUEST}$`));
   expect(stub.created[1]?.body).toMatchObject({ known_request_ids: [REQUEST] });
   expect(stub.created[1]?.key).not.toBe(stub.created[0]?.key);
+});
+
+test('a booking that is still being made when it is sent again keeps its key; other times get a new one', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const running = { status: 409, body: error('IDEMPOTENCY_REQUEST_IN_PROGRESS') };
+  const stub = await install(page, {
+    posts: [
+      { status: 500, body: error('INTERNAL_UNEXPECTED') },
+      running,
+      running,
+      running,
+      running,
+    ],
+  });
+  await page.goto(`/diagnose/book?case=${CASE}`);
+  await choose(page, 1);
+  await page.getByTestId('booking-review-button').click();
+  await page.getByTestId('booking-send').click();
+  await expect(page.locator('[data-state="unexpected"]')).toBeVisible();
+  // a slow server: the first send is still running each time the page asks
+  for (const sends of [4, 7]) {
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('booking-send').click();
+    await expect(page.locator('[data-state="in_progress"]')).toBeVisible({ timeout: 20_000 });
+    expect(stub.created).toHaveLength(sends);
+  }
+  expect(new Set(stub.created.map((c) => c.key)).size).toBe(1);
+  stub.posts = [{ status: 201, body: undefined }];
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByTestId('booking-back').click();
+  await page.getByTestId('booking-window').nth(1).check();
+  await page.getByTestId('booking-review-button').click();
+  await page.getByTestId('booking-send').click();
+  await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQUEST}$`));
+  expect(stub.created[7]?.key).not.toBe(stub.created[0]?.key);
 });
 
 test('a refusal shows the alternative and creates nothing', async ({

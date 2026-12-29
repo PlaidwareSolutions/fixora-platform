@@ -110,7 +110,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
         const key = change.question.question_key;
         const outcome = await run<DiagnosticCaseResponse>(
           `answer:${key}`,
-          `${String(expected)}|${JSON.stringify(change.wire)}`,
+          `${caseId}|${String(expected)}|${JSON.stringify(change.wire)}`,
           (intent) =>
             deps.api.call('recordIntakeAnswer', {
               params: { diagnosticId: caseId },

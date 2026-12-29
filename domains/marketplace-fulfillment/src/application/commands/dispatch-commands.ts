@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import { type AssignmentDto, toAssignmentDto } from '../../domain/aggregates/dto.js';
 import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/model.js';
+import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_ELIGIBILITY_UNDETERMINED } from '../../domain/errors/fulfillment-rule-errors.js';
 import { dispatchTechnicianManually } from '../../domain/state-machines/assignment-operations.js';
@@ -21,10 +22,12 @@ import {
   userIdOfTechnician,
   userActor,
 } from './runtime.js';
+import { independenceOfTechnician } from './staff-independence.js';
 
 /**
  * `AssignTechnician` (manual dispatch, invariant 6; FIX-FUL-002 Part B, plan sections 3 and 5.2). The same eligibility check applies as to an automated assignment, and a staff
- * member who is the technician being assigned is refused (OD-SEC-H-S1-01: no self-dispatch).
+ * member who is the technician being assigned is refused (OD-SEC-H-S1-01: no self-dispatch), and so is one
+ * who belongs to that technician's company (G-FUL-002-2, the rule `EndVisitUnderWay` has).
  */
 
 export interface AssignTechnicianInput {
@@ -65,6 +68,12 @@ export async function assignTechnician(
     // row (whose user is it?), so a user holding technician rows at several companies is refused for
     // every one of them; a failed read is the retryable port error, never a pass (fail closed)
     if ((await userIdOfTechnician(runtime, assignee)) === actor.userId) throw actorNotPermitted();
+    const company = await independenceOfTechnician(
+      { parties: runtime.jobParties, logger: runtime.logger },
+      actor.userId,
+      assignee,
+    );
+    if (company === 'TIED') throw actorNotPermitted();
     const view = async (
       outcome: 'changed' | 'unchanged',
     ): Promise<CommandResult<AssignTechnicianResult>> => {
@@ -117,6 +126,8 @@ export async function assignTechnician(
       serviceRequestId: requestId,
       now,
     });
+    // after the refusals that say more: a technician nobody knows is answered as before
+    if (company === 'NOT_KNOWN') throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
 
     await ledger.flush();
     let claimedVersion: number;

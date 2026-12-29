@@ -1,4 +1,4 @@
-import type { ApiFailure, CommandOutcome } from '@fixora/api-client';
+import { type ApiFailure, type CommandOutcome, mayBeCarriedOut } from '@fixora/api-client';
 
 import type { IntentBook } from '../onboarding-property/intent-book';
 
@@ -59,15 +59,19 @@ export function isDefinitiveRefusal(failure: ApiFailure): boolean {
   );
 }
 
-/** Record one attempt: a success or a definitive refusal drops the key, any other failure keeps it. */
+/**
+ * Record one attempt: a success or a definitive refusal drops the key of its step, any other failure
+ * keeps it. A refusal is definitive only when no try with that key may have been carried out: after a
+ * lost answer, or while the same send is still running, the key is all that ties the next press to it.
+ */
 export function settleIntent(
   book: IntentBook,
   step: string,
   signature: string,
   outcome: CommandOutcome<unknown>,
 ): void {
-  if (!outcome.ok && isDefinitiveRefusal(outcome.failure)) {
-    book.clear();
+  if (!outcome.ok && isDefinitiveRefusal(outcome.failure) && !mayBeCarriedOut(outcome)) {
+    book.forget(step);
     return;
   }
   book.record(step, signature, outcome);

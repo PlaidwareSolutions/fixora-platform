@@ -27,6 +27,7 @@ import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
+import { requestOfState } from './payout-outcome.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { openItemOfRelease, payoutFailureConfirmed, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
@@ -238,6 +239,11 @@ export async function applyPayoutFact(
     // repeated decline is already applied, and nothing else it reports may move the payout, which
     // now belongs to the later attempt
     if (!last) {
+      // G-COM-005-19: two people confirmed that this earlier request paid; a failure of it is news
+      const paidHere =
+        payout.state === 'PAID' &&
+        (await requestOfState(runtime, tx, payout)) === intent.operationId;
+      if (paidHere && fact.outcome === 'DECLINED') return unlinked('PROVIDER_DECLINED');
       if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
         return settled('ALREADY_APPLIED');
       }
