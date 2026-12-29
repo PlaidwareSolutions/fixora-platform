@@ -1388,6 +1388,56 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       },
     }),
     route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/homeowner-contacts',
+      operationId: 'recordHomeownerContact',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['channel', 'outcome']);
+        const result = await commands.recordHomeownerContact(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          channel: body.channel,
+          outcome: body.outcome,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/close-before-work',
+      operationId: 'closeServiceRequestBeforeWork',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+        error('FULFILLMENT_POLICY_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['expected_version', 'reason_code']);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
+        const result = await commands.closeServiceRequestBeforeWork(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          reasonCode: body.reason_code,
+          readWork: () => workOfRequests([requestId]),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       method: 'GET',
       path: '/manage/visits-for-staff',
       operationId: 'listVisitsForStaff',

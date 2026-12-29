@@ -644,7 +644,11 @@ export interface StartIdentityApiOptions {
    * Fulfillment application's clock (an offer's expiry), the system clock by default. The suite's
    * `declared` must include the Fulfillment and technician compliance definitions.
    */
-  readonly fulfillmentReal?: { readonly clock?: () => Date };
+  readonly fulfillmentReal?: {
+    readonly clock?: () => Date;
+    /** G-FUL-002-1, Q7a: `false` as in Production; a placeholder rule acts by default. */
+    readonly acceptPlaceholderValues?: boolean;
+  };
   /** OD-W4-09: turns the address for the assigned technician on; the suite may wrap the real port. */
   readonly serviceAddresses?: (real: ServiceAddressPort) => ServiceAddressPort;
   /** Wraps the real read of how far the work is, so a suite can make it fail. */
@@ -1190,6 +1194,7 @@ export async function startIdentityApi(
       createMarketplaceSupplyFacade({ database: decision }),
       identityFacade,
     ),
+    acceptPlaceholderValues: options.fulfillmentReal?.acceptPlaceholderValues ?? true,
     // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
     // (no port replaced after it); without them, the signed-in user's own technician through the
     // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool

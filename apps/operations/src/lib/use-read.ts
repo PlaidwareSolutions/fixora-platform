@@ -77,6 +77,21 @@ export function useRefreshTriggers(refresh: () => void, onSeen = refresh): boole
 
 const nothing = (): void => undefined;
 
+/**
+ * What a failed read leaves. An earlier answer stays, marked `stale`, unless `drops` says that this
+ * refusal ends it: it is then no longer held at all, so that only a new success can show it again.
+ * Pure, so it is unit tested.
+ */
+export function afterFailure<T, R extends ReadRefusal>(
+  previous: Loaded<T, R>,
+  refusal: R,
+  drops?: (refusal: R) => boolean,
+): Loaded<T, R> {
+  return previous.phase === 'ready' && drops?.(refusal) !== true
+    ? { phase: 'ready', data: previous.data, stale: refusal }
+    : { phase: 'failed', refusal };
+}
+
 /** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
 export function useRead<T, R extends ReadRefusal>(
   deps: ReviewDeps | undefined,
@@ -87,6 +102,8 @@ export function useRead<T, R extends ReadRefusal>(
   joinWhenSeen = false,
   /** The `turn` of another read this one is made together with; it then has no triggers of its own. */
   follow?: number,
+  /** The refusals after which nothing of an earlier answer is kept; a function that never changes. */
+  drops?: (refusal: R) => boolean,
 ): RepeatedRead<T, R> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
@@ -134,13 +151,9 @@ export function useRead<T, R extends ReadRefusal>(
         state: refusal.id,
         correlationId: refusal.reference,
       });
-      setState((previous) =>
-        previous.phase === 'ready'
-          ? { phase: 'ready', data: previous.data, stale: refusal }
-          : { phase: 'failed', refusal },
-      );
+      setState((previous) => afterFailure(previous, refusal, drops));
     });
-  }, [deps, read, asked, reporter, name, route]);
+  }, [deps, read, asked, reporter, name, route, drops]);
 
   return { state, refresh, busy: deps !== undefined && answered !== asked, offline, turn: tick };
 }

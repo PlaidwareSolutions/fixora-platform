@@ -41,14 +41,15 @@ describe('G-FUL-002-1: workOfRequests', () => {
       ...all(['IN_PROGRESS', 'SCOPE_CHANGE_PENDING', 'CUSTOMER_APPROVED'], 'STARTED'),
       CUSTOMER_REJECTED: 'STARTED',
       ...all(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'], 'COMPLETED'),
-      CANCELLED: 'NOT_KNOWN',
+      // cancelled before anything started: the stored fact says so
+      CANCELLED: 'NOT_STARTED',
     });
   });
 
   test.each([
     ['CANCEL', true, 'STOP_CONFIRMED'],
-    ['CANCEL', false, 'NOT_KNOWN'],
-    ['RESUME', true, 'NOT_KNOWN'],
+    ['CANCEL', false, 'STARTED'],
+    ['RESUME', true, 'STARTED'],
   ] as const)(
     'a cancelled work order with the choice %s, confirmed %s: %s',
     async (choice, confirmed, work) => {
@@ -93,6 +94,18 @@ describe('G-FUL-002-1: workOfRequests', () => {
       expect(await workOf(order)).toBe(work);
     },
   );
+
+  test('a cancelled work order whose start was never recorded stays unknown', async () => {
+    const order = await inTx((tx) =>
+      tx.query<{ service_request_id: string }>(
+        `INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id, state)
+         VALUES ($1, $2, $3, 'CANCELLED') RETURNING service_request_id`,
+        [newId(), newId(), newId()],
+      ),
+    );
+    const id = order.rows[0]?.service_request_id ?? '';
+    expect((await read()([id]))[0]?.work).toBe('NOT_KNOWN');
+  });
 
   test('one entry for each work order, by its assignment; a request without one has none', async () => {
     const one = await inTx((tx) => createWorkOrder(tx));

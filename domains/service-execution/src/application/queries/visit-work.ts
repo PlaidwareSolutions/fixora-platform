@@ -29,9 +29,26 @@ const WORK_OF_STATE: Readonly<Record<WorkOrderState, VisitWorkState>> = Object.f
   COMPLETED: 'COMPLETED',
   CUSTOMER_REVIEW: 'COMPLETED',
   CLOSED: 'COMPLETED',
-  // superseded or closed by staff, which needs an ended assignment: no live visit has one
+  // superseded, or closed by staff after the assignment ended: the state has lost the fact, the stored
+  // start of the work (migration 0164) keeps it, see `workOf`
   CANCELLED: 'NOT_KNOWN',
 });
+
+function workOf(row: {
+  readonly state: string;
+  readonly work_start: string;
+  readonly stop_confirmed: boolean;
+}): VisitWorkState {
+  if (row.state === 'CANCELLED') {
+    if (row.stop_confirmed) return 'STOP_CONFIRMED';
+    const { work_start: start } = row;
+    return start === 'NOT_STARTED' || start === 'STARTED' ? start : 'NOT_KNOWN';
+  }
+  return (
+    (WORK_OF_STATE as Readonly<Record<string, VisitWorkState | undefined>>)[row.state] ??
+    'NOT_KNOWN'
+  );
+}
 
 /** An engineering bound on the input, as of the counts read; a longer list is refused, never cut. */
 const MAX_REQUESTS = 1000;
@@ -71,8 +88,13 @@ export function createServiceExecutionVisitWork(options: {
       const rows = await database.transaction(
         async (tx) =>
           (
-            await tx.query<{ assignment_id: string; state: string; stop_confirmed: boolean }>(
-              `SELECT w.assignment_id, w.state,
+            await tx.query<{
+              assignment_id: string;
+              state: string;
+              work_start: string;
+              stop_confirmed: boolean;
+            }>(
+              `SELECT w.assignment_id, w.state, w.work_start,
                       EXISTS (SELECT 1 FROM service.rejection_path_choices c
                               WHERE c.work_order_id = w.id AND c.choice = 'CANCEL'
                                 AND c.confirmed_at IS NOT NULL) AS stop_confirmed
@@ -83,19 +105,13 @@ export function createServiceExecutionVisitWork(options: {
           ).rows,
       );
       return Object.freeze(
-        rows.map((row) => {
-          const work = (WORK_OF_STATE as Readonly<Record<string, VisitWorkState | undefined>>)[
-            row.state
-          ];
-          return Object.freeze({
+        rows.map((row) =>
+          Object.freeze({
             assignmentId: row.assignment_id,
-            work:
-              row.state === 'CANCELLED' && row.stop_confirmed
-                ? ('STOP_CONFIRMED' as const)
-                : (work ?? ('NOT_KNOWN' as const)),
+            work: workOf(row),
             cancelled: row.state === 'CANCELLED',
-          });
-        }),
+          }),
+        ),
       );
     },
   });

@@ -491,3 +491,9 @@ Recorded with `docs/implementation/G-FUL-002-1-step-3-plan.md`. The text above i
 - **Consumed events (section 10).** The case intake also consumes `WORK_STOPPED_UNFINISHED` (Service Execution): a `SERVICE_RECOVERY` case about the work order, with the linking rule of Part A1. The event is also on the timeline. So does `WORK_COMPLETED_IN_ENDED_VISIT`: the work is finished, and the person sends nobody else.
 - **What the person does.** They look at the job and at its payment. The case decides nothing of either, frees no hold and charges nothing.
 - **Not included.** Nobody is paged (G-OPS-004-10).
+
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (a request closed before its work is on the timeline)
+
+Recorded with `docs/implementation/G-FUL-002-1-close-before-work-plan.md`. The text above is unchanged and reads together with this note.
+
+- **Consumed events (section 10).** The timeline also takes `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment). It opens no case.
