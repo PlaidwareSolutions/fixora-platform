@@ -138,6 +138,9 @@ describe('the technicians to choose from', () => {
     expect(markup([no, one()])).not.toContain(said);
     expect(markup([no, one({ eligible_now: 'UNKNOWN' })])).not.toContain(said);
     expect(markup([no], { next: TECHNICIAN_ID })).not.toContain(said);
+    // the list was cut: somebody it does not name can still be assigned by reference
+    expect(markup([no], { limit: true })).not.toContain(said);
+    expect(markup([no])).toContain(said);
   });
 
   it('a technician the rules exclude is not said to be free later', () => {

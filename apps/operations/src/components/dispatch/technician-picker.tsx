@@ -76,9 +76,11 @@ export function whyNobody(list: TechniciansForRequestResponse): string[] {
     .map(([code, n]) => `${notNowReason(code)} (${String(n)})`);
 }
 
-/** Every page is read, and the answer for each technician on it is no. */
+/** Every page is read, the list was not cut at its limit, and the answer for each technician is no. */
 const nobodyFits = (list: TechniciansForRequestResponse): boolean =>
-  list.next_after === null && list.technicians.every((one) => one.eligible_now === 'NO');
+  list.next_after === null &&
+  !list.limit_reached &&
+  list.technicians.every((one) => one.eligible_now === 'NO');
 
 /** What a person can do here when nobody can take the job. No runbook has a further step yet. */
 function NobodyFits({ list }: { readonly list: TechniciansForRequestResponse }) {
