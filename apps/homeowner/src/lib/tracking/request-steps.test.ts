@@ -7,7 +7,7 @@ const facts = (over: Partial<StepFacts> = {}): StepFacts => ({
   request: 'scheduled',
   currentAppointmentId: ID,
   visit: { appointmentId: ID, outcome: 'scheduled' },
-  work: undefined,
+  work: 'none',
   stage: 'none',
   ...over,
 });
@@ -71,6 +71,18 @@ describe('requestSteps', () => {
       ({ key }) => key === 'confirmed',
     );
     expect(confirmed).toEqual([{ key: 'confirmed', label: 'Work confirmed', status: 'done' }]);
+  });
+
+  it('lists nothing after a technician took the request while the work order is not read', () => {
+    for (const outcome of ['unscheduled', 'scheduled', 'enroute', 'arrived'] as const)
+      expect(
+        requestSteps(facts({ visit: { appointmentId: ID, outcome }, work: undefined }), true),
+        outcome,
+      ).toEqual([]);
+    const early = { request: 'assigned', currentAppointmentId: undefined } as const;
+    expect(requestSteps(facts({ ...early, work: undefined }), true)).toEqual([]);
+    // before that there is no work order to read
+    expect(now({ ...early, request: 'matching', work: undefined })).toBe('looking');
   });
 
   it('lists nothing where no usual step follows or none is proven', () => {

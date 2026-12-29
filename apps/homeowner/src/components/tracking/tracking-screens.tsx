@@ -2,7 +2,7 @@
 
 import { isUuid } from '@fixora/api-client';
 import { useSearchParams } from 'next/navigation';
-import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
@@ -56,8 +56,11 @@ function AppointmentPanel({
   /** The form for the whole request was opened: a form of this card closes. */
   readonly yields: boolean;
   readonly onForm: (open: boolean) => void;
-  /** The visit as read, with its id: the page's own words must agree with this card. */
-  readonly onOutcome: (read: VisitRead) => void;
+  /**
+   * The visit as read, with its id: the page's own words must agree with this card. Undefined once it
+   * was refused or could not be read at all; `current` is false while the card only shows older data.
+   */
+  readonly onOutcome: (read: VisitRead | undefined, current: boolean) => void;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad<{
@@ -94,10 +97,13 @@ function AppointmentPanel({
   }, [tick]);
   const shown = state.phase === 'success' ? state.data.model : undefined;
   const [readId, read] = [shown?.id, shown?.outcome];
+  const answered = state.phase === 'success' || state.phase === 'error';
+  const current = state.phase === 'success' && !state.stale;
   useEffect(() => {
     if (readId !== undefined && read !== undefined)
-      onOutcome({ appointmentId: readId, outcome: read });
-  }, [readId, read, onOutcome]);
+      onOutcome({ appointmentId: readId, outcome: read }, current);
+    else if (answered) onOutcome(undefined, false);
+  }, [readId, read, answered, current, onOutcome]);
   /** Shows the visit or one of its forms, and says so to the page. */
   const show = (next: Mode): void => {
     setMode(next);
@@ -193,7 +199,8 @@ function AppointmentPanel({
 
 interface WorkRead {
   readonly stage: WorkStage;
-  readonly outcome: WorkOutcome | undefined;
+  /** Only what the server says now: `none` without a work order, absent while it is not known. */
+  readonly outcome: WorkOutcome | 'none' | undefined;
 }
 
 /**
@@ -210,7 +217,6 @@ function ServiceWork({
 }: {
   readonly requestId: string;
   readonly tick: number;
-  /** The stage, and the state it was read from when the work order was read. */
   readonly onWork: (work: WorkRead) => void;
   readonly children: (started: boolean) => ReactNode;
 }) {
@@ -247,7 +253,12 @@ function ServiceWork({
           : started
             ? 'in_progress'
             : 'none';
-  const outcome = work?.kind === 'work' ? work.outcome : undefined;
+  const outcome =
+    state.phase !== 'success' || state.stale || work === undefined || work.kind === 'unreadable'
+      ? undefined
+      : work.kind === 'none'
+        ? 'none'
+        : work.outcome;
   useEffect(() => {
     onWork({ stage, outcome });
   }, [stage, outcome, onWork]);
@@ -310,6 +321,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     setForm((now) => (open ? which : now === which ? undefined : now));
   };
   const [visit, setVisit] = useState<VisitRead | undefined>(undefined);
+  /** Whether `visit` is what the server says now, not only the last that was read. */
+  const [visitCurrent, setVisitCurrent] = useState(false);
+  const onVisit = useCallback((read: VisitRead | undefined, current: boolean): void => {
+    setVisit(read);
+    setVisitCurrent(current);
+  }, []);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
@@ -373,7 +390,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         {
           request: state.data.outcome,
           currentAppointmentId: appointmentId,
-          visit,
+          visit: visitCurrent && !state.stale ? visit : undefined,
           work: work.outcome,
           stage: work.stage,
         },
@@ -412,7 +429,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                   onForm={(open) => {
                     onForm('visit', open);
                   }}
-                  onOutcome={setVisit}
+                  onOutcome={onVisit}
                 />
               )}
               {steps}
@@ -427,9 +444,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         <CancelRequest
           requestId={requestId}
           ends={
-            state.data.outcome === 'scheduled'
+            state.data.outcome === 'scheduled' && visitStage !== 'cancelled'
               ? 'visit'
-              : state.data.outcome === 'assigned'
+              : isActive(state.data.outcome)
                 ? 'assignment'
                 : 'request'
           }

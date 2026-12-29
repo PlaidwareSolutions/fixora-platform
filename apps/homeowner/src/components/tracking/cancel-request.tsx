@@ -144,11 +144,16 @@ export function CancelRequestView({
                 onOpen(true);
               }}
               data-testid="cancel-request-open"
+              aria-describedby="cancel-request-means"
             >
               Cancel this request
             </button>
           </p>
-          <p className="help cancel-means" data-testid="cancel-request-means">
+          <p
+            id="cancel-request-means"
+            className="help cancel-means"
+            data-testid="cancel-request-means"
+          >
             {MEANS[ends]}
           </p>
         </>

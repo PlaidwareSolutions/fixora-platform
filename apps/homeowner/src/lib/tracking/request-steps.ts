@@ -42,14 +42,18 @@ export interface RequestStep {
 export interface StepFacts {
   readonly request: Outcome;
   readonly currentAppointmentId: string | undefined;
-  /** The visit as last read; it counts only for the appointment the request names now. */
+  /** The visit as read now; it counts only for the appointment the request names now. */
   readonly visit: VisitRead | undefined;
-  /** The state of the work order as last read; absent while none was read. */
-  readonly work: WorkOutcome | undefined;
+  /**
+   * The state of the work order, `none` when the server says that there is none. Absent while that is
+   * not known (still loading, failed, out of date, unreadable): a visit stays "arrived" after the work,
+   * so without it no step is proven.
+   */
+  readonly work: WorkOutcome | 'none' | undefined;
   readonly stage: WorkStage;
 }
 
-const WORK: Readonly<Partial<Record<WorkOutcome, StepKey>>> = Object.freeze({
+const WORK: Readonly<Partial<Record<WorkOutcome | 'none', StepKey>>> = Object.freeze({
   in_progress: 'started',
   change_waiting: 'started',
   change_approved: 'started',
@@ -60,10 +64,11 @@ function presentStep(facts: StepFacts): StepKey | undefined {
   const { request, currentAppointmentId, visit, work, stage } = facts;
   if (request === 'matching') return 'looking';
   if (request !== 'assigned' && request !== 'scheduled') return undefined;
-  const byWork = work === undefined ? undefined : WORK[work];
+  if (work === undefined) return undefined;
+  const byWork = WORK[work];
   if (byWork !== undefined) return byWork;
   // a start that is only remembered, a stopped visit, an unknown or ended state: nothing is proven
-  if (stage !== 'none' || (work !== undefined && work !== 'reviewing' && work !== 'confirmed'))
+  if (stage !== 'none' || (work !== 'none' && work !== 'reviewing' && work !== 'confirmed'))
     return undefined;
   if (currentAppointmentId === undefined) return request === 'assigned' ? 'assigned' : undefined;
   if (visit?.appointmentId !== currentAppointmentId) return undefined;
