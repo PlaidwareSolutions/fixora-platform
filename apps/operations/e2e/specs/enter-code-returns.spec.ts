@@ -271,8 +271,8 @@ for (const screen of SCREENS) {
  * it stays when a later read is refused for the code and the code is then entered in another tab.
  */
 const OUTCOME_UNKNOWN = SCREENS.filter(
-  // the first three keep what they say inside a form, which goes with the page around it (asked again,
-  // it is the same request); the read of a review is the gate's own
+  // the first three keep what they say inside a form, which goes with the page around it, as before;
+  // the read of a review is the gate's own
   ({ name }) =>
     !['the claims', 'the incidents', 'the payment setup of a company', 'a review'].includes(name),
 );
