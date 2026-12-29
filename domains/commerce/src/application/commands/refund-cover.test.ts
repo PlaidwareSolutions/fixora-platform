@@ -77,6 +77,17 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     expect(owed([older, { ...A, ...failed(3) }, again], { z: 'OWED' })).toEqual({ z: 0 });
   });
 
+  test('the record is taken back, and it is sent again and declined: one that was paid beside it before is not for it', () => {
+    const beside = refund('b', 3, 2_500, { paid: 4 });
+    const old = { ...A, ...failed(6), takenBackAt: at(5) };
+    const again = refund('a2', 6, 4_500, { replacesRefundId: 'a' });
+    expect(owed([old, beside, again], { a2: 'OWED' })).toEqual({ a2: 4_500 });
+    // sent again twice: the date still stands on the first try
+    const declined = { ...again, ...failed(8) };
+    const third = refund('a3', 8, 4_500, { replacesRefundId: 'a2' });
+    expect(owed([old, beside, declined, third], { a3: 'OWED' })).toEqual({ a3: 4_500 });
+  });
+
   /** `id` is sent again after it was declined, and paid. */
   const paidAgain = (refunds: readonly Refund[], id: string, more: Partial<Refund> = {}) => [
     ...refunds.map((r) => (r.id === id ? { ...r, ...failed(10) } : r)),

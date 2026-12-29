@@ -70,7 +70,10 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
       return {
         last,
         askedAt: first.requestedAt,
-        owedSince: last.takenBackAt ?? first.requestedAt,
+        // the record that was taken back may be that of an earlier try
+        owedSince:
+          [last, ...declined].map((r) => r.takenBackAt).find((d) => d !== undefined) ??
+          first.requestedAt,
         amount: last.amount.amountMinor,
         isSentAgain: declined.length > 0 || replaced.has(last.id),
         standing: isUnpaid

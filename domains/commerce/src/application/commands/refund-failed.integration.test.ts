@@ -595,6 +595,48 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     expect(await openKinds(first.paymentId)).toEqual([]);
   });
 
+  test('it is sent again and declined: all of it is still owed beside the one that was paid before, and it goes out', async () => {
+    const later = () => {
+      world.now = new Date(world.now.getTime() + 60_000);
+    };
+    const sendAgain = async (of: Asked, actor: string): Promise<Asked> => {
+      const { version } = await paymentOf(of.paymentId);
+      const answered = await inTx((tx) =>
+        app.commands.retryDeclinedRefund(tx, {
+          actor: person(actor),
+          paymentId: of.paymentId,
+          refundId: of.refundId,
+          expectedVersion: version,
+          reason: 'it failed at the provider',
+        }),
+      );
+      return {
+        ...of,
+        ask: followUpOf(answered),
+        reference: `re_${randomUUID().slice(0, 12)}`,
+        refundId: String((answered.data as { refund_id?: string }).refund_id),
+      };
+    };
+    const first = await paid(4_500);
+    later();
+    const beside = await paid(2_500, first.paymentId, OTHER_STAFF);
+    const others = [shown(beside.reference, 'SUCCEEDED', usd(2_500n))];
+    later();
+    await reported(first, 'DECLINED', usd(4_500n));
+    await look(first, 'DECLINED', { amount: usd(4_500n), others });
+    await confirm(first);
+    later();
+    const again = await sendAgain(first, THIRD_STAFF);
+    fake.scripts.refund.script(answer('DECLINED', again.reference, null));
+    await app.providerCalls.advance(again.ask);
+    expect(await refundOf(again)).toMatchObject({ not_paid: 'OWED' });
+    expect(await refundOf(again)).not.toHaveProperty('still_owed_amount');
+    await look(again, 'DECLINED', { amount: usd(4_500n), others });
+    later();
+    await pay(await sendAgain(again, THIRD_STAFF), usd(4_500n));
+    expect(await refusal(first.paymentId, THIRD_STAFF, 5_551)).toMatchObject(TOO_MUCH);
+  });
+
   test('both of two refunds fail: the payment goes back to charged', async () => {
     const first = await paid();
     const second = await paid(7_550, first.paymentId, OTHER_STAFF);
