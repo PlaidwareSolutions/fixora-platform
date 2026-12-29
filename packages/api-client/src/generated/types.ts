@@ -2712,7 +2712,7 @@ export type TechnicianAppointmentResponse = {
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };

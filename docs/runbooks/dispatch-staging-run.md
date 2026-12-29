@@ -6,6 +6,8 @@
 >
 > **Corrected on 2026-12-28:** how staff sign in (nothing can be copied from the Operations browser any more); the preconditions B1 to B5, B7, B9, B10 and B12, which described the state before the first run; phase 0, whose date is over; phase 3, where the AI worker moves a held case to review by itself and the review calls take the version of the **case**; phases 5 and 6, for an offer whose booked times run out; the lists of a homeowner's requests, which exist now.
 
+**It takes two days since G-FUL-007-1.** The server accepts "I'm on my way" only on the calendar day of the visit, and with the decided values (`leadDays` 1) the earliest visit is the day after the booking. So phases 0 to 7, 9 and 10 are done on day one, and phases 8, 11 and 12 on the day of the visit (about half an hour). The four policy versions and the preconditions stay as they are overnight.
+
 One joint session of about two and a half hours, the owner and the lead engineer. The length is set by the decided offer expiry (2 hours, OD-W4-02): the forced-failure request is booked as soon as the main request is accepted, offered by the worker within a minute and left unanswered while the main journey runs. It proves the Wave 4 exit gate on Staging: a homeowner books from a published result, the request is matched and offered, the technician accepts, schedules, goes en route and arrives in the browsers, and a second request that automation cannot place reaches a person who resolves it. Every identity, property, case and company in it is synthetic.
 
 ## Who does what
@@ -160,7 +162,7 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 
 1. On the result page (`/diagnose/result?case=<caseId>`), under "Booking", "Request a technician" is shown (the server's booking offer for this case). If it is not shown, check phase 2 (both `fulfillment.scheduling` and `fulfillment.booking-blocks` ACTIVE), phase 3 (the reviewer named `<TRADE>`, and `<TRADE>` is on `bookableTradeCodes`) and that the home has a market: a home saved before its ZIP code was covered has none, and gets one when the Homeowner saves its address again ("Change the address" on the home's page). The screen gives no reason by design.
 2. Follow it. "When are you available?" lists the offered blocks, each as date, part of the day, hours and zone, for example "Thursday, November 26, morning, 8 AM to 12 PM, Central Time". Only blocks from one day ahead to fourteen days ahead are listed.
-3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
+3. Tick one **morning** block of the **day on which phase 8 will be done** (the next working day is the natural choice), "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
 4. Go back to the result page: "Your requests for this result" lists the request; its link opens the request page (`/diagnose/request?request=<id>`). The **Services** page (`/services`) and the **Calendar** page (`/calendar`) lead to it too.
 
 There is no script fallback for this step: the staff script refuses `createServiceRequest` (a homeowner command, not a staff operation), and its allowlist is not changed. If the screen does not offer booking, stop and check the conditions of step 1.
@@ -195,6 +197,8 @@ The assigned Technician picks the 2-hour arrival window inside the homeowner's w
 3. Homeowner: the request page (from the result page's "Your requests for this result") says "Your appointment is scheduled" and shows the appointment card "Your appointment" with the window in the area's time zone (for example "... to 11:00 AM CST"), read from the request itself: no address needs to be handed over.
 
 ### 8. En route and arrived (screen; FIX-FUL-007)
+
+**On the day of the visit, not before (G-FUL-007-1).** On an earlier day the appointment page shows no "I'm on my way"; look once on day one and note it as evidence. The server refuses the tap then (409 `FULFILLMENT_PRECONDITION_NOT_MET`, `VISIT_DAY_NOT_REACHED`). The day is the one of the area (Central Time), and the hour does not matter: it can be done before the arrival window.
 
 The appointment page shows only the buttons the server allows: before en route "I'm on my way" and no "I've arrived".
 

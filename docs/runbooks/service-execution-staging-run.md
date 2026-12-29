@@ -19,7 +19,7 @@ No session, code, secret or one-time link goes into chat, a ticket or the run re
 
 ## What is needed before the session
 
-In plain words: two people of the group sign in as staff, one person plays the homeowner and the technician, and the lead engineer watches. Allow about two hours. **Ready** means the repository or an earlier run record shows it. **Unknown** means only a look at Staging can tell. **Missing** means the session cannot be completed without it.
+In plain words: two people of the group sign in as staff, one person plays the homeowner and the technician, and the lead engineer watches. Allow about two hours, spread over two days (step 1 below says why). **Ready** means the repository or an earlier run record shows it. **Unknown** means only a look at Staging can tell. **Missing** means the session cannot be completed without it.
 
 **Missing today, so do these first:**
 
@@ -99,7 +99,7 @@ For every row record: who, the time (UTC), what the screen or script said, and t
 
 ### 1. Reach an arrived technician
 
-Run phases 0 to 8 of the [dispatch run](dispatch-staging-run.md) for one request, **J**. Stop when the Homeowner sees "Your technician has arrived". Keep J's request id. Do not run its phases 9 to 12.
+Run phases 0 to 8 of the [dispatch run](dispatch-staging-run.md) for one request, **J**. Stop when the Homeowner sees "Your technician has arrived". **This takes two days (G-FUL-007-1):** the technician can say "on the way" only on the calendar day of the visit, which is at the earliest the day after the booking; the work (this sheet) follows on that second day. Keep J's request id. Do not run its phases 9 to 12.
 
 Then, before any work: Staff A runs `listWorkOrdersForServiceRequestAsStaff`, `requestId` = J. Expected: exactly one work order, made by the worker. Keep `<workOrderId>`.
 

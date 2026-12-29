@@ -21487,7 +21487,7 @@ paths:
     post:
       operationId: markTechnicianEnRoute
       summary: 'Mark en route'
-      description: 'MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Permission technician.appointment.progress.'
+      description: 'MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Before the calendar day of the visit, in the time zone of its area, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_DAY_NOT_REACHED and nothing is written (G-FUL-007-1): once a technician is on the way the homeowner cannot cancel any more. When the zone is not known, only a visit 25 hours ahead or more is refused so. Permission technician.appointment.progress.'
       security:
         - bearerAuth: []
       parameters:
@@ -41060,7 +41060,7 @@ components:
       uniqueItems: true
       items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it."
       type: object
       required: [appointments]
       additionalProperties: false

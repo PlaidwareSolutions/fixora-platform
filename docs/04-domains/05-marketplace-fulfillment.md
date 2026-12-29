@@ -547,3 +547,14 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
 - **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.
+
+# Amendment 2026-12-28: G-FUL-007-1 ("on the way" on the day of the visit)
+
+**Recorded as the recommended option taken under the part-owner's standing instruction. The text above is unchanged; no command, state, event, error code, route or migration is added, and no number of hours is decided.**
+
+- **The rule (section 7).** `MarkTechnicianEnRoute` is refused before the visit's own calendar day, in the time zone of its area, with `FULFILLMENT_PRECONDITION_NOT_MET` and the precondition `VISIT_DAY_NOT_REACHED`. Nothing is written. From the start of that day it is accepted as before, also long before the arrival window and after it.
+- **Why.** Once the technician is on the way, the homeowner can neither move nor cancel the visit, nor cancel the request (amendment of 2026-12-26). One early tap, a week ahead for example, took that from them.
+- **No zone (section 17).** The zone is Customer & Identity's, asked after the transaction, as for the screens. When it is not known or cannot be read, only what is certain in every zone is refused: a visit 25 hours ahead or more, the longest local day. A failed read therefore never stops a technician on the right day.
+- **What the technician is shown (section 8).** `GetAppointment` for the technician lists `MARK_EN_ROUTE` by the same rule. `ListMyAppointments` makes no outside read and so knows no zone: in the 25 hours before a visit it can still list the word. The command decides.
+- **Limit.** A visit that starts just after midnight cannot be set out for on the evening before. No offered block starts at such an hour today.
+- **A mistaken tap on the day itself** has no undo by the technician. Staff end the visit (`EndVisitUnderWay`, `REPLACE`) and assign again.
