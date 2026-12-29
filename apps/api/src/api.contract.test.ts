@@ -65,6 +65,7 @@ import {
   INTERNAL_UNEXPECTED,
   createErrorCatalog,
 } from '@fixora/platform-errors';
+import { BUSINESS_SETTING_ERRORS } from '@fixora/platform-business-settings';
 import { FEATURE_FLAG_ERRORS } from '@fixora/platform-feature-flags/store';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
 import { EVENT_REDELIVERY_ERRORS, EVENT_RESTART_ERRORS } from '@fixora/platform-outbox';
@@ -154,6 +155,7 @@ const CATALOG = createErrorCatalog([
   ...AUDIT_REVEAL_ERRORS,
   // FIX-PLAT-010: the feature flag administration
   ...FEATURE_FLAG_ERRORS,
+  ...BUSINESS_SETTING_ERRORS,
   // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery (the outbox package owns the codes)
   ...EVENT_REDELIVERY_ERRORS,
   // G-PROD-006-2: the restart of a parked event
@@ -275,7 +277,9 @@ describe('the API and its OpenAPI contract', () => {
     // An anonymous route that can refuse publishes its catalog like an authorised one. Each is named
     // here, so a new anonymous route that answers errors is a decision someone made (FIX-ENG-007
     // D-10: the unsubscribe link, whose signed token is the whole authority).
+    // FIX-MGMT-008 Part 2: the support contact, the same public answer for everybody
     expect(anonymousPublished.sort()).toEqual([
+      'getSupportContact',
       'unsubscribeFromMarketing',
       'unsubscribeFromMarketingOneClick',
     ]);
