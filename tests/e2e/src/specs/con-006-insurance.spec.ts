@@ -203,6 +203,37 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await checkAccessibility();
 });
 
+test('insurance whose answer is lost: the list is read again and shows it, and the page says to look there first', async ({
+  page,
+}) => {
+  const rows: unknown[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(RECORD, async (route) => {
+    rows.push(credential(C2));
+    return answer(route, 500, {
+      error: { code: 'INTERNAL_UNEXPECTED', message: 'x', retryable: false, details: {} },
+      meta,
+    });
+  });
+  await signIn(page);
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Insurance' })
+    .click();
+  await openForm(page);
+  await page.getByLabel('Insurance code').fill('FIXTURE_POLICY');
+  await page.getByLabel('Insurance company').fill('Fixture Mutual');
+  await page.getByLabel('Policy number').fill('FX-1');
+  await page.getByLabel('Policy starts on').fill('2026-01-01');
+  await page.getByRole('button', { name: 'Record insurance' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('insurance-row')).toHaveCount(1);
+  await expect(page.getByLabel('Policy number')).toHaveValue('FX-1');
+});
+
 test('a policy is renewed with its own code sent unchanged; Cancel gives the focus back', async ({
   page,
   checkAccessibility,

@@ -200,6 +200,48 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await checkAccessibility();
 });
 
+test('a credential whose answer is lost: the list is read again and shows it, and the page says to look there first', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(LIST, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const key = route.request().headers()['idempotency-key'];
+    keys.push(key);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[0], meta });
+    rows.push(credential(C2));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Credentials' })
+    .click();
+  await openForm(page);
+  await page.getByLabel('Credential code').fill('FIXTURE_LICENCE');
+  await page.getByLabel('License number').fill('N-1');
+  await page.getByLabel('Issued by').fill('Fixture board');
+  await page.getByLabel(/Country and state/).fill('XX-YY');
+  await page.getByRole('button', { name: 'Submit credential' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('credential-row')).toHaveCount(1);
+  await expect(page.getByLabel('License number')).toHaveValue('N-1');
+  await checkAccessibility();
+  // the very same one, sent again all the same, is the same request
+  await page.getByRole('button', { name: 'Submit credential' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(1);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});
+
 test('a row is renewed with its own kind and code sent unchanged; Cancel gives the focus back; an open draft is kept', async ({
   page,
   checkAccessibility,

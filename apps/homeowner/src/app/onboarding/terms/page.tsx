@@ -29,7 +29,7 @@ function Terms() {
   const register = () => {
     registering.current = true;
     void registration
-      .submit((intent) =>
+      .submit({}, (intent) =>
         api.call('registerUser', {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
@@ -98,7 +98,7 @@ function Terms() {
         disabled={acceptance.pending}
         onClick={() => {
           void acceptance
-            .submit((intent) =>
+            .submit({ body: TERMS_PLACEHOLDER }, (intent) =>
               api.call('acceptTerms', {
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,

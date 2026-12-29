@@ -39,7 +39,7 @@ function CreateHousehold() {
   if (context === undefined) return <StateView state="loading" />;
   const create = () => {
     void creation
-      .submit((intent) =>
+      .submit({}, (intent) =>
         api.call('createHousehold', {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,

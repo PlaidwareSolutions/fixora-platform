@@ -424,7 +424,7 @@ function ZonePanel({
           // the contractor version, also for a technician's zones (FIX-SUP-001 D-15)
           const body = { expected_version: saved.version, zones: [...zones] };
           void command
-            .submit({ scope, body }, (intent) =>
+            .submit({ contractorId, scope, body }, (intent) =>
               scope.kind === 'company'
                 ? api.call('setContractorServiceZones', {
                     params: { contractorId },
