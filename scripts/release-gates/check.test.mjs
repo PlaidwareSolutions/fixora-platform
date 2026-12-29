@@ -437,8 +437,8 @@ describe('the support pages, in this repository', () => {
     const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     const { open, stale, unregistered } = JSON.parse(out.join('\n'));
     const pages = [
-      'apps/homeowner/src/app/support/page.tsx',
-      'apps/contractor/src/app/support/page.tsx',
+      'apps/homeowner/src/components/support-contact.tsx',
+      'apps/contractor/src/components/support-contact.tsx',
     ];
     assert.equal(code, 1);
     assert.deepEqual(
