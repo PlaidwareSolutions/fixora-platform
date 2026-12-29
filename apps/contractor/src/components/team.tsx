@@ -1,9 +1,10 @@
 'use client';
 
-import type {
-  ChangedOrganizationMemberRolesResponse,
-  OrganizationMembersResponse,
-  OrganizationMembershipsResponse,
+import {
+  type ChangedOrganizationMemberRolesResponse,
+  type OrganizationMembersResponse,
+  type OrganizationMembershipsResponse,
+  mayBeCarriedOut,
 } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
@@ -243,7 +244,7 @@ function Review({
     failed === undefined
       ? undefined
       : kind === undefined
-        ? `Could not change these roles. Try again. Support reference ${failed.failure.correlationId}.`
+        ? `${mayBeCarriedOut(failed) ? 'We could not confirm whether these roles were changed.' : 'Could not change these roles.'} Try again. Support reference ${failed.failure.correlationId}.`
         : REFUSAL_COPY[kind];
   return (
     <ReviewChange
