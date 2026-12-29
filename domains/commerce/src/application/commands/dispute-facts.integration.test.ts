@@ -1412,6 +1412,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           finding: 'ALL_WON',
           startedAt: await providerEventRepository.providerAskStart(tx),
           knownReports: 2,
+          returned: usd(0n),
         });
       });
       await notRefundable(paymentId);
@@ -2550,6 +2551,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           disputes: disputes.map(([providerReference, standing]) => ({
             providerReference,
             standing,
+            amount: usd(500n),
           })),
         });
       const ask = async (ready: Ready, userId: string = CHECKER) => {

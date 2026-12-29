@@ -2,8 +2,9 @@
 
 import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { MatchingResponse } from '@fixora/api-client';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
+import { DISPATCH_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
 import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
@@ -25,9 +26,11 @@ import type { MatchCandidate } from '../../lib/dispatch/use-dispatch-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { useShell } from '../../lib/shell-context';
 import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { dispatchReason, requestStateLabel } from './labels';
+import { TechnicianPicker } from './technician-picker';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -50,15 +53,13 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
-/** What the server's answers to an assign or a takeover on this screen told; no read tells it again. */
+/** What the server's answer to an assign on this screen told; no read tells it again. */
 export interface ToldHere {
   /** The last assign; it holds while the request is at the version of that answer. */
   readonly assigned?: { readonly technicianId: string; readonly version: number };
-  /** The candidates whose assignment a takeover ended. */
-  readonly takenOff: readonly string[];
 }
 
-export const NOTHING_TOLD: ToldHere = Object.freeze({ takenOff: Object.freeze([]) });
+export const NOTHING_TOLD: ToldHere = Object.freeze({});
 
 export interface DispatchContext {
   readonly deps: DispatchDeps;
@@ -76,7 +77,7 @@ export interface DispatchContext {
   /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
   readonly caseLink?: DispatchCaseLink | undefined;
   readonly told?: ToldHere | undefined;
-  readonly onTold?: ((change: (told: ToldHere) => ToldHere) => void) | undefined;
+  readonly onTold?: ((told: ToldHere) => void) | undefined;
   /** The server answered the case command: keep the link. */
   readonly onCaseLink?: ((link: DispatchCaseLink) => void) | undefined;
 }
@@ -197,12 +198,21 @@ function AssignDecision({
   const [typed, setTyped] = useDraft(`${scope}:assign-typed`);
   // what is sent is what the select shows: a kept choice that is no longer offered falls back
   const offered = picked === OTHER || open.some((c) => c.technician_id === picked);
-  const takenOff = (c: MatchCandidate): boolean => context.told?.takenOff.includes(c.id) === true;
   // somebody just taken off is still offered, but never chosen for the person
-  const first = open.find((c) => !takenOff(c));
+  const first = open.find((c) => !c.assignment_ended_by_takeover);
   const choice = offered ? picked : (first?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
-  const again = candidates.some((c) => c.technician_id === technicianId && takenOff(c));
+  const takenOff = new Set(
+    candidates.filter((c) => c.assignment_ended_by_takeover).map((c) => c.technician_id),
+  );
+  const again = takenOff.has(technicianId);
+  const onRefusal = useDispatchRefusalHandler(context);
+  const { permissions = [] } = useShell();
+  const mayList = holdsAny(permissions, DISPATCH_ASSIGN_PERMISSION);
+  const [company, setCompany] = useState<
+    { readonly technicianId: string; readonly name: string } | undefined
+  >(undefined);
+  const of = company?.technicianId === technicianId ? ` of ${company.name}` : '';
   return (
     <Decision
       context={context}
@@ -210,15 +220,12 @@ function AssignDecision({
       readBack
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? `${shortRef(technicianId)}${of}` : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}
       learned={(data) => {
-        context.onTold?.((told) => ({
-          ...told,
-          assigned: { technicianId, version: data.request.version },
-        }));
+        context.onTold?.({ assigned: { technicianId, version: data.request.version } });
       }}
     >
       <div className="field">
@@ -232,14 +239,31 @@ function AssignDecision({
         >
           {open.map((c) => (
             <option key={c.id} value={c.technician_id}>
-              {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${takenOff(c) ? ', taken off this request' : ''}`}
+              {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${c.assignment_ended_by_takeover ? ', taken off this request' : ''}`}
             </option>
           ))}
-          <option value={OTHER}>Another technician, by reference</option>
+          <option value={OTHER}>Another technician</option>
         </select>
       </div>
       {choice === OTHER ? (
         <>
+          {mayList ? (
+            <TechnicianPicker
+              deps={deps}
+              requestId={requestId}
+              onAsk={() => {
+                context.onNotice(undefined);
+              }}
+              onRefusal={onRefusal}
+              chosen={technicianId}
+              takenOff={takenOff}
+              onChoose={(one) => {
+                setPicked(OTHER);
+                setTyped(one.technician_id);
+                setCompany({ technicianId: one.technician_id, name: one.company_name });
+              }}
+            />
+          ) : null}
           <div className="field">
             <label htmlFor="assign-technician-id">Technician reference</label>
             <input
@@ -254,8 +278,8 @@ function AssignDecision({
               }}
             />
             <p id="assign-technician-id-hint" className="hint">
-              The full reference. It is the last part of the address of the technician’s page, which
-              the page of their company links to.
+              Choose from the list, or type the full reference. It is the last part of the address
+              of the technician’s page, which the page of their company links to.
             </p>
           </div>
         </>
@@ -362,14 +386,12 @@ export function DispatchDecision({
           done={(data) =>
             `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. Assign another technician below.`
           }
-          learned={(data) => {
+          learned={() => {
             // the technician just taken off is not kept as the next choice, neither picked nor typed
             for (const field of ['assign-pick', 'assign-typed']) {
               deps.drafts.set(`${scope}:${field}`, '');
             }
-            context.onTold?.((told) => ({
-              takenOff: [...told.takenOff, data.ended_assignment.match_candidate_id],
-            }));
+            context.onTold?.(NOTHING_TOLD);
           }}
         >
           <ReasonSelect

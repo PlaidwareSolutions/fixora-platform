@@ -119,6 +119,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
+import { createAreaTechniciansAdapter } from '../composition/area-technicians.js';
 import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
@@ -796,6 +797,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
     jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+    areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
     acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({

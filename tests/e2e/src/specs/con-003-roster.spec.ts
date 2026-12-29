@@ -255,10 +255,10 @@ test('AC: when the server refuses the roster the screen says so calmly and lists
 
 test('AC: a failed roster read offers a retry that works', async ({ page }) => {
   await mockContext(page, 'contractor_admin');
-  let calls = 0;
+  // the dashboard after the sign-in reads the roster too, so it fails until the page has said so
+  let down = true;
   await page.route(LIST, (route) => {
-    calls += 1;
-    return calls === 1
+    return down
       ? answer(route, 503, refusal('DATABASE_UNAVAILABLE'))
       : answer(route, 200, {
           data: { contractor_id: ORG, technicians: [technician(T1, 'INVITED')], next_after: null },
@@ -268,6 +268,7 @@ test('AC: a failed roster read offers a retry that works', async ({ page }) => {
   await signIn(page);
   await page.goto('/technicians');
   await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
+  down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('technician-status')).toHaveText('Invited');
 });

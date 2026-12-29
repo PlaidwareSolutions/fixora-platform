@@ -80,6 +80,10 @@ interface PaymentState {
   release?: 'PENDING' | 'RELEASED' | undefined;
   /** What was charged for work that was not completed (FIX-COM-005 box 4); absent: null. */
   unfinished?: number | undefined;
+  /** Nobody decided that charge: staff recorded what the card provider had charged. */
+  undecidedCharge?: boolean;
+  /** What the bank gave back of a recorded charge, or that nobody knows it yet. */
+  bankReturn?: number | 'undecided';
   /** The recorded charge is not the ordinary one (G-COM-005-16); absent: null. */
   difference?:
     | {
@@ -157,7 +161,18 @@ function paymentBody(p: PaymentState) {
     unfinished_work_charge:
       p.unfinished === undefined
         ? null
-        : { amount: usd(p.unfinished), charged_for: 'WORK_AND_MATERIALS', decided_at: AT },
+        : {
+            amount: usd(p.unfinished),
+            charged_for: p.undecidedCharge === true ? null : 'WORK_AND_MATERIALS',
+            decided_at: AT,
+          },
+    dispute_return:
+      p.bankReturn === undefined
+        ? null
+        : {
+            undecided: p.bankReturn === 'undecided',
+            amount: usd(p.bankReturn === 'undecided' ? 0 : p.bankReturn),
+          },
     charge_difference:
       p.difference === undefined
         ? null
@@ -242,6 +257,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -928,6 +945,40 @@ test('FIX-COM-005 box 4: a charge for work that was not completed is told after 
   await checkAccessibility();
   await charge.getByTestId('payment-support').click();
   await expect(page).toHaveURL(/\/support$/);
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-16: the bank gave the charge of an ended job back: that is said, and no refund is promised', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const charged = {
+    ...created(PAY),
+    state: 'CAPTURED',
+    version: 6,
+    holds: [18550],
+    capture: 18550,
+    requests: ['RESOLVED' as const],
+    unfinished: 18550,
+    undecidedCharge: true,
+  };
+  const stub = await install(page, {
+    requestState: 'CANCELLED',
+    payment: { ...charged, bankReturn: 'undecided' },
+  });
+  await page.goto(`/service/${REQUEST}/payment`);
+  const objection = page.getByTestId('payment-unfinished-object');
+  await expect(objection).toContainText('the outcome is not clear yet');
+  await expect(page.getByTestId('payment-bank-return')).toHaveCount(0);
+  await checkAccessibility();
+  stub.payment = { ...charged, bankReturn: 18550 };
+  await page.reload();
+  await expect(page.getByTestId('payment-bank-return')).toHaveText('$185.50');
+  await expect(objection).toContainText('You have all of this charge back.');
+  await expect(objection).not.toContainText('can refund');
+  await checkAccessibility();
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
 });
 

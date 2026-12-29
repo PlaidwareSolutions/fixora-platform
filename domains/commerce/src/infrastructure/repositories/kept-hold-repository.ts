@@ -454,13 +454,14 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     );
     const { rows } = await tx.query<
       {
+        readonly payment_id: string;
         readonly work_order_id: string;
         readonly currency: string;
         readonly amount_minor: string;
         readonly captured_at: Date;
       } & QueryRow
     >(
-      `SELECT p.work_order_id, p.currency, c.amount_minor::text AS amount_minor, c.captured_at
+      `SELECT p.id AS payment_id, p.work_order_id, p.currency, c.amount_minor::text AS amount_minor, c.captured_at
          FROM commerce.false_charge_reviews r
          JOIN commerce.payments p ON p.id = r.payment_id
          JOIN commerce.payment_captures c ON c.payment_id = p.id
@@ -477,6 +478,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return Object.freeze(
       rows.map((row) =>
         Object.freeze({
+          paymentId: row.payment_id,
           workOrderId: row.work_order_id,
           captured: amountOf(row.amount_minor, row.currency),
           capturedAt: row.captured_at,

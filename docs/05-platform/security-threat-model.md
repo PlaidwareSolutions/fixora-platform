@@ -226,7 +226,7 @@ section 5, no case was found in which one person reads another person's data wit
 | Severity | Not closed | Closed by a control on `main` |
 | --- | --- | --- |
 | High | TM-A-08, 09, 51, 53, 54, 55, 63 | TM-A-01, 02, 04, 07, 14, 19, 21, 26, 30, 36, 39, 43, 45, 46, 47, 48, 49, 50, 52, 59, 60 |
-| Medium | TM-A-03, 10, 11, 12, 13, 15, 16, 17, 18, 22, 24, 25, 31, 32, 33, 34, 37, 38, 42, 44, 56, 57, 58, 61, 62 | TM-A-23, 27 |
+| Medium | TM-A-03, 10, 11, 12, 13, 15, 17, 18, 22, 24, 25, 31, 32, 33, 34, 37, 38, 42, 44, 56, 57, 58, 61, 62 | TM-A-16, 23, 27 |
 | Low | TM-A-05, 06, 20, 28, 29, 35, 40 | TM-A-41 |
 
 TM-A-08, 09, 51, 53, 54, 55 and 63 must be fixed before the pilot, or accepted in writing by the owner, each on its own

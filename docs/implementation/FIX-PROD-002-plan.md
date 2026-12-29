@@ -43,7 +43,7 @@ of each Production secret's creation and expiry, joins the FIX-DEP-003 Part 2 se
 
 Seven journeys, 44 findings (`TM-A-01` to `TM-A-44`), two more boundaries (TB-11, TB-12). No
 Critical. High: 12 closed by a control on `main`, 2 not closed (TM-A-08, the safety answers, gate RG-36;
-TM-A-09, the media tool, held back with TM-I-04). Medium: 2 closed, 20 not closed. Low: 1 closed,
+TM-A-09, the media tool, held back with TM-I-04). Medium: 3 closed, 19 not closed. Low: 1 closed,
 7 not closed. Findings without a register item are for the engineering lead to raise.
 
 ### 2b. Part 2 result, the payment journey

@@ -350,7 +350,7 @@ test('a charge still open, asked again: the older finding is named as older and 
   expect(ps.violations).toEqual([]);
 });
 
-test('a charge the provider did not take: the page says that asking sends it again', async ({
+test('a charge the provider did not take: it is sent again by an action of its own', async ({
   page,
 }) => {
   const ps = waiting('charge');
@@ -368,6 +368,9 @@ test('a charge the provider did not take: the page says that asking sends it aga
   await expect(statement).not.toContainText('nothing is sent again');
   await expect(statement).not.toContainText('This moves no money');
   await axe(page);
+  await press(page, 'ask');
+  await expect(page.getByTestId('done')).toBeVisible();
+  expect(ps.payment(1).intents.map((i) => i.provider_answer.status)).toEqual(['IN_PROGRESS']);
   expect(ps.violations).toEqual([]);
 });
 

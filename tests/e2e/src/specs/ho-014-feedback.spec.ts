@@ -64,6 +64,10 @@ interface Stub {
   submit: { status: number; code?: string } | 'abort';
   readonly sent: { key: string | undefined; body: unknown }[];
   readonly calls: string[];
+  /** While set, reading the person's request waits for it. */
+  hold?: Promise<void>;
+  /** While set, reading the person's request fails with 503. */
+  reviewDown?: boolean;
 }
 
 test.afterEach(() => {
@@ -123,6 +127,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -176,11 +182,16 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       },
     }),
   );
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, (route) =>
-    stub.review === 'none'
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, async (route) => {
+    if (stub.hold !== undefined) await stub.hold;
+    if (stub.reviewDown === true) {
+      await answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE'));
+      return;
+    }
+    await (stub.review === 'none'
       ? answer(route, 403, failure(403, 'AUTH_FORBIDDEN'))
-      : answer(route, 200, reviewBody(stub)),
-  );
+      : answer(route, 200, reviewBody(stub)));
+  });
   await page.route(`${API_ORIGIN}/api/v1/reviews/${REVIEW}/submit`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
@@ -300,6 +311,73 @@ test('already sent: one line, no form; a second submission refused 409 re-reads 
     'conflict',
   );
   expect(stale.sent).toHaveLength(1);
+});
+
+test('feedback refused as out of date can be sent again only with the new version, and the page says why it waits', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  let release = (): void => undefined;
+  stub.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  stub.version = 2;
+  const send = page.getByTestId('completion-feedback-send');
+  await send.click();
+  await expect(page.getByTestId('completion-feedback-region')).toHaveText(
+    'This changed in the meantime. Reading it again.',
+  );
+  await send.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(send).toBeDisabled();
+  await checkAccessibility();
+  expect(stub.sent.map(({ body }) => body)).toMatchObject([{ expected_version: 1 }]);
+  release();
+  delete stub.hold;
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveAttribute('data-kind', 'conflict');
+  await expect(notice).toBeFocused();
+  // what was chosen is still there
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
+  stub.submit = { status: 200 };
+  await send.click();
+  await expect(notice).toHaveAttribute('data-kind', 'sent');
+  expect(stub.sent.map(({ body }) => body)).toMatchObject([
+    { expected_version: 1 },
+    { expected_version: 2 },
+  ]);
+});
+
+test('feedback refused as out of date and not read again: the page does not say it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  stub.reviewDown = true;
+  const send = page.getByTestId('completion-feedback-send');
+  await send.click();
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveText(
+    'Nothing new was recorded, and the newest details could not be read just now. Wait a moment, then send your feedback again.',
+  );
+  // what it says to do works: the next press reads the request again
+  delete stub.reviewDown;
+  await send.click();
+  await expect(notice).toContainText('This page now shows what Fixora has on record.');
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
 });
 
 test('offline: nothing is sent and the page says it needs a connection; back online, Send sends once', async ({

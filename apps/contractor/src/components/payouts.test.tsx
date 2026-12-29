@@ -98,6 +98,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
         work_order_id: row.work_order_id,
         outcome: 'CHARGED',
         amount: { amount_minor: 4_000, currency: 'USD' },
+        given_back: { amount_minor: 1_250, currency: 'USD' },
         decided_at: '2026-11-30T10:00:00.000Z',
       },
       {
@@ -115,6 +116,8 @@ describe('the payouts screen (FIX-CON-010)', () => {
     ];
     const markup = body({ kind: 'current', report: report([], { unfinished_jobs: jobs }) });
     expect(markup).toContain('The homeowner was charged: 40.00 USD');
+    expect(markup).toContain('Given back to the homeowner: 12.50 USD');
+    expect(markup.match(/data-testid="given-back"/g)).toHaveLength(1);
     expect(markup).toContain('Nothing was charged to the homeowner');
     expect(markup).toContain('A person at Fixora is checking the charge');
     expect(markup).toContain('It is not a payout.');

@@ -118,6 +118,9 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payout:confirmPayoutPaid': PAYOUT_PAID,
   // FIX-COM-002 Part 10: a released payout the provider reports failed
   'Payout:failReleasedPayout': PAYOUT_FAILED,
+  // FIX-COM-005 box 4: two people confirmed at the provider that what was announced before is not so
+  'Payout:failPaidPayout': PAYOUT_FAILED,
+  'Payout:confirmFailedPayoutPaid': PAYOUT_PAID,
 });
 
 /** The event each fact announces. */

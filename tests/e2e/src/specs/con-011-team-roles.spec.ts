@@ -56,7 +56,7 @@ interface World {
   members: Member[];
   changes: { id: string; key: string | undefined; body: unknown }[];
   /** Answers for successive role changes; the last repeats. */
-  answers: ('ok' | 'last_admin' | 'gone' | 'fail')[];
+  answers: ('ok' | 'last_admin' | 'gone' | 'fail' | 'lost' | 'forbidden' | 'limited')[];
   /** G-OPSW-007-8: the session is too old to make somebody an administrator, until it is renewed. */
   oldSession: boolean;
   listed: number;
@@ -129,6 +129,9 @@ async function mockServer(page: Page, world: World): Promise<void> {
         world.members = world.members.filter((member) => member.organization_membership_id !== id);
         return answer(route, 404, refusal('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND'));
       }
+      if (kind === 'lost') return route.abort('connectionreset');
+      if (kind === 'forbidden') return answer(route, 403, refusal('AUTH_FORBIDDEN'));
+      if (kind === 'limited') return answer(route, 429, refusal('RATE_LIMITED'));
       if (kind === 'fail') return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
       const member = world.members.find((candidate) => candidate.organization_membership_id === id);
       const before = member?.role_keys ?? [];
@@ -240,6 +243,11 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await expect(rowOf(page, 'abcdef01')).toContainText('Administrator');
   await expect(rowOf(page, 'abcdef01')).not.toContainText('Technician');
   expect(world.listed).toBeGreaterThanOrEqual(2);
+  // and says what was done, where the focus lands
+  await expect(page.getByTestId('roles-changed')).toHaveText(
+    'Member abcdef01 now has: Administrator.',
+  );
+  await expect(page.getByTestId('roles-changed')).toBeFocused();
   await checkAccessibility();
 });
 
@@ -291,6 +299,28 @@ test('AC: demoting yourself warns first; the last administrator refusal is shown
   expect(world.members[0]?.role_keys).toEqual(['contractor_admin']);
 });
 
+for (const [first, then, said] of [
+  ['lost', 'forbidden', 'We could not confirm whether these roles were changed.'],
+  ['lost', 'limited', 'We could not confirm whether these roles were changed.'],
+  ['forbidden', 'forbidden', 'Could not change these roles.'],
+] as const) {
+  test(`a role change answered ${first} and then ${then}: the page says what is known`, async ({
+    page,
+  }) => {
+    const world = newWorld();
+    world.answers = [first, then];
+    await mockServer(page, world);
+    await signIn(page);
+    await openTeam(page);
+    const row = rowOf(page, 'abcdef01');
+    await row.getByRole('button', { name: 'Change roles of member abcdef01' }).click();
+    await row.getByLabel('Administrator').check();
+    await row.getByRole('button', { name: 'Review change' }).click();
+    await row.getByRole('button', { name: 'Yes, change roles' }).click();
+    await expect(row.getByTestId('member-refusal')).toContainText(said, { timeout: 15_000 });
+  });
+}
+
 test('AC: a retry of the same review keeps one idempotency key and sends the same body', async ({
   page,
 }) => {
@@ -304,7 +334,10 @@ test('AC: a retry of the same review keeps one idempotency key and sends the sam
   await row.getByLabel('Administrator').check();
   await row.getByRole('button', { name: 'Review change' }).click();
   await row.getByRole('button', { name: 'Yes, change roles' }).click();
-  await expect(row.getByTestId('member-refusal')).toContainText('Support reference');
+  // the server gave no clear answer, so the page does not say that nothing was changed
+  await expect(row.getByTestId('member-refusal')).toContainText(
+    'We could not confirm whether these roles were changed. Try again. Support reference',
+  );
   await row.getByRole('button', { name: 'Yes, change roles' }).click();
   await expect.poll(() => world.changes.length).toBe(2);
   expect(world.changes[1]?.key).toBe(world.changes[0]?.key);

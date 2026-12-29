@@ -1,7 +1,13 @@
 import type { ApiFailure } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { REFUSAL_COPY, type RefusalId, refusalOf, reviewRefusal } from './refusals';
+import {
+  REFUSAL_COPY,
+  type RefusalId,
+  copyWithoutForm,
+  refusalOf,
+  reviewRefusal,
+} from './refusals';
 
 /**
  * The refusal mapping (FIX-OPSW-005 D13; AC-09, AC-13): the stable code is read, never the message;
@@ -160,5 +166,31 @@ describe('REFUSAL_COPY', () => {
     ] as const) {
       expect(REFUSAL_COPY[id].body, id).toMatch(/kept/);
     }
+  });
+});
+
+describe('copyWithoutForm', () => {
+  it('keeps the title, and never speaks of a form, typed text or another action on the page', () => {
+    for (const id of Object.keys(REFUSAL_COPY) as RefusalId[]) {
+      for (const after of ['send', 'read'] as const) {
+        const { title, body } = copyWithoutForm(id, after);
+        expect(title).toBe(REFUSAL_COPY[id].title);
+        // the command-only refusals never answer a read
+        if (after === 'read' && copyWithoutForm(id, 'send').body !== REFUSAL_COPY[id].body)
+          continue;
+        expect(body, `${id} after ${after}`).not.toMatch(
+          /is kept|Check the fields|what you sent, or|send again|send it again|Check what you see|Choose another trade|Remove the|other action|Ask for more evidence/,
+        );
+      }
+    }
+    for (const id of [
+      'unavailable',
+      'timeout',
+      'offline',
+      'rate_limited',
+      'unconfirmed',
+      'refused',
+    ] as const)
+      expect(copyWithoutForm(id, 'read').body, id).toMatch(/Refresh/);
   });
 });
