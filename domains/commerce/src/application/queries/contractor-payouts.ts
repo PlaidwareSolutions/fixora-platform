@@ -1,5 +1,7 @@
 import { type MoneyWire, toWire } from '@fixora/money';
 
+import type { Transaction } from '@fixora/platform-database';
+
 import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
@@ -79,6 +81,33 @@ function toUnfinishedJob(row: PayeeKeptHoldDecision): readonly UnfinishedJobDto[
   ];
 }
 
+/** What staff decided, and what the provider had charged before anybody did, newest first. */
+async function unfinishedJobsOf(
+  runtime: ContractorPayoutsRuntime,
+  tx: Transaction,
+  contractor: string,
+): Promise<readonly UnfinishedJobDto[]> {
+  const decided = await runtime.keptHolds.listDecisionsOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT);
+  const reported = await runtime.keptHolds.listReportedChargesOfPayee(
+    tx,
+    contractor,
+    PAYOUT_REPORT_LIMIT,
+  );
+  const charged = reported.map((charge) =>
+    Object.freeze({
+      work_order_id: charge.workOrderId,
+      outcome: 'CHARGED' as const,
+      amount: toWire(charge.captured),
+      decided_at: charge.capturedAt.toISOString(),
+    }),
+  );
+  return Object.freeze(
+    [...decided.flatMap(toUnfinishedJob), ...charged]
+      .sort((a, b) => b.decided_at.localeCompare(a.decided_at))
+      .slice(0, PAYOUT_REPORT_LIMIT),
+  );
+}
+
 export async function getContractorPayouts(
   runtime: ContractorPayoutsRuntime,
   contractorId: unknown,
@@ -95,11 +124,7 @@ export async function getContractorPayouts(
       contractor_id: contractor,
       as_of: asOf.toISOString(),
       has_more: rows.length > PAYOUT_REPORT_LIMIT,
-      unfinished_jobs: Object.freeze(
-        (await runtime.keptHolds.listDecisionsOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT)).flatMap(
-          toUnfinishedJob,
-        ),
-      ),
+      unfinished_jobs: await unfinishedJobsOf(runtime, tx, contractor),
       payouts: Object.freeze(
         rows.slice(0, PAYOUT_REPORT_LIMIT).map((row) =>
           Object.freeze({

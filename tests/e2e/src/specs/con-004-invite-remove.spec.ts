@@ -386,6 +386,35 @@ test('AC: the last administrator is refused by the server and the screen says wh
   expect(world.listed).toBe(1);
 });
 
+for (const [answered, status, code, said] of [
+  [
+    'with no clear answer',
+    500,
+    'INTERNAL_UNEXPECTED',
+    'We could not confirm whether this member was removed.',
+  ],
+  ['that the server refuses', 403, 'AUTH_FORBIDDEN', 'Could not remove this member.'],
+] as const) {
+  test(`a removal ${answered}: the row says what is known, and trying again removes the member`, async ({
+    page,
+  }) => {
+    const world = newWorld();
+    world.refuseRemoval = { status, code };
+    await mockServer(page, world);
+    await signIn(page);
+    await page.goto('/technicians/members');
+    const second = page.getByTestId('member-row').nth(1);
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(page.getByTestId('member-refusal')).toContainText(said);
+    await expect(page.getByTestId('member-refusal')).toContainText('Support reference');
+    delete world.refuseRemoval;
+    await second.getByRole('button', { name: /^Remove member/ }).click();
+    await second.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(page.getByTestId('member-row')).toHaveCount(1);
+  });
+}
+
 test('AC: a technician-role member sees the forbidden state on both screens and nothing is requested', async ({
   page,
   checkAccessibility,

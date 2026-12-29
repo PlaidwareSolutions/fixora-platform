@@ -165,6 +165,7 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'platform.outbox_events': out(TECHNICAL),
   'platform.payment_call_answer_amounts': out(OPEN),
   'platform.payment_call_answers': out(OPEN),
+  'platform.payment_closed_call_charges': out(OPEN),
   'platform.payment_closed_call_reads': out(OPEN),
   'platform.payment_payout_reads': out(OPEN),
   'platform.payment_provider_call_amounts': out(OPEN),

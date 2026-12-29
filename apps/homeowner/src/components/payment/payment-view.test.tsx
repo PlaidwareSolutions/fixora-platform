@@ -19,6 +19,7 @@ import {
   ScopeSection,
   StatusSection,
   StepUp,
+  PastPaymentSection,
   UnfinishedChargeSection,
 } from './payment-view';
 import { PLACEHOLDER } from '../placeholder';
@@ -121,7 +122,7 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
 
   it('a decided charge that a person has: checked, with no amount and no answer awaited', () => {
     const payment = view({ state: 'CAPTURE_PENDING', holds: [12550], requests: ['RESOLVED'] });
-    const alone = renderToStaticMarkup(<UnfinishedChargeSection payment={payment} standalone />);
+    const alone = renderToStaticMarkup(<PastPaymentSection payment={payment} />);
     const status = renderToStaticMarkup(
       <StatusSection payment={payment} stale={false} onRetry={() => undefined} />,
     );
@@ -133,7 +134,10 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
       expect(html).not.toContain('Fixora decided to charge');
     }
     expect(alone).not.toContain('$');
-    // the payment of an ended job may leave the page once it is settled: nothing is promised, support is named
+    // nobody knows whether the card still holds it: only what Fixora recorded is said
+    expect(status).toContain('Amount held, as Fixora recorded it');
+    expect(status).not.toContain('Held on your card');
+    // nothing is promised, support is named
     expect(alone).toContain('Fixora support can tell you the outcome');
     expect(alone).not.toContain('the page shows what Fixora then records');
     expect(status).toContain('the page shows what Fixora then records');
@@ -149,7 +153,7 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
     });
     const html = renderToStaticMarkup(<UnfinishedChargeSection payment={payment} standalone />);
     expect(html).toContain('$185.50');
-    expect(html).toContain('nobody at Fixora decided this charge');
+    expect(html).toContain('Nobody at Fixora decided this charge');
     expect(html).toContain('href="/support"');
     expect(html).toContain(STATUS_COPY.CAPTURED.title);
     expect(html).not.toContain('Fixora decided to charge');
@@ -159,6 +163,57 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
   it('is not there for any other payment', () => {
     const other = view({ state: 'CAPTURED', capture: 4050 });
     expect(renderToStaticMarkup(<UnfinishedChargeSection payment={other} standalone />)).toBe('');
+  });
+});
+
+describe('FIX-COM-005 box 4: the payment of an ended or earlier job is told in every outcome', () => {
+  const past = (o: Parameters<typeof view>[0]) =>
+    renderToStaticMarkup(<PastPaymentSection payment={view(o)} />);
+  const holds = [18550];
+
+  it('what a person records afterwards takes the place of "is checking"', () => {
+    const outcomes: readonly (readonly [Parameters<typeof view>[0], string])[] = [
+      [{ state: 'CAPTURED', holds, capture: 12050 }, 'The card provider charged the amount below.'],
+      [
+        { state: 'CAPTURE_PENDING', holds, requests: ['WAITING'] },
+        'Fixora asked the card provider to charge your card and is waiting for its answer.',
+      ],
+      [{ state: 'AUTH_FAILED', holds }, 'Your card is no longer held for this work'],
+      [{ state: 'CREATED', release: 'RELEASED' }, 'Your card is no longer held for this work'],
+      [{ state: 'AUTHORIZED', holds }, 'Amount held for work that ended'],
+      [{ state: 'AUTHORIZED', holds, release: 'PENDING' }, 'Amount held for work that ended'],
+    ];
+    for (const [body, words] of outcomes) {
+      const html = past(body);
+      expect(html, words).toContain(words);
+      expect(html, words).toContain('href="/support"');
+      expect(html, words).not.toContain('is checking this payment');
+      // a card cannot be entered for a job that ended
+      expect(html, words).not.toContain('try again with a card');
+    }
+  });
+
+  it('a charge is shown with its amount and its refunds', () => {
+    const refunds = [{ minor: 5000, completed: true }];
+    const html = past({ state: 'PARTIALLY_REFUNDED', holds, capture: 12050, refunds });
+    expect(html).toContain('$120.50');
+    expect(html).toContain('$50.00 refunded');
+    expect(html).not.toContain('$185.50');
+  });
+
+  it('what is held is told as recorded, and nothing is held once it ended', () => {
+    for (const release of [undefined, 'PENDING'] as const) {
+      const html = past({ state: 'AUTHORIZED', holds, ...(release && { release }) });
+      expect(html).toContain('Amount held, as Fixora recorded it');
+      expect(html).toContain('$185.50');
+      expect(html).not.toContain('Nothing has been charged');
+    }
+    expect(past({ state: 'AUTH_FAILED', holds })).not.toContain('$');
+  });
+
+  it('a card that was never held is not told', () => {
+    expect(past({ state: 'AUTH_FAILED' })).toBe('');
+    expect(past({ state: 'CREATED' })).toBe('');
   });
 });
 
@@ -199,7 +254,7 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).not.toContain('Held on your card');
     const pending = renderToStaticMarkup(
       <StatusSection
-        payment={view({ state: 'CAPTURE_PENDING', holds: [18550] })}
+        payment={view({ state: 'CAPTURE_PENDING', holds: [18550], requests: ['WAITING'] })}
         stale={false}
         onRetry={noop}
       />,

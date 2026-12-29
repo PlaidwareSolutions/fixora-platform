@@ -1,9 +1,10 @@
 'use client';
 
-import type {
-  OrganizationMembersResponse,
-  OrganizationMembershipsResponse,
-  RemovedOrganizationMemberResponse,
+import {
+  type OrganizationMembersResponse,
+  type OrganizationMembershipsResponse,
+  type RemovedOrganizationMemberResponse,
+  isOutcomeUnknown,
 } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
@@ -139,7 +140,9 @@ function Row({
         ? 'The last administrator cannot be removed. Add another administrator first.'
         : removalRefusal(failed.failure) === 'already_gone'
           ? 'This member is no longer in the company.'
-          : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
+          : isOutcomeUnknown(failed.failure)
+            ? `We could not confirm whether this member was removed. Try again. Support reference ${failed.failure.correlationId}.`
+            : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
   return (
     <MemberRow
       member={member}

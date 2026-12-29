@@ -53,7 +53,14 @@ import {
 } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
-import { holdToReadOf, isSaidChargedAfterTheEnd, readStandingOf } from './false-charge.js';
+import {
+  holdToReadOf,
+  isKeptHoldSaidCharged,
+  isSaidChargedAfterTheEnd,
+  readStandingOf,
+  isSaidChargedWhileFreed,
+  readNeedsTwo,
+} from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import {
@@ -958,6 +965,21 @@ export async function applyEstablished(
 ): Promise<AdvanceOutcome> {
   const actor = run.actor;
   const about = providerEventId === undefined ? {} : { providerEventId };
+  if (
+    fact.needsConfirmation &&
+    fact.outcome === 'CONFIRMED' &&
+    intent.providerOperation === 'releaseAuthorization' &&
+    (await isSaidChargedWhileFreed(runtime, tx, intent.paymentId))
+  ) {
+    // FIX-COM-005 box 4: found freed after a lost answer, and said to be charged. One person never settles
+    // that: the request is closed, so the hold itself is read and a second person confirms what it shows
+    return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+      resolve: true,
+      fact,
+      actor,
+      ...about,
+    });
+  }
   if (how === undefined && fact.needsConfirmation) {
     // ADR-0019 PC-5a option B: a fact that settles a lost answer waits for a named staff member
     return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
@@ -1889,7 +1911,8 @@ async function onReadKept(
       provider_read_id: read.readId,
     },
   });
-  if (read.finding === 'DECLINED' && intent.providerOperation === 'authorize') {
+  const ofHold = read.showed === 'HELD' || read.showed === 'CHARGED' ? read.showed : null;
+  if (intent.providerOperation !== 'refund' && (read.finding !== 'NOTHING' || ofHold !== null)) {
     const told = await keepFalseChargeRead(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
   }
@@ -1964,7 +1987,9 @@ async function onReadKept(
 
 /**
  * FIX-COM-005 box 4: a person's read shows the hold gone of an ended payment that was said to be charged. It
- * is kept with who asked, because another person must confirm it, and an item says that it waits.
+ * is kept with who asked, because another person must confirm it, and an item says that it waits. The same for
+ * the kept hold of an ended job, there also when the read shows that hold still on the card, or charged; and for
+ * a payment that waits, when what the read shows needs a second person (`readNeedsTwo`).
  */
 async function keepFalseChargeRead(
   runtime: CommerceRuntime,
@@ -1974,17 +1999,23 @@ async function keepFalseChargeRead(
   readId: string,
 ): Promise<AdvanceOutcome | undefined> {
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (actor.type !== 'user' || !(await isSaidChargedAfterTheEnd(runtime, tx, payment))) {
-    return undefined;
-  }
   const read = await latestClosedCallRead(tx, intent.operationId);
-  if (read?.id !== readId) return undefined;
+  if (actor.type !== 'user' || read?.id !== readId) return undefined;
+  if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
+    if (intent.providerOperation !== 'authorize') return undefined;
+    if (await isSaidChargedAfterTheEnd(runtime, tx, payment)) {
+      if (read.finding !== 'DECLINED') return undefined;
+    } else if (!(await isKeptHoldSaidCharged(runtime, tx, payment))) {
+      return undefined;
+    }
+  }
   await runtime.keptHolds.recordFalseChargeRead(tx, {
     providerReadId: readId,
     paymentId: intent.paymentId,
     operationId: intent.operationId,
     readAt: read.readAt,
     readByUserId: actor.id,
+    result: read.ofHold === 'CHARGED' || read.finding === 'SUCCEEDED' ? 'CHARGED' : 'FALSE',
   });
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(
     tx,

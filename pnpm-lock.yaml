@@ -3042,6 +3042,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

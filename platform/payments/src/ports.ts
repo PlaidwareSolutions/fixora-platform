@@ -247,7 +247,14 @@ export type PaymentStatusQuery = StatusQuery & {
  * reach its end is a provider failure instead.
  */
 export type StatusAnswer =
-  | { readonly found: false }
+  | {
+      readonly found: false;
+      /**
+       * FIX-COM-005 box 4: on a read of a charge by its hold, `true` when the provider shows that very hold
+       * still on the card, not charged and not cancelled. Absent when it does not say so.
+       */
+      readonly holdStands?: true;
+    }
   | {
       readonly found: true;
       readonly subject: PaymentFactSubject;

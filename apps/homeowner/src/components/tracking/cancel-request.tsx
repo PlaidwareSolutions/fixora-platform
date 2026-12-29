@@ -27,7 +27,7 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
   },
   changed: {
     title: 'We could not cancel this request',
-    text: 'It changed in the meantime. Nothing was cancelled. What is shown here is what Fixora holds now.',
+    text: 'It changed in the meantime. Nothing was cancelled. This page shows how it stands now.',
   },
   unclear: {
     title: 'We could not confirm the cancellation',
@@ -37,6 +37,12 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
 
 export type Ends = 'request' | 'assignment' | 'visit';
 const LATER = 'If you need help later, you can send a new request.';
+/** What the wider choice does, beside "Cancel this appointment", before the person opens it. */
+const MEANS: Readonly<Record<Ends, string>> = Object.freeze({
+  request: 'This ends the whole request. Nobody will come.',
+  assignment: 'This ends the whole request. Nobody will come.',
+  visit: 'This ends the whole request, not only this visit. Nobody will come.',
+});
 const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
   request: `This closes the whole request, and no technician will come. ${LATER}`,
   assignment: `This closes the whole request. Your technician is taken off the job, and nobody will come. ${CANCEL_FREE} ${LATER}`,
@@ -129,18 +135,28 @@ export function CancelRequestView({
           }}
         />
       ) : (
-        <p className="actions">
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => {
-              onOpen(true);
-            }}
-            data-testid="cancel-request-open"
+        <>
+          <p className="actions">
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => {
+                onOpen(true);
+              }}
+              data-testid="cancel-request-open"
+              aria-describedby="cancel-request-means"
+            >
+              Cancel this request
+            </button>
+          </p>
+          <p
+            id="cancel-request-means"
+            className="help cancel-means"
+            data-testid="cancel-request-means"
           >
-            Cancel this request
-          </button>
-        </p>
+            {MEANS[ends]}
+          </p>
+        </>
       )}
     </section>
   );

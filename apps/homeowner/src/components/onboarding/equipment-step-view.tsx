@@ -150,7 +150,12 @@ export function EquipmentStepView({
           </select>
         </p>
         {systemNotice}
-        <button className={added ? 'secondary' : undefined} type="submit" disabled={busy}>
+        <button
+          id="system-save"
+          className={added ? 'secondary' : undefined}
+          type="submit"
+          disabled={busy}
+        >
           Add system
         </button>
       </form>

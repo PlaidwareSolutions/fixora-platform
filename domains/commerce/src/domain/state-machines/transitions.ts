@@ -93,6 +93,10 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // FIX-COM-005 box 4: the provider answered the release with "it was charged", and a person confirms a
     // read that shows exactly the held amount as charged. The money was taken, so it can be given back
     row('VOID_PENDING', 'confirmReportedCharge', 'CAPTURED'),
+    // the same for a kept hold that nobody asked to free: it was reported as charged, and two people found
+    // that charge at the provider, for whatever amount up to the hold
+    row('AUTHORIZED', 'confirmReportedCharge', 'CAPTURED'),
+    row('CAPTURE_PENDING', 'confirmReportedCharge', 'CAPTURED'),
     // a decided charge of a kept hold that was never made: the work was completed first, or something came
     // in its way. The payment stands again where it stood, so the completed work is charged as usual
     row('CAPTURE_PENDING', 'withdrawKeptHoldCharge', 'AUTHORIZED'),

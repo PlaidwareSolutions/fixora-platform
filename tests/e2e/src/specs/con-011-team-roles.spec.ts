@@ -304,7 +304,10 @@ test('AC: a retry of the same review keeps one idempotency key and sends the sam
   await row.getByLabel('Administrator').check();
   await row.getByRole('button', { name: 'Review change' }).click();
   await row.getByRole('button', { name: 'Yes, change roles' }).click();
-  await expect(row.getByTestId('member-refusal')).toContainText('Support reference');
+  // the server gave no clear answer, so the page does not say that nothing was changed
+  await expect(row.getByTestId('member-refusal')).toContainText(
+    'We could not confirm whether these roles were changed. Try again. Support reference',
+  );
   await row.getByRole('button', { name: 'Yes, change roles' }).click();
   await expect.poll(() => world.changes.length).toBe(2);
   expect(world.changes[1]?.key).toBe(world.changes[0]?.key);

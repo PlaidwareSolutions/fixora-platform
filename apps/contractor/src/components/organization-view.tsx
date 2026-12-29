@@ -59,7 +59,7 @@ const GROUPS = [
         href: ROUTES.credentials,
         icon: 'badge',
         title: 'Credentials',
-        note: 'Licences and certificates',
+        note: 'Licenses and certificates',
       },
       { href: ROUTES.insurance, icon: 'shield', title: 'Insurance', note: 'Your policies' },
     ],

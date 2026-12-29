@@ -133,11 +133,11 @@ export function CreatedView({
         <dd data-testid="property-status">{statusLabel(property.status)}</dd>
         {served ? (
           <>
-            <dt>Market</dt>
+            <dt>Area</dt>
             <dd data-testid="market-name">{geography.market_name}</dd>
             {geography.service_region_name === null ? null : (
               <>
-                <dt>Service region</dt>
+                <dt>Service area</dt>
                 <dd data-testid="region-name">{geography.service_region_name}</dd>
               </>
             )}

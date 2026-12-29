@@ -24,7 +24,8 @@ export type AccessState =
  * Reads a property's twin, waiting only for a grant this tab expects (FIX-HO-002 D3): an id created
  * in this tab may answer 404 until Customer & Identity consumes PROPERTY_CREATED; any other id is
  * final at once. A final 404 is the not-found state; the expected window is never reported as a
- * failure. The data in view stays while a refresh runs.
+ * failure. The data in view stays while a refresh runs. `reread` is `recheck` with a promise that is
+ * settled once that read has answered, whatever it answered.
  */
 export function usePropertyAccess(propertyId: string | undefined) {
   const { api, session, reporter } = useServices();
@@ -32,6 +33,31 @@ export function usePropertyAccess(propertyId: string | undefined) {
     { readonly propertyId: string; readonly token: string; readonly state: AccessState } | undefined
   >(undefined);
   const [attempt, setAttempt] = useState(0);
+  const latest = useRef(0);
+  const waiting = useRef<{ readonly attempt: number; readonly settle: () => void }[]>([]);
+  const recheck = useCallback(() => {
+    latest.current += 1;
+    setAttempt(latest.current);
+  }, []);
+  /** Settles the waits for this read or an earlier one; an older read says nothing about a newer. */
+  const settled = useCallback((upTo: number) => {
+    const done = waiting.current.filter((wait) => wait.attempt <= upTo);
+    waiting.current = waiting.current.filter((wait) => wait.attempt > upTo);
+    for (const wait of done) wait.settle();
+  }, []);
+  const reread = useCallback((): Promise<void> => {
+    recheck();
+    return new Promise((settle) => {
+      waiting.current.push({ attempt: latest.current, settle });
+    });
+  }, [recheck]);
+  // nobody waits for a page that is gone
+  useEffect(
+    () => () => {
+      settled(Infinity);
+    },
+    [settled],
+  );
   const expired = useRef(false);
 
   useEffect(
@@ -39,10 +65,10 @@ export function usePropertyAccess(propertyId: string | undefined) {
       session.subscribe((next) => {
         if (next.status === 'signed_in' && expired.current) {
           expired.current = false;
-          setAttempt((value) => value + 1);
+          recheck();
         }
       }),
-    [session],
+    [session, recheck],
   );
 
   useEffect(() => {
@@ -87,15 +113,13 @@ export function usePropertyAccess(propertyId: string | undefined) {
           state: { phase: 'error', state: failureState, failure: result.failure },
         });
       }
+      settled(attempt);
     });
     return () => {
       controller.abort();
     };
-  }, [propertyId, attempt, api, session, reporter]);
+  }, [propertyId, attempt, api, session, reporter, settled]);
 
-  const recheck = useCallback(() => {
-    setAttempt((value) => value + 1);
-  }, []);
   // the answer of this read; while a re-read runs, the data already in view stays (no flash)
   const token = `${propertyId ?? ''}#${String(attempt)}`;
   const access: AccessState =
@@ -104,5 +128,5 @@ export function usePropertyAccess(propertyId: string | undefined) {
       : stored.token === token || stored.state.phase === 'ready'
         ? stored.state
         : { phase: 'loading' };
-  return { access, recheck };
+  return { access, recheck, reread };
 }
