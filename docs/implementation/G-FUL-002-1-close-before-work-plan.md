@@ -37,7 +37,7 @@ No fee, amount, refund, hold, migration or permission.
 
 - No button yet: staff use the script (`docs/runbooks/staff-script.md`). A working support contact (RG-20) stays open before the beta.
 - A request whose work has started cannot be closed this way, also after its visit was ended. Staff end such a visit with `CLOSE`.
-- The hold on the card is not touched. The rule that frees a hold when no work had started is on `main` (#910); the job that runs it is #912. It reads the ended assignment and the start of the work, both of which a job closed here has.
+- The hold on the card is not touched. The rule that frees a hold when no work had started and the job that runs it are on `main` (#910, #912). It reads the ended assignment and the start of the work, both of which a job closed here has; `payment-after-completion.integration.test.ts` in the API proves that it frees the hold then, and keeps it when the work had started.
 - Its old work order, if there is one, is closed as today (`closeWorkOrderAfterAssignmentEnded`).
 - New times inside the same request (step 6 of the proposal) stay later work.
 
