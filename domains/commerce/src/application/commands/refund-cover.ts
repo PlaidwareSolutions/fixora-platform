@@ -46,7 +46,7 @@ export interface RefundsNow {
  *
  * - refunds that were asked for since, and are paid or on their way, give back all of it, together with `asking`,
  *   the one that is asked for now;
- * - or it was asked for again and that one was not paid either: then that one is owed;
+ * - or at least as much was asked for again and that one was not paid either: then that one is owed;
  * - or it was asked for in place of an earlier one that turned out to be paid after all.
  *
  * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
@@ -71,6 +71,8 @@ export function isRefundCovered(
     for (const earlier of inOrder) {
       if (earlier.id === later.id || !wasOwed(earlier, later.requestedAt)) continue;
       const before = left.get(earlier.id) ?? 0n;
+      // one that was not paid either takes the place of an earlier one only as a whole
+      if (isUnpaid(later) && gives < before) continue;
       const goes = before < gives ? before : gives;
       left.set(earlier.id, before - goes);
       gives -= goes;

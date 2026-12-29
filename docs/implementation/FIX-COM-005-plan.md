@@ -1278,7 +1278,7 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 
 **Open, by area.**
 
-- Two refunds that were not paid can together read as more than the charge, when the later one covers only a part of the earlier one. What is really given back never is: the limit counts each time.
+- Two refunds that were not paid can together read as more than the charge, when neither covers the other. What is really given back never is: the limit counts each time.
 - When a refund that was to give back an earlier one pays less, only the two amounts on it say so. Nothing says how much is left: staff ask for the rest as a new refund.
 - A declined refund that another one covers still counts against what may be refunded, so the last part of the charge can then not be refunded here.
 - G-COM-005-13, points 1 and 4: only the sandbox run can answer point 1 (Z-63); point 4 waits for the charge's own rule (G-COM-005-16).
