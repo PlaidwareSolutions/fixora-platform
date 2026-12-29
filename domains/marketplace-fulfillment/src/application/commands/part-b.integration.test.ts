@@ -1073,8 +1073,13 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
           }),
         );
       for (const tied of [t.userId, member, neighbour, requesterUserId]) {
-        for (const refused of [assign(tied), assign(staff, [randomUUID(), tied])]) {
-          expect((await appRejection(refused)).code).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+        for (const [actor, others] of [
+          [tied, []],
+          [staff, [randomUUID(), tied]],
+        ] as const) {
+          expect((await appRejection(assign(actor, others))).code).toBe(
+            'FULFILLMENT_ACTOR_NOT_PERMITTED',
+          );
         }
       }
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
