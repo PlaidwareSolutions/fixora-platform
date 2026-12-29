@@ -76,7 +76,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 
 - **G-OPSW-015-1 (tier).** The requirement names tier HIGH and `/security-review`. This part was reviewed at tier HIGH with a security pass by hand, and the `/security-review` command was not run. The change that completes the requirement runs it, and it should read this diff too.
 - **G-OPSW-015-2 (AC-18): fixed 2026-12-28 (section 9).** As raised: the not-approved refusals could not be reached over HTTP, because the API's test composition is the internal alpha one.
-- **G-OPSW-015-3 (page titles).** Every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
+- **G-OPSW-015-3 (page titles): fixed 2026-12-29 (section 10).** As raised: every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
 - **G-OPSW-015-5 (home count): fixed 2026-12-28 (section 9).** As raised: when the AI review count could not be read, the home reported `review_count_load_failed` and left the count out without saying so. No test covered that refusal.
 - **G-OPSW-015-6 (focus after a conflict): fixed 2026-12-24 (section 8).** As raised: when an action panel's command is refused and the record is read again, the focus was lost.
@@ -202,9 +202,8 @@ Second review of #775 (2026-12-24) corrected two points:
 | Item 7: the recorded keyboard and screen-reader pass | yes, and a person |
 | The dependencies: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS | theirs |
 | `/security-review` on the completing change (G-OPSW-015-1) | no |
-| A title for each page (G-OPSW-015-3): the source rule of FIX-OPSW-001 needs a small decision first | no |
 
-G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decided.
+G-OPSW-015-2 and G-OPSW-015-5 are done (section 9), and G-OPSW-015-3 (section 10). G-OPSW-015-4 stands as decided.
 
 ## 9. The home's AI review count, and the approved lists over HTTP (2026-12-28)
 
@@ -234,3 +233,12 @@ G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decid
 **FIX-OPSW-005 AC-18.** The independent reviewer (2026-12-28) kept the box open because "each refusal" was not covered: no API integration test named five of the codes. `ops-review-refusals.integration.test.ts` adds four of them (trade unknown, trades unreadable, a completed review, no file store) and three more that were missing (a state that has passed, a case and a review that do not exist). The fifth, `DIAGNOSIS_ANALYSIS_STALE`, is raised only by the worker's own command: no operation a reviewer can call raises it. With that, every other Diagnosis refusal the review screens name is proved over HTTP, as are the version conflict and a reused key. The box still stays open: the general refusals `DIAGNOSIS_WRITE_REJECTED` and `DIAGNOSIS_WRITE_CONFLICT` and the two sign-in refusals (second factor, recent sign-in) are not sent through these operations, and the criterion asks for one test where there are three files.
 
 **Review of 2026-12-28 at `071701d67` (changes required), settled:** the age of the count, the answer without the list, the alert and the search of the built modules, as described above.
+
+## 10. A title for each page (2026-12-29)
+
+**G-OPSW-015-3.** The source rule of FIX-OPSW-001 (review M6) stands: no page has metadata on the server. The title is drawn in the browser instead, beside the one `h1` of whatever is shown (`PageTitle` in `@fixora/staff-shell`), and leaves with it. The root layout sets none.
+
+- **It says what is shown, not what was asked for.** Signed out, refused, waiting or on an address that is no page, the title is that of the gate or of the message. The document a signed-out visitor gets does not name the page they asked for.
+- **It is kept in the browser's history.** So it holds the page's name and at most the short reference that its address already has. In Management a campaign's own name stays out of it: the title is "Campaign".
+- **It is said when the page changes.** Next.js reads the title to a screen reader after a move between pages. With one title for all pages it had nothing new to say.
+- **Checked** wherever the browser suites check accessibility: exactly one title, equal to the heading and the app's name (the two home pages are "Home"). A source test in each app holds every `h1` to a title beside it. The same holds for Management (FIX-MGMT-015).
