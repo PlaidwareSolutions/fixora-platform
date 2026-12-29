@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
 
 import { inForce } from '../../domain/state-machines/policy-resolution.js';
+import { PolicyScope } from '../../domain/value-objects/policy-scope.js';
 import { policyDefinitionRepository } from '../../infrastructure/repositories/policy-definition-repository.js';
 import { policyVersionReadRepository } from '../../infrastructure/repositories/policy-version-read-repository.js';
 
@@ -82,6 +83,8 @@ export async function listActivePolicyValues(
   readonly {
     readonly policyVersion: string;
     readonly values: Readonly<Record<string, Value>> | null;
+    /** How far the scope is narrowed: levels of geography (0 to 4), and whether to one trade. */
+    readonly scope: { readonly levels: number; readonly trade: boolean };
   }[]
 > {
   if (!allowlist.includes(request.policyName)) throw new AppError(POLICY_UNRESOLVED);
@@ -97,6 +100,10 @@ export async function listActivePolicyValues(
         Object.freeze({
           policyVersion: version.label,
           values: decidedValues(version.conditions) ?? null,
+          scope: Object.freeze({
+            levels: PolicyScope.geographyPath(version.scope).length,
+            trade: version.scope.trade !== undefined,
+          }),
         }),
       ),
   );

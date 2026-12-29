@@ -27,7 +27,7 @@ describe('readDecidedPolicyValues', () => {
   let admin: DatabaseTestAdmin | undefined;
   const view = observed();
   const declared = createDeclaredPolicies([
-    { definition: technicianCompliancePolicy, contextSchema },
+    { definition: technicianCompliancePolicy, contextSchema, tradeScopes: true },
   ]);
   const db = (): Database => {
     if (database === undefined) throw new Error('database not initialised');
@@ -67,13 +67,17 @@ describe('readDecidedPolicyValues', () => {
     until: 'DRAFT' | 'ACTIVE',
     geography?: Record<string, string>,
     fields: Record<string, unknown> = {},
+    trade?: string,
   ): Promise<void> {
     const ops = operations(view, { declared });
     const creator = newUser();
     let version = await inRequest(db(), (tx) =>
       ops.create.handle(tx, {
         policyName: POLICY,
-        scope: geography === undefined ? {} : { geography },
+        scope: {
+          ...(geography === undefined ? {} : { geography }),
+          ...(trade === undefined ? {} : { trade }),
+        },
         values: {
           requiredCredentialCodes: ['FIXTURE_CODE'],
           requiredSkillIds: [randomUUID()],
@@ -207,6 +211,13 @@ describe('readDecidedPolicyValues', () => {
     expect(both.map((v) => v.values?.requiredCredentialCodes ?? null)).toEqual([
       null,
       ['FIXTURE_CODE'],
+    ]);
+    // C-10: how far each is narrowed, by level of area and by trade
+    await draftWalk('ACTIVE', { country: 'US', state: 'US-TX' }, {}, randomUUID());
+    expect((await list([POLICY])).map((v) => v.scope)).toEqual([
+      { levels: 1, trade: false },
+      { levels: 1, trade: false },
+      { levels: 2, trade: true },
     ]);
     // before the windows open nothing is in force
     await expect(list([POLICY], () => new Date('2020-01-01T00:00:00Z'))).resolves.toEqual([]);
