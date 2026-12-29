@@ -14,7 +14,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { ALL, NOW, at } from './application.test-support.js';
+import { ALL, CHICAGO_REGION, NOW, at } from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
@@ -338,6 +338,78 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
     expect((await close(requestId, asked)).data.request.state).toBe('CANCELLED');
     const events = await world.eventsOfRequest(requestId);
     expect(events.at(-1)?.payload_json).toMatchObject({ reason_code: 'HOMEOWNER_ASKED' });
+  });
+
+  test('G-FUL-007-1: a planned visit is ended first: by the takeover before its day, by the ending of the visit on it', async () => {
+    for (const day of ['before', 'on'] as const) {
+      world.resetClock();
+      const t = world.technician();
+      const { requestId } = await world.seedAssigned(t.technicianId, {
+        serviceRegionId: CHICAGO_REGION,
+      });
+      const visit = await inTx((tx) =>
+        app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId,
+          windowStartsAt: at('2026-11-12T10:00:00Z'),
+          windowEndsAt: at('2026-11-12T12:00:00Z'),
+        }),
+      );
+      const appointmentId = visit.data.appointment.id;
+      const move = (command: 'markTechnicianEnRoute' | 'markTechnicianArrived') =>
+        inTx((tx) =>
+          app.commands[command](tx, {
+            actor: user(t.userId),
+            operationId: randomUUID(),
+            appointmentId,
+          }),
+        );
+      const staff = async () => ({
+        actor: user(STAFF),
+        operationId: randomUUID(),
+        requestId,
+        expectedVersion: (await world.loadRequest(requestId)).version,
+      });
+      const takeOver = async () => {
+        const by = await staff();
+        return inTx((tx) =>
+          app.commands.takeOverServiceRequest(tx, { ...by, reasonCode: 'CUSTOMER_REQUEST' }),
+        );
+      };
+      if (day === 'on') {
+        await world.visitDayHasCome(appointmentId);
+        await move('markTechnicianEnRoute');
+        await move('markTechnicianArrived');
+      } else {
+        expect((await appRejection(move('markTechnicianEnRoute'))).details).toEqual({
+          precondition: 'VISIT_DAY_NOT_REACHED',
+        });
+      }
+      // while a technician has the job there is nothing to record and nothing to close
+      expect((await appRejection(contact(requestId))).details, day).toEqual({
+        precondition: 'REQUEST_NOT_MANUAL_DISPATCH',
+      });
+      await refused(requestId, {}, 'FULFILLMENT_INVALID_STATE_TRANSITION');
+      if (day === 'on') {
+        expect((await appRejection(takeOver())).details).toMatchObject({
+          precondition: 'VISIT_UNDER_WAY',
+        });
+        const by = await staff();
+        await inTx((tx) =>
+          app.commands.endVisitUnderWay(tx, {
+            ...by,
+            nextStep: 'REPLACE',
+            reasonCode: 'TECHNICIAN_UNAVAILABLE',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      } else {
+        await takeOver();
+      }
+      await triedEnough(requestId);
+      expect((await close(requestId)).data.request.state, day).toBe('CANCELLED');
+    }
   });
 
   test('work that has started, is done or cannot be read refuses both reasons', async () => {

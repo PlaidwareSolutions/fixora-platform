@@ -95,6 +95,10 @@ describe('what a label read means (FIX-HO-023)', () => {
       refused('rate_limited', 'RATE_LIMITED', 90_000),
       { kind: 'problem', problem: 'too_many', retryAfterMs: 90_000 },
     ],
+    [
+      refused('rate_limited', 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED'),
+      { kind: 'problem', problem: 'day_full' },
+    ],
     [refused('unexpected', 'DIAGNOSIS_LABEL_READ_FAILED'), { kind: 'problem', problem: 'failed' }],
     [
       refused('unavailable', 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE'),

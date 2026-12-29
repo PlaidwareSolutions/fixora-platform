@@ -134,6 +134,15 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
   'commerce.dispute_checks': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.disputes': linked(PAYMENT, COMMERCE),
+  'commerce.false_charge_reviews': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
+  'commerce.kept_hold_charges': linked(PAYMENT, COMMERCE),
+  'commerce.kept_hold_decisions': linked(PAYMENT, COMMERCE, {
+    proposed_by_user_id: STAFF,
+    decided_by_user_id: STAFF,
+  }),
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
   'commerce.payee_provider_references': none(ORGANIZATION),

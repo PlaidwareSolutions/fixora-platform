@@ -30,6 +30,7 @@ import {
 } from './test-support/identity-api.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-006 Part 1 (plan `docs/implementation/FIX-VS-006-plan.md`): the server-side proof of the
@@ -532,6 +533,7 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await visitDayHasCome(sql, appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],

@@ -279,8 +279,15 @@ describe('startApi', () => {
       });
     }
     // no customer photo reaches a provider in production before its signed terms (OD-W2-09)
+    // and none is read there on a day's limit nobody decided
     expect(await run({ ...on, APP_ENV: 'production' })).toEqual({
-      keys: ['LABEL_READING_PROVIDER'],
+      keys: [
+        'LABEL_READING_DAILY_LIMIT',
+        'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
+        'LABEL_READING_HOME_DAILY_LIMIT',
+        'LABEL_READING_PERSON_DAILY_LIMIT',
+        'LABEL_READING_PROVIDER',
+      ],
       opened: false,
     });
   });

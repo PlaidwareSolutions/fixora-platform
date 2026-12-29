@@ -13,6 +13,7 @@ closeClaim
 closeServiceRequestBeforeWork
 closeUserAccount
 configureIntegration
+confirmKeptHoldCharge
 createEligibilityBlock
 createIntegration
 createMessageTemplateVersion
@@ -27,6 +28,7 @@ disableIntegration
 endVisitUnderWay
 evaluatePayoutEligibility
 executeOpsManualAction
+freeKeptHold
 grantPartnerEntitlement
 grantPartnerEntitlementV2
 mapExternalIdentifier
@@ -34,6 +36,7 @@ overrideEligibilityBlock
 placeRetentionHold
 proposeAiRollout
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -81,4 +84,5 @@ syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 withdrawClaim
+withdrawKeptHoldCharge
 withdrawUnsentRefund

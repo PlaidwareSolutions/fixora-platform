@@ -1342,6 +1342,45 @@ for (const [requestState, now] of [
   });
 }
 
+test('the way to the payment of ended work stays on the page beside what happens next, whatever happens to the steps', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  // the work of an earlier technician ended; somebody new is looked for
+  const stub = await install(page, {
+    requestState: 'MATCHING',
+    current: null,
+    workState: 'CANCELLED',
+  });
+  await open(page);
+  const steps = page.getByTestId('request-steps');
+  const payment = page.getByTestId('service-payment-link');
+  await expect(presentStep(page)).toHaveText('Looking for a technician Now');
+  await expect(payment).toBeVisible();
+  const [above, below] = [await steps.boundingBox(), await payment.boundingBox()];
+  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(below?.y ?? 0);
+  await checkAccessibility();
+  const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+  // out of date: no step is claimed, the payment is still in reach
+  stub.requestDown = true;
+  await again();
+  await expect(page.getByTestId('request-stale')).toBeVisible();
+  await expect(steps).toHaveCount(0);
+  await expect(payment).toBeVisible();
+  stub.requestDown = false;
+  await again();
+  await expect(presentStep(page)).toHaveText('Looking for a technician Now');
+
+  // closed: nothing follows any more, but what was charged can still be read
+  stub.requestState = 'CANCELLED';
+  await again();
+  await expect(steps).toHaveCount(0);
+  await expect(payment).toBeVisible();
+});
+
 test('after only the visit was cancelled, cancelling the request no longer speaks of a planned visit', async ({
   page,
   signInAs,

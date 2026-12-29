@@ -781,6 +781,25 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'How often in a row a scheduled check of payments or of one payout failed: a check name, a payout id, a number, a stable code and instants only (no row deleted).',
   ),
+  // FIX-COM-005 box 4 (migration 0169): the ways out for a payment that no command could move
+  commerceRecord(
+    'commerce-kept-hold-charge',
+    'commerce.kept_hold_charges',
+    'CONFIDENTIAL',
+    'The amount staff decided to charge of the card hold of a job that ended unfinished: the hold, the limit, the amount and the id of the job record that shows the work (append only).',
+  ),
+  commerceRecord(
+    'commerce-kept-hold-decision',
+    'commerce.kept_hold_decisions',
+    'CONFIDENTIAL',
+    'What staff decided about such a hold: freed or charged, who proposed, who confirmed and when. Ids, codes and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-false-charge-review',
+    'commerce.false_charge_reviews',
+    'CONFIDENTIAL',
+    'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

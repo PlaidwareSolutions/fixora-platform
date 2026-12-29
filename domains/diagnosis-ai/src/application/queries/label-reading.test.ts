@@ -29,14 +29,15 @@ const access = (over: Partial<LabelAccessPort> = {}): LabelAccessPort => ({
   ...over,
 });
 const account = (over: Partial<LabelCallAccount> = {}): LabelCallAccount => ({
-  available: () => Promise.resolve(true),
-  begin: () => Promise.resolve(true),
+  available: () => Promise.resolve('ALLOWED'),
+  begin: () => Promise.resolve('ALLOWED'),
   used: () => undefined,
   ...over,
 });
 type Over = Partial<Omit<LabelReadingDependencies, 'reading'>> &
   Partial<LabelReading> & {
     readonly account?: LabelCallAccount;
+    readonly takeOfDay?: NonNullable<LabelReadingDependencies['reading']>['takeOfDay'];
     readonly subject?: LabelSubject;
     readonly signal?: AbortSignal;
   };
@@ -44,6 +45,7 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
   const {
     reader,
     account: money,
+    takeOfDay,
     maxPhotoBytes,
     maxPhotoPixels,
     maxPhotoSidePixels,
@@ -54,6 +56,7 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
   } = {
     reader: createScriptedLabelReader(() => GOOD),
     account: account(),
+    takeOfDay: () => Promise.resolve('ALLOWED' as const),
     maxPhotoBytes: 1000,
     maxPhotoPixels: 1000,
     maxPhotoSidePixels: 50,
@@ -66,6 +69,7 @@ const run = (over: Over = {}, photo: Uint8Array = PHOTO) => {
       reading: {
         reader,
         account: money,
+        takeOfDay,
         maxPhotoBytes,
         maxPhotoPixels,
         maxPhotoSidePixels,
@@ -142,13 +146,23 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
   test.each<[string, Partial<LabelCallAccount>, string]>([
     [
       'no active rollout or no money left',
-      { available: () => Promise.resolve(false) },
+      { available: () => Promise.resolve('NOT_AVAILABLE') },
       'NOT_AVAILABLE',
     ],
-    ['the same, by the time of the call', { begin: () => Promise.resolve(false) }, 'NOT_AVAILABLE'],
+    [
+      'the same, by the time of the call',
+      { begin: () => Promise.resolve('NOT_AVAILABLE') },
+      'NOT_AVAILABLE',
+    ],
+    ["the environment's day full", { available: () => Promise.resolve('LIMIT_DAY') }, 'LIMIT_DAY'],
+    [
+      'the same day, full by the time of the call',
+      { begin: () => Promise.resolve('LIMIT_DAY') },
+      'LIMIT_DAY',
+    ],
     [
       'an answer that is not a yes',
-      { begin: () => Promise.resolve('yes' as unknown as boolean) },
+      { begin: () => Promise.resolve(true as never) },
       'NOT_AVAILABLE',
     ],
     [
@@ -177,23 +191,49 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     const money = account({
       begin: () => {
         steps.push('recorded');
-        return Promise.resolve(true);
+        return Promise.resolve('ALLOWED');
       },
       used: (usage) => steps.push(usage),
     });
     const usage = { inputUnits: 9, outputUnits: 2, costMicroUsd: 30 };
+    const takeOfDay = () => {
+      steps.push('counted');
+      return Promise.resolve('ALLOWED' as const);
+    };
     const reader = createScriptedLabelReader((_photo, _signal, used) => {
       steps.push('sent');
       used(usage);
       return { text: 'not an answer' };
     });
-    expect(await run({ account: money, reader }, new Uint8Array())).toMatchObject({
+    expect(await run({ account: money, takeOfDay, reader }, new Uint8Array())).toMatchObject({
       kind: 'PHOTO_REFUSED',
     });
     expect(steps).toEqual([]);
     // an answer nobody can use is paid for all the same
-    expect(await run({ account: money, reader })).toEqual({ kind: 'FAILED', reason: 'MALFORMED' });
-    expect(steps).toEqual(['recorded', 'sent', usage]);
+    expect(await run({ account: money, takeOfDay, reader })).toEqual({
+      kind: 'FAILED',
+      reason: 'MALFORMED',
+    });
+    expect(steps).toEqual(['counted', 'recorded', 'sent', usage]);
+  });
+
+  test.each<[string, () => Promise<never>, string]>([
+    ["the person's day full", () => Promise.resolve('LIMIT_PERSON' as never), 'LIMIT_PERSON'],
+    ["the home's day full", () => Promise.resolve('LIMIT_HOME' as never), 'LIMIT_HOME'],
+    ['a count that cannot be had', () => Promise.reject(new Error('down')), 'CHECK_UNAVAILABLE'],
+    ['a count that never answers', () => new Promise(() => undefined), 'CHECK_UNAVAILABLE'],
+    ['an answer that is not a yes', () => Promise.resolve(true as never), 'NOT_AVAILABLE'],
+  ])('%s: the call is not recorded and the photo is not sent', async (_name, takeOfDay, kind) => {
+    const reader = createScriptedLabelReader(() => GOOD);
+    let recorded = 0;
+    const money = account({
+      begin: () => {
+        recorded += 1;
+        return Promise.resolve('ALLOWED');
+      },
+    });
+    expect(await run({ account: money, takeOfDay, reader, checkTimeoutMs: 20 })).toEqual({ kind });
+    expect([recorded, reader.calls]).toEqual([0, 0]);
   });
 
   test('a caller who leaves while the call is recorded: nothing is sent', async () => {
@@ -202,7 +242,7 @@ describe('extractEquipmentIdentity (FIX-DIAG-013)', () => {
     const money = account({
       begin: () => {
         caller.abort();
-        return Promise.resolve(true);
+        return Promise.resolve('ALLOWED');
       },
     });
     expect(await run({ account: money, reader, signal: caller.signal })).toEqual({

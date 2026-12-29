@@ -274,8 +274,11 @@ test('AC-4: every failed read keeps what was typed and leads on; none is sent tw
     ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_READ_FAILED', 502)],
     // refused by the server although the browser is connected: 503 is repeated for other operations
     ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE', 503)],
+    // the server cannot count reads just now, so it takes no photo (FIX-DIAG-013 D-49)
+    ['The photo could not be read this time', refusal('RATE_LIMIT_UNAVAILABLE', 503)],
     ['You are offline', (route) => route.abort('connectionreset')],
     ['Too many photos for now', refusal('RATE_LIMITED', 429)],
+    ['No more photos today', refusal('DIAGNOSIS_LABEL_DAY_LIMIT_REACHED', 429)],
   ];
   for (const [title, ending] of endings) {
     reply = ending;
@@ -297,7 +300,7 @@ test('AC-4: every failed read keeps what was typed and leads on; none is sent tw
       expect(sent[1]?.photo).toBe(sent[0]?.photo);
       expect(sent[1]?.key).not.toBe(sent[0]?.key);
     }
-    if (title === 'Too many photos for now') {
+    if (title === 'Too many photos for now' || title === 'No more photos today') {
       await page.getByRole('button', { name: 'Type the numbers instead' }).click();
       await expect(page.getByLabel('Model number (optional)')).toBeFocused();
     }

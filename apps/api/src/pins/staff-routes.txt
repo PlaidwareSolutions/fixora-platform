@@ -27,6 +27,7 @@ completeCampaign
 completeHumanReview
 concludeHeldCaseWithResult
 configureIntegration
+confirmKeptHoldCharge
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
@@ -57,6 +58,7 @@ escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
+freeKeptHold
 generateMatchCandidates
 getAITrace
 getAiCost
@@ -78,6 +80,7 @@ getEventRedelivery
 getFraudSignals
 getIncident
 getIntegrationStatus
+getKeptHoldOptions
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
@@ -159,6 +162,7 @@ previewPolicy
 proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
@@ -234,4 +238,5 @@ validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
+withdrawKeptHoldCharge
 withdrawUnsentRefund

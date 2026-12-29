@@ -301,7 +301,7 @@ File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integratio
 | # | Box | State | Proof, and what is missing |
 | --- | --- | --- | --- |
 | 1 | The matrix passes for every route | **Ticked** | M: "the inventory" holds the rows equal to the 33 routes, with permission, method and sign-in rule. One test per route runs all 16 kinds of caller: each refusal has its expected status and code, every 403 is the same byte for byte as a stranger's answer about an unknown payment, and nothing is written. A pull request that adds a route must add its row, or the inventory fails. The payout rows use a real payout, so allowed staff get a real answer, and a member of the paid company is refused on it. The same refusal is proven at the command (P "a member of the payee company cannot release its own payout"; P "Part 10", "refusals") |
-| 2 | No second authorization, capture, refund or payout | **Open** | Waits only for #910 and #912, see "Box 2: rules that can meet" below. Everything else is proven. A second payout by a retry pressed before the first call has answered (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent", and P "a lost call that was sent twice stays undecided". A second payout after an answer that contradicts a report was lost in a stop (G-COM-002-13 b, #815): P "a failure is reported while the repeat is out, and its answer "it was made" is saved but nobody is told: no retry, then one item from the sweep". A second hold, raise or refund while the first may still succeed is refused, at the request and again before the send (#803): `second-request.integration`, for each of the three. A charge: CR "at most one successful capture, in every order", with two staff at once and the send that races a report. Races: CC (two creations, two authorizations, two advances); PF "D-9" (two raises, two captures, two refunds, two releases); PCR "two replicas reading one capture at once"; P "two staff retrying at once"; RR for reports. Replays: AR "authorizePayment ... once per key" and "review round 2, D"; C and P "FIX-COM-004 Part 4" (a refund and a release replayed after their key was deleted); PF "D-8" (the replay path calls nothing). Over HTTP, a repeat with the same key answers the same and calls the provider once: AR "authorizePayment ... once per key" and AR "capture, refund, release and retry" |
+| 2 | No second authorization, capture, refund or payout | **Open** | #910 and #912, which it waited for, are merged. It is ticked with their rows of the table "Box 2: rules that can meet" in the completing pull request (#1061). Everything else is proven. A second payout by a retry pressed before the first call has answered (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent", and P "a lost call that was sent twice stays undecided". A second payout after an answer that contradicts a report was lost in a stop (G-COM-002-13 b, #815): P "a failure is reported while the repeat is out, and its answer "it was made" is saved but nobody is told: no retry, then one item from the sweep". A second hold, raise or refund while the first may still succeed is refused, at the request and again before the send (#803): `second-request.integration`, for each of the three. A charge: CR "at most one successful capture, in every order", with two staff at once and the send that races a report. Races: CC (two creations, two authorizations, two advances); PF "D-9" (two raises, two captures, two refunds, two releases); PCR "two replicas reading one capture at once"; P "two staff retrying at once"; RR for reports. Replays: AR "authorizePayment ... once per key" and "review round 2, D"; C and P "FIX-COM-004 Part 4" (a refund and a release replayed after their key was deleted); PF "D-8" (the replay path calls nothing). Over HTTP, a repeat with the same key answers the same and calls the provider once: AR "authorizePayment ... once per key" and AR "capture, refund, release and retry" |
 | 3 | An unknown outcome is never success | **Ticked** | API: M "D-11 over HTTP" (the payer and staff read `AUTHORIZATION_PENDING` until a person confirms). Events and audit: PF "D-8", the unknown and invalid cells of raise, capture and refund, and the invalid cells of authorize and release: no success state, fact or audit row. The unknown answer of authorize: C "leaves the payment pending with one reconciliation item" and E "an unclear outcome". Of release: P "an unknown outcome opens one item". Of a second try of a charge: CR "an unknown second answer stops any third try". Disputes: D "a report the provider does not confirm opens and closes nothing" |
 | 4 | Each exception kind is resolved through commands only | **Open** | See the next table |
 | 5 | No card number, credential or provider secret in a log, event or audit row (a scan test) | **Ticked** | M "D-12" scans the audit rows and events of payments, and the API's log lines, for the test payment method, customer, payment and dispute references, for any run of 13 to 19 digits and for the shapes of a provider key and client secret. WE "FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference" scans every audit row and event in its database, payouts and the item of an unmatched refund included, and every worker log line, after a provider error that carries such values. Also proven: `reason-text.test` (a reason with a card number is refused); `payment-entry.integration` and `payee-onboarding.integration` (no reference in their audit rows); UI "lists the item with neither a payment nor a payout" (nor in the row of its close); WE (every published event is valid against its closed schema). The payment jobs in WE run with the scripted provider: a hold read after a lost answer, a payout created and evaluated |
@@ -335,7 +335,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | A refund, and a dispute reported before it goes out (#900) | D "the report is being recorded while the refund is about to be sent: the send waits and is stopped" |
 | Two people checking a charge whose amount differs, which sets up the payout | PCR "two people at once: one fee and one payout, whichever read decides first" |
 
-**Why the box stays open.** The one way to a second one that was left is closed (point 1). #910 and #912 add a way to free money: the box is ticked when they are on `main` with their row of the table of pairs.
+**Why the box stays open.** The one way to a second one that was left is closed (point 1). #910 and #912 added a way to free money and are merged. The box is ticked in the completing pull request (#1061), with their rows of the table of pairs.
 
 1. **No time limit (G-COM-005-25).** A raise, a charge or a refund that the provider said it did not take can be sent again by a staff `READ` without a time limit (**G-COM-005-25**, reproduced in the review of #863). It goes out under the same id, but the provider treats an id as the same request for 24 hours only. If the first one did arrive, a second refund can be paid. A payout, a customer record and an account already have a limit of 23 hours for this very reason. **Built 2026-12-28** (part "Four gaps of box 2 and box 4" below): the same limit for these three requests, checked in the claim.
 2. ~~A dispute is not read as a charge (G-COM-005-27).~~ Built with H-10, below: a dispute that names the wrong hold counts as a report that it was charged, so the payment cannot end and no new card is held.
@@ -395,7 +395,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | --- | --- | --- | --- |
 | 1 | A payout whose attempts all answered and that was reported failed, but Stripe's "made" report came before its answer "pending": to a repeat, or to a request sent once whose retry was then refused or withheld (G-COM-005-32). Nothing can pay the contractor. When the answer to the repeat is a "no", staff can start the payout again since 2026-12-27 (G-COM-005-19) | `PROVIDER_NOT_APPLIED` | **Built 2026-12-28:** P "sent once, and the report beat its answer "pending": ... started again, paid once", "sent again, and the report beat its answer ...: staff may retry, once", and four cases that stay refused |
 | 2 | A refund that was sent again and paid while a dispute was recorded (G-COM-002-32). The provider says that it paid, and the only alert says that it did not take the request. That alert can be closed, and then nothing tells anybody | `PROVIDER_NOT_APPLIED` | **Built 2026-12-28:** D "sent again and paid while a dispute is being recorded: an item of its own says the money went out" |
-| 3 | A charge Fixora withheld because the job was taken back or cancelled: nothing was sent, the card is still held, and the payment waits for good. Its alert can be closed | `WORK_ORDER_NOT_CHARGEABLE` | #910 and #912 (the hold is given back) |
+| 3 | A charge Fixora withheld because the job was taken back or cancelled: nothing was sent, the card is still held, and the payment waits for good. Its alert can be closed | `WORK_ORDER_NOT_CHARGEABLE` | Built: #910 and #912 give the hold back when no work was started; otherwise staff decide (#1075, last part of this file) |
 | 4 | A charge that was declined once, or never sent, whose hold is more than 7 days old (G-COM-005-14): nobody can try again (`HOLD_LAPSED`), and its alert can be closed | `PROVIDER_DECLINED`, `PROVIDER_CALL_NOT_SENT` | **Built 2026-12-28:** `ended-charge.integration`. The payment ends and the homeowner enters a card again |
 
 **Nobody can know, or a person must first agree a rule.** Under the line above the way out is owed before live keys, not for this box. The money is blocked in every row.
@@ -422,7 +422,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`) |
 | A dispute the check finds at the provider and no report ever told of (#826) | G-COM-005-5 | The payout stays refused, and the finding is on the payment |
 | A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | Yes (`PAYOUT_STUCK`) |
-| Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | **No:** the alert can be closed. A way to charge that work is owed; row 3 above must not give this hold back unseen |
+| Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | Yes, and **built 2026-12-28**, last part of this file (W-10): `RetryDeclinedCapture` charges it once the work reads completed |
 | A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`): P "G-COM-005-9: a stuck payout never disappears" |
 
 **Found by this reading, and repaired here.** The code let staff close the last alert of a hold whose answer and report disagree, of a hold or charge whose id was already used, and of a charge that only a report or a status read called declined. The payment then waited for good, a new card was refused, and no list showed it. `isLastSignOfStuckRequest` now holds these alerts back (`REQUEST_STUCK`). No state, event, permission or migration changes, and nothing new is sent. Recommended option taken under the part-owner's standing instruction.
@@ -471,8 +471,8 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 **Blocks DONE**
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
-2. **Box 2:** the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #912 adds a way to free money, so the table of pairs gets a row when it merges.
-3. **Box 4:** row 3 merges (#910 and #912). Rows 1, 2 and 4 are built (2026-12-28).
+2. **Box 2:** the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
+3. **Box 4:** all four rows are built (#1053, #910, #912). What is left is #1075: the payments that no command could move, last part of this file.
 4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
@@ -1030,3 +1030,95 @@ Tier HIGH, test money only. Each is the recommended option of the register, take
 **Expectations that changed:** the two tests that showed the limits of G-COM-005-32 and G-COM-002-32 now show them solved. In `capture-retry.integration`: the item of a declined charge cannot be closed by hand any more (four tests), closing a doubt about a proven decline now leaves an item that says so (two), and a second try that was never sent keeps its item after seven days. In `closed-charge.integration`, a read that shows the hold as cancelled is no longer in the list of reads with nothing to confirm.
 
 **Limits.** What a real provider does after 24 hours, and with a hold it let lapse, is not known (sandbox run). A charge that was already sent when the news of Q-6 comes cannot be stopped. A raise that is too late has no record to ask: a person looks at the hold.
+
+# Box 4: the ways out for a payment that no command could move (2026-12-28)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction, 2026-12-28**; he may overrule it. It follows founder direction 3 (authorized work and materials are protected once work starts) and direction 5 (authority, reason, audit, no duplicates). The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. Migration 0169.
+
+**Example.** The hold is $300. The technician used $80 of parts, and then the job ended. One staff member proposes $80 and names the recorded part. Another one confirms. The card is charged $80 once, and the provider frees the rest.
+
+| Case | Before | Now |
+| --- | --- | --- |
+| Work was started and not completed (also when the payment ended first, or the work was then paid with another card) | An alert that could be closed after seven days, and no command | The alert stays until staff decide, once: `FreeKeptHold`, or `ProposeKeptHoldCharge` and `ConfirmKeptHoldCharge` by another person |
+| The provider answers a release with "it was charged" | The payment stayed `VOID_PENDING` for good | `READ`, then `CONFIRM`: the charge is recorded and can be refunded |
+| A release never reached the provider, and the work was completed | The same | A `READ` takes the release back, and the work is charged at the agreed price |
+| A false report that the hold of an ended payment was charged | No card could be held for the job again | `READ` by one person, `CONFIRM` by another. Never after a dispute |
+| A charge was held back because the job was taken back, and the completion of the work was saved a moment later (G-COM-002-27, the opposite order) | Finished work that no command could charge | `RetryDeclinedCapture` charges it at the agreed price, once |
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| W-1 | One open decision for each payment, held by a unique index, beside the lock on the payment | A check in the code only: two staff at once could both pass |
+| W-2 | The database holds the limit too: the amount is above zero and at most the limit, which is at most the hold. The approved price is read at the proposal, at the confirmation and shown to both | An amount suggested by Fixora: nobody decided how to value unfinished work |
+| W-3 | All other domains are asked again just before the send. Completed work or an open problem report takes the charge back; an answer that is missing sends nothing | Trusting the confirmation: it can be minutes old after a failure |
+| W-4 | A lost answer keeps its decision open. A new decision is possible only when every earlier charge certainly took nothing | A second charge after "unknown" |
+| W-5 | The evidence is the id of a photo, a recorded part or a visit of this very job. Commerce keeps the kind and the id only | A free text: nobody could check it |
+| W-6 | The proposer's words stay in the audit record. The second person reads them there, and that reading is recorded | A copy in a Commerce table, which may hold no free text |
+| W-7 | No payout follows from such a charge (invariant 5: the work is not completed). The company sees the decision, and that it is not a payout | Paying the company by a rule nobody decided |
+| W-8 | A charge that Fixora never asked for is recorded without a fee, because nobody knows whether one was taken | A guessed fee |
+| W-9 | The homeowner sees the charge also when nobody is on the request any more, or a new job took its place. The payment page asks each ended work order for it | Showing it only while a technician is assigned: the person charged would not be told |
+| W-11 | The decision ends with the ordinary charge, also when that charge follows a declined decided one. What the homeowner and the company are told is read from the real charge first, and from the decision only while there is none (review of `8e287d54a`) | Ending the decision to free the hold when a charge is found: the record of what staff decided would say something that did not happen |
+| W-12 | A decided charge is not sent once anything says that the hold was charged, or it is disputed. The last look is under the lock of the payment, which a report about the hold takes too | Asking the other domains only: they do not know what the provider reported |
+| W-10 | A charge that was closed before it was ever sent counts as "took nothing", as an answer "declined" does. So the existing retry is the way out, with all its checks | A command of its own for a very rare case |
+
+**A visit that staff ended after "on the way"** (#980) is the first case too, also when the job was only taken back and somebody else was sent. The new work order has its own payment, and the homeowner's page shows the earlier charge.
+
+**Tests,** on real PostgreSQL with the scripted provider: `kept-holds.integration`; the records in `job-records.integration` and `part-b.integration`; the routes in `commerce-matrix.integration`, `staff-routes.test` and `commerce.test`. In the browser, on answers checked against the published contract: Operations `kept-hold.spec`, homeowner `ho-013-payment-states.spec`, company `con-010-payouts-states.spec`.
+
+**Rules broken by hand once, each caught** (`kept-holds.integration`):
+
+| Rule removed | Test that failed |
+| --- | --- |
+| Who may decide: a member of the company is let through | "never by or for the homeowner or a member of the company" |
+| One person confirms their own proposal | "the second person: never the same one, but where the exception for test surroundings allows it" |
+| The limit is the hold alone | "never above the hold, nor above the price the homeowner approved; zero is not a charge; all of it is" |
+| Completed work, an unknown start, an open problem report: each let through | "%s: neither proposed nor, when it came later, confirmed" |
+| The record is not looked at again at the confirmation | The same test, "the photo was taken away" |
+| A hold that was said to be charged | "a report that the hold was charged, or a dispute of it, stops it" |
+| A second open decision | "one open decision: a second proposal and a release wait until it is taken back" |
+| The proposal is not read again under the lock | "the work is completed while the proposal waits: the ordinary charge wins and the proposal ends" |
+| Nothing is asked just before the send; or the problem report is left out | "... between the confirmation and the send: nothing is sent, the hold stands and the decision ended" |
+| The whole hold is sent instead of the decided amount | "proposed by one, confirmed by another: exactly that amount, the fee on it, and the case is closed" |
+| The alert stays after the charge | The same test |
+| A release that the provider answered with "it was charged" is taken back (the rule stands in two places; both removed) | "the work was completed meanwhile: the release is not taken back, so nobody charges the hold a second time" |
+| False report: the same person confirms | "one person reads it, another confirms: a new card is held and charged" |
+| False report: a dispute is set aside | "never when the charge was disputed, nor when the read shows a charge or nothing" |
+| False report: a newer one does not count | "a report after the read refuses the confirmation ..." |
+| A charge that was never sent does not count as proven | "G-COM-002-27, the opposite order: ... is asked for again" |
+| "It was charged": a report that disagrees does not count | "a report of another amount that names only the hold, before the read: not booked" |
+
+After the review of `8e287d54a`, each written first and failing (F), or a rule that had no test (N):
+
+| Rule removed | Test that failed |
+| --- | --- |
+| "Charge again" leaves the decided charge, or a newer proposal, open (F) | "a decided charge was declined, the work was completed and charged again in full: ..." |
+| The real charge does not come before the decision, for the homeowner; for the company (F) | "staff freed the hold and the provider had charged it: the homeowner and the company are told the real charge" |
+| A charge a person looks at is told as going on (F) | The first of these two |
+| News that the hold was charged, or a dispute, just before the send does not count (F) | "... between the confirmation and the send: nothing is sent, and a person has it" |
+| The payer or a company member sees the records and the proposal (F) | "the payer, or a member of the paid company, sees neither the records nor the proposal and its words" |
+| Confirming without an open item; confirming after the hold was replaced (N) | "confirming: the hold must still be kept, and must still be the one the proposal is about" |
+| "Not known" about problem reports counts as none (N) | "nobody can say whether a problem report is open: neither proposed nor confirmed" |
+| A raise without an answer does not count (N) | "a raise of the hold whose answer was lost: nothing is charged while nobody knows it" |
+| An ended payment of the job that was reported as charged does not count (N) | "an ended payment of the same job is reported as charged: the kept hold is not charged as well" |
+| Freeing the hold of an ended payment that was reported as charged (N) | "the payment ended meanwhile, and then its hold was reported as charged: ..." |
+| A report about the request does not keep a decided charge from being taken back (N) | "a report about the request itself: a decided charge is not taken back any more, although the work was completed" |
+
+Two things were found this way and corrected: a report that named only the hold, with another amount, did not stop the confirmation of a charge; and a check for a dispute of another payment could never matter, because the database allows one payment of a job at a time, so it is gone.
+
+**Expectations that changed**
+
+- `hold-release.integration`: "never once a release was sent, also when it did not reach the provider" now says that it is taken back when the provider certainly did nothing. A newer read that shows the hold as charged now uses another amount than the hold, because the held amount can be confirmed.
+- The table of state changes has 18 rows and 15 arrows (16 and 13 before). Retention and schema counts: 13 migrations and 33 tables of Commerce.
+- `contractor-payouts.integration`: the answer has one field more, `unfinished_jobs`. The route matrix has 38 rows (33 before), and the list of commands that start work after the commit has two more.
+- Operations: a release that the provider answered with "it was charged" now offers a check, where the page said before that no button helps. The words of `SECOND_PERSON_NEEDED` and `HOLD_NOT_RELEASED` name the new commands.
+- Architecture test: the list of reads between domains has two more, Commerce to the job's records and to its visits. The graph still has no circle.
+- Worker `commerce-held-report.integration`: the report of what stays after an erasure names 33 tables (30 before). It still equals every table of Commerce.
+- API contract test: 8 money amounts in the document (5 before), all in the one approved form.
+- Operations `charge-again.test`: "charge again" is also shown after a charge that Fixora held back and never sent (`NOT_ASKED`), because the server can accept it now.
+- Homeowner `load.test`: a request that nobody works on asks for its work orders too (two calls, one before), and the list of work orders also names the earlier ones.
+
+- `kept-holds.integration`: the payer's own look at the options no longer answers a proposal with a refusal; it answers none. "read, confirmed, recorded once ..." also expects that the homeowner is told of that charge.
+- `UnfinishedWorkCharge.charged_for` can be null, and the company's list has one more outcome, `BEING_CHECKED`. Both are new in this change, so no client is older.
+
+**Two gaps found by the review, not part of this change.** (1) The last look before the send of an ordinary first charge does not cover every kind of late news about the hold. (2) When late news stops a decided charge, or comes before staff decided, a person looks at the provider, but Fixora has no command yet that records the outcome. Each needs a task of its own.
+
+**Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.

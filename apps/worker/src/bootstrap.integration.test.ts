@@ -575,6 +575,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-payee-onboarding-intent',
         // G-COM-002-31 (migration 0162)
         'commerce-check-failure',
+        'commerce-kept-hold-charge',
+        'commerce-kept-hold-decision',
+        'commerce-false-charge-review',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

@@ -33,6 +33,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-008 Part 1 (plan `docs/implementation/FIX-VS-008-plan.md`): the server-side proof of the
@@ -844,6 +845,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await visitDayHasCome(sql, appointmentId);
     for (const [what, operationId, suffix] of [
       ['en route', 'markTechnicianEnRoute', 'en-route'],
       ['arrived', 'markTechnicianArrived', 'arrived'],

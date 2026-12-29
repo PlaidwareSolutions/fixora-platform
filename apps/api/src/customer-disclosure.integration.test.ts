@@ -104,9 +104,19 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
     readonly offerId: string;
   }
 
-  /** An accepted job with its visit; `offered`: the offer is still open and nothing was accepted. */
+  /**
+   * An accepted job with its visit; `offered`: the offer is still open and nothing was accepted.
+   * `dayHasCome`: the technician may say "on the way", which is not offered before the visit's own day
+   * (G-FUL-007-1). As many days back as the others lie ahead, so no two visits of one technician meet.
+   */
   async function job(
-    options: { offered?: true; tech?: string; state?: string; home?: string } = {},
+    options: {
+      offered?: true;
+      tech?: string;
+      state?: string;
+      home?: string;
+      dayHasCome?: true;
+    } = {},
   ): Promise<Job> {
     day += 1;
     const tech = options.tech ?? technicianId;
@@ -161,7 +171,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
         made.assignmentId,
         tech,
         options.state ?? 'CONFIRMED',
-        String(day),
+        String(options.dayHasCome === true ? -day : day),
       ],
     );
     return made;
@@ -403,7 +413,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
 
   test('a source that cannot be read leaves the visit whole and says that the address is unavailable, never "nothing to tell"', async () => {
     for (const source of ['address', 'work'] as const) {
-      const j = await job();
+      const j = await job({ dayHasCome: true });
       fault = source;
       const got = await visit(j);
       expect(await rows(j)).toHaveLength(0);
@@ -447,7 +457,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
   });
 
   test('every answer that tells it leaves one row: who, which visit and which fields, never the value; no row, no address', async () => {
-    const j = await job();
+    const j = await job({ dayHasCome: true });
     await isTold(j);
     await isTold(j);
     const written = await rows(j);
