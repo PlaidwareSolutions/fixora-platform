@@ -271,6 +271,21 @@ main:has(> .front) {
   }
 }
 
+/* what waits for the company: across the page, above the ways on */
+.board.to-do {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 1.75rem;
+}
+.to-do [role='status'] {
+  margin: 0;
+}
+.to-do ul + [role='status']:not(:empty) {
+  margin-top: 0.75rem;
+}
+.to-do button {
+  margin-top: 0.75rem;
+}
+
 /* records: a row that opens is one target, and what belongs under a row takes its full width */
 .rows .row-title {
   overflow-wrap: anywhere;
