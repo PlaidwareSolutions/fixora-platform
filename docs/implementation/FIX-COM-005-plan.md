@@ -1269,6 +1269,8 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 | RS-9 | The same way ends a refund that was sent more than once and then declined, when the list shows no paid refund that Fixora does not know | The decline says nothing about the first try; the provider's own list does |
 | RS-10 | From then on that reference says nothing about the ended refund. News under any other name still opens an item and stops every further refund | Otherwise the ended refund would stay in doubt for good |
 | RS-11 | While a refund paid with another amount waits to be confirmed, its item cannot be closed by hand (`CONFIRMATION_WAITING`), as for one paid as asked | Before, closing it was the only way on. Now it would hide money that went back |
+| RS-12 | A declined refund is owed as well, and the payer reads it (`not_paid`), until it is paid, covered or closed. Not while the provider last showed it as still on its way. During a dispute the payer reads that nothing is promised; staff still read that it is owed | Before, an owed refund that was sent again and declined looked as if it were still coming |
+| RS-13 | An item names the refund that it is about (`refund_id`, staff only) | A second refund that only waits must not read as owed |
 
 **Broken by hand, each restored.** BROKEN
 
