@@ -1234,6 +1234,8 @@ Tests: RC = `refund-checks.integration.test.ts`.
 | NT-9 | Reads can overlap. One counts only if it began after every read that did not prove it was kept, and a read that is kept after the two people were done and does not agree opens an item | The same as RC-9 |
 | NT-10 | For a refund, the read's list of refunds counts as in RC-6 and RC-10. Once the request is ended, its `READ` reads the list again when a list did not agree or an unknown refund was reported since | No dead end, and no further refund on old knowledge |
 
+**Broken by hand (16), each restored.** For NT-4 to NT-6 and NT-8 to NT-10: a test fails for each.
+
 **Open, by area.**
 
 - A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.

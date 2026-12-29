@@ -663,18 +663,51 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect(fake.scripts.capture.callCount).toBe(1);
     });
 
-    test('the refund was paid after all: it counts, and no other one goes out', async () => {
+    test('the refund was paid after all: no other one goes out, and it can still be recorded', async () => {
       const of = await ended('refund');
+      const reference = `re_${randomUUID().slice(0, 12)}`;
       await report({
         subject: 'REFUND',
         outcome: 'CONFIRMED',
-        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        providerReference: reference,
         amount: of.amount,
         operationId: of.ask.operationId,
       });
       expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
-      await appRejection(askFor('refund', of.job, of.id, THIRD_STAFF));
+      expect(await refusalOf(askFor('refund', of.job, of.id, THIRD_STAFF))).toMatchObject({
+        precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+      });
+      // whoever closes the item, what was reported still counts
+      await closeConflict(of);
+      expect(await refusalOf(askFor('refund', of.job, of.id, THIRD_STAFF))).toMatchObject({
+        precondition: 'EARLIER_REFUND_NOT_CHECKED',
+      });
       expect(fake.scripts.refund.callCount).toBe(1);
+
+      const paid = {
+        subject: 'REFUND' as const,
+        status: 'SUCCEEDED' as const,
+        providerReference: reference,
+        amount: of.amount,
+        occurredAt: AT,
+      };
+      fake.scripts.getPaymentStatus.script(succeed({ found: true as const, ...paid }));
+      fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [paid] }));
+      await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+        resolverUserId: STAFF,
+      });
+      await inTx(async (tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(THIRD_STAFF),
+          paymentId: of.id,
+          operationId: of.ask.operationId,
+          action: 'CONFIRM',
+          providerReadId: (await requestOf(of)).provider_read?.id,
+          reason: 'the provider shows it as paid',
+          expectedVersion: (await paymentOf(of.id)).version,
+        }),
+      );
+      expect((await paymentOf(of.id)).refunds).toMatchObject([{ status: 'COMPLETED' }]);
     });
   });
 
