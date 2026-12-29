@@ -32,6 +32,15 @@ export function chosenNote(one: TechnicianChoice): string {
 /** The technicians Fixora refused for this request after the list was read, with its reasons. */
 export type RefusedSince = ReadonlyMap<string, TechnicianChoice['reason_codes']>;
 
+/** What is still newer than the list once these technicians have been read again. */
+export function readSince(
+  refused: RefusedSince,
+  technicians: readonly TechnicianChoice[],
+): RefusedSince {
+  const now = new Set(technicians.map((one) => one.technician_id));
+  return new Map([...refused].filter(([id]) => !now.has(id)));
+}
+
 /** The list with what an assignment has told since: it was right when it was read. */
 export const withRefused = (
   list: TechniciansForRequestResponse,
@@ -51,7 +60,8 @@ export function howMany(list: TechniciansForRequestResponse): string {
   const yes = counted('YES');
   const unknown = counted('UNKNOWN');
   // "nobody" only when everybody was read and each answer is a clear no
-  const none = unknown === 0 && list.next_after === null ? 'nobody' : 'none confirmed so far';
+  const all = list.next_after === null && !list.limit_reached;
+  const none = unknown === 0 && all ? 'nobody' : 'none confirmed so far';
   return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? none : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
 }
 
@@ -163,8 +173,8 @@ export function TechnicianPicker({
   readonly chosen: string;
   readonly takenOff: ReadonlySet<string>;
   readonly refused: RefusedSince;
-  /** The list was read from its start: what was refused before is in it. */
-  readonly onRead: () => void;
+  /** These were read now, so what was refused before is in their answer. */
+  readonly onRead: (technicians: readonly TechnicianChoice[]) => void;
   readonly onChoose: (one: TechnicianChoice) => void;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
@@ -209,7 +219,7 @@ export function TechnicianPicker({
       return;
     }
     const { data } = result;
-    if (after === undefined) onRead();
+    onRead(data.technicians);
     goTo.current = more ? data.technicians[0]?.technician_id : undefined;
     setList((before) =>
       after === undefined || before === undefined
