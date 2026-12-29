@@ -36,7 +36,7 @@ export function geographyRows(geography: PropertyResponse['geography']): readonl
   const rows: GeographyRow[] = [];
   if (geography.market_name !== null) rows.push({ term: 'Area', value: geography.market_name });
   if (geography.service_region_name !== null) {
-    rows.push({ term: 'Service region', value: geography.service_region_name });
+    rows.push({ term: 'Service area', value: geography.service_region_name });
   }
   if (geography.community_name !== null) {
     rows.push({ term: 'Community', value: geography.community_name });
