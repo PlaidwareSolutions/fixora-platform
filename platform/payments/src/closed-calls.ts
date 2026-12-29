@@ -48,6 +48,9 @@ import {
  * the hold is still on the card, or that it was charged and with which amount, which may be less than the hold.
  * For the request of a charge, or to free a hold, it keeps a charge of another amount than asked in the same way.
  *
+ * The same, 2026-12-29 (G-COM-005-17): the read of a refund keeps the amount when the provider paid another one
+ * than asked. That is no finding either: two people of the owning domain confirm it.
+ *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
  * calls this. A raise is never read here.
  */
@@ -175,6 +178,21 @@ function shownOfHold(answer: StatusAnswer, readBy: string | null): 'CHARGED' | '
     : null;
 }
 
+/** A refund of another amount than asked, under the reference it was read by: its amount can be kept. */
+const isRefundOfOtherAmount = (
+  answer: StatusAnswer,
+  readBy: string | null,
+  asked: Money,
+): boolean =>
+  answer.found &&
+  answer.subject === 'REFUND' &&
+  answer.status === 'SUCCEEDED' &&
+  answer.amount !== null &&
+  answer.amount.currency === asked.currency &&
+  answer.amount.amountMinor > 0n &&
+  isProviderReference(answer.providerReference) &&
+  (readBy === null || answer.providerReference === readBy);
+
 /** The provider's reference in an answer that does not count, when it has the form of one. */
 const referenceShown = (answer: StatusAnswer): string | null =>
   answer.found && isProviderReference(answer.providerReference) ? answer.providerReference : null;
@@ -268,7 +286,10 @@ export async function readClosedCall(
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
-    if (showed === 'CHARGED' && answer.found && answer.amount !== null) {
+    const keepsAmount =
+      showed === 'CHARGED' ||
+      (showed === 'PAID_OTHERWISE' && isRefundOfOtherAmount(answer, readBy, asked));
+    if (keepsAmount && answer.found && answer.amount !== null) {
       await tx.query(INSERT_CLOSED_CALL_CHARGE_SQL, [
         readId,
         answer.providerReference,
@@ -305,6 +326,8 @@ export interface ClosedCallRead {
   readonly ofHold: 'CHARGED' | 'HELD' | null;
   /** The charge of that hold, with the amount the provider showed, for a person to confirm. */
   readonly holdCharge: PaymentProviderFact | null;
+  /** A refund the provider paid for another amount than asked, with that amount, for two people to confirm. */
+  readonly otherRefund: PaymentProviderFact | null;
 }
 
 interface ReadRow {
@@ -341,6 +364,19 @@ export async function latestClosedCallRead(
     throw new Error(`${where}: a kept read names no refund, charge or hold with a recorded ask`);
   }
   const ask = { kind: 'RECORDED' as const, operationId, amount: asked };
+  const shown =
+    read.charge_minor === null || read.charge_currency === null
+      ? null
+      : mintPaymentFact({
+          subject: READ_SUBJECT[call.operation],
+          outcome: 'CONFIRMED',
+          providerReference: read.charge_reference,
+          amount: moneyFromMinorText(read.charge_minor, read.charge_currency),
+          ask,
+          occurredAt: read.charge_occurred_at,
+          origin: { kind: 'PROVIDER_READ', operationId },
+          needsConfirmation: true,
+        });
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
@@ -361,19 +397,8 @@ export async function latestClosedCallRead(
             needsConfirmation: true,
           }),
     ofHold: read.showed === 'CHARGED' || read.showed === 'HELD' ? read.showed : null,
-    holdCharge:
-      read.charge_minor === null || read.charge_currency === null
-        ? null
-        : mintPaymentFact({
-            subject: 'CAPTURE',
-            outcome: 'CONFIRMED',
-            providerReference: read.charge_reference,
-            amount: moneyFromMinorText(read.charge_minor, read.charge_currency),
-            ask,
-            occurredAt: read.charge_occurred_at,
-            origin: { kind: 'PROVIDER_READ', operationId },
-            needsConfirmation: true,
-          }),
+    holdCharge: call.operation === 'refund' ? null : shown,
+    otherRefund: call.operation === 'refund' ? shown : null,
   });
 }
 
@@ -382,18 +407,20 @@ export async function latestClosedCallRead(
  * found nothing says nothing against an earlier one, and neither does one that shows ANOTHER object of
  * the provider as not done: only "not done" about the same reference takes back "done". `null` when none ever showed anything. A plain
  * `SELECT`, so the claim of another call may ask it too. It is no fact: only `latestClosedCallRead`
- * answers something a person can confirm.
+ * answers something a person can confirm. `except`: objects of the provider the owning domain knows to be
+ * about another call; what a read showed of them does not count.
  */
 export async function closedCallLastShown(
   tx: Transaction,
   operationId: string,
+  except: readonly string[] = [],
 ): Promise<'SUCCEEDED' | 'DECLINED' | null> {
   const where = 'closedCallLastShown';
   assertTransaction(tx, where);
   assertOperationId(operationId, where);
   const { rows } = await tx.query<{ readonly finding: 'SUCCEEDED' | 'DECLINED' | null }>(
     CLOSED_CALL_LAST_SHOWN_SQL,
-    [operationId],
+    [operationId, [...except]],
   );
   return rows[0]?.finding ?? null;
 }
@@ -445,17 +472,19 @@ export type ClosedCallDoubt = ClosedCallShown | 'UNKNOWN';
 /**
  * What the kept reads of this call showed that established nothing and that no newer read has cleared: a
  * refund paid for another amount, one still pending, or an answer nobody could read. Empty: they leave no
- * doubt, which says nothing about "paid" (`closedCallLastShown`). A plain `SELECT`.
+ * doubt, which says nothing about "paid" (`closedCallLastShown`). `except`: as there. A plain `SELECT`.
  */
 export async function closedCallDoubts(
   tx: Transaction,
   operationId: string,
+  except: readonly string[] = [],
 ): Promise<readonly ClosedCallDoubt[]> {
   const where = 'closedCallDoubts';
   assertTransaction(tx, where);
   assertOperationId(operationId, where);
   const { rows } = await tx.query<{ readonly showed: ClosedCallDoubt }>(CLOSED_CALL_DOUBTS_SQL, [
     operationId,
+    [...except],
   ]);
   return Object.freeze(rows.map((row) => row.showed));
 }

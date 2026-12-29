@@ -1004,10 +1004,26 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
            SELECT 1 ${REPORTS_OF_REFUND}
+              AND NOT coalesce(e.provider_object_reference = ANY($3::text[]), false)
          ) AS found`,
-        [input.operationId, [...input.references]],
+        [input.operationId, [...input.references], [...(input.except ?? [])]],
       );
       return rows[0]?.found === true;
+    },
+
+    async refundsSetAside(tx: Transaction, operationId) {
+      const operation = 'refundsSetAside';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ provider_reference: string } & QueryRow>(
+        `SELECT r.provider_reference
+           FROM commerce.not_taken_confirmations c
+           JOIN commerce.provider_call_intents i ON i.operation_id = c.operation_id
+           JOIN commerce.refunds r ON r.payment_id = i.payment_id AND r.id <> i.refund_id
+          WHERE c.operation_id = $1 AND r.status = 'COMPLETED' AND r.provider_reference IS NOT NULL`,
+        [operationId],
+      );
+      return Object.freeze(rows.map((row) => row.provider_reference));
     },
 
     async refundReportStanding(tx: Transaction, input) {
@@ -1417,6 +1433,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.startedAt,
         ],
       );
+    },
+
+    async loadRefundCheckOfRead(tx: Transaction, providerReadId) {
+      const operation = 'loadRefundCheckOfRead';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(providerReadId), operation, 'providerReadId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        { readonly refunds_shown: RefundsShown; readonly read_by_user_id: string } & QueryRow
+      >(
+        `SELECT refunds_shown, read_by_user_id FROM commerce.refund_checks
+          WHERE provider_read_id = $1`,
+        [providerReadId],
+      );
+      const [row] = rows;
+      return row === undefined
+        ? undefined
+        : Object.freeze({ refundsShown: row.refunds_shown, readByUserId: row.read_by_user_id });
     },
 
     async listRefundChecks(tx: Transaction, paymentId) {

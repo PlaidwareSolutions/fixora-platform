@@ -3322,7 +3322,7 @@ export type PaymentRequestStatus = {
   readonly status: "WAITING" | "RESOLVED";
 };
 
-/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
+/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. amount is what was asked for, and once the refund is COMPLETED what was given back. */
 export type RefundResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3331,6 +3331,7 @@ export type RefundResponse = {
   readonly requested_at: string;
   readonly completed_at: string | null;
   readonly failed_at?: string;
+  readonly asked_amount?: PositiveMoney;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3575,6 +3576,11 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly refund_shown: {
+      readonly amount: PositiveMoney;
+      readonly needs_second_person: boolean;
+      readonly read_by_user_id: string | null;
+    } | null;
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{

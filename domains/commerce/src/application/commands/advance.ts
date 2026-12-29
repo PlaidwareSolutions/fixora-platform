@@ -501,6 +501,8 @@ export interface Application {
   readonly source: FactSource;
   /** ADR-0019 PC-5a option B: the staff member confirming a fact that settles a lost answer. */
   readonly confirmer?: { readonly kind: 'PERSON'; readonly userId: string };
+  /** A refund that two people settle (G-COM-005-17): the kept read, and who asked for it. */
+  readonly refundRead?: { readonly id: string; readonly readByUserId: string };
 }
 
 /** What an application of a provider fact wrote: its moves and its non-move facts (FIX-COM-004 D-3). */
@@ -669,11 +671,21 @@ export async function applyFact(
         refundId: intent.refundId,
         fact: evidence,
         appliedAt,
+        confirmedByTwo: how.refundRead !== undefined,
         ...confirmation,
       });
       if (completed.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       if (compare) return 'DIFFERS';
       const saved = await runtime.payments.savePayment(tx, completed.change);
+      if (how.refundRead !== undefined && how.confirmer !== undefined && fact.amount !== null) {
+        await runtime.payments.recordRefundConfirmation(tx, payment.id, {
+          refundId: intent.refundId,
+          providerReadId: how.refundRead.id,
+          readByUserId: how.refundRead.readByUserId,
+          confirmedByUserId: how.confirmer.userId,
+          amount: fact.amount,
+        });
+      }
       await runtime.payments.completeRefund(tx, payment.id, saved.version, completed.completion);
       return changeOf(completed.transitions, [
         {

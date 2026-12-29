@@ -16,9 +16,11 @@ import type {
   RefundsShown,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { tookNothing } from './capture-attempts.js';
-import { wasRefundSaidPaid } from './refund-record.js';
+import { paidRefundOf } from './refund-paid.js';
+import { recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -46,7 +48,7 @@ const isSame = (refund: Refund, shown: RefundListItem): boolean =>
   shown.status === 'SUCCEEDED' &&
   refund.providerReference === shown.providerReference &&
   refund.amount.currency === shown.amount.currency &&
-  equals(refund.amount, shown.amount);
+  equals(refundedAmount(refund), shown.amount);
 
 /**
  * The provider's list beside the refunds Fixora recorded as paid. `own` is the refund the read itself found
@@ -77,16 +79,20 @@ export function refundsShown(
 export async function keepRefundCheck(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId' | 'refundId'>,
   actor: CommerceEventActor,
   read: KeptClosedCallRead | undefined,
   input: RefundCheckInput,
 ): Promise<RefundsShown> {
   await runtime.payments.lockPayment(tx, intent.paymentId);
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
-  const latest =
-    read?.finding === 'SUCCEEDED' ? await latestClosedCallRead(tx, intent.operationId) : undefined;
-  const own = latest?.id === read?.readId ? (latest?.fact?.providerReference ?? null) : null;
+  const paid = read?.finding === 'SUCCEEDED' || read?.showed === 'PAID_OTHERWISE';
+  const latest = paid ? await latestClosedCallRead(tx, intent.operationId) : undefined;
+  const found =
+    latest?.id === read?.readId ? (paidRefundOf(latest)?.providerReference ?? null) : null;
+  // one that is recorded for another refund is compared as that one
+  const own =
+    found === null || recordedForOthers(refunds, intent.refundId).includes(found) ? null : found;
   const shown = refundsShown(input, refunds, own);
   if (actor.type === 'user') {
     await runtime.providerEvents.recordRefundCheck(tx, {

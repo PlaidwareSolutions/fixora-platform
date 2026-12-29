@@ -134,23 +134,27 @@ export const capturedAmount = (payment: Payment, captures: readonly PaymentCaptu
     captures.map((c) => c.amount),
   );
 
+/** What a refund gives back: the amount two people confirmed at the provider, else the one asked for. */
+export const refundedAmount = (refund: Pick<Refund, 'amount' | 'confirmedAmount'>): Money =>
+  refund.confirmedAmount ?? refund.amount;
+
 /** What the refunds take of the capture. A failed one took nothing and no longer counts (FIX-COM-005). */
 const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
   sum(
     payment.currency,
-    refunds.filter((r) => r.status !== 'FAILED').map((r) => r.amount),
+    refunds.filter((r) => r.status !== 'FAILED').map(refundedAmount),
   );
 
 /** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
 export const refundsExceedCapture = (
   payment: Payment,
   captures: readonly PaymentCapture[],
-  refunds: readonly Pick<Refund, 'amount'>[],
+  refunds: readonly Pick<Refund, 'amount' | 'confirmedAmount'>[],
 ): boolean =>
   compare(
     sum(
       payment.currency,
-      refunds.map((r) => r.amount),
+      refunds.map(refundedAmount),
     ),
     capturedAmount(payment, captures),
   ) > 0;
@@ -1012,6 +1016,9 @@ export function withdrawUnsentRefund(
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only).
+ *
+ * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
+ * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
  */
 export function completeRefund(
   payment: Payment,
@@ -1022,6 +1029,7 @@ export function completeRefund(
     readonly fact: unknown;
     readonly askedUnder: string;
     readonly confirmer?: unknown;
+    readonly confirmedByTwo?: boolean;
     readonly appliedAt: Date;
   },
 ): (PaymentResult & { readonly completion: RefundCompletion }) | AlreadyApplied {
@@ -1040,13 +1048,26 @@ export function completeRefund(
     });
     const refund = input.refunds.find((r) => r.id === input.refundId);
     if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
-    if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
+    if (
+      refund?.status === 'COMPLETED' &&
+      sameAsRecorded(
+        { providerReference: refund.providerReference, amount: refundedAmount(refund) },
+        fact,
+        reportedAmount(fact),
+      )
+    ) {
       return ALREADY_APPLIED;
     }
     assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-    const refunded = requireFactAmount(fact, refund.amount);
+    const byTwo = input.confirmedByTwo === true;
+    if (byTwo && input.confirmer === undefined) {
+      throw new TypeError(`${operation}: two people confirm, so the second one is named`);
+    }
+    const refunded = byTwo
+      ? requireAmount(reportedAmount(fact), payment.currency, operation, 'amount')
+      : requireFactAmount(fact, refund.amount);
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
@@ -1067,7 +1088,11 @@ export function completeRefund(
       ),
       refunded,
     );
-    const full = equals(completedAfter, capturedAmount(payment, input.captures));
+    const captured = capturedAmount(payment, input.captures);
+    if (byTwo && compare(completedAfter, captured) > 0) {
+      throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+    }
+    const full = equals(completedAfter, captured);
     const completion: RefundCompletion = Object.freeze({
       refundId: refund.id,
       completedAt: appliedAt,

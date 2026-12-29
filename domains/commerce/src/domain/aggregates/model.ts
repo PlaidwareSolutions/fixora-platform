@@ -200,7 +200,10 @@ export interface NewProcessingFee {
 export interface Refund {
   readonly id: string;
   readonly paymentId: string;
+  /** What was asked for. What the refund counts for is `refundedAmount`. */
   readonly amount: Money;
+  /** What the provider gave back, once two people confirmed it (G-COM-005-17); else `null`. */
+  readonly confirmedAmount: Money | null;
   readonly status: RefundStatus;
   readonly providerReference: string | null;
   readonly requestedAt: Date;
@@ -231,6 +234,15 @@ export interface RefundCompletion {
   readonly completedAt: Date;
   /** Written once: omitted (or null) leaves the stored reference as it is. */
   readonly providerReference?: string | null;
+}
+
+/** Two people settled what a refund really gave back: one asked the provider, another one confirmed it. */
+export interface RefundConfirmation {
+  readonly refundId: string;
+  readonly providerReadId: string;
+  readonly readByUserId: string;
+  readonly confirmedByUserId: string;
+  readonly amount: Money;
 }
 
 export interface Dispute {
@@ -428,6 +440,12 @@ export interface PaymentRepository {
     expectedVersion: number,
     input: RefundCompletion,
   ): Promise<UnderVersion<'refund', Refund>>;
+  /** Before `completeRefund`, in the same transaction. The database refuses one person for both. */
+  recordRefundConfirmation(
+    tx: Transaction,
+    paymentId: string,
+    input: RefundConfirmation,
+  ): Promise<void>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(
     tx: Transaction,
@@ -950,12 +968,22 @@ export interface ProviderEventRepository {
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
    * it names one of `references`, the provider objects the call itself named, or one that another report
-   * of this refund named (G-COM-002-25: "declined" with the request's id, then "paid" without it).
+   * of this refund named (G-COM-002-25: "declined" with the request's id, then "paid" without it). A report
+   * that names one of `except` does not count: it is about another refund.
    */
   hasReportedRefund(
     tx: Transaction,
-    input: { readonly operationId: string; readonly references: readonly string[] },
+    input: {
+      readonly operationId: string;
+      readonly references: readonly string[];
+      readonly except?: readonly string[];
+    },
   ): Promise<boolean>;
+  /**
+   * G-COM-005-13 point 6: the provider's names of the other refunds of the payment recorded as paid, once two
+   * people confirmed that this request took nothing; before that none.
+   */
+  refundsSetAside(tx: Transaction, operationId: string): Promise<readonly string[]>;
   /**
    * The same reports, without those that were applied: whether one waits for the sweep or for a person,
    * and when a person last closed the item of one (the database's clock).
@@ -1072,6 +1100,11 @@ export interface ProviderEventRepository {
   latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
   /** Append only: what one check of a refund found. */
   recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
+  /** The check that was kept with this read, and who asked; `undefined` when no person did. */
+  loadRefundCheckOfRead(
+    tx: Transaction,
+    providerReadId: string,
+  ): Promise<Pick<RefundCheck, 'refundsShown' | 'readByUserId'> | undefined>;
   /** The checks of every refund of this payment, in the order they were kept. */
   listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** The refund request that a report names together with this provider refund, the earliest. */

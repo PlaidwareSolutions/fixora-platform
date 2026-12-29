@@ -9663,13 +9663,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         // alert about a refund shown as paid cannot be closed: it is recorded instead. Nor can the
         // one about a refund still pending, until the record is clear
         const closer = randomUUID();
-        const pending = name === 'still pending';
-        if (pending) await expect(lookedAt(s)).rejects.toThrow();
-        else await lookedAt(s, closer);
+        await expect(lookedAt(s)).rejects.toThrow();
         expect(await reasonsNow(s)).toEqual(reasons);
         // a newer read that shows it as not paid ends the doubt
         await readRefund(s, refund, shows('DECLINED', 're_read'));
-        if (pending) await lookedAt(s, closer);
+        await lookedAt(s, closer);
         expect(await reasonsNow(s)).toEqual([]);
         // whoever closed that alert does not also send the payout
         await expect(release(s.payout.id, closer)).rejects.toMatchObject(SECOND_PERSON);
@@ -9677,19 +9675,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
 
       test.each([
-        ['paid for another amount', shows('SUCCEEDED', 're_a', 400n), true],
-        ['still pending', shows('PENDING', 're_a'), false],
+        ['paid for another amount', shows('SUCCEEDED', 're_a', 400n)],
+        ['still pending', shows('PENDING', 're_a')],
       ])(
         '%s, and the own answer named no refund: another one shown as not paid says nothing, that same one does',
-        async (_name, shown, closable) => {
+        async (_name, shown) => {
           const s = await charged();
           const refund = await tookNothing(s, 'declined');
           await lookedAt(s);
           await readRefund(s, refund, shown);
           await readRefund(s, refund, shows('DECLINED', 're_b'));
-          // with its alert closed, only what the record showed can still refuse
-          if (closable) await lookedAt(s);
-          else await expect(lookedAt(s)).rejects.toThrow();
+          await expect(lookedAt(s)).rejects.toThrow();
           expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
           await readRefund(s, refund, shows('DECLINED', 're_a'));
           await lookedAt(s);

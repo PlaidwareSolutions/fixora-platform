@@ -499,6 +499,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-refund-confirmation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_confirmations',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'active', // FIX-COM-004 Part 4
         '@fixora/domain-commerce',

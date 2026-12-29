@@ -39,6 +39,7 @@ import type {
   PayoutRepository,
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
+import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { latestHold } from '../../domain/state-machines/payment-operations.js';
 import type {
@@ -336,7 +337,7 @@ async function eventOfFact(
         payment_id: payment.id,
         work_order_id: payment.workOrderId,
         refund_id: refund.id,
-        amount: toWire(refund.amount),
+        amount: toWire(refundedAmount(refund)),
         payment_state: payment.state,
       };
       return envelope(REFUND_COMPLETED, paymentAggregate(payment), actor, refund.completedAt, {

@@ -46,6 +46,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.platform_fee_minor': 'non-negative',
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
+  'refund_confirmations.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
   'payouts.amount_minor': 'positive',
   'payouts.payee_share_minor': 'non-negative',
@@ -137,6 +138,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // G-COM-002-16 (migration 0173)
         'not_taken_reads',
         'not_taken_confirmations',
+        // G-COM-005-17 (migration 0174)
+        'refund_confirmations',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -408,7 +411,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
-    expect(comments).toHaveLength(36);
+    // G-COM-005-17: what two people settled about a refund (0174), CONFIDENTIAL
+    expect(comments).toHaveLength(37);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -474,6 +478,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'not_taken_reads.read_by_user_id',
         'not_taken_confirmations.read_by_user_id',
         'not_taken_confirmations.confirmed_by_user_id',
+        'refund_confirmations.read_by_user_id',
+        'refund_confirmations.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -901,6 +907,16 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'read_by_user_id',
         'nothing_taken',
         'confirmed_by_user_id',
+        'confirmed_at',
+      ],
+      refund_confirmations: [
+        'refund_id',
+        'payment_id',
+        'provider_read_id',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'currency',
+        'amount_minor',
         'confirmed_at',
       ],
       false_charge_reviews: [

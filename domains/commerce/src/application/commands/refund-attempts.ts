@@ -255,7 +255,7 @@ export async function failCountedRefundAgain(
   if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) return false;
   // another refund object that was not paid says nothing about the one that was shown as paid, nor does
   // it clear what an earlier read showed about another one
-  const record = await readRefundRecord(tx, intent.operationId);
+  const record = await readRefundRecord(runtime, tx, intent.operationId);
   if (!record.shownUnpaid || record.unclear) return false;
   await runtime.payments.failRefund(tx, payment.id, payment.version, {
     refundId: own.id,

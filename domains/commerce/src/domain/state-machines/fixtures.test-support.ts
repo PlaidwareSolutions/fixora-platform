@@ -107,6 +107,7 @@ export const refund = (amount: Money, status: RefundStatus = 'REQUESTED', id = R
     id,
     paymentId: PAYMENT_ID,
     amount,
+    confirmedAmount: null,
     status,
     providerReference: null,
     requestedAt: T0,

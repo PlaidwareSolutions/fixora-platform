@@ -1,4 +1,4 @@
-import { type MoneyWire, toWire } from '@fixora/money';
+import { type MoneyWire, equals, toWire } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -16,6 +16,7 @@ import type {
   ReconciliationItemSubject,
   Refund,
 } from '../../domain/aggregates/model.js';
+import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import type { HoldRaise } from '../commands/hold-raise.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
@@ -52,6 +53,8 @@ export interface RefundDto {
   readonly completed_at: string | null;
   /** FIX-COM-005: only a refund that failed and was replaced carries it. */
   readonly failed_at?: string;
+  /** Only when the provider gave back another amount than Fixora had asked for (G-COM-005-17). */
+  readonly asked_amount?: MoneyWire;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -119,6 +122,12 @@ export interface FeeSplitDto {
   readonly policy_version: number;
 }
 
+export interface RefundShownDto {
+  readonly amount: MoneyWire;
+  readonly needs_second_person: boolean;
+  readonly read_by_user_id: string | null;
+}
+
 export interface IntentDto {
   readonly operation_id: string;
   readonly command: string;
@@ -153,6 +162,11 @@ export interface IntentDto {
       readonly read_by_user_id: string;
     } | null;
   } | null;
+  /**
+   * G-COM-005-17: a refund that the newest read shows as paid and that can be confirmed: with which amount, and
+   * whether that takes another person than the one who asked. `null` for every other request.
+   */
+  readonly refund_shown: RefundShownDto | null;
   /** When two people had seen at the provider that it never arrived; else `null`. */
   readonly not_taken_at: string | null;
   readonly provider_answer: ProviderAnswerDto;
@@ -285,6 +299,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly reads: ReadonlyMap<string, ClosedCallRead>;
   /** The requests that may never have arrived, by operation id. */
   readonly notTaken: ReadonlyMap<string, NonNullable<IntentDto['not_taken']>>;
+  /** The refunds that a read shows as paid and that nobody recorded yet, by operation id. */
+  readonly refundsShown: ReadonlyMap<string, RefundShownDto>;
 }
 
 const iso = (value: Date): string => value.toISOString();
@@ -292,17 +308,21 @@ const isoOrNull = (value: Date | null): string | null => (value === null ? null 
 
 /**
  * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
- * built before it reads a third status as a broken answer.
+ * built before it reads a third status as a broken answer. `amount` is what was given back, so an older client
+ * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
  */
 export const toRefundDto = (refund: Refund): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
-    amount: toWire(refund.amount),
+    amount: toWire(refundedAmount(refund)),
     status: refund.status === 'FAILED' ? 'REQUESTED' : refund.status,
     requested_at: iso(refund.requestedAt),
     completed_at: isoOrNull(refund.completedAt),
     ...(refund.failedAt === null ? {} : { failed_at: iso(refund.failedAt) }),
+    ...(equals(refundedAmount(refund), refund.amount)
+      ? {}
+      : { asked_amount: toWire(refund.amount) }),
   });
 
 const holdsOf = (facts: PaymentFacts): readonly AuthorizationDto[] =>
@@ -484,6 +504,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
           not_taken: facts.notTaken.get(i.operationId) ?? null,
           not_taken_at: isoOrNull(i.notTakenAt),
+          refund_shown: facts.refundsShown.get(i.operationId) ?? null,
           provider_answer: answerTo(facts, i.operationId),
         }),
       ),

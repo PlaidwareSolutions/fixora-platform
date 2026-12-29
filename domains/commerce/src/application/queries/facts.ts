@@ -12,9 +12,16 @@ import { isAboutHold } from '../commands/capture-attempts.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
+import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
-import type { IntentDto, PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
+import type {
+  IntentDto,
+  PaymentFacts,
+  RefundShownDto,
+  ReportedChargeDto,
+  StaffPaymentFacts,
+} from './dto.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -126,6 +133,33 @@ async function notTakenOf(
   return found;
 }
 
+/** Each refund that its newest read shows as paid, for a person to confirm (`refund-paid.ts`). */
+async function refundsShownOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { payment, intents, refunds }: PaymentFacts,
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): Promise<ReadonlyMap<string, RefundShownDto>> {
+  const found = new Map<string, RefundShownDto>();
+  for (const intent of intents) {
+    const read = reads.get(intent.operationId);
+    if (intent.providerOperation !== 'refund' || read === undefined) continue;
+    if (refunds.find((r) => r.id === intent.refundId)?.status === 'COMPLETED') continue;
+    const shown = await refundShownPaid(runtime, tx, { payment, intent, refunds, read });
+    const amount = shown?.fact.amount ?? null;
+    if (shown === undefined || amount === null || !shown.confirmable) continue;
+    found.set(
+      intent.operationId,
+      Object.freeze({
+        amount: toWire(amount),
+        needs_second_person: shown.needsTwo,
+        read_by_user_id: shown.readByUserId,
+      }),
+    );
+  }
+  return found;
+}
+
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
@@ -197,5 +231,6 @@ export async function readStaffPaymentFacts(
     answers,
     reads,
     notTaken: await notTakenOf(runtime, tx, facts.intents),
+    refundsShown: await refundsShownOf(runtime, tx, facts, reads),
   });
 }

@@ -818,6 +818,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'The second staff member who confirmed that a request never arrived at the payment provider, by which read, and when. Ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-refund-confirmation',
+    'commerce.refund_confirmations',
+    'CONFIDENTIAL',
+    'What the payment provider really gave back for a refund that two staff members settled: the amount, who asked, who confirmed, by which read, and when (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

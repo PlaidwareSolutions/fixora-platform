@@ -10,7 +10,7 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type { Payment, ProviderCallIntent, RequestReport } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
@@ -70,6 +70,7 @@ import {
   isRefundListInDoubt,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
+import { refundShownPaid } from './refund-paid.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -425,6 +426,50 @@ async function openItemsOf(
   return [first, ...others];
 }
 
+/** Whether a report that came since the read began says something else than the read. */
+const contradictsSince = (
+  report: RequestReport,
+  fact: Pick<PaymentProviderFact, 'providerReference' | 'amount'>,
+  readAt: Date,
+): boolean =>
+  report.storedAt.getTime() >= readAt.getTime() &&
+  (report.outcome === 'DECLINED' ||
+    (report.outcome === 'CONFIRMED' &&
+      (report.providerReference !== fact.providerReference ||
+        report.amount?.amountMinor !== fact.amount?.amountMinor ||
+        report.amount?.currency !== fact.amount?.currency)));
+
+/**
+ * What this person may confirm about a refund (`refund-paid.ts`). One person is enough for exactly what was asked.
+ * For another amount, or when something from before the read says otherwise, it takes another person than the one
+ * who asked, the provider's whole list of refunds, because the other word may be about a second refund, and
+ * no report since the read that says something else (G-COM-005-17, G-COM-005-20).
+ */
+async function refundToConfirm(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { actor, payment, intent }: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<{ readonly fact: PaymentProviderFact; readonly readByUserId: string | null }> {
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const shown = await refundShownPaid(runtime, tx, { payment, intent, refunds, read });
+  if (shown === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
+  const { fact, readByUserId } = shown;
+  if (!shown.needsTwo) return { fact, readByUserId: null };
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'REFUND',
+    operationIds: [intent.operationId],
+    providerReference: fact.providerReference,
+  });
+  if (reports.some((report) => contradictsSince(report, fact, read.readAt))) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  if (!shown.confirmable || readByUserId === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  if (readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
+  return { fact, readByUserId };
+}
+
 /**
  * The second person's confirmation of a charge that a read showed: never the one who asked, and not once a
  * report since the read says something else.
@@ -454,15 +499,7 @@ async function confirmChargeRead(
     operationIds: intents.map((i) => i.operationId),
     providerReference: fact.providerReference,
   });
-  const saysOtherwise = reports.some(
-    (report) =>
-      report.storedAt.getTime() >= read.readAt.getTime() &&
-      (report.outcome === 'DECLINED' ||
-        (report.outcome === 'CONFIRMED' &&
-          (report.providerReference !== fact.providerReference ||
-            report.amount?.amountMinor !== fact.amount?.amountMinor ||
-            report.amount?.currency !== fact.amount?.currency))),
-  );
+  const saysOtherwise = reports.some((report) => contradictsSince(report, fact, read.readAt));
   const toFree = payment.state === 'VOID_PENDING';
   if (
     saysOtherwise ||
@@ -716,7 +753,11 @@ async function confirmRead(
   if (byTwo !== undefined && read.ofHold === 'CHARGED') {
     return confirmHoldChargedByTwo(runtime, tx, input, read);
   }
-  const fact = read.fact;
+  const ofRefund =
+    intent.providerOperation === 'refund'
+      ? await refundToConfirm(runtime, tx, input, read)
+      : undefined;
+  const fact = ofRefund?.fact ?? read.fact;
   // a refund that was not paid was recorded so already; a hold that is gone ends its payment
   if (read.finding === 'DECLINED' && intent.providerOperation === 'capture') {
     return confirmHoldEnded(runtime, tx, input, read);
@@ -726,6 +767,8 @@ async function confirmRead(
   if (byTwo !== undefined) {
     // exactly what was asked, and something from before the read says otherwise: two people settle that
     readBy = (await confirmChargeRead(runtime, tx, input, read)).readByUserId;
+  } else if (ofRefund !== undefined) {
+    readBy = ofRefund.readByUserId;
   } else if (
     await reportDisagreesWithRead(runtime, tx, {
       provider: payment.provider,
@@ -743,6 +786,9 @@ async function confirmRead(
   const applied = await applyFact(runtime, tx, intent, fact, {
     source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
     confirmer: { kind: 'PERSON', userId: actor.userId },
+    ...(ofRefund === undefined || readBy === null
+      ? {}
+      : { refundRead: { id: read.id, readByUserId: readBy } }),
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
   if (intent.resolution === null) {

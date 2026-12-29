@@ -593,6 +593,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // G-COM-002-16: a request that never arrived
         'commerce-not-taken-read',
         'commerce-not-taken-confirmation',
+        // G-COM-005-17: what two people settled about a refund
+        'commerce-refund-confirmation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
