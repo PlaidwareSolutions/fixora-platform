@@ -372,7 +372,8 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
   const about = itemKind('SWEEP_ADVANCE_FAILED', true);
   expect(about.label).toBe('Fixora could not finish something about a payout');
   expect(about.before).toMatch(/names this item, the money may already have left/);
-  expect(about.before).toContain('If none names it, Fixora could not check');
+  expect(about.before).toContain('If none names it, look at the check of the disputes');
+  expect(about.before).toContain('Otherwise Fixora could not check');
   expect(about.before).toContain('Never pay the company outside Fixora');
   expect(beforeClosing(item({ kind: 'SWEEP_ADVANCE_FAILED' }), true)).toBe(about.before);
   expect(itemKind('SWEEP_ADVANCE_FAILED').before).not.toBe(about.before);

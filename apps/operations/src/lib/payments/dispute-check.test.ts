@@ -50,15 +50,39 @@ describe('what a check of the disputes found', () => {
       amount: { amount_minor: 0, currency: 'USD' },
     });
     for (const finding of ['ALL_WON', 'OTHER', 'LOST'] as const) {
-      const { next } = disputeCheckText(check(finding, finding === 'ALL_WON'), back(false));
+      const { next } = disputeCheckText(check(finding, finding === 'ALL_WON'), back(false), true);
       expect(next, finding).toContain('No payout follows from this charge');
       expect(next, finding).toContain('Another staff member can ask for the refund');
-      const waits = disputeCheckText(check(finding), back(true)).next;
+      const waits = disputeCheckText(check(finding), back(true), true).next;
       expect(waits, finding).toContain('It does not count yet');
       expect(waits, finding).not.toContain('refund');
     }
     for (const finding of ['OPEN', 'NOT_READ', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE'] as const) {
-      expect(disputeCheckText(check(finding), back(true))).toEqual(DISPUTE_FINDING[finding]);
+      expect(disputeCheckText(check(finding), back(true), true)).toEqual(DISPUTE_FINDING[finding]);
     }
+  });
+
+  it('of an ordinary charge with a report that Fixora could not record: a refund of what is left can follow, also when the provider shows no dispute (G-COM-005-34)', () => {
+    const back = (undecided: boolean) => ({
+      undecided,
+      amount: { amount_minor: 0, currency: 'USD' },
+    });
+    for (const finding of ['ALL_WON', 'OTHER', 'LOST', 'MISSING_DISPUTE'] as const) {
+      const { next } = disputeCheckText(check(finding), back(false));
+      expect(next, finding).toContain('Another staff member can ask for a refund of what is left');
+      expect(next, finding).not.toContain('No payout follows');
+    }
+    expect(disputeCheckText(check('LOST'), back(false)).next).toContain('Leave the payout');
+    expect(disputeCheckText(check('MISSING_DISPUTE'), back(false)).found).toBe(
+      'The provider shows no dispute of this charge.',
+    );
+    expect(disputeCheckText(check('MISSING_DISPUTE'), back(true)).next).toContain(
+      'close the open items about it',
+    );
+    expect(disputeCheckText(check('MISSING_DISPUTE'), back(true)).next).toContain(
+      'only if no report and no earlier check said that the bank took the money',
+    );
+    expect(disputeCheckText(check('LOST'), back(true)).next).toContain('It does not count yet');
+    expect(disputeCheckText(check('OPEN'), back(true))).toEqual(DISPUTE_FINDING.OPEN);
   });
 });

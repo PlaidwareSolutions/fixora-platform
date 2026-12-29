@@ -16,7 +16,9 @@ import type { Payment } from '../../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
-import { isRefusedDisputeToCheck } from './given-back.js';
+import { isNoDisputeAnAnswer, isRefusedDisputeToCheck } from './given-back.js';
+import { tellOfHeldPayouts } from './held-payouts.js';
+import type { PayoutRuntime } from './payout-commands.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -101,7 +103,7 @@ export async function checkPaymentDisputesCommand(
   });
 }
 
-/** A disputed payment, or a recorded charge of which a dispute was reported and refused (G-COM-005-16). */
+/** A disputed payment, or a charge of which a dispute was reported and refused (G-COM-005-16, G-COM-005-34). */
 const isToCheck = async (
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -134,7 +136,7 @@ function reportUnread(runtime: CommerceRuntime, code: string): void {
  * The finding is made under the payment's lock, as every report is recorded.
  */
 export async function runDisputeCheck(
-  runtime: CommerceRuntime,
+  runtime: PayoutRuntime,
   followUp: DisputeCheckFollowUp,
 ): Promise<DisputeCheckFinding | undefined> {
   const { paymentId, askedByUserId } = followUp;
@@ -195,7 +197,17 @@ export async function runDisputeCheck(
       finding,
       startedAt: begun.startedAt,
       knownReports,
-      returned: returnedByList(payment, listed, finding),
+      returned: returnedByList(
+        payment,
+        listed,
+        finding,
+        begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
+      ),
+    });
+    // a payout that this answer holds back is shown to a person until it can go
+    await tellOfHeldPayouts(runtime, tx, payment, 'CheckPaymentDisputes', {
+      type: 'user',
+      id: askedByUserId,
     });
     return finding;
   });
