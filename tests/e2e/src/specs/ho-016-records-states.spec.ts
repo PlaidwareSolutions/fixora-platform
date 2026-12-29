@@ -198,7 +198,7 @@ test('D-12: a correction that lost the race (409 HOME_RECORD_SUPERSEDED) is not 
   await warranties(page).getByTestId('record-confirm-send').click();
   const section = warranties(page);
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora has on record.',
+    'This entry was already corrected. Nothing was recorded from your correction. This page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-outcome')).toBeFocused();
   await expect(section.getByTestId('record-form')).toHaveCount(0);
@@ -219,11 +219,11 @@ test('D-12: a refused correction while the entries cannot be read again: the pag
   await section.getByTestId('record-confirm-send').click();
   const outcome = section.getByTestId('record-outcome');
   await expect(outcome).toHaveText(
-    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now.',
+    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now. Try again in a moment.',
   );
   stub.readDown = false;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(outcome).toContainText('The page now shows what Fixora has on record.');
+  await expect(outcome).toContainText('This page now shows what Fixora has on record.');
 });
 
 test('D-12: a subject Fixora cannot find (404) and an invalid entry (400) are shown, the form kept', async ({
@@ -239,7 +239,7 @@ test('D-12: a subject Fixora cannot find (404) and an invalid entry (400) are sh
   await section.getByTestId('record-review').click();
   await section.getByTestId('record-confirm-send').click();
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora has on record.',
+    'Fixora could not find what this entry is about. Nothing was recorded. This page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-provider-input')).toHaveValue('Acme');
   stub.write = { status: 400, code: 'HOME_REQUEST_INVALID' };
@@ -265,7 +265,7 @@ test('D-11: a lost send keeps the confirm open; Confirm again retries with the s
   await section.getByTestId('record-confirm-send').click();
   await expect(section.locator('[data-state="offline"]')).toBeVisible();
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'Fixora has not confirmed this entry. You can confirm it again: the same entry is never recorded twice.',
+    'Fixora has not confirmed this entry. Confirm it again here, and do not add it a second time.',
   );
   await expect(section.getByTestId('record-confirm')).toBeVisible();
   const lost = stub.sent.length;

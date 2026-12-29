@@ -136,7 +136,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
           )
         }
       />
-      {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AnalyticsOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the metric.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

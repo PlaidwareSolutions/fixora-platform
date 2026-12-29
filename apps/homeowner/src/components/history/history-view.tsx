@@ -14,6 +14,7 @@ import {
 import { HISTORY_WORDS } from '../../lib/history/words';
 import { formatInstant } from '../../lib/property-dashboard/time';
 import { ROUTES } from '../../lib/routes';
+import { TryAgain } from '../try-again';
 
 /**
  * The presentational pieces of the service-history screen (FIX-HO-015 plan D-12 to D-16): props in,
@@ -190,9 +191,7 @@ export function HistoryUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section role="alert" data-testid="history-unreadable">
       <p>{HISTORY_WORDS.unreadable}</p>
-      <button className="secondary" type="button" onClick={onRetry}>
-        {HISTORY_WORDS.tryAgain}
-      </button>
+      <TryAgain inRegion onRetry={onRetry} />
     </section>
   );
 }
@@ -200,10 +199,7 @@ export function HistoryUnreadable({ onRetry }: { readonly onRetry: () => void })
 export function HistoryStale({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <p className="notice stale" role="status" data-testid="history-stale">
-      {HISTORY_WORDS.stale}{' '}
-      <button className="secondary" type="button" onClick={onRetry}>
-        {HISTORY_WORDS.tryAgain}
-      </button>
+      {HISTORY_WORDS.stale} <TryAgain inRegion onRetry={onRetry} />
     </p>
   );
 }

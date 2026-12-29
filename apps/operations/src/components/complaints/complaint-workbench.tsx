@@ -208,12 +208,21 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the complaint.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ClaimNotice refusal={state.stale} />
+        <ClaimNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           <ComplaintBody complaint={state.data} context={context} notice={notice} />
         </ShellContext.Provider>
       ) : null}

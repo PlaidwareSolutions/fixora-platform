@@ -217,7 +217,7 @@ function Availability({
   const shell = useShell();
   const mayChange = (shell.permissions ?? []).includes(AVAILABILITY_OVERRIDE_PERMISSION);
   if (state.phase === 'loading') return <Loading>Reading the times.</Loading>;
-  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   const { windows } = state.data;
   // a list older than the technician just read is on its way out: no change may start from it
   const behind = busy || state.data.version < version;
@@ -229,7 +229,7 @@ function Availability({
         readingAgain: shell.readingAgain === true || behind,
       }}
     >
-      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} reads="unsaid" />}
       {windows.length === 0 ? (
         <p className="nothing-yet" data-testid="availability-none">
           No time is set, so the technician is offered no job.

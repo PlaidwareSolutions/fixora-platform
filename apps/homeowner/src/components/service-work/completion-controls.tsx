@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import {
   ACTION_WORDS,
@@ -13,6 +14,7 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
 
 /**
@@ -52,6 +54,8 @@ export interface SignoffSectionProps {
   /** Fixora holds this person's sign-off. */
   readonly signed: boolean;
   readonly confirming: boolean;
+  /** What the last attempt answered, beside the button that sent it: the page's top is out of sight. */
+  readonly answer?: ReactNode;
   readonly busy: boolean;
   readonly onChoose: () => void;
   readonly onConfirm: () => void;
@@ -62,6 +66,7 @@ export function SignoffSection({
   offered,
   signed,
   confirming,
+  answer,
   busy,
   onChoose,
   onConfirm,
@@ -107,6 +112,7 @@ export function SignoffSection({
       {confirming ? (
         <div data-testid="completion-signoff-confirm">
           <p>{SIGNOFF_WORDS.confirmText}</p>
+          {answer}
           <p className="actions">
             <button
               type="button"
@@ -158,6 +164,8 @@ export interface ProblemSectionProps {
   readonly draft: string;
   /** The format problem found at the last Review, shown until the text changes. */
   readonly problem: StatementProblem | undefined;
+  /** What the last attempt answered, beside the button that sent it: the page's top is out of sight. */
+  readonly answer?: ReactNode;
   readonly busy: boolean;
   readonly onOpen: () => void;
   readonly onChange: (text: string) => void;
@@ -257,7 +265,7 @@ function ProblemForm({
 }
 
 export function ProblemSection(props: ProblemSectionProps) {
-  const { offered, stage, draft, busy, onOpen, onConfirm, onBack } = props;
+  const { offered, stage, draft, answer, busy, onOpen, onConfirm, onBack } = props;
   if (!offered) {
     return (
       <section data-testid="completion-problem" aria-labelledby="completion-problem-heading">
@@ -310,6 +318,7 @@ export function ProblemSection(props: ProblemSectionProps) {
           <blockquote data-testid="completion-problem-confirm-text">
             <p className="scope-words">{draft}</p>
           </blockquote>
+          {answer}
           <p className="actions">
             <button
               type="button"
@@ -342,8 +351,7 @@ export type ActionNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-/** `stale`: the last read of the work failed, so the page shows nothing newer. */
-export function noticeWords(notice: ActionNotice, stale = false): string | undefined {
+export function noticeWords(notice: ActionNotice, since: ReadSince = 'landed'): string | undefined {
   if (notice === undefined) return undefined;
   if (notice.kind === 'confirm_closed') return ACTION_WORDS.confirmClosed;
   const { result } = notice;
@@ -351,7 +359,7 @@ export function noticeWords(notice: ActionNotice, stale = false): string | undef
     case 'recorded':
       return ACTION_WORDS.recorded[result.action];
     case 'conflict':
-      return stale ? ACTION_WORDS.conflictNotRead : ACTION_WORDS.conflict;
+      return withNewest(ACTION_WORDS.conflict, since, ACTION_WORDS.conflictNext);
     case 'not_approved':
       return ACTION_WORDS.notApproved;
     case 'refused':
@@ -369,12 +377,13 @@ export function noticeWords(notice: ActionNotice, stale = false): string | undef
 /** The polite region of the controls' answers; focusable so focus can move to it after an answer. */
 export function ActionNoticeView({
   notice,
-  stale = false,
+  reads = { failed: false, running: false },
 }: {
   readonly notice: ActionNotice;
-  readonly stale?: boolean;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
-  const words = noticeWords(notice, stale);
+  const since = useReadSince(notice, reads);
+  const words = noticeWords(notice, since);
   const kind =
     notice === undefined ? undefined : notice.kind === 'result' ? notice.result.kind : notice.kind;
   return (

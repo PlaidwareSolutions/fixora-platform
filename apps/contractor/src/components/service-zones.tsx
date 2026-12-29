@@ -1,13 +1,14 @@
 'use client';
 
 import {
+  type CommandOutcome,
   type ServiceZoneOptionsResponse,
   type SupplyServiceZonesResponse,
   type TechniciansResponse,
   mayBeCarriedOut,
 } from '@fixora/api-client';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { offersSection } from '../lib/org-context';
@@ -250,44 +251,59 @@ export function ZoneAdder({
 const SAVE_ID = 'save-service-areas';
 const SCOPE_ID = 'service-areas-of';
 
-/** The last save: on its way, or answered in a way that leaves open whether it was carried out. */
+/** A save: on its way, or answered in a way that leaves open whether it was carried out. */
 type Save = 'none' | 'sending' | 'unclear';
+
+/** A conflict has loaded the newest areas, so the page shows what holds, whoever saved it. */
+const leftOpen = (outcome: CommandOutcome<unknown>): boolean =>
+  !outcome.ok && outcome.state !== 'conflict' && mayBeCarriedOut(outcome);
+
+/** What an editor tells the page around it. */
+interface Unsaved {
+  /** The areas shown are not the ones that were loaded. */
+  readonly changed: boolean;
+  /** They are not the ones of the save that is left open either. */
+  readonly sinceSave: boolean;
+}
 
 /** One set being edited; remounted (keyed by the contractor version) whenever the latest set loads. */
 function ZoneEditor({
   saved,
   options,
   pending,
-  unclear,
+  sent,
   onSave,
   onUnsaved,
+  onGone,
 }: {
   readonly saved: SupplyServiceZonesResponse;
   readonly options: ServiceZoneOptionsResponse;
   readonly pending: boolean;
-  /** Nobody can say whether the last save was carried out. */
-  readonly unclear: boolean;
+  /** The areas of a save, when nobody can say whether it was carried out. */
+  readonly sent: readonly Zone[] | undefined;
   readonly onSave: (zones: readonly Zone[]) => void;
-  readonly onUnsaved: (unsaved: boolean) => void;
+  readonly onUnsaved: (unsaved: Unsaved) => void;
+  /** This set is no longer shown: it is loaded again, or the page is left. */
+  readonly onGone: () => void;
 }) {
   const [zones, setZones] = useState<readonly Zone[]>(saved.zones);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const changed = !sameZones(zones, saved.zones);
+  const changedSince = sent !== undefined && !sameZones(zones, sent);
   // told in the same step as the change, so that nothing pressed next can come before it
   const edit = (next: readonly Zone[]): void => {
     setProblem(undefined);
     setZones(next);
-    onUnsaved(!sameZones(next, saved.zones));
+    onUnsaved({
+      changed: !sameZones(next, saved.zones),
+      sinceSave: sent !== undefined && !sameZones(next, sent),
+    });
   };
-  useEffect(
-    () => () => {
-      onUnsaved(false);
-    },
-    [onUnsaved],
-  );
+  useEffect(() => onGone, [onGone]);
   return (
     <div data-version={saved.version}>
-      <div className="split">
+      {/* what would be changed while a save is on its way is in no save, and the answer replaces it */}
+      <div className="split" inert={pending}>
         <ZoneList
           zones={zones}
           options={options}
@@ -314,7 +330,8 @@ function ZoneEditor({
           <button
             type="button"
             id={SAVE_ID}
-            disabled={pending || !changed}
+            // with a save left open these areas can be sent, whatever they are: again, or to undo it
+            disabled={pending || (!changed && sent === undefined)}
             onClick={() => {
               onSave(zones);
             }}
@@ -324,8 +341,10 @@ function ZoneEditor({
           <span className="help" role="status">
             {pending
               ? 'Saving your changes.'
-              : unclear
-                ? 'We could not confirm whether your changes were saved.'
+              : sent !== undefined
+                ? !changedSince
+                  ? 'We could not confirm whether your changes were saved.'
+                  : 'We could not confirm an earlier save. What you changed after it is not saved yet.'
                 : changed
                   ? 'Your changes are not saved yet.'
                   : ''}
@@ -343,13 +362,16 @@ function ZonePanel({
   scope,
   options,
   onUnsaved,
+  onGone,
   onSaving,
 }: {
   readonly contractorId: string;
   readonly scope: Scope;
   readonly options: ServiceZoneOptionsResponse;
-  readonly onUnsaved: (unsaved: boolean) => void;
-  readonly onSaving: (save: Save) => void;
+  readonly onUnsaved: (unsaved: Unsaved) => void;
+  readonly onGone: () => void;
+  /** `sinceSave`: with a save left open, the areas shown are not the ones it sent. */
+  readonly onSaving: (save: Save, sinceSave?: boolean) => void;
 }) {
   const { api, reporter } = useServices();
   const scopeKey = scope.kind === 'company' ? 'company' : scope.id;
@@ -365,6 +387,11 @@ function ZonePanel({
   );
   const command = useCommand<SupplyServiceZonesResponse>(retry);
   const [savedNotice, setSavedNotice] = useState(false);
+  // the save that is left open and the areas it started from: once others are loaded, the page
+  // shows what holds
+  const [open, setOpen] = useState<
+    { readonly from: SupplyServiceZonesResponse; readonly zones: readonly Zone[] } | undefined
+  >(undefined);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -373,6 +400,7 @@ function ZonePanel({
   }
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   const saved = result.data;
+  const sent = open?.from === saved ? open.zones : undefined;
   return (
     <>
       <CommandFailure failed={failed} />
@@ -387,15 +415,16 @@ function ZonePanel({
         saved={saved}
         options={options}
         pending={command.pending}
-        unclear={failed !== undefined && mayBeCarriedOut(failed)}
+        sent={sent}
         onUnsaved={onUnsaved}
+        onGone={onGone}
         onSave={(zones) => {
           setSavedNotice(false);
           onSaving('sending');
           // the contractor version, also for a technician's zones (FIX-SUP-001 D-15)
           const body = { expected_version: saved.version, zones: [...zones] };
           void command
-            .submit((intent) =>
+            .submit({ scope, body }, (intent) =>
               scope.kind === 'company'
                 ? api.call('setContractorServiceZones', {
                     params: { contractorId },
@@ -411,7 +440,12 @@ function ZonePanel({
                   }),
             )
             .then((outcome) => {
-              onSaving(!outcome.ok && mayBeCarriedOut(outcome) ? 'unclear' : 'none');
+              // a refusal of this save says nothing of an earlier one that was left open
+              const refused = !outcome.ok && outcome.state !== 'conflict';
+              const still = leftOpen(outcome) ? zones : refused ? sent : undefined;
+              setOpen(still === undefined ? undefined : { from: saved, zones: still });
+              if (still === undefined) onSaving('none');
+              else onSaving('unclear', !sameZones(zones, still));
               if (!outcome.ok) return;
               setSavedNotice(true);
               reporter.report({
@@ -478,6 +512,8 @@ function ScopePicker({
   );
 }
 
+const NOTHING_UNSAVED: Unsaved = Object.freeze({ changed: false, sinceSave: false });
+
 /** What was pressed while changes were not saved: the areas of someone else, or another page. */
 type Wanted = { readonly scope: string } | { readonly href: string };
 
@@ -485,16 +521,21 @@ type Wanted = { readonly scope: string } | { readonly href: string };
 export function LeaveUnsaved({
   page = false,
   unclear = false,
+  sinceSave = false,
   onStay,
   onLeave,
 }: {
   /** Another page was pressed, not other areas. */
   readonly page?: boolean;
-  /** The last save had no clear answer, so they may have been saved. */
+  /** A save had no clear answer, so they may have been saved. */
   readonly unclear?: boolean;
+  /** And there are changes made after that save, which are in none. */
+  readonly sinceSave?: boolean;
   readonly onStay: () => void;
   readonly onLeave: () => void;
 }) {
+  // nothing is known to be lost: only what that save sent is left open
+  const open = unclear && !sinceSave;
   return (
     <div
       ref={focusOnMount}
@@ -505,7 +546,9 @@ export function LeaveUnsaved({
       data-testid="leave-unsaved"
     >
       <p>
-        {unclear ? (
+        {unclear && sinceSave ? (
+          'We could not confirm an earlier save. What you changed after it is not saved and will be lost.'
+        ) : unclear ? (
           'We could not confirm whether the changes you made below were saved. If you go on, look at these areas again later to see what was saved.'
         ) : (
           <>
@@ -516,34 +559,56 @@ export function LeaveUnsaved({
       </p>
       <div className="actions">
         <button type="button" onClick={onStay}>
-          {unclear ? 'Stay here' : 'Keep my changes'}
+          {open ? 'Stay here' : 'Keep my changes'}
         </button>
         <button type="button" className="secondary" onClick={onLeave}>
-          {unclear ? 'Go on' : 'Drop them'}
+          {open ? 'Go on' : 'Drop them'}
         </button>
       </div>
     </div>
   );
 }
 
+/** Said while a save is on its way, each time something else is pressed, where the person can see it. */
+function LeaveWait({ wanted }: { readonly wanted: Wanted }) {
+  const place = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    place.current?.scrollIntoView({ block: 'nearest' });
+  }, [wanted]);
+  return (
+    <p ref={place} className="card" role="status" data-testid="leave-wait">
+      Your changes are being saved. Please wait for the answer, then choose again.
+    </p>
+  );
+}
+
 function ZonesBody({ contractorId }: { readonly contractorId: string }) {
   const { api } = useServices();
   const [scopeValue, setScopeValue] = useState('company');
-  const [unsaved, setUnsaved] = useState(false);
+  const [{ changed, sinceSave }, setUnsaved] = useState<Unsaved>(NOTHING_UNSAVED);
   const [wanted, setWanted] = useState<Wanted | undefined>(undefined);
   const [save, setSave] = useState<Save>('none');
+  // a save on its way or left open is not left without a word either, whatever the areas are: also
+  // the areas as they were loaded can be on their way, to undo a save that was left open
+  const unsaved = changed || save !== 'none';
   const router = useRouter();
   const askToLeave = useCallback((href: string) => {
     setWanted({ href });
   }, []);
   useLeaveQuestion(unsaved, askToLeave);
-  const onUnsaved = useCallback((now: boolean) => {
+  const onUnsaved = useCallback((now: Unsaved) => {
     setUnsaved(now);
-    // saved, or dropped: the question is answered
-    if (!now) setWanted(undefined);
+    // as it was loaded: the question is answered
+    if (!now.changed) setWanted(undefined);
   }, []);
-  const onSaving = useCallback((now: Save) => {
+  const onGone = useCallback(() => {
+    setUnsaved(NOTHING_UNSAVED);
+    setSave('none');
+    setWanted(undefined);
+  }, []);
+  const onSaving = useCallback((now: Save, since = false) => {
     setSave(now);
+    setUnsaved((before) => ({ ...before, sinceSave: since }));
     // what was asked before the save, or pressed during it, is asked anew with what is known then
     setWanted(undefined);
   }, []);
@@ -575,15 +640,14 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
         }}
       />
       {wanted === undefined ? null : save === 'sending' ? (
-        <p className="card" role="status" data-testid="leave-wait">
-          Your changes are being saved. Please wait for the answer, then choose again.
-        </p>
+        <LeaveWait wanted={wanted} />
       ) : (
         <LeaveUnsaved
           // asked again for something else: a new question, which takes the focus
           key={'href' in wanted ? wanted.href : wanted.scope}
           page={'href' in wanted}
           unclear={save === 'unclear'}
+          sinceSave={sinceSave}
           onStay={() => {
             setWanted(undefined);
             document.getElementById(SAVE_ID)?.focus();
@@ -604,6 +668,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
         scope={scope}
         options={result.data}
         onUnsaved={onUnsaved}
+        onGone={onGone}
         onSaving={onSaving}
       />
     </>

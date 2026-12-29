@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import { StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
@@ -39,8 +40,20 @@ const STATUS: Readonly<Record<string, string>> = Object.freeze({
   CLOSED: 'Closed',
 });
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => geographyCopy(refusal.id)} />;
+function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      reads={reads}
+      copyOf={(refusal) => geographyCopy(refusal.id)}
+    />
+  );
 }
 
 function Region({
@@ -249,7 +262,12 @@ export function MarketsScreen() {
           </>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}
