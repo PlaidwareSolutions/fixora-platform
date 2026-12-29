@@ -139,7 +139,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
         `INSERT INTO fulfillment.appointments
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at,
             en_route_at, arrived_at, cancelled_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
+         VALUES ($1, $2, $3, $4, $5, now() - $6::int * interval '1 day', now() - $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 IN ('EN_ROUTE', 'ARRIVED') THEN now() END,
                  CASE WHEN $5 = 'ARRIVED' THEN now() END,
                  CASE WHEN $5 = 'CANCELLED' THEN now() END)`,

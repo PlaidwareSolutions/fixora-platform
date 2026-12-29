@@ -11,7 +11,15 @@ import {
 import { appointmentRepository } from '../../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../../infrastructure/repositories/assignment-repository.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
-import { ALL, EVERY_ROW, FIXTURE, NOW, at, householdViewer } from './application.test-support.js';
+import {
+  ALL,
+  CHICAGO_REGION,
+  EVERY_ROW,
+  FIXTURE,
+  NOW,
+  at,
+  householdViewer,
+} from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -720,6 +728,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       const stranger = world.technician();
       const assigned = await world.seedAssigned(t.technicianId);
       const appointment = (await schedule(t.userId, assigned.requestId)).data.appointment;
+      await world.visitDayHasCome(appointment.id);
       const go = (userId: string, kind: 'markTechnicianEnRoute' | 'markTechnicianArrived') =>
         inTx((tx) =>
           app.commands[kind](tx, {
@@ -844,6 +853,21 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         appointmentId: moved.data.appointment.id,
         state: 'CONFIRMED',
       });
+      // FIX-COM-005 box 4: only a visit at which the technician arrived is one, whatever happened later
+      expect(await app.lookups.arrivedVisitsOfAssignment(assignment.id)).toEqual([]);
+      const arrivedAt = new Date(A_START);
+      await inTx((tx) =>
+        tx.query(
+          `UPDATE fulfillment.appointments SET state = 'ARRIVED', en_route_at = $2, arrived_at = $2
+            WHERE id = $1`,
+          [moved.data.appointment.id, arrivedAt],
+        ),
+      );
+      expect(await app.lookups.arrivedVisitsOfAssignment(assignment.id)).toEqual([
+        { appointmentId: moved.data.appointment.id, arrivedAt },
+      ]);
+      expect(await app.lookups.arrivedVisitsOfAssignment(randomUUID())).toEqual([]);
+      await expect(app.lookups.arrivedVisitsOfAssignment('not-a-uuid')).rejects.toThrow(TypeError);
       expect(await app.lookups.assignmentContext(randomUUID())).toBeUndefined();
       expect(await app.lookups.assignmentContext('not-a-uuid')).toBeUndefined();
     });
@@ -1001,6 +1025,61 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect(scheduled.data.appointment.state).toBe('CONFIRMED');
     });
 
+    test('G-FUL-007-1: before the day of the visit, in the zone of its area, "on the way" is not offered and is refused, and nothing is written', async () => {
+      const zones = {
+        chicago: { serviceRegionId: CHICAGO_REGION },
+        // no area, and a source that is down: only what is certain in every zone is refused
+        none: {},
+      };
+      const down = world.build({
+        regionTimeZones: { timeZonesOf: () => Promise.reject(new Error('zones down')) },
+      }).app;
+      for (const [name, instance, options, lastRefused, firstAccepted] of [
+        // the visit starts 2026-11-12T10:00Z, 4 in the morning in Chicago
+        ['chicago', app, zones.chicago, '2026-11-12T05:59:59Z', '2026-11-12T06:00:00Z'],
+        ['none', app, zones.none, '2026-11-11T09:00:00Z', '2026-11-11T09:00:01Z'],
+        ['down', down, zones.chicago, '2026-11-11T09:00:00Z', '2026-11-11T09:00:01Z'],
+      ] as const) {
+        const t = world.technician();
+        const seeded = await world.seedAssigned(t.technicianId, options);
+        const { id } = (await schedule(t.userId, seeded.requestId)).data.appointment;
+        const setOut = () =>
+          inTx((tx) =>
+            instance.commands.markTechnicianEnRoute(tx, {
+              actor: user(t.userId),
+              operationId: randomUUID(),
+              appointmentId: id,
+            }),
+          );
+        const words = async () =>
+          (
+            await instance.queries.getTechnicianAppointment(
+              t.userId,
+              id,
+              new Set(['MARK_EN_ROUTE']),
+            )
+          ).allowed_actions;
+        try {
+          for (const early of ['2026-11-10T12:00:00Z', lastRefused]) {
+            world.setNow(at(early));
+            const { version } = await world.loadRequest(seeded.requestId);
+            const refused = await appRejection(setOut());
+            expect([refused.code, refused.details], `${name} ${early}`).toEqual([
+              'FULFILLMENT_PRECONDITION_NOT_MET',
+              { precondition: 'VISIT_DAY_NOT_REACHED' },
+            ]);
+            expect(await words(), `${name} ${early}`).not.toContain('MARK_EN_ROUTE');
+            expect((await world.loadRequest(seeded.requestId)).version).toBe(version);
+          }
+          world.setNow(at(firstAccepted));
+          expect(await words(), name).toContain('MARK_EN_ROUTE');
+          expect((await setOut()).data.appointment.state, name).toBe('EN_ROUTE');
+        } finally {
+          world.resetClock();
+        }
+      }
+    });
+
     test('scheduling a NEW visit re-checks eligibility: an ineligible, stale or unknown finding refuses and writes nothing', async () => {
       const t = world.technician();
       const assigned = await world.seedAssigned(t.technicianId);
@@ -1052,6 +1131,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       }));
       const appointment = (await app.queries.listMyAppointments(t.userId, EVERY_ROW))[0];
       if (appointment === undefined) throw new Error('appointment');
+      await world.visitDayHasCome(appointment.id);
       const en = await inTx((tx) =>
         app.commands.markTechnicianEnRoute(tx, {
           actor: user(t.userId),

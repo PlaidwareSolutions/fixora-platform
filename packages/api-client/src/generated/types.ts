@@ -2755,7 +2755,7 @@ export type TechnicianCustomerDisclosure = {
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };
@@ -3116,6 +3116,91 @@ export type WithdrawUnsentRefundRequest = {
   readonly reason: string;
 };
 
+/** A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit. */
+export type FreeKeptHoldRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A proposed charge of a kept hold for unfinished work (FIX-COM-005): the version read, the positive amount, what it is for, the record of the job that shows the work, and a reason, which is kept in the audit record and shown to the second person. */
+export type ProposeKeptHoldChargeRequest = {
+  readonly expected_version: number;
+  readonly amount: PositiveMoney;
+  readonly charged_for: UnfinishedWorkChargedFor;
+  readonly evidence: WorkRecordReference;
+  readonly reason: string;
+};
+
+/** A step on a proposed charge of a kept hold (FIX-COM-005): the version read, the proposal and a reason recorded in the audit. */
+export type KeptHoldDecisionRequest = {
+  readonly expected_version: number;
+  readonly decision_id: string;
+  readonly reason: string;
+};
+
+/** What a charge for unfinished work is for. */
+export type UnfinishedWorkChargedFor = "WORK" | "MATERIALS" | "WORK_AND_MATERIALS";
+
+/** One record of a job that shows work or material: a photo, a part, or a visit at which the technician arrived. */
+export type WorkRecordReference = {
+  readonly kind: "PHOTO" | "MATERIAL" | "VISIT";
+  readonly id: string;
+};
+
+/** FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided, when nothing will be taken, or while a person checks a decided charge that was not made. */
+export type UnfinishedWorkCharge = {
+  readonly amount: PositiveMoney;
+  readonly charged_for: "WORK" | "MATERIALS" | "WORK_AND_MATERIALS" | null;
+  readonly decided_at: string;
+} | null;
+
+/** One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record. */
+export type KeptHoldDecision = {
+  readonly id: string;
+  readonly outcome: "RELEASE" | "CHARGE";
+  readonly status: "PROPOSED" | "DECIDED" | "WITHDRAWN" | "OVERTAKEN" | "NOT_CHARGED";
+  readonly charge: {
+    readonly amount: PositiveMoney;
+    readonly held: PositiveMoney;
+    readonly limit: PositiveMoney;
+    readonly charged_for: UnfinishedWorkChargedFor;
+    readonly evidence: WorkRecordReference;
+  } | null;
+  readonly proposed_by_user_id: string;
+  readonly proposed_at: string;
+  readonly decided_by_user_id: string | null;
+  readonly decided_at: string | null;
+  readonly ended_at: string | null;
+};
+
+/** What staff may decide about the kept hold of a payment now (FIX-COM-005). A refusal is the word the command would answer with; null means that it is possible now. */
+export type KeptHoldOptionsResponse = {
+  readonly payment_id: string;
+  readonly payment_version: number;
+  readonly held: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
+  readonly limit: {
+    readonly amount_minor: number;
+    readonly currency: string;
+  } | null;
+  readonly release_refusal: string | null;
+  readonly charge_refusal: string | null;
+  readonly records: ReadonlyArray<{
+    readonly kind: "PHOTO" | "MATERIAL" | "VISIT";
+    readonly id: string;
+    readonly recorded_at: string;
+    readonly label: string | null;
+  }>;
+  readonly proposal: {
+    readonly decision: KeptHoldDecision;
+    readonly reason: string | null;
+    readonly proposed_by_you: boolean;
+    readonly confirm_refusal: string | null;
+  } | null;
+};
+
 /** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
@@ -3268,9 +3353,10 @@ export type PaymentResponse = {
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
+  readonly unfinished_work_charge: UnfinishedWorkCharge;
 };
 
-/** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact. */
+/** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact. */
 export type PaymentCommandResponse = {
   readonly payment: PaymentResponse;
   readonly request?: {
@@ -3278,6 +3364,7 @@ export type PaymentCommandResponse = {
     readonly status: "WAITING";
   };
   readonly refund_id?: string;
+  readonly decision_id?: string;
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION" | "RESOLVED" | "WAITING";
 };
 
@@ -3384,6 +3471,15 @@ export type ContractorPayoutsResponse = {
     readonly recorded_at: string;
     readonly amount: PositiveMoney;
   }>;
+  readonly unfinished_jobs: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly outcome: "NOTHING_CHARGED" | "BEING_CHARGED" | "BEING_CHECKED" | "CHARGED";
+    readonly amount: {
+      readonly amount_minor: number;
+      readonly currency: string;
+    } | null;
+    readonly decided_at: string;
+  }>;
 };
 
 /** The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11). */
@@ -3419,6 +3515,12 @@ export type StaffPaymentResponse = {
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
+  readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly reported_charge: {
+    readonly operation_id: string | null;
+    readonly read_by_user_id: string | null;
+  } | null;
+  readonly kept_hold_decisions: readonly KeptHoldDecision[];
   readonly hold_release_request: {
     readonly operation_id: string;
     readonly amount: PositiveMoney;
@@ -6170,6 +6272,36 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: CheckPaymentDisputesRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly getKeptHoldOptions: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: KeptHoldOptionsResponse;
+  };
+  readonly proposeKeptHoldCharge: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: ProposeKeptHoldChargeRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly confirmKeptHoldCharge: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: KeptHoldDecisionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly withdrawKeptHoldCharge: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: KeptHoldDecisionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly freeKeptHold: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: FreeKeptHoldRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly reconcilePayment: {

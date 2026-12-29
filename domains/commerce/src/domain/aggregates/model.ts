@@ -170,6 +170,8 @@ export interface NewFeeSplit {
   readonly policyName: string;
   readonly policyVersion: number;
   readonly computedAt: Date;
+  /** A decided charge of a kept hold: the basis is the amount decided, not the approved price. */
+  readonly keptHoldDecisionId?: string | null;
 }
 
 /**
@@ -936,6 +938,8 @@ export interface ProviderEventRepository {
       readonly provider: string;
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
+      /** Only reports recorded from this moment on (the database's clock); null: every report. */
+      readonly since: Date | null;
     },
   ): Promise<boolean>;
   /**
@@ -1377,8 +1381,12 @@ export interface ProviderCallIntent {
   readonly paymentAuthorizationId: string | null;
   readonly refundId: string | null;
   readonly feePolicy: IntentFeePolicy | null;
-  /** Null for the release of a hold only: Fixora asks for it by itself (G-COM-004-1 step 3). */
+  /** Null only for the release that Fixora asks for by itself (G-COM-004-1 step 3). */
   readonly askedByUserId: string | null;
+  /** The staff decision about a kept hold that this release or charge carries out; else null. */
+  readonly keptHoldDecisionId: string | null;
+  /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
+  readonly withdrawnAt: Date | null;
   readonly askedAt: Date;
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
@@ -1396,8 +1404,9 @@ export interface NewProviderCallIntent {
   readonly paymentAuthorizationId?: string | null;
   readonly refundId?: string | null;
   readonly feePolicy?: IntentFeePolicy | null;
-  /** Null for `ReleaseAuthorization` only. */
+  /** Null only for the `ReleaseAuthorization` that Fixora asks for by itself. */
   readonly askedByUserId: string | null;
+  readonly keptHoldDecisionId?: string | null;
   readonly askedAt: Date;
 }
 
@@ -1496,6 +1505,144 @@ export interface IntentRepository {
     operationId: string,
     input: { readonly resolution: IntentResolution; readonly resolvedAt: Date },
   ): Promise<{ readonly resolved: boolean; readonly intent: ProviderCallIntent }>;
+  /**
+   * Closes a release, or a decided charge, as taken back, also one that was closed with a person already.
+   * The caller proved under its lock that the provider never did it. False when it cannot be: applied, or
+   * taken back before.
+   */
+  withdrawIntent(tx: Transaction, operationId: string, withdrawnAt: Date): Promise<boolean>;
+}
+
+// FIX-COM-005 box 4: the decision about a kept hold -----------------------------------------------
+
+export const KEPT_HOLD_OUTCOMES = Object.freeze(['RELEASE', 'CHARGE'] as const);
+export type KeptHoldOutcome = (typeof KEPT_HOLD_OUTCOMES)[number];
+
+/**
+ * `PROPOSED`: a charge that waits for the second person. `DECIDED`: carried out, or about to be. The others
+ * are ends: a person took the proposal back, something else came first (the work was completed), or the
+ * provider took nothing.
+ */
+export type KeptHoldStatus = 'PROPOSED' | 'DECIDED' | 'WITHDRAWN' | 'OVERTAKEN' | 'NOT_CHARGED';
+
+/** The records of a job that a charge can rest on: a photo, a part that was used, a visit. */
+export const WORK_RECORD_KINDS = Object.freeze(['PHOTO', 'MATERIAL', 'VISIT'] as const);
+export type WorkRecordKind = (typeof WORK_RECORD_KINDS)[number];
+
+/** What the homeowner is told the charge is for. */
+export const CHARGED_FOR = Object.freeze(['WORK', 'MATERIALS', 'WORK_AND_MATERIALS'] as const);
+export type ChargedFor = (typeof CHARGED_FOR)[number];
+
+/** The charge of a kept hold as it was proposed: fixed from then on. */
+export interface KeptHoldCharge {
+  readonly paymentAuthorizationId: string;
+  readonly scopeVersionId: string;
+  /** What is held on the card. */
+  readonly held: Money;
+  /** The most that may be charged: the hold, or the price the homeowner approved when that is lower. */
+  readonly limit: Money;
+  readonly amount: Money;
+  readonly evidence: { readonly kind: WorkRecordKind; readonly id: string };
+  readonly chargedFor: ChargedFor;
+  /** The audit record with the first person's own words: Commerce keeps no free text (FIX-COM-001 D-17). */
+  readonly proposedAuditId: string;
+}
+
+export interface KeptHoldDecision {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly outcome: KeptHoldOutcome;
+  readonly status: KeptHoldStatus;
+  /** Null for a release. */
+  readonly charge: KeptHoldCharge | null;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+  readonly decidedByUserId: string | null;
+  readonly decidedAt: Date | null;
+  readonly endedAt: Date | null;
+}
+
+export interface NewKeptHoldDecision {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly currency: CurrencyCode;
+  readonly charge: KeptHoldCharge | null;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+  /** A release needs one person, so it is decided as it is written. A charge waits. */
+  readonly decided: boolean;
+}
+
+/** A read that showed the hold of an ended payment gone although a charge of it was reported. */
+export interface FalseChargeRead {
+  readonly providerReadId: string;
+  readonly paymentId: string;
+  readonly readAt: Date;
+  readonly readByUserId: string;
+  readonly confirmed: boolean;
+}
+
+/** One decision with the job it is about, as the company sees it. */
+export interface PayeeKeptHoldDecision {
+  readonly decision: KeptHoldDecision;
+  readonly workOrderId: string;
+  readonly paymentState: PaymentState;
+  /** What the provider really charged; `null` while no charge is recorded. */
+  readonly captured: Money | null;
+  /** The request of the decision ended without an outcome, so a person looks at it. */
+  readonly withPerson: boolean;
+}
+
+export interface KeptHoldRepository {
+  /** A second open one for the payment is `COMMERCE_WRITE_CONFLICT`, also with two staff at once. */
+  recordDecision(tx: Transaction, input: NewKeptHoldDecision): Promise<KeptHoldDecision>;
+  loadDecision(tx: Transaction, id: string): Promise<KeptHoldDecision | undefined>;
+  /** Every decision about the payment, oldest first. */
+  listDecisions(tx: Transaction, paymentId: string): Promise<readonly KeptHoldDecision[]>;
+  /** The second person confirms a proposal. False when it is not one any more. */
+  confirmDecision(
+    tx: Transaction,
+    id: string,
+    input: { readonly userId: string; readonly at: Date; readonly onePersonAllowed: boolean },
+  ): Promise<boolean>;
+  /** Ends an open decision. False when it ended already, or `status` does not follow from it. */
+  endDecision(
+    tx: Transaction,
+    id: string,
+    status: Extract<KeptHoldStatus, 'WITHDRAWN' | 'OVERTAKEN' | 'NOT_CHARGED'>,
+    at: Date,
+  ): Promise<boolean>;
+  /**
+   * The confirmed decisions on payments to this company, newest first, at most `limit`. Not one of a job
+   * that was charged on another payment: its work was completed after all.
+   */
+  listDecisionsOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayeeKeptHoldDecision[]>;
+  recordFalseChargeRead(
+    tx: Transaction,
+    input: {
+      readonly providerReadId: string;
+      readonly paymentId: string;
+      readonly operationId: string;
+      readonly readAt: Date;
+      readonly readByUserId: string;
+    },
+  ): Promise<void>;
+  loadFalseChargeRead(
+    tx: Transaction,
+    providerReadId: string,
+  ): Promise<FalseChargeRead | undefined>;
+  /** The second person's confirmation. False when it was confirmed already. */
+  confirmFalseChargeRead(
+    tx: Transaction,
+    providerReadId: string,
+    input: { readonly userId: string; readonly at: Date },
+  ): Promise<boolean>;
+  /** When the latest confirmed such read of the payment began; null when there is none. */
+  falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
 }
 
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------

@@ -271,7 +271,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       await sql(
         `INSERT INTO fulfillment.appointments
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
+         VALUES ($1, $2, $3, $4, $5, now() - $6::int * interval '1 day', now() - $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 = 'EN_ROUTE' THEN now() END)`,
         [
           appointmentId,

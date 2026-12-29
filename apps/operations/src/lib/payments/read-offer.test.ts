@@ -1,7 +1,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { READ_ID, intent, payment, usd } from './fixtures';
+import { OPERATION_ID, PERSON_ID, READ_ID, intent, payment, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
 import { type ProviderRead, readInWords, readOffer } from './read-offer';
 
@@ -179,16 +179,56 @@ describe('the hold of an ended job that the provider refused to free (G-COM-004-
     ['nothing shown', freeing({ provider_read: read('NOTHING') }), 'release check'],
     ['still open', freeing({ resolution: null, resolved_at: null }), 'nothing'],
     ['never sent', freeing({ provider_answer: answer('NOT_ASKED') }), 'nothing'],
+    // FIX-COM-005: the provider answered that the hold was charged, so staff ask what became of it
+    ['answered as charged', freeing({ provider_answer: answer('DECLINED') }), 'release check'],
     [
-      'the provider says that it was charged',
+      'answered as charged, and shown so',
+      freeing({ provider_answer: answer('DECLINED'), provider_read: read('SUCCEEDED') }),
+      'release check confirm',
+    ],
+    ['shown as charged', freeing({ provider_read: read('SUCCEEDED') }), 'release check confirm'],
+    [
+      'answered as charged, and shown as gone: nobody can say which is true',
       freeing({ provider_answer: answer('DECLINED'), provider_read: read('DECLINED') }),
-      'nothing',
+      'release check',
     ],
     [
       'freed',
       { ...freeing({ provider_read: read('DECLINED') }), hold_release: 'RELEASED' as const },
       'nothing',
     ],
+  ])('%s', (_name, data, expected) => {
+    expect(offered(data)).toBe(expected);
+  });
+});
+
+describe('a charge that was reported after the payment had ended (FIX-COM-005)', () => {
+  const ended = (
+    found: ProviderRead['found'] | null,
+    reported: StaffPaymentResponse['reported_charge'],
+  ): StaffPaymentResponse =>
+    payment({
+      state: 'AUTH_FAILED',
+      reported_charge: reported,
+      intents: [
+        intent({
+          command: 'AuthorizePayment',
+          resolution: 'APPLIED',
+          provider_answer: answer('CONFIRMED', 30000),
+          provider_read: found === null ? null : read(found),
+        }),
+      ],
+    });
+  const seen = { operation_id: OPERATION_ID, read_by_user_id: PERSON_ID };
+  it.each([
+    ['nothing reported', ended('DECLINED', null), 'nothing'],
+    ['not asked yet', ended(null, { ...seen, read_by_user_id: null }), 'reported check'],
+    ['nobody can ask', ended(null, { operation_id: null, read_by_user_id: null }), 'nothing'],
+    // a read from before the report is not an answer to it
+    ['an older read', ended('DECLINED', { ...seen, read_by_user_id: null }), 'reported check'],
+    ['shown as gone', ended('DECLINED', seen), 'reported check confirm'],
+    ['shown as charged', ended('SUCCEEDED', seen), 'reported check'],
+    ['nothing shown', ended('NOTHING', seen), 'reported check'],
   ])('%s', (_name, data, expected) => {
     expect(offered(data)).toBe(expected);
   });

@@ -16,7 +16,7 @@ The request page of a homeowner says that a technician is being looked for, but 
 | D-2 | Who gets them | exactly who could read the request before: `service-request.read` on the property of the request, held by the owner and the members of its household | a new permission or a field-level rule |
 | D-3 | What the ids open | nothing by themselves. The home is read with `property.read` and the case with `diagnostic.read`, each checked by its own domain at that moment | trusting the request's read for them |
 | D-4 | A part that is refused or fails | the home and the problem are read apart. What is refused is left out without a word about it; any other failure names only what is missing, with a new try, and what was read stays | hiding every failure; one read for both, where one failure takes the other away |
-| D-5 | What the page shows | the address of the home, and the first question about the problem that was answered in writing, as text. The answers about safety are not repeated. Known limit: an answer to a question that is no longer asked is left out, because nothing says whether it was about safety | every answer, or a link to the case only |
+| D-5 | What the page shows | the address of the home, and the first question about the problem that was answered in writing, as text. The answers about safety are not repeated. Known limit: an answer to a question that is no longer asked is left out, because nothing says whether it was about safety. If the key of the question that asks for the description ever changes, an older request can show its "anything else" answer in that place. | every answer, or a link to the case only |
 
 ## Tests
 

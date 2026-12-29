@@ -38,6 +38,7 @@ import {
   setServiceConsumers,
   staffAssign,
   test,
+  visitDayHasCome,
 } from '../harness/index.js';
 
 /**
@@ -270,6 +271,8 @@ test.describe
       'scheduleAppointment',
     );
     await drainOutbox();
+    // G-FUL-007-1: the technician sets out on the day of the visit
+    await visitDayHasCome(appointment.id);
     for (const step of ['en-route', 'arrived']) {
       const path = `/technician/appointments/${appointment.id}/${step}`;
       data(await api(technician, 'POST', path, {}), 200, step);

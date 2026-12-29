@@ -34,6 +34,7 @@ function runtimeWith(count: number, asked: number[]): StaffPaymentRuntime {
     },
     providerEvents: { latestDisputeCheck: () => Promise.resolve(null) },
     intents: { listIntentsForPayment: none },
+    keptHolds: { listDecisions: none },
     reconciliation: {
       listReconciliationItemsForPayment: none,
       listItemSubjectsForPayment: () => Promise.resolve(new Map()),

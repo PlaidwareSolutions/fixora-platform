@@ -167,6 +167,7 @@ import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionFacade,
 } from '@fixora/domain-service-execution';
 import {
@@ -203,6 +204,7 @@ import {
   createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
 } from '../composition/commerce.js';
 import { sampleMinimumPricePolicy } from './minimum-price.js';
 import { supplyRoutesForTests } from './supply-api.js';
@@ -1386,6 +1388,11 @@ export async function startIdentityApi(
             technicianWork: createTechnicianWorkAdapter({
               supply: createMarketplaceSupplyFacade({ database: decision }),
               completedWork: createServiceExecutionCompletedWork({ database: decision }),
+            }),
+            // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+            workRecords: createWorkRecordsAdapter({
+              jobRecords: createServiceExecutionJobRecords({ database: decision }),
+              arrivedVisits: (id) => decisionFulfillment.lookups.arrivedVisitsOfAssignment(id),
             }),
           }),
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),

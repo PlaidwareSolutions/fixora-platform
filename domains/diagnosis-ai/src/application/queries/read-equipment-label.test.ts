@@ -29,11 +29,22 @@ const LIMITS = {
   maxReadsAtOnce: 1,
   callCostCeilingMicroUsd: 500,
   monthlySpendLimitMicroUsd: 10_000,
+  dailySpendLimitMicroUsd: 5000,
+  dailyReadLimit: 5,
   runsAs: { providerKey: 'provider', modelKey: 'model', promptChecksum: 'a'.repeat(64) },
 };
 
-/** What the database answers a label read, by the table the statement names. */
-function rowsOf(sql: string, over: { readonly active: boolean; readonly spent: number }) {
+interface Stored {
+  readonly active: boolean;
+  /** The month's money. */
+  readonly spent: number;
+  /** The day's money and reads. */
+  readonly today?: number;
+  readonly reads?: number;
+}
+
+/** What the database answers a label read, by the table the statement names and the period it asks. */
+function rowsOf(sql: string, over: Stored, values: readonly unknown[]) {
   const at = { created_at: new Date(0) };
   if (sql.includes('diagnosis.ai_rollouts')) {
     const active = { model_version_id: ID(21), prompt_version_id: ID(22), rule_version_id: ID(23) };
@@ -51,22 +62,27 @@ function rowsOf(sql: string, over: { readonly active: boolean; readonly spent: n
   }
   if (!sql.includes('unanswered')) return [];
   const none = { calls: '0', unpriced: '0', input_units: '0', output_units: '0', unanswered: '0' };
-  const spent = String(over.spent);
-  return [
-    { ...none, cost_micro_usd: spent, label_cost_micro_usd: spent, unanswered_cost_micro_usd: '0' },
-  ];
+  const [from, to] = values as Date[];
+  const period = `${String(from?.toISOString())} ${String(to?.toISOString())}`;
+  const day = period === '2027-02-03T00:00:00.000Z 2027-02-04T00:00:00.000Z';
+  if (!day) expect(period).toBe('2027-02-01T00:00:00.000Z 2027-03-01T00:00:00.000Z');
+  const spent = String(day ? (over.today ?? 0) : over.spent);
+  const reads = String(day ? (over.reads ?? 0) : 999);
+  const money = { cost_micro_usd: spent, label_cost_micro_usd: spent };
+  return [{ ...none, ...money, unanswered_cost_micro_usd: '0', label_reads: reads }];
 }
 
 function world(
   over: Partial<LabelReadingComposition> = {},
   options: Partial<DiagnosisApplicationOptions> = {},
-  stored: { active: boolean; spent: number } = { active: true, spent: 0 },
+  stored: Stored = { active: true, spent: 0 },
 ) {
   const written: (readonly unknown[])[] = [];
   const sink = createMemorySink();
   const metrics: unknown[] = [];
   const audits: AuditEventInput[] = [];
   const steps: string[] = [];
+  const counted: unknown[] = [];
   let auditFails = false;
   const consent = createStaticMediaConsent();
   consent.grant(USER);
@@ -92,7 +108,7 @@ function world(
             steps.push(table);
             written.push([table, ...values]);
           }
-          const rows = rowsOf(sql, stored);
+          const rows = rowsOf(sql, stored, values);
           return Promise.resolve({ rows, rowCount: table === undefined ? rows.length : 1 });
         };
         const result = await work({ query });
@@ -117,7 +133,18 @@ function world(
       return Promise.resolve('id');
     },
     clock: () => new Date('2027-02-03T04:05:06Z'),
-    labelReading: { ...LIMITS, reader, ...over },
+    labelReading: {
+      ...LIMITS,
+      reader,
+      dayAllowance: {
+        take: (who) => {
+          steps.push('counted');
+          counted.push(who);
+          return Promise.resolve('ALLOWED');
+        },
+      },
+      ...over,
+    },
     ...options,
   });
   const input = (more: Partial<ReadEquipmentLabelInput> = {}): ReadEquipmentLabelInput => ({
@@ -127,6 +154,7 @@ function world(
     relation: {
       mayRead: () => Promise.resolve(true),
       consentingUser: () => Promise.resolve(USER),
+      property: () => Promise.resolve(PROPERTY),
     },
     ...more,
   });
@@ -134,6 +162,7 @@ function world(
     app,
     audits,
     consent,
+    counted,
     input,
     metrics,
     reader,
@@ -159,12 +188,14 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     });
     expect(w.steps).toEqual([
       'commit', // may a call be made?
+      'counted', // the person's and the home's day
       'label_read_calls',
       'commit',
       'read',
       'ai_provider_calls',
       'commit',
     ]);
+    expect(w.counted).toEqual([{ userId: USER, propertyId: PROPERTY }]);
     // the two cost rows: the same id, the versions, the money and the instant, and nothing else
     const [sent, answered] = w.written;
     const [, callId] = sent ?? [];
@@ -212,6 +243,7 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
       w.app.queries.extractEquipmentIdentity({ ...w.input(), body, onReaderCall });
     await read(() => w.steps.push('told'));
     expect(w.steps.filter((step) => step !== 'commit')).toEqual([
+      'counted',
       'label_read_calls',
       'told',
       'read',
@@ -297,6 +329,68 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     expect([w.reader.calls, w.written]).toEqual([0, []]);
   });
 
+  test.each<[string, Omit<Stored, 'active' | 'spent'>, boolean]>([
+    ["the day's last read", { reads: 4 }, true],
+    ["no read left in the environment's day", { reads: 5 }, false],
+    ["exactly one more call left in the day's money", { today: 4500 }, true],
+    ["not enough of the day's money for one call", { today: 4501 }, false],
+  ])('%s', async (_name, day, allowed) => {
+    const w = world({}, {}, { active: true, spent: 0, ...day });
+    const gate = w.app.queries.assertLabelMayBeRead(w.input());
+    const read = w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY });
+    if (allowed) {
+      await expect(gate).resolves.toBeUndefined();
+      await expect(read).resolves.toMatchObject({ outcome: 'READ' });
+      return;
+    }
+    const full = { code: 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED', status: 429, retryable: false };
+    await expect(gate).rejects.toMatchObject(full);
+    await expect(read).rejects.toMatchObject(full);
+    // the person and the home lose none of their own reads to it, and nothing is recorded or sent
+    expect([w.counted, w.reader.calls, w.written, w.audits]).toEqual([[], 0, [], []]);
+  });
+
+  test.each([
+    ["the person's day full", 'LIMIT_PERSON', 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED'],
+    ["the home's day full", 'LIMIT_HOME', 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED'],
+    ['a count that cannot be had', undefined, 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE'],
+  ] as const)(
+    '%s: refused, nothing recorded or sent, and typing named',
+    async (_name, full, refusal) => {
+      const take = () =>
+        full === undefined ? Promise.reject(new Error('redis down')) : Promise.resolve(full);
+      const w = world({ dayAllowance: { take } });
+      const read = w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY });
+      await expect(read).rejects.toMatchObject({
+        code: refusal,
+        message: expect.stringContaining('Type the details') as unknown,
+      });
+      expect([w.reader.calls, w.written, w.audits]).toEqual([0, [], []]);
+    },
+  );
+
+  test('a home that is not known is not counted, and refuses', async () => {
+    const w = world();
+    const relation = { ...w.input().relation, property: () => Promise.resolve(undefined) };
+    await expect(
+      w.app.queries.extractEquipmentIdentity({ ...w.input({ relation }), body: BODY }),
+    ).rejects.toEqual(code('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE'));
+    expect([w.counted, w.reader.calls, w.written]).toEqual([[], 0, []]);
+  });
+
+  test('a photo that is refused costs nobody a read of the day', async () => {
+    const w = world();
+    const body = { ...BODY, photo_base64: Buffer.from('%PDF-1.7').toString('base64') };
+    await expect(w.app.queries.extractEquipmentIdentity({ ...w.input(), body })).rejects.toEqual(
+      code('DIAGNOSIS_LABEL_PHOTO_REFUSED'),
+    );
+    expect(w.counted).toEqual([]);
+  });
+
+  test.each([undefined, {}, { take: 5 }])('a reader without the counts of a day: %j', (none) => {
+    expect(() => world({ dayAllowance: none as never })).toThrow();
+  });
+
   test.each([
     'maxPhotoBytes',
     'maxPhotoPixels',
@@ -305,6 +399,8 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     'maxReadsAtOnce',
     'callCostCeilingMicroUsd',
     'monthlySpendLimitMicroUsd',
+    'dailySpendLimitMicroUsd',
+    'dailyReadLimit',
   ] as const)('a reader without %s cannot be composed', (limit) => {
     for (const value of [undefined, 0, -1, 1.5, Number.NaN]) {
       expect(() => world({ [limit]: value })).toThrow(/every limit/);

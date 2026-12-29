@@ -36,6 +36,8 @@ export async function loadReportedHome(
  * The household's own words of the problem: the first question about it that was answered in writing,
  * in the order they are asked. The answers about safety are not repeated here. Known limit: an answer
  * to a question that is no longer asked is left out, because nothing says whether it was about safety.
+ * If the key of the question that asks for the description ever changes, an older request can show its
+ * "anything else" answer in that place.
  */
 export async function loadReportedWords(
   api: Api,

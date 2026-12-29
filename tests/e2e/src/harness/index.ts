@@ -94,6 +94,7 @@ export {
   seedOffers,
   seedVisit,
   staffAssign,
+  visitDayHasCome,
 } from './fulfillment-fixtures.js';
 export type {
   FulfillmentJob,

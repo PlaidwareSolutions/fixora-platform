@@ -39,6 +39,7 @@ import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-con
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
 import { findingForTechnician, requireEligible } from '../../domain/state-machines/eligibility.js';
 import { assessNow } from './offer-commands.js';
+import { regionZoneOf } from './region-zone.js';
 import { flagOwnHousehold } from './own-household-flag.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
@@ -528,6 +529,15 @@ export interface AppointmentCommandInput {
 
 type Progress = 'CONFIRM' | 'EN_ROUTE' | 'ARRIVED';
 
+/** The zone of the request's area, or `null`: an area without one, or a read that failed (G-FUL-007-1). */
+async function zoneOrNull(
+  runtime: FulfillmentRuntime,
+  request: ServiceRequest,
+): Promise<string | null> {
+  const found = await regionZoneOf(runtime, request.serviceRegionId);
+  return found.kind === 'ZONE' ? found.zone : null;
+}
+
 /** The technician-only moves: the assigned technician, claim first, no location involved (OD-W4-05). */
 async function progress(
   runtime: FulfillmentRuntime,
@@ -573,7 +583,13 @@ async function progress(
       kind === 'CONFIRM'
         ? confirmAppointmentRule(appointment, { request })
         : kind === 'EN_ROUTE'
-          ? markEnRouteRule(appointment, { request, actor, assignment, now })
+          ? markEnRouteRule(appointment, {
+              request,
+              actor,
+              assignment,
+              now,
+              zone: await zoneOrNull(runtime, request),
+            })
           : markArrivedRule(appointment, { request, actor, assignment, now });
     await runtime.requests.saveServiceRequest(tx, claimOf(request));
     const saved = await runtime.appointments.saveAppointment(tx, moved.change);

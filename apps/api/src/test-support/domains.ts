@@ -266,6 +266,9 @@ export const STUB_LABEL_READING: LabelReadingComposition = Object.freeze({
   maxReadsAtOnce: 1,
   callCostCeilingMicroUsd: 1,
   monthlySpendLimitMicroUsd: 1,
+  dailySpendLimitMicroUsd: 1,
+  dailyReadLimit: 1,
+  dayAllowance: { take: () => Promise.reject(new Error('the route-table stub reads no label')) },
   runsAs: { providerKey: 'stub', modelKey: 'stub', promptChecksum: 'a'.repeat(64) },
 });
 
@@ -413,6 +416,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         isAssignedTechnician: () =>
           Promise.reject(new Error('the route-table stub reads no work order')),
         homeownerOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
+        propertyOf: () => Promise.reject(new Error('the route-table stub reads no work order')),
       },
     }),
   });

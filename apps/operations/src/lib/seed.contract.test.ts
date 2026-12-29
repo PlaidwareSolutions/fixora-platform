@@ -694,6 +694,12 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
     ['retryDeclinedRefund', 'post', PAYMENT_ACTION_KEY.refundAgain],
     ['withdrawUnsentRefund', 'post', PAYMENT_ACTION_KEY.withdraw],
+    // FIX-COM-005: the decision about a kept hold; the page offers it to whoever may charge
+    ['getKeptHoldOptions', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['freeKeptHold', 'post', PAYMENT_ACTION_KEY.capture],
+    ['proposeKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
+    ['confirmKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
+    ['withdrawKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
     ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
     ['checkPaymentDisputes', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],

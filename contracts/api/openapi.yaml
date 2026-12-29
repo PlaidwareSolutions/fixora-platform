@@ -657,11 +657,473 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/kept-hold:
+    get:
+      operationId: getKeptHoldOptions
+      summary: 'What staff may decide about a kept hold (staff)'
+      description: "GetKeptHoldOptions (FIX-COM-005, test money only): the job ended after work was started and before it was completed, so its card hold is kept until staff decide. It says whether the hold can be freed or a part of it charged now, why not, the most that may be charged, the records of the job a charge may name, and the proposal that waits for a second person with the first person's reason. It decides nothing, and no amount is suggested. Reading the reason is audited. Permission payment.staff-read; an unknown payment is 404."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/KeptHoldOptionsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/payments/{paymentId}/kept-hold/charge:
+    post:
+      operationId: proposeKeptHoldCharge
+      summary: 'Propose to charge a kept hold for unfinished work (staff)'
+      description: 'ProposeKeptHoldCharge (FIX-COM-005, test money only): a staff member proposes to charge a part or all of the kept hold of a job that ended after work was started and before it was completed, for the work done or the material used. Nothing is sent: another person must confirm it. The amount is above zero and never more than the hold, nor than the price the homeowner approved (COMMERCE_AMOUNT_NOT_ALLOWED). It names one photo, material or visit of the job. Refused (COMMERCE_PRECONDITION_NOT_MET) when the hold is not kept (HOLD_NOT_KEPT), the work was completed (WORK_COMPLETED) or nothing shows that it was started (WORK_START_NOT_KNOWN), while a problem report or dispute about the job is open (PROBLEM_REPORT_OPEN), when the record is not one of the job (EVIDENCE_NOT_FOUND), and while another decision is open (DECISION_OPEN). A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and proposes nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeKeptHoldChargeRequest'
+      responses:
+        '200':
+          description: 'The proposal is recorded and waits for a second person; nothing was sent. decision_id names it.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/kept-hold/charge/confirm:
+    post:
+      operationId: confirmKeptHoldCharge
+      summary: 'Confirm the charge of a kept hold for unfinished work (staff)'
+      description: 'ConfirmKeptHoldCharge (FIX-COM-005, test money only): another staff member confirms a proposed charge, so the provider is asked for it once, after the commit. Everything the proposal was checked for is checked again, and once more before the call: when the work was completed meanwhile, the ordinary charge wins and this one is refused. In Production the person who proposed it may not confirm it (SECOND_PERSON_NEEDED; the configured environment decides, never the request). A proposal that was confirmed or taken back is refused (DECISION_ENDED). A lost answer of the provider is read and confirmed as for every other charge and never sent twice. A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and charges nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeptHoldDecisionRequest'
+      responses:
+        '202':
+          description: 'The charge is asked for; the provider is called after the commit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/kept-hold/charge/withdraw:
+    post:
+      operationId: withdrawKeptHoldCharge
+      summary: 'Take back a proposed charge of a kept hold (staff)'
+      description: 'WithdrawKeptHoldCharge (FIX-COM-005, test money only): a staff member takes back a proposed charge that nobody confirmed. The hold stays and the decision is open again. Refused (COMMERCE_PRECONDITION_NOT_MET) once it was confirmed or taken back (DECISION_ENDED). A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and takes nothing back a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeptHoldDecisionRequest'
+      responses:
+        '200':
+          description: 'The proposal is taken back; nothing was sent.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/kept-hold/release:
+    post:
+      operationId: freeKeptHold
+      summary: 'Free a kept hold without a charge (staff)'
+      description: 'FreeKeptHold (FIX-COM-005, test money only): a staff member decides that nothing is charged for a job that ended after work was started and before it was completed, so the whole card hold is freed. Refused (COMMERCE_PRECONDITION_NOT_MET) when the hold is not kept (HOLD_NOT_KEPT), the work was completed (WORK_COMPLETED), anything reported a charge (CHARGE_REPORTED), an earlier request is undecided (EARLIER_REQUEST_UNDECIDED) or another decision is open (DECISION_OPEN). A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and frees nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreeKeptHoldRequest'
+      responses:
+        '200':
+          description: 'The hold had already ended at the provider; the decision is recorded and nothing is sent.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '202':
+          description: 'The provider is asked to free the hold after the commit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/payments/{paymentId}/reconcile:
     post:
       operationId: reconcilePayment
       summary: 'Reconcile a payment call (staff)'
-      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise, a charge or a refund the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise, a charge or a refund the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -12736,6 +13198,7 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_LABEL_CHECK_UNAVAILABLE
+        - DIAGNOSIS_LABEL_DAY_LIMIT_REACHED
         - DIAGNOSIS_LABEL_PHOTO_REFUSED
         - DIAGNOSIS_LABEL_READING_NOT_AVAILABLE
         - DIAGNOSIS_LABEL_READ_FAILED
@@ -12828,6 +13291,7 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_LABEL_CHECK_UNAVAILABLE
+        - DIAGNOSIS_LABEL_DAY_LIMIT_REACHED
         - DIAGNOSIS_LABEL_PHOTO_REFUSED
         - DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED
         - DIAGNOSIS_LABEL_READING_NOT_AVAILABLE
@@ -21487,7 +21951,7 @@ paths:
     post:
       operationId: markTechnicianEnRoute
       summary: 'Mark en route'
-      description: 'MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Permission technician.appointment.progress.'
+      description: 'MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Before the calendar day of the visit, in the time zone of its area, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_DAY_NOT_REACHED and nothing is written (G-FUL-007-1): once a technician is on the way the homeowner cannot cancel any more. When the zone is not known, only a visit 25 hours ahead or more is refused so. Permission technician.appointment.progress.'
       security:
         - bearerAuth: []
       parameters:
@@ -41334,7 +41798,7 @@ components:
       uniqueItems: true
       items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it."
       type: object
       required: [appointments]
       additionalProperties: false
@@ -41968,6 +42432,165 @@ components:
       properties:
         expected_version: { type: integer, minimum: 1 }
         reason: { type: string, minLength: 1, maxLength: 500 }
+    FreeKeptHoldRequest:
+      description: 'A kept hold freed without a charge (FIX-COM-005): the version read and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ProposeKeptHoldChargeRequest:
+      description: 'A proposed charge of a kept hold for unfinished work (FIX-COM-005): the version read, the positive amount, what it is for, the record of the job that shows the work, and a reason, which is kept in the audit record and shown to the second person.'
+      type: object
+      required: [expected_version, amount, charged_for, evidence, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        charged_for:
+          $ref: '#/components/schemas/UnfinishedWorkChargedFor'
+        evidence:
+          $ref: '#/components/schemas/WorkRecordReference'
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    KeptHoldDecisionRequest:
+      description: 'A step on a proposed charge of a kept hold (FIX-COM-005): the version read, the proposal and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, decision_id, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        decision_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    UnfinishedWorkChargedFor:
+      description: 'What a charge for unfinished work is for.'
+      type: string
+      enum: [WORK, MATERIALS, WORK_AND_MATERIALS]
+    WorkRecordReference:
+      description: 'One record of a job that shows work or material: a photo, a part, or a visit at which the technician arrived.'
+      type: object
+      required: [kind, id]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [PHOTO, MATERIAL, VISIT] }
+        id: { type: string, format: uuid }
+    UnfinishedWorkCharge:
+      description: 'FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided, when nothing will be taken, or while a person checks a decided charge that was not made.'
+      type: [object, 'null']
+      required: [amount, charged_for, decided_at]
+      additionalProperties: false
+      properties:
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        charged_for:
+          type: [string, 'null']
+          enum: [WORK, MATERIALS, WORK_AND_MATERIALS, null]
+        decided_at: { type: string, format: date-time }
+    KeptHoldDecision:
+      description: 'One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.'
+      type: object
+      required:
+        [
+          id,
+          outcome,
+          status,
+          charge,
+          proposed_by_user_id,
+          proposed_at,
+          decided_by_user_id,
+          decided_at,
+          ended_at,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        outcome: { type: string, enum: [RELEASE, CHARGE] }
+        status: { type: string, enum: [PROPOSED, DECIDED, WITHDRAWN, OVERTAKEN, NOT_CHARGED] }
+        charge:
+          description: 'The amount, the hold and the most that could be charged when it was proposed; null when the hold is freed.'
+          type: [object, 'null']
+          required: [amount, held, limit, charged_for, evidence]
+          additionalProperties: false
+          properties:
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            held:
+              $ref: '#/components/schemas/PositiveMoney'
+            limit:
+              $ref: '#/components/schemas/PositiveMoney'
+            charged_for:
+              $ref: '#/components/schemas/UnfinishedWorkChargedFor'
+            evidence:
+              $ref: '#/components/schemas/WorkRecordReference'
+        proposed_by_user_id: { type: string, format: uuid }
+        proposed_at: { type: string, format: date-time }
+        decided_by_user_id: { type: [string, 'null'], format: uuid }
+        decided_at: { type: [string, 'null'], format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+    KeptHoldOptionsResponse:
+      description: 'What staff may decide about the kept hold of a payment now (FIX-COM-005). A refusal is the word the command would answer with; null means that it is possible now.'
+      type: object
+      required:
+        [
+          payment_id,
+          payment_version,
+          held,
+          limit,
+          release_refusal,
+          charge_refusal,
+          records,
+          proposal,
+        ]
+      additionalProperties: false
+      properties:
+        payment_id: { type: string, format: uuid }
+        payment_version: { type: integer, minimum: 1 }
+        held:
+          description: 'The latest hold; null when there is none.'
+          type: [object, 'null']
+          required: [amount_minor, currency]
+          additionalProperties: false
+          properties:
+            amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            currency: { type: string, pattern: '^[A-Z]{3}$' }
+        limit:
+          description: 'The most that may be charged: the hold, or the approved price when that is lower. Null while nothing may be charged. No amount is suggested.'
+          type: [object, 'null']
+          required: [amount_minor, currency]
+          additionalProperties: false
+          properties:
+            amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            currency: { type: string, pattern: '^[A-Z]{3}$' }
+        release_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        charge_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        records:
+          description: 'The records of the job a charge may name, newest first. Empty also while a charge is refused before they are read.'
+          type: array
+          items:
+            type: object
+            required: [kind, id, recorded_at, label]
+            additionalProperties: false
+            properties:
+              kind: { type: string, enum: [PHOTO, MATERIAL, VISIT] }
+              id: { type: string, format: uuid }
+              recorded_at: { type: string, format: date-time }
+              label:
+                description: 'The kind of a photo, or the name of a part as the technician wrote it; null for a visit.'
+                type: [string, 'null']
+        proposal:
+          description: 'The charge that waits for its second person; null when none does.'
+          type: [object, 'null']
+          required: [decision, reason, proposed_by_you, confirm_refusal]
+          additionalProperties: false
+          properties:
+            decision:
+              $ref: '#/components/schemas/KeptHoldDecision'
+            reason:
+              description: "The first person's reason, from the audit record."
+              type: [string, 'null']
+            proposed_by_you: { type: boolean }
+            confirm_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
     ReconcilePaymentRequest:
       description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
       type: object
@@ -42207,6 +42830,7 @@ components:
           refunds,
           requests,
           hold_release,
+          unfinished_work_charge,
         ]
       additionalProperties: false
       properties:
@@ -42236,7 +42860,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -42257,8 +42881,10 @@ components:
           description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
           type: [string, 'null']
           enum: [PENDING, RELEASED, null]
+        unfinished_work_charge:
+          $ref: '#/components/schemas/UnfinishedWorkCharge'
     PaymentCommandResponse:
-      description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact.'
+      description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact.'
       type: object
       required: [payment]
       additionalProperties: false
@@ -42273,6 +42899,7 @@ components:
             operation_id: { type: string, format: uuid }
             status: { type: string, enum: [WAITING] }
         refund_id: { type: string, format: uuid }
+        decision_id: { type: string, format: uuid }
         result:
           { type: string, enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION, RESOLVED, WAITING] }
     ReleasePayoutRequest:
@@ -42496,7 +43123,7 @@ components:
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
-      required: [contractor_id, as_of, has_more, payouts]
+      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs]
       additionalProperties: false
       properties:
         contractor_id: { type: string, format: uuid }
@@ -42525,6 +43152,27 @@ components:
               recorded_at: { type: string, format: date-time }
               amount:
                 $ref: '#/components/schemas/PositiveMoney'
+        unfinished_jobs:
+          type: array
+          maxItems: 100
+          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
+          items:
+            type: object
+            required: [work_order_id, outcome, amount, decided_at]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              outcome:
+                { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, BEING_CHECKED, CHARGED] }
+              amount:
+                description: 'The amount charged, or asked for; null when nothing is charged and while it is checked.'
+                type: [object, 'null']
+                required: [amount_minor, currency]
+                additionalProperties: false
+                properties:
+                  amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                  currency: { type: string, pattern: '^[A-Z]{3}$' }
+              decided_at: { type: string, format: date-time }
     TechnicianEarningsResponse:
       description: "The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11)."
       type: object
@@ -42579,6 +43227,9 @@ components:
           requests,
           hold_release,
           hold_release_request,
+          unfinished_work_charge,
+          kept_hold_decisions,
+          reported_charge,
           payer_user_id,
           payee_organization_id,
           fee_splits,
@@ -42616,7 +43267,7 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.'
           type: [object, 'null']
           required: [id, amount, captured_at]
           additionalProperties: false
@@ -42637,6 +43288,21 @@ components:
           description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
           type: [string, 'null']
           enum: [PENDING, RELEASED, null]
+        unfinished_work_charge:
+          $ref: '#/components/schemas/UnfinishedWorkCharge'
+        reported_charge:
+          description: 'FIX-COM-005: the payment ended without a charge, and something said since that its hold was charged, so no card can be entered for the job; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it.'
+          type: [object, 'null']
+          required: [operation_id, read_by_user_id]
+          additionalProperties: false
+          properties:
+            operation_id: { type: [string, 'null'], format: uuid }
+            read_by_user_id: { type: [string, 'null'], format: uuid }
+        kept_hold_decisions:
+          description: 'What staff decided about a kept hold, oldest first (FIX-COM-005).'
+          type: array
+          items:
+            $ref: '#/components/schemas/KeptHoldDecision'
         hold_release_request:
           description: 'The one request to free the whole card hold (G-COM-004-1 step 3): null while there is none. Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.'
           type: [object, 'null']

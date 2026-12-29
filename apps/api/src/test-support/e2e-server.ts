@@ -37,6 +37,7 @@ import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/
 import {
   createServiceExecutionVisitWork,
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -131,6 +132,7 @@ import {
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
@@ -170,6 +172,7 @@ import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createHomeLearning } from './e2e-home-learning.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { fulfillmentRows, seedActiveTechnicians, seedFulfillmentWorld } from './e2e-fulfillment.js';
+import { visitDayHasCome } from './visit-day.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -1143,6 +1146,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 supply: fulfillmentSupply,
                 completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
               }),
+              // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+              workRecords: createWorkRecordsAdapter({
+                jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+                arrivedVisits: (id) => decisionFulfillmentLookups.arrivedVisitsOfAssignment(id),
+              }),
             }),
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
@@ -1945,6 +1953,21 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         }
         if (request.method === 'GET' && url.pathname === '/partner/state') {
           send(response, 200, partner.state());
+          return;
+        }
+        // G-FUL-007-1: a visit's days pass in the store (a browser run cannot wait for them)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/visit-day') {
+          const { appointment_id: appointmentId } = (await readJson(request)) as {
+            appointment_id?: unknown;
+          };
+          if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/.test(appointmentId)) {
+            send(response, 400, {});
+            return;
+          }
+          await database.transaction(async (tx) => {
+            await visitDayHasCome((text, values) => tx.query(text, values), appointmentId);
+          });
+          send(response, 200, {});
           return;
         }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only
