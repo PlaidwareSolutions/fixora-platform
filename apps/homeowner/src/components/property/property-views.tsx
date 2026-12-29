@@ -50,6 +50,12 @@ export function PropertyPicker({
   );
 }
 
+/** The model and serial number of an item, or that they are missing, said once. */
+function identifiersNote({ model, serial }: EquipmentResponse['identifiers']): string {
+  if (model === null && serial === null) return 'No model or serial number yet';
+  return `Model: ${model ?? 'not added yet'}. Serial number: ${serial ?? 'not added yet'}.`;
+}
+
 /** Every item with its model and serial number: a card each, so a phone shows all of it. */
 export function EquipmentList({
   equipment,
@@ -66,7 +72,7 @@ export function EquipmentList({
             href={hrefFor(item.equipment_id)}
             icon="tools"
             title={categoryLabel(item.category_key)}
-            note={`Model: ${item.identifiers.model ?? 'Not stated'}. Serial number: ${item.identifiers.serial ?? 'Not stated'}.`}
+            note={identifiersNote(item.identifiers)}
           />
         </li>
       ))}
@@ -84,11 +90,11 @@ export function EquipmentSummary({ equipment }: { readonly equipment: EquipmentR
       </div>
       <div>
         <dt>Model</dt>
-        <dd>{equipment.identifiers.model ?? 'Not stated'}</dd>
+        <dd>{equipment.identifiers.model ?? 'Not added yet'}</dd>
       </div>
       <div>
         <dt>Serial number</dt>
-        <dd>{equipment.identifiers.serial ?? 'Not stated'}</dd>
+        <dd>{equipment.identifiers.serial ?? 'Not added yet'}</dd>
       </div>
     </dl>
   );

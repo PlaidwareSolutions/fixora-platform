@@ -24,15 +24,16 @@ One of two shapes:
 | The smoke fails at the public host while the Railway service's own logs show no request | `scripts/railway/smoke.mjs`, run by hand |
 | `PROVIDER_UNAVAILABLE` from the storage adapter | `fixora-api`, `fixora-ai-worker` logs |
 | Drift between the zone and its configuration | `node scripts/cloudflare/apply.mjs verify [--environment staging]` (read-only) |
-| R2 bucket drift or a failed round trip | `node scripts/cloudflare/r2.mjs verify` and `prove` |
+| R2 bucket drift | `node scripts/cloudflare/r2.mjs verify` (read-only) |
+| A failed round trip to R2 | `node scripts/cloudflare/r2.mjs prove`, on Development and Staging. It writes an object that is kept, so on Production it is **[owner]** |
 | Alert | **none yet**: no edge monitoring exists (OD-W11-22) |
 
 ## First five minutes
 
 1. Check the Cloudflare status page and note the UTC start time.
-2. Decide which shape it is: does the Railway service answer on its own Railway domain? The origin
-   is still reachable around Cloudflare until origin lock-down (`CLOUDFLARE_ORIGIN_UNLOCKED`,
-   OD-SEC-002-07); use that only to diagnose, never to send customers around the edge.
+2. Decide which shape it is. No service has a Railway domain of its own to try (the manifests refuse one).
+   Look in Railway instead: is the service's deployment healthy, and does its HTTP log show the requests that
+   failed? Healthy and no request: the trouble is before Railway.
 3. Run `apply.mjs verify` for the affected environment (read-only). A finding means the zone
    changed; nothing in this repository changes it on its own.
 4. Do not run `apply.mjs apply` or `r2.mjs apply` until the cause is known.
@@ -47,7 +48,7 @@ One of two shapes:
 3. **DNS or proxy setting wrong after a change in this repository:** revert the pull request on
    `main`, then **[owner]** `apply.mjs apply` from the reverted commit.
 4. **R2 failures:** follow `r2-upload-failure.md`; for missing objects, `r2-deletion-and-recovery.md`.
-   `r2.mjs prove` confirms the round trip after the fix.
+   On Development and Staging `r2.mjs prove` confirms the round trip after the fix.
 5. **Origin certificate or TLS errors between the edge and Railway:** check the Railway custom
    domain still shows its certificate as issued. Changing SSL mode or the custom domain is
    **[owner]**.
@@ -58,7 +59,8 @@ One of two shapes:
 ## Verification
 
 - `apply.mjs verify` reports no finding other than the standing `CLOUDFLARE_ORIGIN_UNLOCKED`.
-- `r2.mjs verify` and `prove` pass for the affected environment.
+- `r2.mjs verify` passes for the affected environment, and on Development and Staging `prove`. On Production
+  the next good upload shows it; `prove` there is **[owner]**.
 - The smoke passes at the public hosts (`scripts/railway/smoke.mjs`).
 
 ## Customers
