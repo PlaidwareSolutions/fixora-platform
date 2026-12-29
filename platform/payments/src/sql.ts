@@ -147,6 +147,17 @@ export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING'";
 
 /**
+ * Whether a read of a hold, for whatever request, showed it charged for whatever amount, and no newer read of
+ * the same request showed that hold gone. `$2`: only reads that began then or later; null for every one.
+ */
+export const CLOSED_CALL_SHOWED_CHARGE_SQL =
+  "SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND (r.finding = 'SUCCEEDED' OR r.showed = 'CHARGED') AND ($2::timestamptz IS NULL OR r.started_at >= $2::timestamptz) AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = coalesce(r.provider_reference, r.showed_reference) AND (n.started_at, n.id) > (r.started_at, r.id))) AS charged";
+
+/** Whether a read of one of these requests began after this one. */
+export const CLOSED_CALL_READ_REPLACED_SQL =
+  'SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n JOIN platform.payment_closed_call_reads r ON r.read_id = $1::uuid WHERE n.operation_id = ANY($2::uuid[]) AND (n.started_at, n.id) > (r.started_at, r.id)) AS replaced';
+
+/**
  * What earlier reads showed that no newer one has cleared. "Not paid" clears it when it is about the same
  * object of the provider, or the one the call itself named; after an answer nobody could read, or a row
  * older than migration 0166, any does. Pending is also cleared by "paid" about that same object.
