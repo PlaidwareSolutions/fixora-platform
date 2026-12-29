@@ -323,6 +323,35 @@ describe('startWorker', () => {
     expect(database.created()).toBe(0);
   });
 
+  test.each([
+    ['answering', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['down', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['on', 'staging', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['answering', 'staging', false, 'INTEGRATION_SECRET_TEST_RECEIVER'],
+  ])(
+    'FIX-VS-012 Part 2b: the scripted partner %s in %s (secret set: %s) is refused before anything opens',
+    async (mode, environment, secret, key) => {
+      const database = countingCreate();
+      const base = COMPLETE_SOURCE();
+      const error = await startWorker({
+        source: {
+          ...base,
+          APP_ENV: environment,
+          INTEGRATION_SCRIPTED_PARTNER: mode,
+          ...(secret
+            ? { INTEGRATION_SECRET_TEST_RECEIVER: 'vs012-receiver-secret-0123456789abcdef-0123' }
+            : {}),
+        },
+        signal: new AbortController().signal,
+        createDatabase: database.create,
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([key]);
+      expect(JSON.stringify((error as ConfigError).findings)).not.toContain('vs012-receiver');
+      expect(database.created()).toBe(0);
+    },
+  );
+
   test('FIX-PLAT-011: the fixture composition switched on in production is refused before anything opens', async () => {
     // delivery `off` is also refused for its own reason; the production refusal itself is pinned by
     // fixture-config.test.ts (production with delivery TEST names WORKER_FIXTURE_COMPOSITION)
@@ -526,6 +555,7 @@ describe('FIX-ID-006 Part C activation: the privacy export is composed only from
           signRead: unused,
           inspect: unused,
           delete: unused,
+          list: unused,
         } as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >;

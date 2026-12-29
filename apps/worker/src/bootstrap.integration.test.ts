@@ -820,6 +820,7 @@ describe('fixora-worker bootstrap against real services', () => {
           signRead: never('signRead'),
           inspect: never('inspect'),
           delete: never('delete'),
+          list: never('list'),
         }) as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >,
@@ -832,6 +833,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'diagnosis-ai.privacy-export',
         // FIX-ENG-004 D-11: Identity now expects the engagement section
         'engagement.privacy-export',
+        // FIX-PROD-005 plan section 17: and what the person booked
+        'marketplace-fulfillment.privacy-export',
+        'service-execution.privacy-export',
       ]) as string[],
     });
     expect(

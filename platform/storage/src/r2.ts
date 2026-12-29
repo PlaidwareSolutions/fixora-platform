@@ -13,7 +13,7 @@ import { isObjectKey } from './keys.js';
 import { isContentType, isSizeBytes } from './metadata.js';
 import { presignQuery, uriEncode } from './sigv4.js';
 import type {
-  ObjectStore,
+  ListableObjectStore,
   SignReadInput,
   SignUploadInput,
   SignedRead,
@@ -59,7 +59,7 @@ function isAbortSignal(value: unknown): value is AbortSignal {
  * `auto`. It imports no SDK. Its failures are the FIX-PLAT-008 `PROVIDER_*` codes, provider `r2`;
  * nothing it raises carries a link, a key or a credential.
  */
-export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore {
+export function createR2ObjectStore(options: R2ObjectStoreOptions): ListableObjectStore {
   const { settings } = options;
   const ttlCap = settings.signedUrlTtlSeconds;
   if (!Number.isSafeInteger(ttlCap) || ttlCap < 1 || ttlCap > MAX_SIGNED_URL_TTL_SECONDS) {
@@ -83,13 +83,14 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
 
   const sign = (
     method: 'GET' | 'PUT' | 'HEAD' | 'DELETE',
-    key: string,
+    /** Absent: the bucket itself, for a list. */
+    key: string | undefined,
     expiresInSeconds: number,
     issuedAt: Date,
     headers?: Record<string, string>,
     query?: Record<string, string>,
   ): string => {
-    const path = `${endpoint.pathname.replace(/\/$/, '')}/${settings.bucket}/${key}`;
+    const path = `${endpoint.pathname.replace(/\/$/, '')}/${settings.bucket}${key === undefined ? '' : `/${key}`}`;
     const signed = presignQuery({
       method,
       host: endpoint.host,
@@ -234,6 +235,55 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       // 204 (S3 and R2 answer it even for an absent key) and 404 both mean the object is gone
       if (response.status === 204 || response.status === 200 || response.status === 404) return;
       throw providerFailure(PROVIDER_INVALID_RESPONSE, { provider: PROVIDER, operation: 'delete' });
+    },
+    async list(prefix: string, context: ProviderCallContext): Promise<readonly string[]> {
+      if (!isObjectKey(prefix)) throw new TypeError('list: needs a valid prefix');
+      const cancellation = context.cancellation;
+      if (cancellation.aborted) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'list' });
+      }
+      const invalid = () =>
+        providerFailure(PROVIDER_INVALID_RESPONSE, { provider: PROVIDER, operation: 'list' });
+      const under = `${prefix}/`;
+      const url = sign('GET', undefined, Math.min(INSPECT_LINK_SECONDS, ttlCap), now(), undefined, {
+        'list-type': '2',
+        prefix: under,
+      });
+      let response: Response;
+      let body: string;
+      try {
+        response = await http(url, {
+          method: 'GET',
+          redirect: 'error',
+          ...(isAbortSignal(cancellation) ? { signal: cancellation } : {}),
+        });
+        body = await response.text();
+      } catch (cause) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, {
+          provider: PROVIDER,
+          operation: 'list',
+          cause,
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw providerFailure(PROVIDER_REJECTED, { provider: PROVIDER, operation: 'list' });
+      }
+      if (response.status === 429 || response.status >= 500) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'list' });
+      }
+      // a key of this package holds no character that XML escapes, so the names are read as they stand;
+      // an answer that is not a list, or does not count what it names, is never "nothing there"
+      const count = /<KeyCount>(\d+)<\/KeyCount>/.exec(body)?.[1];
+      const keys = [...body.matchAll(/<Key>([^<]*)<\/Key>/g)].map((match) => match[1]);
+      if (
+        response.status !== 200 ||
+        !body.includes('<ListBucketResult') ||
+        Number(count) !== keys.length ||
+        !keys.every((key): key is string => isObjectKey(key) && key.startsWith(under))
+      ) {
+        throw invalid();
+      }
+      return Object.freeze(keys);
     },
   });
 }

@@ -929,3 +929,12 @@ export function createFulfillmentWorker(options: FulfillmentWorkerOptions): Fulf
     }),
   });
 }
+
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+  openOwnRequestIds,
+} from '../application/commands/privacy-export-section.js';

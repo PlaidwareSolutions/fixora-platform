@@ -62,6 +62,7 @@ import {
   type PrivacyExportSettings,
   createPrivacyExportPreparationJob,
   exportSectionState,
+  openHomes,
   runExportObjectCleanupPass,
 } from '../application/commands/privacy-export-preparation.js';
 import {
@@ -924,6 +925,8 @@ export interface CustomerIdentityWorker {
     tx: Transaction,
     exportId: string,
   ) => Promise<'open' | 'ready' | 'closed'>;
+  /** For the same writers (FIX-PROD-005 plan section 17): the homes this person can open in the app now. */
+  readonly openHomes: (tx: Transaction, userId: string) => Promise<ReadonlySet<string>>;
   /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
   readonly organizationInvitationExpiryJob?: ScheduledJob;
   /**
@@ -989,6 +992,7 @@ export function createCustomerIdentityWorker(
       readonly signal?: AbortSignal;
     }) => runExportObjectCleanupPass(runtime, database, passOptions),
     exportSectionState,
+    openHomes: (tx: Transaction, userId: string) => openHomes(runtime, tx, userId),
     runErasureHardDeletePass: (passOptions: ErasureHardDeleteOptions) =>
       runErasureHardDeletePass(runtime, database, passOptions),
     recordMarketingOptOut: (

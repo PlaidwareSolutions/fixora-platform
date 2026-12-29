@@ -55,7 +55,7 @@ Do this on every screen of the lists below.
 | 3 | Was the order sensible? | it jumped around, or read something you cannot see on the screen |
 | 4 | Did the headings take you to the main parts? | there were none, or one was misleading |
 | 5 | Could you do the task by ear alone? | you had to look |
-| 6 | When something changed or failed, were you told at once? | silence after you pressed |
+| 6 | When something changed or failed, were you told at once? | silence after you pressed, or the same message twice |
 | 7 | Was every button easy to hit with a thumb? (reader off) | you hit the one beside it |
 
 **Write one word per screen:** **Pass** when all seven are fine, **Fail** when any is not, **Not reached** when you could not open it. Never write Pass for a screen you did not open. For a Fail, write the number of the question and what you heard, for example: "2: heard only 'button' after the photo".
@@ -65,6 +65,10 @@ Do this on every screen of the lists below.
 Go down the list in order; each screen leads to the next. The words in quotation marks are what the screen really says. The address in the second column is only for the engineer who fixes something.
 
 ### A1. Before you sign in
+
+You must be signed out for rows 1 to 6. If the phone is still signed in, sign out first: "Account", then "Sign out".
+
+In rows 3 to 6 you press a button with an empty field. **Did you hear the message once?** Silence is a Fail, and hearing it twice is one too (question 6).
 
 | # | Screen | Do this | iPhone | Android | What went wrong |
 | --- | --- | --- | --- | --- | --- |
@@ -119,7 +123,7 @@ Go down the list in order; each screen leads to the next. The words in quotation
 
 ## Step 4: large text, reader off
 
-Set the text to 200 %. On the iPhone in Safari: the page menu beside the address, then the larger letter until it says 200 %. On Android in Chrome: the three dots, Settings, Accessibility, then the text size to 200 %. Then open these screens and check that no words are cut off and nothing lies on top of something else. Set it back afterwards.
+Set the text to 200 %. On the iPhone in Safari: the page menu beside the address, then the larger letter until it says 200 %. On Android in Chrome: the three dots, Settings, Accessibility, then the text size to 200 %. Row 6 is the sign-in page: sign out first ("Account", then "Sign out"), look at it, and sign in again for the others. Then open these screens and check that no words are cut off and nothing lies on top of something else. Set it back afterwards.
 
 | Screens | iPhone | Android | What went wrong |
 | --- | --- | --- | --- |

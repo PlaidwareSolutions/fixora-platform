@@ -28,12 +28,13 @@ import { type PrivacyExportStorage, createPrivacyExportStorage } from '@fixora/p
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { createBookingExportConsumers } from './bootstrap.js';
 import { createConsumerRouter } from './consumers.js';
 import { ENGAGEMENT_DELIVERY_SETTINGS } from './engagement-composition.js';
 
 /**
  * FIX-ID-006 Part C end to end across the three domains (plan C2, C3, C10; founder round 15): a
- * request publishes `PRIVACY_EXPORT_REQUESTED`; the Home and Diagnosis consumers (through the
+ * request publishes `PRIVACY_EXPORT_REQUESTED`; each domain's section consumer (through the
  * worker's consumer router, the FIX-ID-004 runner) each write their own section as a private object
  * from their own tables; Identity's preparation job assembles the one zip. The bundle holds the
  * requester's records only and no other person's, and no media bytes or links.
@@ -118,6 +119,8 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
           jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
           retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,
         }).privacyExportConsumer(deps),
+        // FIX-PROD-005 plan section 17; what they write: privacy-export-bookings.integration.test.ts
+        ...createBookingExportConsumers(deps, identityWorker().openHomes),
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
@@ -274,6 +277,8 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     expect(await storage.exists(exportId, 'home-intelligence.json', CONTEXT)).toBe(true);
     expect(await storage.exists(exportId, 'diagnosis-ai.json', CONTEXT)).toBe(true);
     expect(await storage.exists(exportId, 'engagement.json', CONTEXT)).toBe(true);
+    expect(await storage.exists(exportId, 'marketplace-fulfillment.json', CONTEXT)).toBe(true);
+    expect(await storage.exists(exportId, 'service-execution.json', CONTEXT)).toBe(true);
     await runJob();
     const [row] = await ta().rows<{ state: string }>(
       'SELECT state FROM identity.export_requests WHERE id = $1',
@@ -364,7 +369,13 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       for (const name of WRITERS) if (await storage.exists(id, name, CONTEXT)) found.push(name);
       return found;
     };
-    const WRITERS = ['home-intelligence.json', 'diagnosis-ai.json', 'engagement.json'];
+    const WRITERS = [
+      'home-intelligence.json',
+      'diagnosis-ai.json',
+      'engagement.json',
+      'marketplace-fulfillment.json',
+      'service-execution.json',
+    ];
 
     test('a consumer without the step runs as before: one transaction with the time limits, the marker and its effect', async () => {
       const { id } = await requested();
@@ -431,7 +442,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       expect(calls).toEqual(WRITERS);
       await process(id, watched);
       expect(calls).toEqual(WRITERS);
-      expect(await written(id)).toBe(3);
+      expect(await written(id)).toBe(WRITERS.length);
     });
 
     test.each([
@@ -479,7 +490,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       expect(await filesOf(id)).toEqual(WRITERS);
       expect(await written(id)).toBe(0);
       await process(id);
-      expect(await written(id)).toBe(3);
+      expect(await written(id)).toBe(WRITERS.length);
     });
 
     test('a stop between write and mark, then the bundle, then the delivery again: the row is recorded and the files stay', async () => {
@@ -500,7 +511,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       );
       expect(ready?.state).toBe('READY');
       await process(id);
-      expect(await written(id)).toBe(3);
+      expect(await written(id)).toBe(WRITERS.length);
       expect(await filesOf(id)).toEqual(WRITERS);
     });
 
@@ -543,9 +554,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
           [last.id],
         );
       // every writer has to remove its file, written or not, so each has a record
-      const consumers = ['diagnosis-ai', 'engagement', 'home-intelligence'].map(
-        (domain) => `${domain}.privacy-export`,
-      );
+      const consumers = WRITERS.map((name) => name.replace('.json', '.privacy-export')).sort();
       const all = (status: string) =>
         consumers.map((name) => ({
           job_type: `event-consumer:${name}`,

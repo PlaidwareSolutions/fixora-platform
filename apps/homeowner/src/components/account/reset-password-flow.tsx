@@ -36,7 +36,11 @@ export function ResetPasswordFlow() {
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (typeof token !== 'string' || !fields.check(event.currentTarget)) return;
+    if (typeof token !== 'string') return;
+    if (!fields.check(event.currentTarget)) {
+      step.clearRefusedPassword(); // one message for the field: what is missing now
+      return;
+    }
     void step
       .run(() => session.signIn({ method: 'password', step: 'reset_complete', token, password }))
       .then((outcome) => {

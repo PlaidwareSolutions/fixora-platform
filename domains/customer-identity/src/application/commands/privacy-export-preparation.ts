@@ -68,12 +68,15 @@ export const EXPORT_SECTION_DOMAINS = Object.freeze([
   'home-intelligence',
   'diagnosis-ai',
   'engagement',
+  // FIX-PROD-005 plan section 17: requests, jobs and the person's own problem reports
+  'marketplace-fulfillment',
+  'service-execution',
 ] as const);
 export const IDENTITY_SECTION = 'customer-identity';
 export const EXPORT_FORMAT = 'fixora-privacy-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
-/** Every file an export may have written: the bundle and each section. */
+/** The files this version writes for an export: the bundle and each section. */
 const exportObjectNames = (): readonly string[] => [
   'bundle.zip',
   `${IDENTITY_SECTION}.json`,
@@ -240,7 +243,12 @@ interface SystemActor {
 const isOpen = (request: ExportRequest): boolean =>
   request.state === 'REQUESTED' || request.state === 'PREPARING';
 
-/** Removes every file the export may have written. Never call it inside a transaction. */
+/**
+ * Removes every file stored for the export. Never call it inside a transaction. The names this version
+ * knows go first; then the store is asked what is left, because an older or a newer version may have
+ * written a section this one does not know (FIX-PROD-005 plan section 17). It ends only when the store
+ * says nothing is left; anything else is an error, and the files wait for the next cleanup pass.
+ */
 async function removeObjects(
   runtime: CommandRuntime,
   storage: PrivacyExportStorage,
@@ -249,6 +257,12 @@ async function removeObjects(
 ): Promise<void> {
   for (const name of exportObjectNames()) {
     await storage.remove(exportId, name, contextOf(runtime, stop));
+  }
+  const unknown = await storage.names(exportId, contextOf(runtime, stop));
+  if (unknown.length === 0) return;
+  for (const name of unknown) await storage.remove(exportId, name, contextOf(runtime, stop));
+  if ((await storage.names(exportId, contextOf(runtime, stop))).length > 0) {
+    throw new TypeError('files of the export are still stored');
   }
 }
 
@@ -623,6 +637,25 @@ export const exportSectionState = (
   exportId: string,
 ): Promise<ExportSectionState> => exportRequestRepository.sectionState(tx, exportId);
 
+/**
+ * For the section writers (FIX-PROD-005 plan section 17): the homes this person can open in the app now,
+ * through an active grant of a household they belong to. A grant made to a person directly opens nothing
+ * in the app (`authorization-repository.ts`), so it does not count here either. None unless the account
+ * is active, because nobody else can open the app.
+ */
+export async function openHomes(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  userId: string,
+): Promise<ReadonlySet<string>> {
+  const account = await runtime.store.loadAccount(tx, userId);
+  if (account?.user.status !== 'ACTIVE') return new Set();
+  const grants = await applicationRepository.listAccessibleGrants(tx, userId);
+  return new Set(
+    grants.flatMap((grant) => (grant.granteeType === 'household' ? [grant.propertyId] : [])),
+  );
+}
+
 export interface ExportCleanupSummary {
   readonly examined: number;
   readonly deleted: number;
@@ -632,8 +665,8 @@ export interface ExportCleanupSummary {
 
 /**
  * Deletes the objects of EXPIRED or FAILED requests: every file the export may have written. The
- * store's `delete` is idempotent and confirmed; any failure leaves the row for the next pass, so a
- * row is marked only after the objects are gone. The deletes run with no transaction open
+ * store's `delete` is idempotent and confirmed; any failure leaves the row for a later pass, behind
+ * the others, so a row is marked only after the objects are gone. The deletes run with no transaction open
  * (G-PROD-004-1); a closed request never opens again, so nothing needs to be held while they run.
  */
 export async function runExportObjectCleanupPass(
@@ -679,7 +712,10 @@ export async function runExportObjectCleanupPass(
         const request = await exportRequestRepository.find(tx, id, true);
         if (request === undefined) return;
         // a re-sweep of a request already marked only deletes again (idempotent) and records nothing new
-        if (request.objectsDeletedAt !== null) return;
+        if (request.objectsDeletedAt !== null) {
+          await exportRequestRepository.moveToBack(tx, request.id);
+          return;
+        }
         await exportRequestRepository.markObjectsDeleted(tx, {
           id: request.id,
           at: runtime.clock(),
@@ -697,6 +733,12 @@ export async function runExportObjectCleanupPass(
       runtime.logger.warn('export object cleanup retained a request', {
         error_code: isRecord(error) && typeof error.code === 'string' ? error.code : 'UNKNOWN',
       });
+      // the next pass starts with the requests this one did not reach
+      try {
+        await database.transaction((tx) => exportRequestRepository.moveToBack(tx, id));
+      } catch {
+        // the database does not answer either: the request keeps its place
+      }
     }
   }
   return Object.freeze({ examined: due.length, deleted, retained });
