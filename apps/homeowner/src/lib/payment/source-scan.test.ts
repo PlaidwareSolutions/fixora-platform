@@ -98,7 +98,7 @@ describe('FIX-HO-013 source scans', () => {
     }
     const commands = named('lib/payment/commands.ts');
     expect(commands).toContain("'createPayment'");
-    expect(commands).toContain("'authorizePayment'");
+    expect(commands).toContain("'authorizePaymentV2'");
     expect(commands).toContain("'preparePaymentEntry'");
     // the card-entry request carries no key (the contract: every entry is new)
     const entrySend = commands.slice(
@@ -108,7 +108,7 @@ describe('FIX-HO-013 source scans', () => {
     expect(entrySend).toContain("api.call('preparePaymentEntry'");
     expect(entrySend).not.toContain('idempotencyKey');
     // H-5: the raise is sent once in the module, with the derived key and no amount
-    expect(commands.split("'adjustAuthorization'")).toHaveLength(2);
+    expect(commands.split("'adjustAuthorizationV2'")).toHaveLength(2);
     expect(commands).toContain(
       'body: { expected_version: target.version, scope_version_id: seen },',
     );

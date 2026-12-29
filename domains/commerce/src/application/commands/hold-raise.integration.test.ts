@@ -216,6 +216,16 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     test('what was seen is a scope version, or the request is not valid', async () => {
       await created();
       await expect(authorize('150')).rejects.toMatchObject({ code: 'REQUEST_INVALID' });
+      // `null` is what the retired first versions say: nothing was seen
+      await expect(authorize(null)).rejects.toMatchObject({ code: 'REQUEST_INVALID' });
+      expect(fake.sentInputs('authorize')).toHaveLength(0);
+    });
+
+    test('the same for raising the hold: nothing seen, nothing asked', async () => {
+      await held();
+      approveChange(world, job, RAISED);
+      await expect(raise(null)).rejects.toMatchObject({ code: 'REQUEST_INVALID' });
+      expect(fake.sentInputs('adjustAuthorization')).toHaveLength(0);
     });
   });
 

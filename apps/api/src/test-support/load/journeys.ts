@@ -417,7 +417,7 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
     undefined,
     'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
   );
-  await w.step(j, 'authorizePayment', 'POST', `/payments/${id}/authorize`, w.owner, {
+  await w.step(j, 'authorizePaymentV2', 'POST', `/payments/${id}/authorize/v2`, w.owner, {
     expected_version: version,
     scope_version_id: await scopeSeen(w, j, visit.workOrderId),
     payment_method_reference: 'pm_load_fixture',
@@ -446,7 +446,7 @@ async function raiseHold(w: LoadWorld, paymentId: string): Promise<void> {
   const j = JOURNEYS.payment;
   const path = `/payments/${paymentId}`;
   const read = await w.step(j, 'getPayment', 'GET', path, w.owner);
-  await w.step(j, 'adjustAuthorization', 'POST', `${path}/adjust-authorization`, w.owner, {
+  await w.step(j, 'adjustAuthorizationV2', 'POST', `${path}/adjust-authorization/v2`, w.owner, {
     expected_version: read.data.version,
     scope_version_id: await scopeSeen(w, j, String(read.data.work_order_id)),
   });

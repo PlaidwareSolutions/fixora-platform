@@ -302,7 +302,7 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 | # | Decision | Rejected |
 | --- | --- | --- |
 | S-1 | The hold and the raise name the approved scope version on the page. It stands for the words and the price together | Sending the amount as a check: two scopes with the same total but other work would pass |
-| S-2 | The API requires it; without it the request is not valid | Making it optional: a page that forgets it would be back to the old gap. The price of it: while only the page or only the API has this change, no card can be held; the page says that it could not confirm, and nothing is charged |
+| S-2 | New versions of both requests need it: `authorizePaymentV2` and `adjustAuthorizationV2`. The first versions are retired in place and hold nothing (contract README; precedent G-COM-005-1) | Adding a required field to the published requests: that breaks the contract (`OAS_BREAKING`). Making it optional: a page that forgets it would be back to the old gap |
 | S-3 | A refusal as out of date is said only once the page was read again. Until then the buttons are off and one line says why (the shared pattern of the homeowner's other forms) | Buttons that carry the old version: a second refusal |
 | S-4 | The derived key of a raise counts the scope as well | The old key: another price would have been answered as the same request |
 | S-5 | "Nothing was sent. The payment or its price changed in the meantime. Check what this page shows now, then try again." It is true also when the new read failed. Draft wording | "this page now shows what Fixora holds" |

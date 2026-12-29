@@ -332,9 +332,9 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     const { id: paymentId, version } = created.data.payment as { id: string; version: number };
     fake.scripts.authorize.script(answer());
     const asked = await call(
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${paymentId}/authorize`,
+      `/payments/${paymentId}/authorize/v2`,
       owner.principal,
       {
         expected_version: version,

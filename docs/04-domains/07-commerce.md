@@ -1200,4 +1200,5 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
 
 - `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
+- **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
 - The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.

@@ -370,44 +370,47 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       await answer(route, next.status, failure(next.status, next.code ?? 'X'));
     },
   );
-  await page.route(new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/authorize$`), async (route) => {
-    record(route);
-    if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: CORS });
-      return;
-    }
-    const next = stub.authorize.length > 1 ? stub.authorize.shift() : stub.authorize[0];
-    if (next === undefined || next === 'abort') {
-      await route.abort('internetdisconnected');
-      return;
-    }
-    if (next.status !== 202) {
-      await answer(route, next.status, failure(next.status, next.code ?? 'X'));
-      return;
-    }
-    const p = stub.payment;
-    if (p === null) throw new Error('authorize before create');
-    // the server records the request and asks the provider after its commit: still pending
-    stub.payment = {
-      ...p,
-      state: 'AUTHORIZATION_PENDING',
-      version: p.version + 1,
-      requests: ['WAITING'],
-      ...stub.afterAuthorize,
-    };
-    await answer(route, 202, {
-      data: {
-        payment: paymentBody({
-          ...stub.payment,
-          state: 'AUTHORIZATION_PENDING',
-          requests: ['WAITING'],
-        }),
-        request: { operation_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd00', status: 'WAITING' },
-      },
-    });
-  });
   await page.route(
-    new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/adjust-authorization$`),
+    new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/authorize/v2$`),
+    async (route) => {
+      record(route);
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: CORS });
+        return;
+      }
+      const next = stub.authorize.length > 1 ? stub.authorize.shift() : stub.authorize[0];
+      if (next === undefined || next === 'abort') {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      if (next.status !== 202) {
+        await answer(route, next.status, failure(next.status, next.code ?? 'X'));
+        return;
+      }
+      const p = stub.payment;
+      if (p === null) throw new Error('authorize before create');
+      // the server records the request and asks the provider after its commit: still pending
+      stub.payment = {
+        ...p,
+        state: 'AUTHORIZATION_PENDING',
+        version: p.version + 1,
+        requests: ['WAITING'],
+        ...stub.afterAuthorize,
+      };
+      await answer(route, 202, {
+        data: {
+          payment: paymentBody({
+            ...stub.payment,
+            state: 'AUTHORIZATION_PENDING',
+            requests: ['WAITING'],
+          }),
+          request: { operation_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd00', status: 'WAITING' },
+        },
+      });
+    },
+  );
+  await page.route(
+    new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+/adjust-authorization/v2$`),
     async (route) => {
       record(route);
       if (route.request().method() === 'OPTIONS') {
@@ -490,8 +493,8 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
   );
   await expect(page.locator('main')).not.toContainText('Your card is authorized');
   expect(posts(stub, '/payments')).toHaveLength(1);
-  expect(posts(stub, '/authorize')).toHaveLength(1);
-  const body = posts(stub, '/authorize')[0]?.body as Record<string, unknown>;
+  expect(posts(stub, '/authorize/v2')).toHaveLength(1);
+  const body = posts(stub, '/authorize/v2')[0]?.body as Record<string, unknown>;
   expect(Object.keys(body).sort()).toEqual([
     'expected_version',
     'payment_method_reference',
@@ -549,7 +552,7 @@ test('AC-2, D-8, review MAJOR-1 and MINOR-3: a double tap creates once and autho
   );
   await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
   // the client's bounded resends of one lost send: one key, never a loop
-  const lost = posts(stub, '/authorize');
+  const lost = posts(stub, '/authorize/v2');
   expect(lost.length).toBeGreaterThanOrEqual(1);
   expect(lost.length).toBeLessThanOrEqual(3);
   expect(new Set(lost.map((s) => s.key)).size).toBe(1);
@@ -558,12 +561,12 @@ test('AC-2, D-8, review MAJOR-1 and MINOR-3: a double tap creates once and autho
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   // nothing is resent by itself
   await page.waitForTimeout(2_000);
-  expect(posts(stub, '/authorize')).toHaveLength(lost.length);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(lost.length);
   // the offer resends what was entered: no card entry opens, the same reference and key go out
   await expect(page.getByTestId('payment-start')).toHaveText('Send the authorization again');
   await page.getByTestId('payment-start').click();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
-  const all = posts(stub, '/authorize');
+  const all = posts(stub, '/authorize/v2');
   expect(all.length).toBe(lost.length + 1);
   expect(new Set(all.map((s) => s.key)).size).toBe(1);
   expect(new Set(all.map((s) => JSON.stringify(s.body))).size).toBe(1);
@@ -582,7 +585,7 @@ test('review MAJOR-1: a lost answer whose send reached Fixora: the page keeps re
   await enterCard(page);
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'unsettled');
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
-  const sends = posts(stub, '/authorize').length;
+  const sends = posts(stub, '/authorize/v2').length;
   // the server commits the authorization after the browser lost its answer
   stub.payment = {
     ...created(PAY),
@@ -597,7 +600,7 @@ test('review MAJOR-1: a lost answer whose send reached Fixora: the page keeps re
   await expect(page.getByTestId('payment-notice')).toHaveCount(0);
   await expect(page.getByTestId('payment-start')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
-  expect(posts(stub, '/authorize')).toHaveLength(sends);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(sends);
 });
 
 test('AC-3: a decline shows nothing charged, the contact and a new card; the retry creates a new payment', async ({
@@ -620,7 +623,7 @@ test('AC-3: a decline shows nothing charged, the contact and a new card; the ret
   await enterCard(page);
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
   expect(posts(stub, '/payments')).toHaveLength(1);
-  expect(posts(stub, '/authorize')[0]?.path).toBe(`/api/v1/payments/${PAY2}/authorize`);
+  expect(posts(stub, '/authorize/v2')[0]?.path).toBe(`/api/v1/payments/${PAY2}/authorize/v2`);
 });
 
 test('AC-3: an unclear answer (timeout) is "a person is checking", never success, no resend and no offer', async ({
@@ -707,7 +710,7 @@ test('AC-4, D-9: a stale sign-in asks to sign in again; after the in-place sign-
   await expect(page.getByTestId('payment-step-up')).toContainText('15 minutes');
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   await checkAccessibility();
-  const before = posts(stub, '/authorize').length;
+  const before = posts(stub, '/authorize/v2').length;
 
   const renewed = await renewPrincipal(owner);
   const panel = page.getByRole('region', { name: 'Your session has ended' });
@@ -715,11 +718,11 @@ test('AC-4, D-9: a stale sign-in asks to sign in again; after the in-place sign-
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
   await page.waitForTimeout(2_000);
-  expect(posts(stub, '/authorize')).toHaveLength(before);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(before);
 
   await page.getByTestId('payment-resend').click();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
-  const all = posts(stub, '/authorize');
+  const all = posts(stub, '/authorize/v2');
   expect(all.length).toBe(before + 1);
   expect(new Set(all.map((s) => s.key)).size).toBe(1);
   expect(new Set(all.map((s) => JSON.stringify(s.body))).size).toBe(1);
@@ -744,7 +747,7 @@ test('AC-5: no card data in any request, header, address, console line or storag
   });
   expect(all.length).toBeGreaterThan(5);
   const reference = String(
-    (posts(stub, '/authorize')[0]?.body as Record<string, unknown>).payment_method_reference,
+    (posts(stub, '/authorize/v2')[0]?.body as Record<string, unknown>).payment_method_reference,
   );
   for (const request of all) {
     const url = new URL(request.url());
@@ -761,7 +764,7 @@ test('AC-5: no card data in any request, header, address, console line or storag
     const referer = (await request.allHeaders()).referer;
     if (referer !== undefined) expect(new URL(referer).pathname, url.pathname).not.toBe(PAGE);
     // the opaque reference goes only to the authorization
-    if (!url.pathname.endsWith('/authorize')) expect(seen).not.toContain(reference);
+    if (!url.pathname.endsWith('/authorize/v2')) expect(seen).not.toContain(reference);
   }
   const stored = await page.evaluate(() => {
     const dump = (s: Storage) =>
@@ -832,7 +835,7 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   const kept = page.getByTestId('payment-step-up');
   await expect(kept).toHaveAttribute('data-step', 'offline');
   await expect(kept).toContainText('nothing was sent');
-  expect(posts(stub, '/authorize')).toEqual([]);
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
   const reads = stub.reads;
   // meanwhile the server moved (a person or another device); the reconnect re-reads it
   stub.payment = { ...created(PAY), state: 'AUTH_FAILED', version: 3, requests: ['RESOLVED'] };
@@ -841,7 +844,7 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   expect(stub.reads).toBeGreaterThan(reads);
   // the payment changed meanwhile: nothing is left to send, so the kept send is gone
   await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
-  expect(posts(stub, '/authorize')).toEqual([]);
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
 });
 
 test('step 4: later changes come from the server (adjusted, captured, refunded), each shown after a re-read', async ({
@@ -1151,7 +1154,7 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
   // P2-1, P2-3: the public key, the payee's account and the handle of the server's answer
   expect(seen.opened).toEqual([{ key: ENTRY_KEY, options: { stripeAccount: ENTRY_ACCOUNT } }]);
   expect(seen.elements).toEqual([{ clientSecret: ENTRY_HANDLE }]);
-  expect(posts(stub, '/authorize')).toHaveLength(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(0);
 
   // the provider's own validation: nothing is confirmed, nothing sent, the entry stays open
   await setNext(page, 'incomplete');
@@ -1168,7 +1171,7 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
     'notTaken',
   );
   await expect(page.locator('main')).not.toContainText('provider words');
-  expect(posts(stub, '/authorize')).toHaveLength(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(0);
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
 
   // the provider takes the card: its reference is the authorization's, the 202 is "asked"
@@ -1179,7 +1182,7 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
     'Waiting for the card provider',
   );
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
-  const sent = posts(stub, '/authorize');
+  const sent = posts(stub, '/authorize/v2');
   expect(sent).toHaveLength(1);
   expect(sent[0]?.body).toEqual({
     expected_version: 1,
@@ -1210,7 +1213,7 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
     expect(text).not.toContain(ENTRY_HANDLE);
     expect(text).not.toContain(ENTRY_KEY);
     expect(text).not.toContain(ENTRY_ACCOUNT);
-    if (!url.pathname.endsWith('/authorize')) expect(text).not.toContain(METHOD);
+    if (!url.pathname.endsWith('/authorize/v2')) expect(text).not.toContain(METHOD);
   }
   const stored = await page.evaluate(() => {
     const dump = (s: Storage) =>
@@ -1239,7 +1242,7 @@ test("Part 2, P2-5: cancelling the provider's fields sends nothing and removes t
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'cancelled');
   await expect(page.getByTestId('stand-in-frame')).toHaveCount(0);
   await expect(page.getByTestId('payment-start')).toBeFocused();
-  expect(posts(stub, '/authorize')).toHaveLength(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(0);
   await page.getByTestId('payment-start').click();
   await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-phase', 'ready');
   expect(posts(stub, '/payment-entry')).toHaveLength(2);
@@ -1293,7 +1296,7 @@ test('Part 2, P2-4, P2-6: a hosted-page answer opens nothing and navigates nowhe
   await page.getByTestId('payment-resend').click();
   await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-entry', 'provider');
   await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
-  expect(posts(stub, '/authorize')).toHaveLength(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(0);
 });
 
 test("Part 2, P2-7: the card provider's origins are in the content security policy of the payment page only", async ({
@@ -1334,11 +1337,11 @@ test('Part 2 review MINOR-5: a card taken while the device went offline is kept;
   await context.setOffline(false);
   await page.waitForTimeout(1_500);
   // nothing is sent by itself on reconnect
-  expect(posts(stub, '/authorize')).toEqual([]);
+  expect(posts(stub, '/authorize/v2')).toEqual([]);
   const asked = posts(stub, '/payment-entry').length;
   await page.getByTestId('payment-resend').click();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
-  const sent = posts(stub, '/authorize');
+  const sent = posts(stub, '/authorize/v2');
   expect(sent).toHaveLength(1);
   expect(String((sent[0]?.body as Record<string, unknown>).payment_method_reference)).toMatch(
     /^fixture-method-/,
@@ -1414,7 +1417,7 @@ test('H-5: the hold is raised once: two taps, a lost answer and a reload are one
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'raise_sent');
   await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
-  const sent = posts(stub, '/adjust-authorization');
+  const sent = posts(stub, '/adjust-authorization/v2');
   expect(new Set(sent.map((s) => s.key))).toEqual(new Set([RAISE_3]));
   for (const { body } of sent) expect(body).toEqual({ expected_version: 3, scope_version_id: V1 });
 
@@ -1458,7 +1461,7 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   );
   await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
   // the second request is a new one: the first moved the payment's version
-  expect(posts(stub, '/adjust-authorization').map((s) => s.key)).toEqual([RAISE_3, RAISE_4]);
+  expect(posts(stub, '/adjust-authorization/v2').map((s) => s.key)).toEqual([RAISE_3, RAISE_4]);
   await checkAccessibility();
 });
 
@@ -1502,7 +1505,7 @@ test('H-5: an offer that is out of date: the refusal is a changed payment, the p
   await page.getByTestId('payment-raise-ask').click();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
   await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
-  expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
+  expect(posts(stub, '/adjust-authorization/v2')).toHaveLength(1);
 });
 
 const V2 = '77777777-7777-4777-8777-777777777772';
@@ -1540,7 +1543,7 @@ test('G-COM-005-33: extra work was approved in another tab: the new total is not
   await expect(ask).toBeDisabled();
   await expect(page.getByTestId('payment-notice')).toHaveCount(0);
   await checkAccessibility();
-  expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
+  expect(posts(stub, '/adjust-authorization/v2')).toHaveLength(1);
   release();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
   await expect(page.getByTestId('payment-notice')).toContainText('Nothing was sent.');
@@ -1548,7 +1551,7 @@ test('G-COM-005-33: extra work was approved in another tab: the new total is not
   await expect(page.getByTestId('payment-rereading')).toBeEmpty();
   await ask.click();
   await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
-  const sent = posts(stub, '/adjust-authorization');
+  const sent = posts(stub, '/adjust-authorization/v2');
   expect(sent.map((s) => s.body)).toEqual([
     { expected_version: 3, scope_version_id: V1 },
     { expected_version: 3, scope_version_id: V2 },
@@ -1574,11 +1577,11 @@ test('G-COM-005-33: the same for the first hold', async ({ page, signInAs }) => 
   release();
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
   await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00');
-  expect(posts(stub, '/authorize')).toHaveLength(1);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(1);
   await enterCard(page);
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
   expect(
-    posts(stub, '/authorize').map((s) => (s.body as Record<string, unknown>).scope_version_id),
+    posts(stub, '/authorize/v2').map((s) => (s.body as Record<string, unknown>).scope_version_id),
   ).toEqual([V1, V2]);
 });
 
@@ -1595,18 +1598,18 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   await expect(page.getByTestId('payment-step-up')).toHaveAttribute('data-step', 'raise');
   await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
   await checkAccessibility();
-  const before = posts(stub, '/adjust-authorization').length;
+  const before = posts(stub, '/adjust-authorization/v2').length;
   const renewed = await renewPrincipal(owner);
   const panel = page.getByRole('region', { name: 'Your session has ended' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
   await page.waitForTimeout(2_000);
-  expect(posts(stub, '/adjust-authorization')).toHaveLength(before);
+  expect(posts(stub, '/adjust-authorization/v2')).toHaveLength(before);
   await page.getByTestId('payment-resend').click();
   await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
   await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
-  const all = posts(stub, '/adjust-authorization');
+  const all = posts(stub, '/adjust-authorization/v2');
   expect(all).toHaveLength(before + 1);
   expect(new Set(all.map((s) => s.key))).toEqual(new Set([RAISE_3]));
 });

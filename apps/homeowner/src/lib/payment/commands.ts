@@ -5,7 +5,7 @@ import type { ServicePayment } from './load';
 
 /**
  * The payer's three commands (FIX-HO-013 D-5, D-8, D-9, D-10, H-5) and the card-entry request of Part
- * 2 (P2-2): the ONE module that sends `createPayment`, `authorizePayment`, `adjustAuthorization` and
+ * 2 (P2-2): the ONE module that sends `createPayment`, `authorizePaymentV2`, `adjustAuthorizationV2` and
  * `preparePaymentEntry`. Each goes through the command book (one `Idempotency-Key`
  * per step and payload, reused after a failure and for a second tap, so a double submission
  * authorizes once), never while the device is offline, and is settled from the server's answer
@@ -46,7 +46,7 @@ export function sendCreate(
   });
 }
 
-/** The body of `AuthorizePaymentRequest`: what was read, and the provider's opaque reference. */
+/** The body of `AuthorizePaymentV2Request`: what was read, and the provider's opaque reference. */
 export function authorizeBody(
   target: Target,
   seen: SeenScope,
@@ -70,7 +70,7 @@ export function sendAuthorize(
   reference: string,
   intent: Intent,
 ): Promise<ApiResult<unknown>> {
-  return api.call('authorizePayment', {
+  return api.call('authorizePaymentV2', {
     params: { paymentId: target.paymentId },
     body: authorizeBody(target, seen, reference),
     idempotencyKey: intent.idempotencyKey,
@@ -209,7 +209,7 @@ export function sendRaise(
   seen: SeenScope,
   intent: Intent,
 ): Promise<ApiResult<unknown>> {
-  return api.call('adjustAuthorization', {
+  return api.call('adjustAuthorizationV2', {
     params: { paymentId: target.paymentId },
     // no amount is sent: Fixora holds the price the person approved
     body: { expected_version: target.version, scope_version_id: seen },

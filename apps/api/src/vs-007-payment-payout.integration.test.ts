@@ -793,9 +793,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     act(
       `${job.name}: homeowner lets Fixora hold the price`,
       homeowner1(),
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${job.paymentId}/authorize`,
+      `/payments/${job.paymentId}/authorize/v2`,
       {
         expected_version: (await paymentOf(job)).version,
         scope_version_id: await scopeSeenFor(a(), job.paymentId),
@@ -1192,9 +1192,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       act(
         'A: homeowner lets Fixora raise the hold',
         homeowner1(),
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${A.paymentId}/adjust-authorization`,
+        `/payments/${A.paymentId}/adjust-authorization/v2`,
         {
           expected_version: (await paymentOf(A)).version,
           scope_version_id: await scopeSeenFor(a(), A.paymentId),
@@ -2001,9 +2001,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ['createPayment', 'POST', `/work-orders/${D.workOrderId}/payments`, {}],
       ['preparePaymentEntry', 'POST', `/payments/${D.paymentId}/payment-entry`, {}],
       [
-        'authorizePayment',
+        'authorizePaymentV2',
         'POST',
-        `/payments/${D.paymentId}/authorize`,
+        `/payments/${D.paymentId}/authorize/v2`,
         {
           expected_version: 1,
           scope_version_id: await scopeSeenFor(a(), D.paymentId),
@@ -2011,9 +2011,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         },
       ],
       [
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${D.paymentId}/adjust-authorization`,
+        `/payments/${D.paymentId}/adjust-authorization/v2`,
         { expected_version: 1, scope_version_id: await scopeSeenFor(a(), D.paymentId) },
       ],
       [
@@ -2085,8 +2085,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
 
   const MONEY_STEPS: Readonly<Record<string, string>> = {
     createPayment: 'payment.create',
-    authorizePayment: 'payment.authorize',
-    adjustAuthorization: 'payment.authorization.adjust',
+    authorizePaymentV2: 'payment.authorize',
+    adjustAuthorizationV2: 'payment.authorization.adjust',
     capturePaymentV2: 'payment.capture',
     retryDeclinedCapture: 'payment.capture.retry',
     refundPayment: 'payment.refund',

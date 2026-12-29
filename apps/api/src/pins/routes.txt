@@ -13,6 +13,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+adjustAuthorizationV2
 approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
@@ -27,6 +28,7 @@ assignTechnicianSkills
 attachCompletionEvidence
 authorizeOpsManualAction
 authorizePayment
+authorizePaymentV2
 cancelAccountDeletion
 cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician

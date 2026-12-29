@@ -519,6 +519,27 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       recent: true,
       errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
       handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        // retired in place (G-COM-005-33): this body cannot say what the person saw, so the command refuses it
+        const result = await commands.authorizePayment(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: null,
+          paymentMethodReference: body.payment_method_reference,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/authorize/v2',
+      operationId: 'authorizePaymentV2',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
+      handle: async (request) => {
         // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, [
           'expected_version',
@@ -538,6 +559,26 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/adjust-authorization',
       operationId: 'adjustAuthorization',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        // retired in place (G-COM-005-33), as authorizePayment
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: null,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/adjust-authorization/v2',
+      operationId: 'adjustAuthorizationV2',
       replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',

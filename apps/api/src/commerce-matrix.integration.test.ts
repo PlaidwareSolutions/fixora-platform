@@ -176,7 +176,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -405,8 +405,8 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
           fail(new Error('the answer was lost')),
     );
     const asked = await post(
-      'authorizePayment',
-      `/payments/${s.paymentId}/authorize`,
+      'authorizePaymentV2',
+      `/payments/${s.paymentId}/authorize/v2`,
       person('payer').principal,
       {
         ...forHold(s),
@@ -630,6 +630,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       recent: true,
       stage: 'CREATED',
       path: (s) => `/payments/${s.paymentId}/authorize`,
+      body: (s) => ({ ...versioned(s), payment_method_reference: 'pm_test_matrix' }),
+      // retired in place (G-COM-005-33): its body cannot say what the payer saw, so nothing is held
+      allow: { who: ['payer'], status: 400, code: 'COMMERCE_REQUEST_INVALID' },
+    },
+    {
+      operationId: 'authorizePaymentV2',
+      permission: 'payment.authorize',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/payments/${s.paymentId}/authorize/v2`,
       body: (s) => ({ ...forHold(s), payment_method_reference: 'pm_test_matrix' }),
       allow: { who: ['payer'], status: 202 },
     },
@@ -652,6 +664,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       recent: true,
       stage: 'AUTHORIZED',
       path: (s) => `/payments/${s.paymentId}/adjust-authorization`,
+      body: versioned,
+      // retired in place (G-COM-005-33): its body cannot say what the payer saw, so nothing is held
+      allow: { who: ['payer'], status: 400, code: 'COMMERCE_REQUEST_INVALID' },
+    },
+    {
+      operationId: 'adjustAuthorizationV2',
+      permission: 'payment.authorize',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/payments/${s.paymentId}/adjust-authorization/v2`,
       body: forHold,
       // no approved scope change: the hold is not raised (FIX-COM-003 D-7)
       allow: { who: ['payer'], status: 409, code: 'COMMERCE_PRECONDITION_NOT_MET' },
@@ -1048,9 +1072,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 38 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 40 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(38);
+    expect(ROWS).toHaveLength(40);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1120,7 +1144,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
             }),
           );
         }
-        if (row.operationId === 'authorizePayment') {
+        if (row.operationId === 'authorizePaymentV2') {
           fake.scripts.authorize.script(
             succeed({
               status: 'SUCCEEDED',
@@ -1147,7 +1171,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
             `ALLOW ${kind}: ${String(got.status)} ${String(got.code)} (wanted ${String(row.allow.status)} ${String(row.allow.code)})`,
           );
         }
-        if (row.operationId === 'authorizePayment') {
+        if (row.operationId === 'authorizePaymentV2') {
           await until(
             () => staffView(fresh.paymentId),
             (view) => view.state === 'AUTHORIZED',

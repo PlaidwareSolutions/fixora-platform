@@ -95,17 +95,17 @@ async function book(answers: ApiResult<unknown>[]) {
 }
 
 describe('FIX-HO-013 D-8: the authorization carries the version read and the provider reference, nothing else', () => {
-  it('the body is exactly AuthorizePaymentRequest (no amount, no card field)', () => {
+  it('the body is exactly AuthorizePaymentV2Request (no amount, no card field)', () => {
     const body = authorizeBody(target, V1, REF);
     expect(body).toEqual({
       expected_version: 2,
       scope_version_id: V1,
       payment_method_reference: REF,
     });
-    expect(validate(schema('AuthorizePaymentRequest'), body)).toEqual([]);
+    expect(validate(schema('AuthorizePaymentV2Request'), body)).toEqual([]);
   });
 
-  it('authorizePayment is sent on the payment, with the intent key', async () => {
+  it('authorizePaymentV2 is sent on the payment, with the intent key', async () => {
     const calls: unknown[] = [];
     const api = {
       call: (operation: string, input: unknown) => {
@@ -117,7 +117,7 @@ describe('FIX-HO-013 D-8: the authorization carries the version read and the pro
     await sendAuthorize(api, target, V1, REF, intent);
     expect(calls).toEqual([
       {
-        operation: 'authorizePayment',
+        operation: 'authorizePaymentV2',
         input: {
           params: { paymentId: PAY },
           body: { expected_version: 2, scope_version_id: V1, payment_method_reference: REF },
@@ -383,7 +383,7 @@ describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
     const { deps, sent } = await book([accepted({})]);
     expect((await attemptRaise(deps, target, SCOPE)).kind).toBe('accepted');
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.operation).toBe('adjustAuthorization');
+    expect(sent[0]?.operation).toBe('adjustAuthorizationV2');
     expect(sent[0]?.input.params).toEqual({ paymentId: PAY });
     expect(sent[0]?.input.body).toEqual({ expected_version: 2, scope_version_id: SCOPE });
     expect(validate(schema('AdjustAuthorizationRequest'), sent[0]?.input.body)).toEqual([]);

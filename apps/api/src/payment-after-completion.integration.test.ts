@@ -321,7 +321,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
   async function holdFor(id: string, version: number, reference: string): Promise<void> {
     fake.scripts.authorize.script(confirmed(reference));
     ok(
-      await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
+      await post('authorizePaymentV2', `/payments/${id}/authorize/v2`, owner.principal, {
         expected_version: version,
         scope_version_id: await scopeSeenFor(a(), id),
         payment_method_reference: 'pm_test_1',
@@ -696,11 +696,16 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
         owner.principal,
       );
       expect(refusalOf(entry)).toEqual(refusal);
-      const hold = await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
-        expected_version: version,
-        scope_version_id: await scopeSeenFor(a(), id),
-        payment_method_reference: 'pm_test_1',
-      });
+      const hold = await post(
+        'authorizePaymentV2',
+        `/payments/${id}/authorize/v2`,
+        owner.principal,
+        {
+          expected_version: version,
+          scope_version_id: await scopeSeenFor(a(), id),
+          payment_method_reference: 'pm_test_1',
+        },
+      );
       expect(refusalOf(hold)).toEqual(refusal);
       expect(calls()).toEqual(before);
       expect(await rowOf(id)).toMatchObject({ state: 'CREATED' });
