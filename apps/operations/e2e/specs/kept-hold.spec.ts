@@ -211,9 +211,8 @@ test('an amount above the limit is refused in words, and what was typed is kept'
   expect(ps.payment(1).kept_hold_decisions).toEqual([]);
 });
 
-test('a hold that was charged instead of freed: read, then recorded, so that it can be refunded', async ({
-  page,
-}) => {
+/** Fixora asked to free the hold, and the provider answered that it had been charged. */
+function releaseSaysCharged(): PaymentStub {
   const ps = kept();
   Object.assign(ps.payment(1), {
     version: 6,
@@ -230,6 +229,13 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
     },
   });
   ps.keptHold = { release_refusal: 'HOLD_NOT_KEPT', charge_refusal: 'HOLD_NOT_KEPT' };
+  return ps;
+}
+
+test('a hold that was charged instead of freed: read, then recorded, so that it can be refunded', async ({
+  page,
+}) => {
+  const ps = releaseSaysCharged();
   ps.requestRead = 'SUCCEEDED';
   await open(page, ps);
   const check = `release-check-${operationId(1)}`;
@@ -247,6 +253,42 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
   expect(ps.violations).toEqual([]);
 });
 
+for (const shows of ['CHARGED', 'GONE'] as const) {
+  test(`a hold to free that the provider had said was charged, and its record shows ${shows === 'GONE' ? 'gone' : 'charged with another amount'}: two people`, async ({
+    page,
+  }) => {
+    const ps = releaseSaysCharged();
+    ps.requestRead = shows === 'GONE' ? 'DECLINED' : 'NOTHING';
+    ps.releaseShows = shows;
+    await open(page, ps);
+    await review(page, `release-check-${operationId(1)}`);
+    await press(page, `release-check-${operationId(1)}`);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId(`reported-second-person-${operationId(1)}`)).toContainText(
+      shows === 'CHARGED' ? 'this hold was charged: $45.00' : 'gone and was not charged',
+    );
+    const confirm = `reported-confirm-${operationId(1)}`;
+    await expect(panel(page, confirm)).toHaveCount(0);
+    await axe(page);
+    // a colleague had asked instead
+    const { reported_charge } = ps.payment(1);
+    if (reported_charge === null) throw new Error('no doubt');
+    ps.payment(1).reported_charge = { ...reported_charge, read_by_user_id: OTHER_STAFF_ID };
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const statement = await review(page, confirm);
+    await expect(statement).toContainText(
+      shows === 'CHARGED' ? 'It does not give the money back' : 'records the hold as freed',
+    );
+    await press(page, confirm);
+    await expect(page.getByTestId('done')).toContainText(
+      shows === 'CHARGED' ? 'The charge is recorded' : 'The hold is recorded as freed',
+    );
+    if (shows === 'CHARGED') await expect(page.getByTestId('charged')).toContainText('$45.00');
+    await expect(page.locator('[data-action^="reported-"]')).toHaveCount(0);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
 test('a reported charge that was false: one person asks, and another one confirms', async ({
   page,
 }) => {
@@ -254,7 +296,12 @@ test('a reported charge that was false: one person asks, and another one confirm
   ps.payments = [
     stubPayment(1, {
       state: 'AUTH_FAILED',
-      reported_charge: { operation_id: operationId(1), read_by_user_id: null },
+      reported_charge: {
+        operation_id: operationId(1),
+        read_by_user_id: null,
+        shown: null,
+        charged_amount: null,
+      },
       intents: [
         stubIntent(1, {
           command: 'AuthorizePayment',
@@ -282,6 +329,8 @@ test('a reported charge that was false: one person asks, and another one confirm
   ps.payment(1).reported_charge = {
     operation_id: operationId(1),
     read_by_user_id: OTHER_STAFF_ID,
+    shown: 'GONE',
+    charged_amount: null,
   };
   await page.getByRole('button', { name: 'Refresh' }).click();
   await review(page, confirm);
@@ -300,3 +349,67 @@ test('a reported charge that was false: one person asks, and another one confirm
   ]);
   expect(ps.violations).toEqual([]);
 });
+
+for (const shows of ['CHARGED', 'HELD'] as const) {
+  test(`the kept hold was reported as charged, and the provider shows it as ${shows}: two people`, async ({
+    page,
+  }) => {
+    const ps = kept();
+    const operation_id = operationId(1);
+    Object.assign(ps.payment(1), {
+      reported_charge: { operation_id, read_by_user_id: null, shown: null, charged_amount: null },
+      intents: [
+        stubIntent(1, {
+          command: 'AuthorizePayment',
+          resolution: 'APPLIED',
+          resolved_at: '2026-12-21T09:01:00.000Z',
+          provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
+        }),
+      ],
+    });
+    ps.keptHold = { release_refusal: 'CHARGE_REPORTED', charge_refusal: 'CHARGE_REPORTED' };
+    ps.requestRead = 'NOTHING';
+    ps.reportedShows = shows;
+    await open(page, ps);
+    const check = `reported-check-${operation_id}`;
+    const confirm = `reported-confirm-${operation_id}`;
+    await review(page, check);
+    await press(page, check);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId(`reported-second-person-${operation_id}`)).toContainText(
+      shows === 'CHARGED' ? 'this hold was charged: $45.00' : 'still on the card',
+    );
+    await expect(panel(page, confirm)).toHaveCount(0);
+    await axe(page);
+    // a colleague had asked instead
+    const { reported_charge } = ps.payment(1);
+    if (reported_charge === null) throw new Error('no report');
+    ps.payment(1).reported_charge = { ...reported_charge, read_by_user_id: OTHER_STAFF_ID };
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const statement = await review(page, confirm);
+    await expect(statement).toContainText(
+      shows === 'CHARGED'
+        ? 'It does not give the money back'
+        : 'staff decide what becomes of the hold',
+    );
+    if (shows === 'HELD') ps.keptHold = {};
+    await press(page, confirm);
+    if (shows === 'CHARGED') {
+      await expect(page.getByTestId('done')).toContainText('The charge is recorded');
+      await expect(page.getByTestId('charged')).toContainText('$45.00');
+      await expect(panel(page, 'payment-refund')).toBeVisible();
+    } else {
+      await expect(page.getByTestId('done')).toContainText('The report is set aside');
+    }
+    await expect(page.locator('[data-action^="reported-"]')).toHaveCount(0);
+    expect(posts(ps).at(-1)).toEqual([
+      `${BASE}/reconcile`,
+      expect.objectContaining({
+        operation_id,
+        action: 'CONFIRM',
+        provider_read_id: ps.payment(1).intents[0]?.provider_read?.id,
+      }),
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}

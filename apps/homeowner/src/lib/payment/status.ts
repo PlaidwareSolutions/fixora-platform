@@ -108,14 +108,47 @@ export function copyKey(payment: PaymentView): PaymentCopyKey {
 export const CHECKING_ALONE_TEXT =
   'Fixora has recorded no charge of your card so far. A person at Fixora is checking this payment. Fixora support can tell you the outcome.';
 
+/**
+ * What the page says about the payment of an ended or earlier work order (FIX-COM-005 box 4). Once a card was
+ * used it is always said what became of it, in every outcome that Fixora can record: a person who is charged can
+ * always see that charge. `null`: no card was held or charged, so there is nothing to say.
+ */
+export type PastStanding = 'charge' | 'checking' | 'asked' | 'held' | 'ended';
+export function pastStanding(payment: PaymentView): PastStanding | null {
+  if (payment.unfinishedCharge !== null || payment.capture !== null) return 'charge';
+  const key = copyKey(payment);
+  if (key === 'chargeChecking' || key === 'checking') return 'checking';
+  if (key === 'CAPTURE_PENDING') return 'asked';
+  if (key === 'AUTHORIZED') return 'held';
+  const held = payment.release === 'RELEASED' || payment.holds.length > 0;
+  return held ? 'ended' : null;
+}
+
+/** The words for an outcome without a charge. They say what Fixora recorded, never what the card shows. */
+export const PAST_COPY: Readonly<Record<'held' | 'ended', StatusCopy>> = Object.freeze({
+  held: {
+    title: 'Amount held for work that ended',
+    text: 'Fixora has recorded no charge of your card for this work.',
+    support: true,
+  },
+  ended: {
+    title: 'Your card is no longer held for this work',
+    text: 'Fixora has recorded that the hold on your card ended, and no charge of your card for this work.',
+    support: true,
+  },
+});
+
+/** While a person checks, nobody knows whether the card still holds it: only what Fixora recorded is said. */
+export const RECORDED_HOLD = 'Amount held, as Fixora recorded it';
+
 /** FIX-COM-005 box 4: a charge for work that was begun and not completed. Test money only, draft words. */
 export const UNFINISHED_COPY = Object.freeze({
   title: 'Charge for work that was not completed',
   text: 'The work ended after it was started and before it was completed. Fixora decided to charge only the amount below. The rest of the amount held on your card is not charged.',
-  /** Nobody decided it: the hold was to be freed, and the card provider had charged it. */
+  /** Nobody decided it: the card provider had charged the hold, while it was to be freed or before anybody decided. */
   undecidedTitle: 'Your card was charged for a job that ended',
   undecidedText:
-    'Fixora asked the card provider to free the amount held on your card, and nobody at Fixora decided this charge. The card provider charged the amount below all the same.',
+    'Nobody at Fixora decided this charge. The card provider charged the amount below.',
   undecidedAmount: 'Charged',
   undecidedAt: 'Charged on',
   undecidedObject:
@@ -213,13 +246,23 @@ export const PAYMENT_POLL = Object.freeze({ waitingMs: 5_000, movingMs: 60_000 }
  */
 export function refreshDelay(data: ServicePayment, unsettled = false): number | undefined {
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
-  if (data.kind === 'ended') {
-    if (data.charges.some((charge) => charge.waiting)) return PAYMENT_POLL.waitingMs;
-    return data.charges.some((charge) => MOVING.has(charge.state))
-      ? PAYMENT_POLL.movingMs
-      : undefined;
-  }
+  if (data.kind === 'ended') return pastDelay(data.past);
   if (data.kind !== 'payment') return undefined;
+  // the payment of an earlier work order on the same page is kept as fresh as this one
+  const delays = [currentDelay(data, unsettled), pastDelay(data.earlier)];
+  const known = delays.filter((delay) => delay !== undefined);
+  return known.length === 0 ? undefined : Math.min(...known);
+}
+
+function pastDelay(past: readonly PaymentView[]): number | undefined {
+  if (past.some((payment) => payment.waiting)) return PAYMENT_POLL.waitingMs;
+  return past.some((payment) => MOVING.has(payment.state)) ? PAYMENT_POLL.movingMs : undefined;
+}
+
+function currentDelay(
+  data: Extract<ServicePayment, { readonly kind: 'payment' }>,
+  unsettled: boolean,
+): number | undefined {
   const payment = data.payment;
   if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;

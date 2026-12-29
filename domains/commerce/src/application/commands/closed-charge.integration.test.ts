@@ -564,21 +564,38 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await chargedOnce(of, 1);
     });
 
+    /** What the provider shows is what was asked, and something said otherwise: two people, never one. */
+    async function chargedByTwo(of: Asked) {
+      const readId = await seenCharged(of);
+      expect(await refused(of, () => confirm(of, readId))).toEqual(
+        notApplicable('SECOND_PERSON_NEEDED'),
+      );
+      const { callCount } = fake.scripts.capture;
+      await confirm(of, readId, { actor: OTHER_STAFF });
+      // nothing is sent again
+      await chargedOnce(of, callCount);
+    }
+    async function neverCharged(of: Asked) {
+      const readId = await seenCharged(of);
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      }
+    }
+
     test.each([
-      ['another amount', { amount: usd(4_000n) }],
-      ['another hold', { reference: 'pi_another_one' }],
+      ['another amount was charged needs a second person', { amount: usd(4_000n) }, chargedByTwo],
+      ['another hold was charged stops it for good', { reference: 'pi_another_one' }, neverCharged],
     ] as const)(
-      'a report that %s was charged stops it for good, also when it names the replaced attempt',
-      async (_name, over) => {
+      'a report that %s, also when it names the replaced attempt',
+      async (_name, over, then) => {
         const first = await declined();
         const of = await retryAsked(first);
         fake.scripts.capture.script(answer('DECLINED', of.hold, null));
         await app.providerCalls.advance(of.ask);
         await report(of, 'CONFIRMED', { ...over, from: first.ask.operationId });
-        const readId = await seenCharged(of);
-        expect(await refused(of, () => confirm(of, readId))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await then(of);
       },
     );
 
@@ -622,11 +639,17 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
           return of;
         },
+        chargedByTwo,
       ],
-      ['after a report', () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY))],
+      [
+        'after a report',
+        () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY)),
+        chargedByTwo,
+      ],
       [
         'after a report that settled the call',
         () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY), { settles: true }),
+        chargedByTwo,
       ],
       [
         'after a report, for another hold',
@@ -634,31 +657,23 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           answeredLate((of) => answer('SUCCEEDED', 'pi_another_one', of.job.price), {
             settles: true,
           }),
+        neverCharged,
       ],
     ] as const)(
-      "the charge's own answer for another amount or hold stops it, whoever asks: %s",
-      async (_name, attempt) => {
-        const of = await attempt();
-        const readId = await seenCharged(of);
-        for (const actor of [STAFF, OTHER_STAFF]) {
-          expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
-            notApplicable('REPORT_DISAGREES'),
-          );
-        }
+      "the charge's own answer for another amount needs a second person, one for another hold stops it: %s",
+      async (_name, attempt, then) => {
+        await then(await attempt());
       },
     );
 
     test.each([false, true])(
-      'its own answer saved before its amount was kept stops it too (a report had settled the call: %s)',
+      'its own answer saved before its amount was kept needs a second person too (a report had settled the call: %s)',
       async (settles) => {
         const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, FORTY), {
           settles,
         });
         await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
-        const readId = await seenCharged(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await chargedByTwo(of);
       },
     );
 

@@ -3517,6 +3517,11 @@ export type StaffPaymentResponse = {
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;
+    readonly shown: "GONE" | "HELD" | "CHARGED" | null;
+    readonly charged_amount: {
+      readonly amount_minor: number;
+      readonly currency: string;
+    } | null;
   } | null;
   readonly kept_hold_decisions: readonly KeptHoldDecision[];
   readonly hold_release_request: {
