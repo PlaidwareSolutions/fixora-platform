@@ -109,11 +109,13 @@ describe('FIX-HO-013 source scans', () => {
     expect(entrySend).not.toContain('idempotencyKey');
     // H-5: the raise is sent once in the module, with the derived key and no amount
     expect(commands.split("'adjustAuthorization'")).toHaveLength(2);
-    expect(commands).toContain('body: { expected_version: target.version },');
+    expect(commands).toContain(
+      'body: { expected_version: target.version, scope_version_id: seen },',
+    );
     expect(commands).not.toMatch(/capturePayment|refundPayment/);
     expect(commands).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const screen = named('components/payment/payment-screen.tsx');
-    expect(screen).toContain('useCommandBook(retry)');
+    expect(screen).toContain('useCommandBook(reread)');
     // the reads only from the loader
     const load = named('lib/payment/load.ts');
     for (const op of ["'getPaymentStatus'", "'getPayment'", "'getCurrentScope'"])

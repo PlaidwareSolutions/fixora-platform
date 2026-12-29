@@ -12,7 +12,11 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
-import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
+import {
+  activatePolicyVersion,
+  createPayoutOf,
+  scopeSeenFor,
+} from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type IdentityApi,
@@ -310,8 +314,10 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     const path = `/payments/${paymentId}/authorize`;
     const before = await call('getPayment', 'GET', `/payments/${paymentId}`, owner.principal);
     const version = (before.data as { version: number }).version;
+    const scope_version_id = await scopeSeenFor(a(), paymentId);
     const withAmount = await call('authorizePayment', 'POST', path, owner.principal, {
       expected_version: version,
+      scope_version_id,
       payment_method_reference: 'pm_test_1',
       amount: usd(1),
     });
@@ -324,6 +330,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       sessionAs(owner.principal, 'stale'),
       {
         expected_version: version,
+        scope_version_id,
         payment_method_reference: 'pm_test_1',
       },
     );
@@ -339,7 +346,21 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       }),
     );
     const key = randomUUID();
-    const body = { expected_version: version, payment_method_reference: 'pm_test_1' };
+    const body = {
+      expected_version: version,
+      scope_version_id,
+      payment_method_reference: 'pm_test_1',
+    };
+    // what was seen is never left out, and another scope than the approved one holds nothing (G-COM-005-33)
+    const unseen = { expected_version: version, payment_method_reference: 'pm_test_1' };
+    const notSaid = await call('authorizePayment', 'POST', path, owner.principal, unseen);
+    expect([notSaid.status, notSaid.code]).toEqual([400, 'COMMERCE_REQUEST_INVALID']);
+    const other = await call('authorizePayment', 'POST', path, owner.principal, {
+      ...body,
+      scope_version_id: randomUUID(),
+    });
+    expect([other.status, other.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(fake.scripts.authorize.callCount).toBe(0);
     const asked = await call('authorizePayment', 'POST', path, owner.principal, body, key);
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     expect(payment(asked).state).toBe('AUTHORIZATION_PENDING');
@@ -386,9 +407,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
             'POST',
             `/payments/${paymentId}/adjust-authorization`,
             who,
-            {
-              expected_version: 1,
-            },
+            { expected_version: 1, scope_version_id: randomUUID() },
           ),
         ),
       ).toEqual(deny);
@@ -535,7 +554,11 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       }
     });
     const key = randomUUID();
-    const body = { expected_version: second.version, payment_method_reference: 'pm_test_2' };
+    const body = {
+      expected_version: second.version,
+      scope_version_id: await scopeSeenFor(a(), second.id),
+      payment_method_reference: 'pm_test_2',
+    };
     try {
       const first = await call(
         'authorizePayment',
@@ -649,6 +672,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     const { version } = await staffPayment(id);
     return call('authorizePayment', 'POST', `/payments/${id}/authorize`, owner.principal, {
       expected_version: version,
+      scope_version_id: await scopeSeenFor(a(), id),
       payment_method_reference: 'pm_test_1',
     });
   }
@@ -881,6 +905,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     const raise = async () =>
       call('adjustAuthorization', 'POST', `/payments/${id}/adjust-authorization`, owner.principal, {
         expected_version: (await staffPayment(id)).version,
+        scope_version_id: await scopeSeenFor(a(), id),
       });
     // proposed and not approved: the real read says so, and the hold is not raised
     const early = await raise();

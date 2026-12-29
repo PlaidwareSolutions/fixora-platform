@@ -24,7 +24,7 @@ import {
   settleCommand,
   stillUnsettled,
 } from './commands';
-import { PAY, WO, paymentBody } from './fixtures.test-support';
+import { PAY, V1, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
 import { type PaymentView, parsePayment } from './read';
 
@@ -65,28 +65,43 @@ async function book(answers: ApiResult<unknown>[]) {
       return Promise.resolve(answers.shift() ?? accepted({}));
     },
   } as unknown as Pick<ApiClient, 'call'>;
-  const deps: CommandDeps = {
+  let read = 0;
+  const reread = () => {
+    read += 1;
+    return Promise.resolve();
+  };
+  const deps = {
     api,
+    reread,
     online: () => true,
-    run: async (step, payload, send) => {
+    run: async (
+      step: string,
+      payload: string,
+      send: (intent: Intent) => Promise<ApiResult<unknown>>,
+    ) => {
       const known = intents.intentFor(step, payload);
       const outcome = await submitCommand({
         session,
         send,
+        refetch: reread,
         sleep: noSleep,
         ...(known === undefined ? {} : { intent: known }),
       });
       intents.record(step, payload, outcome);
       return outcome;
     },
-  };
-  return { deps, sent };
+  } satisfies CommandDeps & { readonly reread: () => Promise<void> };
+  return { deps, sent, reads: () => read };
 }
 
 describe('FIX-HO-013 D-8: the authorization carries the version read and the provider reference, nothing else', () => {
   it('the body is exactly AuthorizePaymentRequest (no amount, no card field)', () => {
-    const body = authorizeBody(target, REF);
-    expect(body).toEqual({ expected_version: 2, payment_method_reference: REF });
+    const body = authorizeBody(target, V1, REF);
+    expect(body).toEqual({
+      expected_version: 2,
+      scope_version_id: V1,
+      payment_method_reference: REF,
+    });
     expect(validate(schema('AuthorizePaymentRequest'), body)).toEqual([]);
   });
 
@@ -99,13 +114,13 @@ describe('FIX-HO-013 D-8: the authorization carries the version read and the pro
       },
     } as unknown as Pick<ApiClient, 'call'>;
     const intent: Intent = { idempotencyKey: 'key-1', correlationId: C };
-    await sendAuthorize(api, target, REF, intent);
+    await sendAuthorize(api, target, V1, REF, intent);
     expect(calls).toEqual([
       {
         operation: 'authorizePayment',
         input: {
           params: { paymentId: PAY },
-          body: { expected_version: 2, payment_method_reference: REF },
+          body: { expected_version: 2, scope_version_id: V1, payment_method_reference: REF },
           idempotencyKey: 'key-1',
           correlationId: C,
         },
@@ -117,9 +132,11 @@ describe('FIX-HO-013 D-8: the authorization carries the version read and the pro
 describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (one key)', () => {
   it('steps and payloads: one key per payment, version and reference; one create per failed payment it follows', () => {
     expect(authorizeStep(target)).toBe(`payment-authorize:${PAY}`);
-    expect(authorizePayload(target, REF)).toBe(`2:${REF}`);
-    expect(authorizePayload({ ...target, version: 3 }, REF)).not.toBe(
-      authorizePayload(target, REF),
+    expect(authorizePayload(target, V1, REF)).toBe(`2:${V1}:${REF}`);
+    // G-COM-005-33: another approved price is another request
+    expect(authorizePayload(target, PAY, REF)).not.toBe(authorizePayload(target, V1, REF));
+    expect(authorizePayload({ ...target, version: 3 }, V1, REF)).not.toBe(
+      authorizePayload(target, V1, REF),
     );
     expect(createStep(WO)).toBe(`payment-create:${WO}`);
     expect(createPayload(null)).not.toBe(createPayload(PAY));
@@ -132,11 +149,11 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
       failure(503, 'DATABASE_UNAVAILABLE'),
       accepted({}),
     ]);
-    const first = await attemptAuthorize(deps, target, REF);
+    const first = await attemptAuthorize(deps, target, V1, REF);
     expect(first.kind).toBe('unsettled');
     // what the screen keeps after an unsettled send, and what its resend sends (payment-screen.tsx)
     const unsettled = { step: 'authorize', target, reference: REF } as const;
-    const second = await attemptAuthorize(deps, unsettled.target, unsettled.reference);
+    const second = await attemptAuthorize(deps, unsettled.target, V1, unsettled.reference);
     expect(second.kind).toBe('accepted');
     const keys = new Set(sent.map((s) => s.input.idempotencyKey));
     expect(keys.size).toBe(1);
@@ -152,15 +169,15 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
       failure(503, 'DATABASE_UNAVAILABLE'),
       accepted({}),
     ]);
-    await attemptAuthorize(deps, target, REF);
-    await attemptAuthorize(deps, target, `${REF}-other`);
+    await attemptAuthorize(deps, target, V1, REF);
+    await attemptAuthorize(deps, target, V1, `${REF}-other`);
     expect(new Set(sent.map((s) => s.input.idempotencyKey)).size).toBe(2);
   });
 
   it('offline: nothing is sent and the result is offline, never done', async () => {
     const { deps, sent } = await book([]);
     const offline = { ...deps, online: () => false };
-    expect(await attemptAuthorize(offline, target, REF)).toEqual({ kind: 'offline' });
+    expect(await attemptAuthorize(offline, target, V1, REF)).toEqual({ kind: 'offline' });
     expect(await attemptCreate(offline, WO, null)).toEqual({ kind: 'offline' });
     expect(sent).toEqual([]);
   });
@@ -171,7 +188,7 @@ describe('FIX-HO-013 D-8, D-9, D-10: every answer, settled from the server only'
     const { deps } = await book([
       accepted({ payment: paymentBody({ state: 'AUTHORIZATION_PENDING' }) }),
     ]);
-    expect((await attemptAuthorize(deps, target, REF)).kind).toBe('accepted');
+    expect((await attemptAuthorize(deps, target, V1, REF)).kind).toBe('accepted');
     expect(COMMAND_WORDS.sent).toContain('Nothing is confirmed until the card provider answers');
     expect(COMMAND_WORDS.sent).not.toMatch(/\bauthorized\b|charged/i);
   });
@@ -223,7 +240,7 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
   it('a network error after the send, a timeout and an unreadable failure are each "unsettled", never "offline"', async () => {
     for (const answer of [lost('network'), lost('timeout'), failure(500, 'INTERNAL_ERROR')]) {
       const { deps, sent } = await book([answer, answer, answer]);
-      const result = await attemptAuthorize(deps, target, REF);
+      const result = await attemptAuthorize(deps, target, V1, REF);
       expect(result.kind, JSON.stringify(answer)).toBe('unsettled');
       expect(sent.length).toBeGreaterThanOrEqual(1);
       const creating = await book([answer, answer, answer]);
@@ -337,38 +354,44 @@ describe('FIX-HO-013 Part 2, P2-2: the card-entry request', () => {
 
 describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
   const RAISE = '99999999-9999-4999-8999-99999999999b';
+  // ends in zeros, so that the keys below are easy to read
+  const SCOPE = '12121212-1212-4212-8212-000000000000';
+  const OTHER_SCOPE = '12121212-1212-4212-8212-000000000010';
 
   it('the same key on a repeated click and after a reload; another version is another request', async () => {
     const first = await book([failure(500, 'INTERNAL'), accepted({})]);
-    await attemptRaise(first.deps, target);
-    await attemptRaise(first.deps, target);
+    await attemptRaise(first.deps, target, SCOPE);
+    await attemptRaise(first.deps, target, SCOPE);
     // a reload: a new command book, nothing kept in the browser
     const reloaded = await book([accepted({})]);
-    await attemptRaise(reloaded.deps, target);
-    await attemptRaise(reloaded.deps, { ...target, version: 3 });
+    await attemptRaise(reloaded.deps, target, SCOPE);
+    await attemptRaise(reloaded.deps, { ...target, version: 3 }, SCOPE);
+    await attemptRaise(reloaded.deps, target, OTHER_SCOPE);
     const keys = [...first.sent, ...reloaded.sent].map((s) => s.input.idempotencyKey);
     expect(keys.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(keys.slice(0, -1))).toEqual(new Set([RAISE]));
-    expect(keys.at(-1)).toBe('99999999-9999-4999-8999-99999999999c');
+    expect(new Set(keys.slice(0, -2))).toEqual(new Set([RAISE]));
+    expect(keys.at(-2)).toBe('99999999-9999-4999-8999-99999999999c');
+    // G-COM-005-33: another approved price is another request, at the same payment version
+    expect(keys.at(-1)).toBe('99999999-9999-4999-8999-9999999999ab');
     // the client library sends a uuid only
     expect(keys.every(isUuid)).toBe(true);
     const top = { paymentId: `${PAY.slice(0, -12)}ffffffffffff`, version: 1 };
-    expect(raiseKey(top)).toBe(`${PAY.slice(0, -12)}000000000000`);
+    expect(raiseKey(top, SCOPE)).toBe(`${PAY.slice(0, -12)}000000000000`);
   });
 
-  it('the body is the version the server stated and nothing else (no amount, no card)', async () => {
+  it('the body is the version the server stated and the scope that was shown, nothing else (no amount, no card)', async () => {
     const { deps, sent } = await book([accepted({})]);
-    expect((await attemptRaise(deps, target)).kind).toBe('accepted');
+    expect((await attemptRaise(deps, target, SCOPE)).kind).toBe('accepted');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.operation).toBe('adjustAuthorization');
     expect(sent[0]?.input.params).toEqual({ paymentId: PAY });
-    expect(sent[0]?.input.body).toEqual({ expected_version: 2 });
-    expect(validate(schema('PaymentVersionRequest'), sent[0]?.input.body)).toEqual([]);
+    expect(sent[0]?.input.body).toEqual({ expected_version: 2, scope_version_id: SCOPE });
+    expect(validate(schema('AdjustAuthorizationRequest'), sent[0]?.input.body)).toEqual([]);
   });
 
   it('offline: nothing is sent', async () => {
     const { deps, sent } = await book([]);
-    expect(await attemptRaise({ ...deps, online: () => false }, target)).toEqual({
+    expect(await attemptRaise({ ...deps, online: () => false }, target, SCOPE)).toEqual({
       kind: 'offline',
     });
     expect(sent).toEqual([]);
@@ -380,15 +403,17 @@ describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
       [422, 'COMMERCE_AMOUNT_NOT_ALLOWED'],
       [409, 'COMMERCE_APPROVED_PRICE_UNAVAILABLE'],
     ] as const) {
-      const { deps } = await book([failure(status, code)]);
-      expect((await attemptRaise(deps, target)).kind, code).toBe('conflict');
+      const { deps, reads } = await book([failure(status, code)]);
+      expect((await attemptRaise(deps, target, SCOPE)).kind, code).toBe('conflict');
+      // said only once the page was read again, so that a new try carries what stands now
+      expect(reads(), code).toBe(1);
     }
     const inProgress = failure(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS');
     const running = await book([inProgress, inProgress, inProgress]);
-    expect((await attemptRaise(running.deps, target)).kind).toBe('unsettled');
+    expect((await attemptRaise(running.deps, target, SCOPE)).kind).toBe('unsettled');
     const off = failure(503, 'COMMERCE_PROVIDER_NOT_CONFIGURED');
     const noProvider = await book([off, off, off]);
-    expect((await attemptRaise(noProvider.deps, target)).kind).toBe('not_available');
+    expect((await attemptRaise(noProvider.deps, target, SCOPE)).kind).toBe('not_available');
   });
 
   it('a lost answer stays unsettled until Fixora shows another version', () => {

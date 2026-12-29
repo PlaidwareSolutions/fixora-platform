@@ -26,7 +26,11 @@ import { createRouter } from './http/router.js';
 import { createApiServer } from './http/server.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { paymentWebhookRoutes } from './routes/payments-webhook.js';
-import { activatePolicyVersion, createPayoutOf } from './test-support/commerce-payouts.js';
+import {
+  activatePolicyVersion,
+  createPayoutOf,
+  scopeSeenFor,
+} from './test-support/commerce-payouts.js';
 import { stubCommerceRoutes } from './test-support/domains.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
@@ -136,6 +140,8 @@ interface Seed {
   readonly workOrderId: string;
   paymentId: string;
   version: number;
+  /** The approved scope the payer sees; a hold names it (G-COM-005-33). */
+  scopeVersionId: string;
   /** The provider call a person reconciles: the authorization's, or on a payout stage the release's. */
   operationId: string;
   /** Set on a payout stage only: the payment's real payout, in the state the stage names. */
@@ -361,11 +367,16 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     return wo.id;
   }
 
+  const forHold = (s: Seed) => ({
+    expected_version: s.version,
+    scope_version_id: s.scopeVersionId,
+  });
   async function seed(stage: Stage): Promise<Seed> {
     const s: Seed = {
       workOrderId: await pricedWorkOrder(),
       paymentId: '',
       version: 0,
+      scopeVersionId: '',
       operationId: '',
       payoutId: '',
       payoutVersion: 0,
@@ -380,6 +391,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     const payment = (made.data as { payment: { id: string; version: number } }).payment;
     s.paymentId = payment.id;
     s.version = payment.version;
+    s.scopeVersionId = await scopeSeenFor(a(), s.paymentId);
     if (stage === 'CREATED') return s;
     fake.scripts.authorize.script(
       stage !== 'UNKNOWN'
@@ -396,7 +408,10 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       'authorizePayment',
       `/payments/${s.paymentId}/authorize`,
       person('payer').principal,
-      { expected_version: s.version, payment_method_reference: 'pm_test_matrix' },
+      {
+        ...forHold(s),
+        payment_method_reference: 'pm_test_matrix',
+      },
     );
     expect(asked.status, JSON.stringify(asked.body)).toBe(202);
     const settled = await until(
@@ -615,7 +630,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       recent: true,
       stage: 'CREATED',
       path: (s) => `/payments/${s.paymentId}/authorize`,
-      body: (s) => ({ ...versioned(s), payment_method_reference: 'pm_test_matrix' }),
+      body: (s) => ({ ...forHold(s), payment_method_reference: 'pm_test_matrix' }),
       allow: { who: ['payer'], status: 202 },
     },
     {
@@ -637,7 +652,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       recent: true,
       stage: 'AUTHORIZED',
       path: (s) => `/payments/${s.paymentId}/adjust-authorization`,
-      body: versioned,
+      body: forHold,
       // no approved scope change: the hold is not raised (FIX-COM-003 D-7)
       allow: { who: ['payer'], status: 409, code: 'COMMERCE_PRECONDITION_NOT_MET' },
     },

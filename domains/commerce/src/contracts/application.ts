@@ -33,6 +33,7 @@ import {
   type CapturePaymentInput,
   type CreatePaymentInput,
   type PaymentCommandData,
+  type HoldCommandInput,
   type PaymentCommandInput,
   type RefundPaymentInput,
   adjustAuthorizationCommand,
@@ -554,7 +555,7 @@ export interface CommerceApplication {
   readonly commands: {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
-    readonly adjustAuthorization: Command<PaymentCommandInput>;
+    readonly adjustAuthorization: Command<HoldCommandInput>;
     readonly capturePayment: Command<CapturePaymentInput>;
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;

@@ -243,6 +243,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
 
 /** The scope being authorized: the current version's words and, when the server holds one, its price. */
 export interface AuthorizedScopeView {
+  /** The approved scope version: a hold names it, so that nobody agrees to a price they did not see. */
+  readonly id: string;
   readonly text: string;
   readonly price: PriceView | null;
 }
@@ -262,7 +264,8 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     return { kind: 'unreadable' };
   }
   const text = serverHeldText(own(current, 'work_description'), MAX_WORK_DESCRIPTION);
-  if (!isId(own(current, 'id')) || text === undefined) return { kind: 'unreadable' };
+  const id = own(current, 'id');
+  if (!isId(id) || text === undefined) return { kind: 'unreadable' };
   const rawPrice = own(current, 'price');
   let price: PriceView | null = null;
   if (rawPrice !== null) {
@@ -270,5 +273,5 @@ export function parseAuthorizedScope(raw: unknown, workOrderId: string): ScopeAn
     if (read === undefined) return { kind: 'unreadable' };
     price = read;
   }
-  return { kind: 'scope', view: Object.freeze({ text, price }) };
+  return { kind: 'scope', view: Object.freeze({ id, text, price }) };
 }

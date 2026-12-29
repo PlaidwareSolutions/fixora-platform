@@ -106,6 +106,10 @@ interface Stub {
   /** What each raise of the hold answers, in turn (the last one repeats), and what it leads to. */
   raise: Answer[];
   afterRaise: Partial<PaymentState>;
+  /** The approved scope version and its total, once extra work was approved elsewhere. */
+  newScope?: { readonly id: string; readonly total: number };
+  /** While set, no read of the scope is answered before it is settled. */
+  scopeHeld?: Promise<void> | undefined;
   readonly sent: { path: string; method: string; key: string | undefined; body: unknown }[];
   reads: number;
 }
@@ -238,19 +242,27 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       },
     }),
   );
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, (route) =>
-    answer(route, 200, {
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, async (route) => {
+    await stub.scopeHeld;
+    await answer(route, 200, {
       data: {
         work_order_id: WO,
         work_order_state: 'SCOPE_CONFIRMED',
         current: {
-          id: V1,
+          id: stub.newScope?.id ?? V1,
           work_order_id: WO,
           version_number: 1,
           based_on_scope_version_id: null,
           work_description: 'Clear the condensate line',
           created_at: AT,
-          price: stub.priced ? PRICE : null,
+          price: !stub.priced
+            ? null
+            : stub.newScope === undefined
+              ? PRICE
+              : {
+                  total: usd(stub.newScope.total),
+                  lines: [{ kind: 'LABOR', amount: usd(stub.newScope.total) }],
+                },
         },
         pending_change: null,
         work_order_version: 3,
@@ -262,8 +274,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         can_confirm_scope_with_price: false,
         can_request_scope_change_with_price: false,
       },
-    }),
-  );
+    });
+  });
   await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/payment-status`, async (route) => {
     if (route.request().method() !== 'OPTIONS') stub.reads += 1;
     if (stub.statusAnswer !== 200) {
@@ -480,8 +492,13 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
   expect(posts(stub, '/payments')).toHaveLength(1);
   expect(posts(stub, '/authorize')).toHaveLength(1);
   const body = posts(stub, '/authorize')[0]?.body as Record<string, unknown>;
-  expect(Object.keys(body).sort()).toEqual(['expected_version', 'payment_method_reference']);
+  expect(Object.keys(body).sort()).toEqual([
+    'expected_version',
+    'payment_method_reference',
+    'scope_version_id',
+  ]);
   expect(body.expected_version).toBe(1);
+  expect(body.scope_version_id).toBe(V1);
   expect(String(body.payment_method_reference)).toMatch(/^fixture-method-/);
 
   // the provider answers (the server applies it): the next read shows it; the poll waits 5 s
@@ -1164,7 +1181,11 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
   const sent = posts(stub, '/authorize');
   expect(sent).toHaveLength(1);
-  expect(sent[0]?.body).toEqual({ expected_version: 1, payment_method_reference: METHOD });
+  expect(sent[0]?.body).toEqual({
+    expected_version: 1,
+    scope_version_id: V1,
+    payment_method_reference: METHOD,
+  });
   seen = await standIn(page);
   // the double tap asked the provider once; the return address is the path alone
   expect(seen.confirmed).toHaveLength(2);
@@ -1356,9 +1377,9 @@ test('G-COM-004-1: while the hold of an ended job is freed, and after, the card 
   expect(stub.sent).toHaveLength(0);
 });
 
-/** The key of a raise: the payment's id with the version added to its last digits. */
-const RAISE_3 = '99999999-9999-4999-8999-99999999999c';
-const RAISE_4 = '99999999-9999-4999-8999-99999999999d';
+/** The key of a raise: the payment's id with the version and the end of the scope's id added to its last digits. */
+const RAISE_3 = '99999999-9999-4999-8999-11111111110d';
+const RAISE_4 = '99999999-9999-4999-8999-11111111110e';
 
 /** H-5: a card that holds $125.00 after a total of $185.50 was approved. */
 const toRaise = (): PaymentState => ({
@@ -1395,7 +1416,7 @@ test('H-5: the hold is raised once: two taps, a lost answer and a reload are one
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
   const sent = posts(stub, '/adjust-authorization');
   expect(new Set(sent.map((s) => s.key))).toEqual(new Set([RAISE_3]));
-  for (const { body } of sent) expect(body).toEqual({ expected_version: 3 });
+  for (const { body } of sent) expect(body).toEqual({ expected_version: 3, scope_version_id: V1 });
 
   // the provider held it: the page reads that by itself
   stub.payment = {
@@ -1482,6 +1503,83 @@ test('H-5: an offer that is out of date: the refusal is a changed payment, the p
   await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
   await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
   expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
+});
+
+const V2 = '77777777-7777-4777-8777-777777777772';
+const OUT_OF_DATE = { status: 409, code: 'VERSION_CONFLICT' };
+
+/** Holds back every read of the scope until the answer is called. */
+function holdScope(stub: Stub): () => void {
+  let release = (): void => undefined;
+  stub.scopeHeld = new Promise((resolve) => {
+    release = () => {
+      stub.scopeHeld = undefined;
+      resolve();
+    };
+  });
+  return () => {
+    release();
+  };
+}
+
+test('G-COM-005-33: extra work was approved in another tab: the new total is not held for the old one, and nothing can be pressed before the new price is shown', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: toRaise(), raise: [OUT_OF_DATE, { status: 202 }] });
+  await page.goto(PAGE);
+  const ask = page.getByTestId('payment-raise-ask');
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
+  await expect(ask).toBeEnabled();
+  stub.newScope = { id: V2, total: 24000 };
+  const release = holdScope(stub);
+  await tapTwice(page, 'payment-raise-ask');
+  await expect(page.getByTestId('payment-rereading')).toContainText('Reading it again');
+  await expect(ask).toBeDisabled();
+  await expect(page.getByTestId('payment-notice')).toHaveCount(0);
+  await checkAccessibility();
+  expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
+  release();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
+  await expect(page.getByTestId('payment-notice')).toContainText('Nothing was sent.');
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00');
+  await expect(page.getByTestId('payment-rereading')).toBeEmpty();
+  await ask.click();
+  await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
+  const sent = posts(stub, '/adjust-authorization');
+  expect(sent.map((s) => s.body)).toEqual([
+    { expected_version: 3, scope_version_id: V1 },
+    { expected_version: 3, scope_version_id: V2 },
+  ]);
+  // another price is another request, although the payment did not change
+  expect(new Set(sent.map((s) => s.key)).size).toBe(2);
+});
+
+test('G-COM-005-33: the same for the first hold', async ({ page, signInAs }) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: created(PAY),
+    authorize: [OUT_OF_DATE, { status: 202 }],
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-entry')).toHaveAttribute('data-entry', 'fixture');
+  stub.newScope = { id: V2, total: 24000 };
+  const release = holdScope(stub);
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-rereading')).toContainText('Reading it again');
+  release();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'conflict');
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00');
+  expect(posts(stub, '/authorize')).toHaveLength(1);
+  await enterCard(page);
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
+  expect(
+    posts(stub, '/authorize').map((s) => (s.body as Record<string, unknown>).scope_version_id),
+  ).toEqual([V1, V2]);
 });
 
 test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more with the same key', async ({

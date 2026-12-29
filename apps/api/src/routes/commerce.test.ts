@@ -413,11 +413,22 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
       byId('authorizePayment').handle(
         request({
           expected_version: 1,
+          scope_version_id: OPERATION,
           payment_method_reference: 'pm_1',
           amount: { amount_minor: 1, currency: 'USD' },
         }),
       ),
     ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+    expect(asked).toEqual([]);
+  });
+
+  test('G-COM-005-33: a hold is never asked for without the scope that the person saw', async () => {
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      await expect(byId(id).handle(request({ expected_version: 1 })), id).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['scope_version_id'] },
+      });
+    }
     expect(asked).toEqual([]);
   });
 

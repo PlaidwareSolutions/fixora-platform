@@ -161,6 +161,64 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
     },
   );
 
+  describe('G-COM-005-33: extra work was approved in another tab after the page was read', () => {
+    const seenNow = () => world.scopes.get(job.workOrderId)?.current?.scopeVersionId;
+    const authorize = async (scopeVersionId: unknown) => {
+      const { id, version } = await read();
+      return inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: id,
+          expectedVersion: version,
+          scopeVersionId,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+    };
+    const raise = async (scopeVersionId: unknown) => {
+      const { id, version } = await read();
+      return inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(job.payerUserId),
+          paymentId: id,
+          expectedVersion: version,
+          scopeVersionId,
+        }),
+      );
+    };
+
+    test('the payment did not change, so its version says nothing: the hold is refused, and asked again for what is shown now it is made', async () => {
+      await created();
+      const before = await read();
+      const seen = seenNow();
+      approveChange(world, job, RAISED);
+      expect(await read()).toEqual(before);
+      await expect(authorize(seen)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await read()).toEqual(before);
+
+      fake.scripts.authorize.script(answered(RAISED));
+      await app.providerCalls.advance(followUpOf(await authorize(seenNow())));
+      expect(fake.sentInputs('authorize')).toMatchObject([{ amount: RAISED }]);
+    });
+
+    test('the same for raising the hold', async () => {
+      await held();
+      approveChange(world, job, RAISED);
+      const seen = seenNow();
+      const before = await read();
+      approveChange(world, job, usd(20_000n));
+      await expect(raise(seen)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await read()).toEqual(before);
+      expect(fake.sentInputs('adjustAuthorization')).toHaveLength(0);
+      await expect(raise(seenNow())).resolves.toBeDefined();
+    });
+
+    test('what was seen is a scope version, or the request is not valid', async () => {
+      await created();
+      await expect(authorize('150')).rejects.toMatchObject({ code: 'REQUEST_INVALID' });
+    });
+  });
+
   test('NEEDED, WAITING while asked, and null once the new total is held', async () => {
     await held();
     approveChange(world, job, RAISED);

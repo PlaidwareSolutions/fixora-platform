@@ -2792,7 +2792,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PaymentVersionRequest'
+              $ref: '#/components/schemas/AdjustAuthorizationRequest'
       responses:
         '202':
           description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
@@ -42384,13 +42384,28 @@ components:
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
-    AuthorizePaymentRequest:
-      description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
+    AdjustAuthorizationRequest:
+      description: 'The payer asks for the hold to be raised to the approved price: the version read, and the approved scope version the payer read with it. No amount.'
       type: object
-      required: [expected_version, payment_method_reference]
+      required: [expected_version, scope_version_id]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
+        scope_version_id:
+          description: 'As in AuthorizePaymentRequest.'
+          type: string
+          format: uuid
+    AuthorizePaymentRequest:
+      description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
+      type: object
+      required: [expected_version, scope_version_id, payment_method_reference]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        scope_version_id:
+          description: 'The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.'
+          type: string
+          format: uuid
         payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
     CapturePaymentRequest:
       description: 'A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server.'

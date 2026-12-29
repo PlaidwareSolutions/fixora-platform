@@ -419,6 +419,7 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
   );
   await w.step(j, 'authorizePayment', 'POST', `/payments/${id}/authorize`, w.owner, {
     expected_version: version,
+    scope_version_id: await scopeSeen(w, j, visit.workOrderId),
     payment_method_reference: 'pm_load_fixture',
   });
   await reaches(w, j, 'AUTHORIZED', () => true, {
@@ -429,6 +430,17 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
   return id;
 }
 
+/** The approved scope the homeowner reads beside the price before a hold is asked for (G-COM-005-33). */
+async function scopeSeen(
+  w: LoadWorld,
+  journey: Parameters<LoadWorld['step']>[0],
+  workOrderId: string,
+): Promise<string> {
+  const path = `/work-orders/${workOrderId}/scope`;
+  const read = await w.step(journey, 'getCurrentScope', 'GET', path, w.owner);
+  return (read.data.current as { id: string }).id;
+}
+
 /** After the approved scope change the homeowner raises the hold to the new price. */
 async function raiseHold(w: LoadWorld, paymentId: string): Promise<void> {
   const j = JOURNEYS.payment;
@@ -436,6 +448,7 @@ async function raiseHold(w: LoadWorld, paymentId: string): Promise<void> {
   const read = await w.step(j, 'getPayment', 'GET', path, w.owner);
   await w.step(j, 'adjustAuthorization', 'POST', `${path}/adjust-authorization`, w.owner, {
     expected_version: read.data.version,
+    scope_version_id: await scopeSeen(w, j, String(read.data.work_order_id)),
   });
   await reaches(
     w,

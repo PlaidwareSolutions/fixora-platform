@@ -38,6 +38,7 @@ import {
   publishedCase,
   setUpDiagnosisActors,
 } from './test-support/diagnosis-actors.js';
+import { scopeSeenFor } from './test-support/commerce-payouts.js';
 import { ADDRESS } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -797,6 +798,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       `/payments/${job.paymentId}/authorize`,
       {
         expected_version: (await paymentOf(job)).version,
+        scope_version_id: await scopeSeenFor(a(), job.paymentId),
         payment_method_reference: reference('pm'),
       },
     );
@@ -1193,7 +1195,10 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         'adjustAuthorization',
         'POST',
         `/payments/${A.paymentId}/adjust-authorization`,
-        { expected_version: (await paymentOf(A)).version },
+        {
+          expected_version: (await paymentOf(A)).version,
+          scope_version_id: await scopeSeenFor(a(), A.paymentId),
+        },
       );
     const asked = await onWorkOrder(
       A,
@@ -1999,13 +2004,17 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         'authorizePayment',
         'POST',
         `/payments/${D.paymentId}/authorize`,
-        { expected_version: 1, payment_method_reference: 'pm_vs007_refused' },
+        {
+          expected_version: 1,
+          scope_version_id: await scopeSeenFor(a(), D.paymentId),
+          payment_method_reference: 'pm_vs007_refused',
+        },
       ],
       [
         'adjustAuthorization',
         'POST',
         `/payments/${D.paymentId}/adjust-authorization`,
-        { expected_version: 1 },
+        { expected_version: 1, scope_version_id: await scopeSeenFor(a(), D.paymentId) },
       ],
       [
         'capturePaymentV2',

@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
-import { activatePolicyVersion } from './test-support/commerce-payouts.js';
+import { activatePolicyVersion, scopeSeenFor } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
@@ -323,6 +323,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     ok(
       await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
         expected_version: version,
+        scope_version_id: await scopeSeenFor(a(), id),
         payment_method_reference: 'pm_test_1',
       }),
     );
@@ -697,6 +698,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       expect(refusalOf(entry)).toEqual(refusal);
       const hold = await post('authorizePayment', `/payments/${id}/authorize`, owner.principal, {
         expected_version: version,
+        scope_version_id: await scopeSeenFor(a(), id),
         payment_method_reference: 'pm_test_1',
       });
       expect(refusalOf(hold)).toEqual(refusal);
