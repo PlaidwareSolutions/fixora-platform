@@ -1166,6 +1166,11 @@ export interface ProviderEventRepository {
   /** The check that started last, or `null` when nobody asked. */
   latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
   /**
+   * G-COM-005-34: whether any check of the payment, not only the latest, listed a dispute as lost, or found
+   * something that does not rule it out (an open or unknown dispute, or a known one missing and nothing settled).
+   */
+  hasCheckOfPossibleLoss(tx: Transaction, paymentId: string): Promise<boolean>;
+  /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
    */

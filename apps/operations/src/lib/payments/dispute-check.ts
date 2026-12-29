@@ -64,7 +64,7 @@ const NO_DISPUTE = text(
   `The bank gave nothing back. ${REST_NEXT}`,
 );
 const MAYBE_NO_DISPUTE =
-  'If the provider shows no dispute of this charge at all, close the open items about it: another staff member can then ask for a refund. If it shows another one, check again later. If it stays so, tell the commerce lead.';
+  'If the provider shows no dispute of this charge at all, close the open items about it: another staff member can then ask for a refund. That counts only if no report and no earlier check said that the bank took the money: if one did, or if a refund still waits after that, tell the commerce lead. If the provider shows another dispute, check again later.';
 
 /**
  * A win that a report took away, also one that agrees but was saved after it, is never shown as one that still

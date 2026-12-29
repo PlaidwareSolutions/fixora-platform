@@ -1,4 +1,4 @@
-import { type Money, sum, zero } from '@fixora/money';
+import { type Money, isZero, sum, zero } from '@fixora/money';
 
 import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
@@ -140,6 +140,28 @@ function returnedByCheck(
     reports.length === check.knownReports &&
     reports.every((r) => receivedBefore(r, check.startedAt));
   return allSeen ? check.returned : null;
+}
+
+/** The provider's words for: the bank took the money of the charge. */
+const TAKEN: readonly DisputeReport['stage'][] = ['CLOSED_LOST', 'FUNDS_WITHDRAWN'];
+
+/** Whether a report ever said that the bank took the money of the charge back. */
+export const isSaidTaken = (reports: readonly DisputeReport[]): boolean =>
+  reports.some((report) => TAKEN.includes(report.stage));
+
+/**
+ * G-COM-005-34: whether the latest staff check holds the payout of a payment back that does not read `DISPUTED`.
+ * Once staff asked, only the answer that the bank gave nothing back lets the payout go. Without a check this
+ * holds nothing, and a payment that reads `DISPUTED` has its own rule (`disputeStands`).
+ */
+export function isHeldByCheck(
+  payment: Payment,
+  reports: readonly DisputeReport[],
+  check: DisputeCheck | null,
+): boolean {
+  if (check === null || payment.state === 'DISPUTED') return false;
+  const returned = returnedByCheck(payment, check, reports);
+  return returned === null || !isZero(returned);
 }
 
 /**

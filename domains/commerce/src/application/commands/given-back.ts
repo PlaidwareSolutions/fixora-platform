@@ -2,7 +2,7 @@ import { type Money, compare, sum } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type { DisputeReport, Payment } from '../../domain/aggregates/model.js';
-import { returnedByDisputes } from '../../domain/state-machines/dispute-result.js';
+import { isSaidTaken, returnedByDisputes } from '../../domain/state-machines/dispute-result.js';
 import { capturedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -134,8 +134,10 @@ export const isRefusedDisputeToCheck = async (
 
 /**
  * Whether the provider's whole list without any dispute settles that the bank gave nothing back: only of an
- * ordinary charge, of which no dispute is recorded (G-COM-005-34). A person closed the item of the report, and
- * another one asks for the refund.
+ * ordinary charge, of which no dispute is recorded (G-COM-005-34), and only while nothing said otherwise: no
+ * report that the bank took the money, and no earlier check whose list may have shown a loss. An empty list
+ * cancels neither; then nobody can tell. A person closed the item of the report, and another one asks for the
+ * refund.
  */
 export const isNoDisputeAnAnswer = async (
   runtime: ChargeRecords,
@@ -144,7 +146,9 @@ export const isNoDisputeAnAnswer = async (
 ): Promise<boolean> =>
   CHARGED_NOT_DISPUTED.includes(payment.state) &&
   !(await isRecordedCharge(runtime, tx, payment.id)) &&
-  (await runtime.payments.listDisputes(tx, payment.id)).length === 0;
+  (await runtime.payments.listDisputes(tx, payment.id)).length === 0 &&
+  !isSaidTaken(await runtime.providerEvents.listDisputeReports(tx, payment.id)) &&
+  !(await runtime.providerEvents.hasCheckOfPossibleLoss(tx, payment.id));
 
 /**
  * Whether this person already dealt with a dispute of such a charge that its own reports did not settle:
