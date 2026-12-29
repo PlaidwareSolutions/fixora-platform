@@ -217,7 +217,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
             </p>
             <p data-testid={`retire-${id}-stops`}>
               {period === 'ended'
-                ? `Its period ended at ${instantText(version.effective_to)}: it already applies nowhere, so nothing in force changes.`
+                ? `Its period ended at ${instantText(version.effective_to)}. By this device's clock it already applies nowhere, so nothing in force changes; the server decides by its own.`
                 : period === 'never'
                   ? 'Another version with the same start replaced it before it began: it never applies, so nothing in force changes.'
                   : period === 'not_started'

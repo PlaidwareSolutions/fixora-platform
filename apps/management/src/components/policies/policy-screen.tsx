@@ -278,10 +278,14 @@ function PastVersions({
   readonly children: ReactNode;
 }) {
   const { drafts } = useServices();
-  const { open, onToggle } = useOpen(
-    'past-versions',
-    versionIds.some((id) => (drafts.get(reasonKey('retire', id)) ?? '') !== ''),
-  );
+  const inUse = (id: string): boolean => (drafts.get(reasonKey('retire', id)) ?? '') !== '';
+  const { open, show, onToggle } = useOpen('past-versions', versionIds.some(inUse));
+  // a version that ended since the last read comes in here: one with a reason typed is not hidden
+  const [held, setHeld] = useState(versionIds);
+  if (held.join() !== versionIds.join()) {
+    setHeld(versionIds);
+    if (versionIds.some((id) => !held.includes(id) && inUse(id))) show();
+  }
   return (
     <details className="more" data-testid="ended-versions" open={open} onToggle={onToggle}>
       <summary>

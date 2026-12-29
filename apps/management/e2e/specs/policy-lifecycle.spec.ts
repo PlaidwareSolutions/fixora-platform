@@ -310,6 +310,43 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     expect(ps.requestsTo(/^GET .*\/versions$/).length).toBe(reads);
   });
 
+  test('a version that ends while its reason is being typed stays in view when the versions are read again, also beside an older ended one', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await page.clock.install();
+    const v2 = addSecond(ps, new Date(Date.now() + 10 * 60_000).toISOString());
+    v2.activated_at = v2.state_changed_at = '2026-11-20T11:00:00.000Z';
+    const v1 = ps.policy(VETO)?.versions[0];
+    if (v1 === undefined) throw new Error('fixture');
+    ps.policy(VETO)?.versions.unshift({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000052',
+      policy_version: 'v0',
+      effective_from: '2026-11-01T10:00:00.000Z',
+      effective_to: v1.effective_from,
+    });
+    await enter(page, ps);
+    // the person has the older one closed and works on v1, which applies now
+    const past = page.getByTestId('ended-versions');
+    await past.locator('summary').first().click();
+    await expect(past).not.toHaveAttribute('open');
+    const reason = page.locator(`#retire-${V1_ID}-reason-input`);
+    await reason.fill('Being written');
+    await page.clock.fastForward('10:05');
+    await expect(page.locator('[data-lifecycle="v1"] h3')).toHaveText('v1 (Ended)');
+    // they leave the tab and return: the versions are read again and v1 joins the older one
+    const reads = ps.requestsTo(/^GET .*\/versions$/).length;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => ps.requestsTo(/^GET .*\/versions$/).length).toBeGreaterThan(reads);
+    await expect(past.locator('[data-lifecycle="v1"] h3')).toHaveCount(1);
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveValue('Being written');
+    // the person may still close it
+    await past.locator('summary').first().click();
+    await expect(past).not.toHaveAttribute('open');
+  });
+
   test('a stored start in the past is stated before activation and nothing is sent; a stale version is read again', async ({
     page,
   }) => {

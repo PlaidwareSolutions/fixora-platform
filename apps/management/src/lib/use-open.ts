@@ -16,6 +16,8 @@ export function useOpen(
   inUse = false,
 ): {
   readonly open: boolean;
+  /** Opens it for something in use that came into it. */
+  readonly show: () => void;
   readonly onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => void;
 } {
   const { drafts } = useServices();
@@ -32,7 +34,10 @@ export function useOpen(
     },
     [drafts, key],
   );
-  return { open, onToggle };
+  const show = useCallback(() => {
+    setOpen(true);
+  }, []);
+  return { open, show, onToggle };
 }
 
 const openKey = (path: string | null, id: string): string => `open:${path ?? ''}:${id}`;
