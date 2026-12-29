@@ -20,6 +20,7 @@ import {
   type ReconciliationItem,
   type ReconciliationItemSubject,
   type ReconciliationRepository,
+  type RefundsShown,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import {
@@ -1382,48 +1383,68 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const operation = 'recordRefundCheck';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
-      for (const field of ['providerReadId', 'paymentId', 'operationId', 'readByUserId'] as const) {
+      for (const field of ['paymentId', 'operationId', 'readByUserId'] as const) {
         assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
       }
+      assertThat(
+        input.providerReadId === null || isUuid(input.providerReadId),
+        operation,
+        'providerReadId',
+        'a lowercase uuid or null',
+      );
       assertThat(typeof input.clear === 'boolean', operation, 'clear', 'true or false');
+      assertThat(
+        ['AS_RECORDED', 'DIFFERENT', 'NOT_WHOLE'].includes(input.refundsShown),
+        operation,
+        'refundsShown',
+        'a known result',
+      );
       assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
       await insertOne(
         tx,
         operation,
         `INSERT INTO commerce.refund_checks
-           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, started_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown,
+            started_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         [
           input.providerReadId,
           input.paymentId,
           input.operationId,
           input.readByUserId,
           input.clear,
+          input.refundsShown,
           input.startedAt,
         ],
       );
     },
 
-    async listRefundChecks(tx: Transaction, operationId) {
+    async listRefundChecks(tx: Transaction, paymentId) {
       const operation = 'listRefundChecks';
       assertTransaction(tx, operation);
-      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<
         {
+          readonly operation_id: string;
           readonly clear: boolean;
+          readonly refunds_shown: RefundsShown;
           readonly started_at: Date;
+          readonly created_at: Date;
           readonly read_by_user_id: string;
         } & QueryRow
       >(
-        `SELECT clear, started_at, read_by_user_id FROM commerce.refund_checks
-          WHERE operation_id = $1 ORDER BY started_at DESC, id DESC`,
-        [operationId],
+        `SELECT operation_id, clear, refunds_shown, started_at, created_at, read_by_user_id
+           FROM commerce.refund_checks WHERE payment_id = $1 ORDER BY id`,
+        [paymentId],
       );
       return Object.freeze(
         rows.map((row) =>
           Object.freeze({
+            operationId: row.operation_id,
             clear: row.clear,
+            refundsShown: row.refunds_shown,
             startedAt: row.started_at,
+            keptAt: row.created_at,
             readByUserId: row.read_by_user_id,
           }),
         ),

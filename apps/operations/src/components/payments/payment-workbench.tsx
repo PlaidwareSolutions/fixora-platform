@@ -22,6 +22,7 @@ import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
   callOffer,
+  isUnsentRefund,
   canClose,
   isAboutPayout,
   paymentOffer,
@@ -243,7 +244,9 @@ export function PaymentBody({
   const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = requestsOf(payment).flatMap((intent) => {
-    const action = callOffer(intent.resolution, intent.provider_answer);
+    const action = isUnsentRefund(intent)
+      ? 'ask'
+      : callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
   });
   // a request that may never have arrived: two people can end it (G-COM-002-16)
@@ -262,7 +265,7 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);

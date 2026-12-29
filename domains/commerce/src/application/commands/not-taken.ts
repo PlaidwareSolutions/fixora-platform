@@ -140,6 +140,16 @@ export async function isReadLateEnough(
   );
 }
 
+async function wasAboutRefundList(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  { providerOperation, paymentId, operationId }: ProviderCallIntent,
+): Promise<boolean> {
+  if (providerOperation !== 'refund') return false;
+  const checks = await runtime.providerEvents.listRefundChecks(tx, paymentId);
+  return checks.some((c) => c.operationId === operationId && c.refundsShown === 'DIFFERENT');
+}
+
 /**
  * Whether anything ever said that the request, or the money it is about, moved all the same: a report, an
  * answer, or another read. Whoever closed the item about it does not change that. The caller holds the
@@ -163,7 +173,14 @@ export async function isSaidToHaveArrived(
     return true;
   }
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-  if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return true;
+  // a conflict about a refund may have been another refund in the provider's list: with this newer list that
+  // agrees with the records it says nothing about this request, and every other sign is asked for below
+  if (
+    items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT') &&
+    !(await wasAboutRefundList(runtime, tx, intent))
+  ) {
+    return true;
+  }
   if (intent.providerOperation === 'authorize') return isHoldReportedCharged(runtime, tx, intent);
   if (intent.providerOperation === 'refund') {
     if (await wasRefundSaidPaid(runtime, tx, operationId)) return true;

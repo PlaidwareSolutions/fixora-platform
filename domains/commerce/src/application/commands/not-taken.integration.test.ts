@@ -6,7 +6,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -242,6 +242,21 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
 
   const confirm = async (of: Asked, actor = OTHER_STAFF) =>
     reconcile(of, 'CONFIRM_NOT_TAKEN', actor, (await requestOf(of)).not_taken?.read?.id);
+  const closeConflict = async (of: Asked) => {
+    const item = (await paymentOf(of.id)).reconciliation_items.find(
+      (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.status === 'OPEN',
+    );
+    if (item === undefined) throw new Error('no conflict is open');
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(OTHER_STAFF),
+        paymentId: of.id,
+        reconciliationItemId: item.id,
+        reason: 'looked at the provider',
+        expectedVersion: item.version,
+      }),
+    );
+  };
   const refusalOf = async (act: Promise<unknown>) => (await appRejection(act)).details;
 
   async function report(data: Omit<Parameters<typeof paymentWebhookData>[0], 'occurredAt'>) {
@@ -405,6 +420,135 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     });
     expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
     expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    // a person is told, and only a newer list that agrees with the records lets it be ended
+    expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+    expect(await itemsOf(of.id)).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    // whoever saw the list agree does not ask for the refund as well
+    expect(await refusalOf(askFor('refund', of.job, of.id, STAFF))).toMatchObject({
+      precondition: 'SECOND_PERSON_NEEDED',
+    });
+    await again(of);
+  });
+
+  test('reads that overlap: one that began before the other was kept proves nothing', async () => {
+    const of = await lost('authorize');
+    await age(of, WINDOW + 1);
+    const { intents } = runtimeFor(db(), world, fake.providers);
+    const now = Date.now();
+    const keep = (nothingTaken: boolean, startedAt: number) =>
+      inTx((tx) =>
+        intents.recordNotTakenCheck(tx, {
+          id: randomUUID(),
+          paymentId: of.id,
+          operationId: of.ask.operationId,
+          readByUserId: STAFF,
+          nothingTaken,
+          startedAt: new Date(startedAt),
+        }),
+      );
+    // the first one is slow: it began before the second, and is kept after the second began
+    await keep(false, now - 2_000);
+    await keep(true, now - 1_000);
+    expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
+    expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    expect(await look(of)).toMatchObject({ nothing_taken: true });
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+  });
+
+  test.each(['authorize', 'refund'] as const)(
+    '%s: a slow read that does not agree is kept after two people ended it: a person is told',
+    async (operation) => {
+      const of = await lost(operation);
+      await age(of, WINDOW + 1);
+      const { gateway, payouts } = fake.providers;
+      let release: () => void = () => undefined;
+      let begun: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => (begun = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const before = fake.scripts.getPaymentStatus.callCount;
+      const slow = composeFor(
+        db(),
+        world,
+        registerPaymentProviders({
+          payouts,
+          gateway: Object.freeze({
+            ...gateway,
+            getPaymentStatus: async (...input: Parameters<typeof gateway.getPaymentStatus>) => {
+              const answer = await gateway.getPaymentStatus(...input);
+              if (fake.scripts.getPaymentStatus.callCount === before + 2) {
+                begun();
+                await gate;
+              }
+              return answer;
+            },
+          }),
+        }),
+      );
+      fake.scripts.getPaymentStatus.script(
+        NOT_FOUND,
+        operation === 'refund' ? (untouched(of) as never) : NOT_FOUND,
+      );
+      const asked = followUpOf(await reconcile(of, 'READ', THIRD_STAFF));
+      const late = runWithContext({ correlation_id: randomUUID() }, () =>
+        slow.providerCalls.advance(asked, { resolverUserId: THIRD_STAFF }),
+      );
+      await started;
+      await look(of);
+      await confirm(of);
+      expect(await itemsOf(of.id)).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+      if (operation === 'refund') {
+        fake.scripts.listRefunds.script(
+          succeed({
+            complete: true as const,
+            refunds: [{ providerReference: 're_unknown', amount: of.amount, status: 'SUCCEEDED' }],
+          }) as never,
+        );
+      }
+      release();
+      await late;
+      expect(await itemsOf(of.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+      if (operation === 'refund') {
+        await closeConflict(of);
+        expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
+          precondition: 'EARLIER_REFUND_NOT_CHECKED',
+        });
+        // nothing else is left to ask about it, so a question reads the provider's list again
+        expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
+        fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [] }));
+        await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+          resolverUserId: STAFF,
+        });
+        expect((await paymentOf(of.id)).refund_list_operation_id).toBeUndefined();
+        await again(of);
+      }
+    },
+  );
+
+  test('a refund that nobody knows is reported after two people ended this one: the list is read again', async () => {
+    const of = await lost('refund');
+    await age(of, WINDOW + 1);
+    await look(of);
+    await confirm(of);
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBeUndefined();
+    await report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      operationId: null,
+      providerReference: 're_unknown',
+      amount: usd(1_000n),
+    });
+    expect(await refusalOf(askFor('refund', of.job, of.id, OTHER_STAFF))).toMatchObject({
+      precondition: 'EARLIER_REFUND_NOT_CHECKED',
+    });
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
+    fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [] }));
+    await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+      resolverUserId: STAFF,
+    });
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBeUndefined();
+    await again(of);
   });
 
   test('a hold that already has the raised amount: the raise did arrive', async () => {

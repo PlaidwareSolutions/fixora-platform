@@ -688,8 +688,8 @@ export async function twoPeople(
 export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<void> {
   await tx.query(
     `INSERT INTO commerce.refund_checks
-       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, started_at)
-     SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true,
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+     SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
             clock_timestamp() + interval '5 milliseconds'
        FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
       WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,

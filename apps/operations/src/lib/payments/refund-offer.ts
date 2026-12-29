@@ -26,6 +26,8 @@ export type RefundOffer =
       readonly withdraw: boolean;
       /** Ask the provider what it shows about it now. */
       readonly check: boolean;
+      /** It is recorded as paid, and the server asks for the provider's list of refunds to be read again. */
+      readonly list: boolean;
       /** The latest read, which shows it as paid: record that. */
       readonly confirm: NonNullable<PaymentIntent['provider_read']> | undefined;
     };
@@ -34,6 +36,9 @@ const NOTHING: RefundOffer = Object.freeze({ request: undefined });
 
 export function refundOffer(payment: StaffPaymentResponse, refund: Refund): RefundOffer {
   const request = payment.intents.find((intent) => intent.refund_id === refund.id);
+  if (request !== undefined && request.operation_id === payment.refund_list_operation_id) {
+    return { request, again: false, withdraw: false, check: false, list: true, confirm: undefined };
+  }
   // paid, or its request is still open or was applied: nothing here is left to a person
   if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;
   const { status } = request.provider_answer;
@@ -48,6 +53,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
     again: waiting && notPaid && paid === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
+    list: false,
     confirm: check ? paid : undefined,
   };
   return offer.again || offer.withdraw || offer.check ? offer : NOTHING;

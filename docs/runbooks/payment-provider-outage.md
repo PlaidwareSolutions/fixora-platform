@@ -82,8 +82,11 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 5. **A further refund** (`refundPayment`, `retryDeclinedRefund`) waits until every earlier one that was sent and is not recorded as paid was
    checked (`EARLIER_REFUND_NOT_CHECKED`): press "Check with the provider" at that refund. It goes through when the
    provider shows that nothing was paid. If the outcome was ever unclear, another person than the one who checked
-   asks for it (`SECOND_PERSON_NEEDED`). If the check finds a refund that Fixora does not know, an item opens:
-   the homeowner may already have the money. Do not refund; tell the commerce lead.
+   asks for it (`SECOND_PERSON_NEEDED`). If the provider's list of refunds does not match Fixora's, an item
+   opens: do not refund, and tell the commerce lead. Once it is cleared up, press "Check with the provider"
+   again, or "Check all refunds of this payment with the provider" at a refund that is recorded as paid. When
+   the list matches, another person asks for the refund. A refund that waits because of this has an item
+   (`PROVIDER_CALL_NOT_SENT`): after the check, press "Send the refund that was held back".
 6. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
    the provider and tell the commerce lead. Two cases to know:
    - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the

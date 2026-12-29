@@ -882,6 +882,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'operation_id',
         'read_by_user_id',
         'clear',
+        'refunds_shown',
         'started_at',
         'created_at',
       ],

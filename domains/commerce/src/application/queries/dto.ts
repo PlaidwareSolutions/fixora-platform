@@ -232,6 +232,11 @@ export interface StaffPaymentDto extends PaymentDto {
   readonly disputes: readonly DisputeDto[];
   /** Null when nobody asked. */
   readonly dispute_check: DisputeCheckDto | null;
+  /**
+   * The request to ask about (`READ`) to have the provider's list of refunds read again: it did not agree with
+   * Fixora's records, and nobody saw it agree since. Left out when there is none.
+   */
+  readonly refund_list_operation_id?: string;
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -270,6 +275,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
   readonly disputes: readonly Dispute[];
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `refund_list_operation_id`. */
+  readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
   readonly payoutsTruncated: boolean;
   /** What the provider answered to each intent, by its operation id. */
@@ -445,6 +452,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
+    ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

@@ -3601,6 +3601,7 @@ export type StaffPaymentResponse = {
     readonly allows_payout: boolean;
     readonly checked_at: string;
   } | null;
+  readonly refund_list_operation_id?: string;
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";

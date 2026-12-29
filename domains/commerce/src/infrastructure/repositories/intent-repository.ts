@@ -547,8 +547,15 @@ export function createIntentRepository(): IntentRepository {
             readonly read_by_user_id: string;
           } & QueryRow
         >(
-          `SELECT id, nothing_taken, started_at, read_by_user_id FROM commerce.not_taken_reads
-            WHERE operation_id = $1 ORDER BY started_at DESC, id DESC LIMIT 1`,
+          // reads can overlap: one shows that nothing was taken only if it began after every read that
+          // did not show it was kept
+          `SELECT r.id, r.started_at, r.read_by_user_id,
+                  r.nothing_taken AND NOT EXISTS (
+                    SELECT 1 FROM commerce.not_taken_reads o
+                     WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
+                       AND o.created_at >= r.started_at) AS nothing_taken
+             FROM commerce.not_taken_reads r
+            WHERE r.operation_id = $1 ORDER BY r.started_at DESC, r.id DESC LIMIT 1`,
           [operationId],
         )
       ).rows[0];

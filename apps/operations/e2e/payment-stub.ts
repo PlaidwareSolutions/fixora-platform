@@ -308,6 +308,8 @@ export class PaymentStub {
   refundNotChecked = false;
   /** Something reported a request that the provider's records had not shown (G-COM-002-16). */
   arrivedAfterAll = false;
+  /** What the next question about the whole list of refunds finds. */
+  refundListMatches = true;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
@@ -795,6 +797,10 @@ export class PaymentStub {
     if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
+    if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
+      if (this.refundListMatches) delete payment.refund_list_operation_id;
+      return this.waiting({ payment });
+    }
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
@@ -832,11 +838,17 @@ export class PaymentStub {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'SEND_AGAIN') {
+      const { status } = intent.provider_answer;
       if (
         intent.command === 'AuthorizePayment' ||
-        intent.provider_answer.status !== 'NOT_APPLIED'
+        (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')
       ) {
         return refused('NOTHING_TO_SEND');
+      }
+      if (this.refundNotChecked) {
+        return err(409, 'COMMERCE_PRECONDITION_NOT_MET', {
+          precondition: 'EARLIER_REFUND_NOT_CHECKED',
+        });
       }
       replace({
         provider_answer: { status: 'IN_PROGRESS', amount: null, needs_confirmation: false },

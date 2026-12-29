@@ -60,10 +60,12 @@ import {
   readStandingOf,
   releaseSaidCharged,
 } from './false-charge.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
+import { isRefundListAsked, refundListToCheck, uncheckedRefundInTheWay } from './refund-checks.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -139,6 +141,7 @@ async function intentOf(
   tx: Transaction,
   paymentId: string,
   operationId: string,
+  action: ReconcileAction,
   /** The person names a read to confirm. */
   namesRead: boolean,
 ): Promise<{ readonly intent: ProviderCallIntent; readonly byRead: boolean }> {
@@ -150,7 +153,9 @@ async function intentOf(
   const standing = await readStandingOf(runtime, tx, intent);
   if (intent.resolution === null) return { intent, byRead: standing === 'ASK' };
   if (standing === 'ANSWER_EXPECTED') throw notApplicable('OPEN');
-  if (standing === 'NO') throw notApplicable('RESOLVED');
+  if (standing === 'NO' && !(action === 'READ' && (await isRefundListAsked(runtime, tx, intent)))) {
+    throw notApplicable('RESOLVED');
+  }
   return { intent, byRead: true };
 }
 
@@ -752,6 +757,15 @@ async function confirmRead(
   );
   // what the provider shows answers every open question about this refund, or about this charge
   for (const id of open) await closeItem(runtime, tx, id, actor.userId);
+  // but not one about the other refunds of the payment
+  if (
+    intent.providerOperation === 'refund' &&
+    (await refundListToCheck(runtime, tx, payment)) !== undefined
+  ) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
   await auditPayment(runtime, tx, {
@@ -833,6 +847,14 @@ async function requireRequestToSend(
   }
   if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
     throw precondition('SECOND_PERSON_NEEDED');
+  }
+  // the claim would send nothing for either reason, and nobody would be told why
+  const { operationId } = intent;
+  await requireNoEarlierRequest(runtime, tx, 'refund', payment, operationId);
+  const by = { askedBy: intent.askedByUserId, except: operationId };
+  // whoever asked for this refund is not the only one who may have checked: any other person's check helps
+  if ((await uncheckedRefundInTheWay(runtime, tx, payment, by)) !== undefined) {
+    throw precondition('EARLIER_REFUND_NOT_CHECKED');
   }
 }
 
@@ -940,10 +962,8 @@ export async function reconcilePaymentCommand(
   const paymentId = readId(input.paymentId, 'payment_id');
   return observed(runtime, name, paymentId, async () => {
     const operationId = readId(input.operationId, 'operation_id');
-    const action = input.action;
-    if (!(RECONCILE_ACTIONS as readonly unknown[]).includes(action)) {
-      throw requestInvalid(['action']);
-    }
+    const action = RECONCILE_ACTIONS.find((known) => known === input.action);
+    if (action === undefined) throw requestInvalid(['action']);
     const reason = reasonText(input.reason);
     const providerReadId =
       input.providerReadId === undefined ? null : readId(input.providerReadId, 'provider_read_id');
@@ -971,6 +991,7 @@ export async function reconcilePaymentCommand(
       tx,
       paymentId,
       operationId,
+      action,
       providerReadId !== null,
     );
 
