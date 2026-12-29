@@ -340,7 +340,11 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 1. **No time limit (G-COM-005-25).** A raise, a charge or a refund that the provider said it did not take can be sent again by a staff `READ` without a time limit (**G-COM-005-25**, reproduced in the review of #863). It goes out under the same id, but the provider treats an id as the same request for 24 hours only. If the first one did arrive, a second refund can be paid. A payout, a customer record and an account already have a limit of 23 hours for this very reason. **Built 2026-12-28** (part "Four gaps of box 2 and box 4" below): the same limit for these three requests, checked in the claim.
 2. ~~A dispute is not read as a charge (G-COM-005-27).~~ Built with H-10, below: a dispute that names the wrong hold counts as a report that it was charged, so the payment cannot end and no new card is held.
 
-**Known, and not this box.** The second payment comes from somebody else than Fixora's retry: G-COM-002-26 (the bank gives the money back too: since #900 nothing is sent once the dispute is reported, but one reported after the send cannot be stopped), G-COM-002-29 (its third case), G-COM-005-24 (a provider that contradicts itself about a hold) and point 5 of G-COM-005-13 (a report without any usable name; the sandbox run). All three block live keys.
+**Read as written (2026-12-29).** An earlier version called these "known, and not this box". The box says "no retry, replay or concurrent request", without an exception, so it stays open until they are closed or the owner says otherwise:
+
+- **Point 5 of G-COM-005-13:** a refund that was refused and is sent again, while the first one was paid and its report names nothing that Fixora knows. This is a second refund by Fixora's own retry, and it does not fail closed. It is being built as a change of its own.
+- **The third case of G-COM-002-29:** a refund that could not reach the provider is sent again by a `READ` after the dispute's item was closed. Only a runbook prevents it today.
+- **Not a second one by Fixora:** a bank that gives the money back after Fixora's refund was sent (G-COM-002-26). Nothing on Fixora's side can stop it once it is sent. All three block live keys.
 
 ## Box 4: the endings of each kind of exception
 
@@ -471,15 +475,15 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 **Blocks DONE**
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
-2. **Box 2:** the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
-3. **Box 4:** all four rows are built (#1053, #910, #912). What is left is #1075: the payments that no command could move, last part of this file.
+2. **Box 2, read as written:** the two refund cases named under "Box 2" above. Done before: the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
+3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-005-16 and G-COM-002-16.
 4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
 **Not needed for this requirement:** the payment screen and its buttons (FIX-OPSW-008), Staging, a Stripe account.
 
-**No question for an owner blocks this requirement.**
+**One question for an owner blocks this requirement, when box 4 is read as written:** what is recorded, and what the company is paid, when the provider charged another amount than asked for work that goes on or was completed (G-COM-005-16). Until 2026-12-29 this line said that none does; that rested on the reading of 2026-12-25.
 
 **For the lead to confirm:** OD-W6-08 names "a named engineer" with "the audited staff script". The script reaches every payment command under `/manage/` except `startPayeeOnboarding` (`scripts/staff/staff-call.test.mjs`); its runbook lists none of them yet. The staff commands of the customer record and the account carry no idempotency key, so the script refuses those too. Who holds the role is kept outside this public repository.
 
