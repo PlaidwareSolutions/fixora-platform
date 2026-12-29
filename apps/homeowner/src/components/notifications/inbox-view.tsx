@@ -66,6 +66,8 @@ export function noticeWords(notice: InboxNotice, since: ReadSince = 'landed'): s
 export interface ItemFailure {
   readonly state: ViewState;
   readonly reference?: string;
+  /** It answers a "Mark as read", not the opening of a record. */
+  readonly change?: boolean;
 }
 
 export interface InboxListProps {
@@ -213,7 +215,7 @@ export function InboxItemView({
       {failure === undefined ? null : (
         <StateView
           state={failure.state}
-          change
+          change={failure.change === true}
           {...(failure.reference === undefined ? {} : { reference: failure.reference })}
         />
       )}

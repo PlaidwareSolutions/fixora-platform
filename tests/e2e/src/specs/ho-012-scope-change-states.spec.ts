@@ -429,6 +429,21 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   await expect(page.getByTestId('change-none')).toBeVisible();
 });
 
+test('an answer refused after a try without an answer: the page asks to check first', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { decision: { status: 500, code: 'INTERNAL_UNEXPECTED' } });
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Something went wrong');
+  stub.decision = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Check before you try again');
+  await expect(page.getByTestId('change-answer')).not.toContainText('You cannot make this change');
+});
+
 test('review note-7: a first tap sends nothing; go back sends nothing and returns focus; a re-read naming another change closes the confirm state and says so', async ({
   page,
   signInAs,

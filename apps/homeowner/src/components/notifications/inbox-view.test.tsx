@@ -202,12 +202,29 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
     expect(html).toContain(`<h2 id="notice-${N1}" tabindex="-1">`);
   });
 
+  it('a refused "Open" is not called a change that is not allowed; a refused "Mark as read" is', () => {
+    const say = (change?: boolean) =>
+      renderToStaticMarkup(
+        <InboxList
+          {...props({
+            items: items(inboxItem(N2)),
+            failures: new Map([
+              [N2, { state: 'forbidden', ...(change === undefined ? {} : { change }) }],
+            ]),
+          })}
+        />,
+      );
+    expect(say()).toContain('You do not have access');
+    expect(say()).not.toContain('You cannot make this change');
+    expect(say(true)).toContain('You cannot make this change');
+  });
+
   it('a failure is shown beside the notice it is about', () => {
     const html = renderToStaticMarkup(
       <InboxList
         {...props({
           items: items(inboxItem(N1), inboxItem(N2)),
-          failures: new Map([[N2, { state: 'forbidden' }]]),
+          failures: new Map([[N2, { state: 'forbidden', change: true }]]),
         })}
       />,
     );
