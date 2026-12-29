@@ -2,8 +2,9 @@
 
 import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { MatchingResponse } from '@fixora/api-client';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
+import { DISPATCH_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
 import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
@@ -25,9 +26,11 @@ import type { MatchCandidate } from '../../lib/dispatch/use-dispatch-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { useShell } from '../../lib/shell-context';
 import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { dispatchReason, requestStateLabel } from './labels';
+import { TechnicianPicker } from './technician-picker';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -199,9 +202,17 @@ function AssignDecision({
   const first = open.find((c) => !c.assignment_ended_by_takeover);
   const choice = offered ? picked : (first?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
-  const again = candidates.some(
-    (c) => c.technician_id === technicianId && c.assignment_ended_by_takeover,
+  const takenOff = new Set(
+    candidates.filter((c) => c.assignment_ended_by_takeover).map((c) => c.technician_id),
   );
+  const again = takenOff.has(technicianId);
+  const onRefusal = useDispatchRefusalHandler(context);
+  const { permissions = [] } = useShell();
+  const mayList = holdsAny(permissions, DISPATCH_ASSIGN_PERMISSION);
+  const [company, setCompany] = useState<
+    { readonly technicianId: string; readonly name: string } | undefined
+  >(undefined);
+  const of = company?.technicianId === technicianId ? ` of ${company.name}` : '';
   return (
     <Decision
       context={context}
@@ -209,7 +220,7 @@ function AssignDecision({
       readBack
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? `${shortRef(technicianId)}${of}` : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}
@@ -231,11 +242,28 @@ function AssignDecision({
               {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${c.assignment_ended_by_takeover ? ', taken off this request' : ''}`}
             </option>
           ))}
-          <option value={OTHER}>Another technician, by reference</option>
+          <option value={OTHER}>Another technician</option>
         </select>
       </div>
       {choice === OTHER ? (
         <>
+          {mayList ? (
+            <TechnicianPicker
+              deps={deps}
+              requestId={requestId}
+              onAsk={() => {
+                context.onNotice(undefined);
+              }}
+              onRefusal={onRefusal}
+              chosen={technicianId}
+              takenOff={takenOff}
+              onChoose={(one) => {
+                setPicked(OTHER);
+                setTyped(one.technician_id);
+                setCompany({ technicianId: one.technician_id, name: one.company_name });
+              }}
+            />
+          ) : null}
           <div className="field">
             <label htmlFor="assign-technician-id">Technician reference</label>
             <input
@@ -250,8 +278,8 @@ function AssignDecision({
               }}
             />
             <p id="assign-technician-id-hint" className="hint">
-              The full reference. It is the last part of the address of the technician’s page, which
-              the page of their company links to.
+              Choose from the list, or type the full reference. It is the last part of the address
+              of the technician’s page, which the page of their company links to.
             </p>
           </div>
         </>

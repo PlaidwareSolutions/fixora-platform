@@ -27,6 +27,18 @@ const REASON: Readonly<Record<string, string>> = Object.freeze({
   TECHNICIAN_OWN_HOUSEHOLD: 'The assigned technician is the customer or in their household',
 });
 
+const NOT_NOW: Readonly<Record<string, string>> = Object.freeze({
+  AVAILABILITY: 'has not set any times to work',
+  CREDENTIAL: 'a required document is missing or out of date',
+  POLICY: 'Fixora’s rules do not allow it now',
+  TRADE: 'does not do this trade',
+  ZONE: 'does not work in this area',
+});
+
+/** Why a technician cannot take a job now, in words. */
+export const notNowReason = (code: string): string =>
+  Object.hasOwn(NOT_NOW, code) ? (NOT_NOW[code] ?? code) : readableCode(code);
+
 /** Why a request needs a person, in words. */
 export const dispatchReason = (code: string): string =>
   Object.hasOwn(REASON, code) ? (REASON[code] ?? code) : readableCode(code);
