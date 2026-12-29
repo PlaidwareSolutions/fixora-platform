@@ -75,6 +75,7 @@
       "object": "charge",
       "amount": 15000,
       "amount_captured": 14000,
+      "application_fee_amount": 2100,
       "currency": "usd",
       "balance_transaction": {
         "id": "txn_Fx0000000001",

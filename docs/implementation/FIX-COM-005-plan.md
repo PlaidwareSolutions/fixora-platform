@@ -408,7 +408,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A charge whose id already carried another request | G-COM-005-29 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | Yes: CR "is not proven declined: no second try, and its last alert cannot be closed" |
 | A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner. Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
-| A charge tried twice with different fees, and made after all | G-COM-005-21 | Yes: CL "nobody can record it: the split would be a guess, and the alert stays open" |
+| A charge tried twice with different fees, and made after all | G-COM-005-21 | Built 2026-12-29: recorded with the fee that the provider names, CL "the provider names the fee it took ..." (two). Only when it names none that fits, yes: CL "nobody can record it: the split would be a guess, and the alert stays open", "a fee that no try asked for is recorded by nobody ..." |
 | A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund is still open. Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
 | A refund of another amount, or sent more than once and then refused | G-COM-005-17 | **Closable on purpose:** an open alert stops every further refund of the payment (G-COM-002-14). The refund keeps counting, so never too much goes back |
@@ -473,7 +473,14 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
 2. **Box 2, read as written:** the two refund cases named under "Box 2" above. Done before: the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
 3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-002-16. G-COM-005-16 has its command since 2026-12-29 (last part of this file).
-4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
+4. **First on `main`, all of them (2026-12-29).** #1061 (this requirement), #1062 (FIX-CON-010), #1063 (FIX-TECH-013) and #1064 (FIX-OPSW-008) claim nothing before that:
+   - a charge that was reported while the hold is kept (#1089);
+   - a further refund only after a check of the earlier one (#1119);
+   - a charge of another amount (G-COM-005-16, #1124);
+   - which fee was taken (G-COM-005-21);
+   - news before the first charge (the rest of G-COM-005-24);
+   - the price that the person saw (G-COM-005-33).
+5. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
@@ -1176,7 +1183,7 @@ Why a cell waits, and what a mark means:
 
 **One person is enough in one case.** A read shows a charge, a newer read of the same request shows that hold gone, and nothing else ever said that it was charged: then one person's confirmation ends the payment. The newest record of the provider answers the older one, and no report or answer speaks against it. A charge that was shown under another request of the hold, a report, an answer or a dispute still asks for two people.
 
-Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
+Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees, when the provider's record names no fee that fits one of them (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
 
@@ -1200,3 +1207,16 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **Tests:** `ended-charge.integration` (the charge beside a newer payment, the refund that is unclear, the race), `kept-holds.integration` "every payment that waits", `other-amount-schema.integration` (the constraints themselves, two sessions at once), `contractor-payouts.integration`; in the browser Operations `kept-hold.spec`, `ho-013-payment-states.spec`, `con-010-payouts-states.spec`.
 
 **Open, blocks live keys:** what the company is paid after such a charge; a refund of another amount (its own change); the wording; the proof with the provider's sandbox.
+
+## Which fee was taken, when a charge was tried with different fees (G-COM-005-21, 2026-12-29)
+
+Tier HIGH, test money only; recommended option under the part-owner's standing instruction.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| F-1 | The read of a charge also keeps the platform fee that the provider's record names on it (`platform.payment_closed_call_fees`, migration 0173) | Asking again at the confirmation: a person confirms exactly the read they saw |
+| F-2 | The try that was sent and asked for exactly that fee gives the rule of the split. Two tries with the same amount split the same way | The newest try: it may have taken nothing |
+| F-3 | No fee in the record, or one that no try asked for: refused as before (`FEES_DIFFER`), also when all tries asked for the same fee | Recording the fee that was asked although the provider names another one |
+| F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction names another one | The fee on the payment intent: a later try that failed may have changed it |
+
+**Tests:** `closed-charge.integration` "two tries that carried different fees" (six), `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
