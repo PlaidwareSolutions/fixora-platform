@@ -153,6 +153,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     payeeOnboarding,
     customerRecords,
     payeeAccounts,
+    payeeStatus,
   } = application;
 
   function route(input: {
@@ -174,6 +175,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
      * to repeat on its own terms).
      */
     readonly transactional?: false;
+    /** G-COM-002-7: what the provider is asked about the company before the command's transaction. */
+    readonly asks?: 'first-hold' | 'payout';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -222,6 +225,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
                     ? checkCaptureOnReplay(request, data)
                     : advanceOnReplay(request, data, input.replay === 'read'),
           }),
+      ...(input.asks === undefined
+        ? {}
+        : { beforeTransaction: input.asks === 'payout' ? askBeforePayout : askBeforeFirstHold }),
       handle: async (request) => {
         try {
           return await input.handle(request);
@@ -234,6 +240,21 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           throw failure;
         }
       },
+    });
+  }
+
+  /** G-COM-002-7: the stored answer decides in the command; without a provider nobody is asked. */
+  async function askBeforeFirstHold(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforeFirstHold({
+      actor: actingUser(request),
+      paymentId: pathId(request, 'paymentId', 'payment_id'),
+      cancellation: request.signal,
+    });
+  }
+  async function askBeforePayout(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforePayout({
+      payoutId: pathId(request, 'payoutId', 'payout_id'),
+      cancellation: request.signal,
     });
   }
 
@@ -485,6 +506,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
         error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
         error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_PAYEE_NOT_READY'),
         error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_HELD'),
         error('COMMERCE_WRITE_CONFLICT'),
@@ -506,12 +528,17 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/authorize',
       operationId: 'authorizePayment',
+      asks: 'first-hold',
       replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',
       versioned: true,
       recent: true,
-      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
+        error('COMMERCE_PAYEE_NOT_READY'),
+      ],
       handle: async (request) => {
         // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
@@ -998,6 +1025,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/evaluate',
       operationId: 'evaluatePayoutEligibility',
+      asks: 'payout',
       permission: PAYOUT_EVALUATE,
       audience: 'staff',
       versioned: true,
@@ -1015,6 +1043,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/release',
       operationId: 'releasePayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1040,6 +1069,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/retry',
       operationId: 'retryFailedPayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1065,6 +1095,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/repeat',
       operationId: 'repeatPayoutRelease',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1090,6 +1121,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/start-again',
       operationId: 'startPayoutAgain',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',

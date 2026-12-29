@@ -139,7 +139,7 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 
 **Not mapped yet:**
 - `payment_intent.canceled`, a hold released or expired (**mapped since: see the note of 2026-12-24 and the amendment of 2026-12-25 below**). A hold that lapses (7 days, card-not-present) is still a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
-- `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
+- `account.updated`, payee status (**mapped since 2026-12-29 as a reason to ask, never as a fact: see the amendment "a company is charged for and paid out only while Stripe says its account is active"**).
 
 **Note, 2026-12-24 (G-COM-005-8, test money).** A `charge.dispute.updated` whose status is `won`, `lost` or `warning_closed` is read as the matching closing stage (`CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`). Any other status stays `UPDATED`. Which events follow a win, in what order and with what status, is not yet checked in the Stripe sandbox. That run must come before live keys.
 
@@ -167,7 +167,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - `RESTRICTED` when Stripe gives a disabled reason;
   - `PENDING` otherwise.
   - Since 2026-12-29 also `AUTOMATIC_PAYOUTS`, and a company that has not signed up is `PENDING` (see the amendment "Stripe never pays a company out by itself").
-  The status is read at payout evaluation (G-COM-002-7's remedy).
+  Commerce asks before a first hold, before a staff decision about a payout and again just before a payout is sent (G-COM-002-7; amendment of 2026-12-29).
 - **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
   - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
   - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it, or a person's confirmed read does (ADR-0019 PC-5, amendment 2026-12-24).
@@ -371,10 +371,30 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 - **What people see today.** No screen shows this status. The company app has no payment sign-up yet (OD-W6-21 B is not built), and staff see only whether a new setup address was made. A screen that shows `PENDING` says that the company still has to finish its details with Stripe, never that it is restricted.
 - **Limits.**
-  - Commerce still counts a company as active for a payout once its account is recorded (G-COM-002-7). It does not read this status yet. That read must be built before onboarding is switched on; it then takes `ACTIVE` only.
+  - Commerce reads this status since the amendment "a company is charged for and paid out only while Stripe says its account is active" below, and takes `ACTIVE` only (G-COM-002-7).
   - Somebody can change the schedule later on Stripe's side. The status shows it when it is read; nothing watches it. The platform's Stripe settings must not let a company change its schedule or pay itself out.
   - A restricted key needs the permission to write balance settings (SC-10).
 - **To verify in the sandbox run:** that the account read shows `manual` after the change, and `details_submitted` as false before the sign-up and true after it.
+
+## Amendment 2026-12-29: a company is charged for and paid out only while Stripe says its account is active (SC-6, SC-7; G-COM-002-7)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It replaces the earlier rule that a recorded account is enough. **Nothing is switched on:** onboarding and payouts stay withheld.
+
+**Example.** A company began its sign-up at Stripe and never finished it. Before, a homeowner could enter a card for its work, and the payment failed at Stripe. Now Fixora asks Stripe first, asks for no card, says that nothing was charged, and tells a person at Fixora.
+
+- **What counts.** Only Stripe's own answer `ACTIVE` from `getPayeeStatus`. Commerce stores each answer with the time it was asked. The answer that was asked for last counts, for 15 minutes (an engineering setting). A question without an answer stores nothing, so a short outage is bridged by a recent answer and a long one stops new money.
+- **When Stripe is asked**, always outside a transaction:
+  - before the card entry and before a first hold;
+  - before staff evaluate, release, retry, repeat or start again a payout;
+  - **again just before a payout is sent.** Here a stored answer is never enough;
+  - in the job on the `payments` queue, for a company whose waiting payout lacks only this answer: at most once per company and run;
+  - when a new setup address is asked for, and after `account.updated`.
+- **When the answer is not `ACTIVE`, or there is none.** A first hold is refused before anything is saved, so the homeowner can try again later. A payout is not eligible. A payout request that was about to be sent ends when Stripe says that the account is not active. With no answer it ends too, but only when no call of it was ever recorded, so nothing can have been sent. Staff then start it again with a new request, which makes every check once more. A request that was tried before is never ended as unsent for a missing answer (recommended option taken under the part-owner's standing instruction).
+- **Who is told.** One open item per company (`PAYEE_NOT_READY`), opened when something was really stopped. For a payment it is open before the homeowner reads the refusal. Closing it does not make the account active, and nobody at Fixora can set the status by hand.
+- **Never stopped by this rule,** also for a restricted company or when Stripe does not answer: refunds, the release of a hold, the charge of a held amount, a raise, a hold that replaces one for approved extra work under way, status reads, disputes, and every answer or report that arrives. Stripe's own answer decides there.
+- **`account.updated` (SC-6)** is mapped as a reason to ask, never as a statement. Only the account's id is taken from it, and Commerce asks Stripe after the receipt is stored. A lost event costs time only, because Commerce asks again before anything depends on the answer.
+- **Seen in the sandbox:** Stripe sends `account.updated` for an account created through Accounts v2. **Not proven:** that it reaches Fixora's endpoint at the pinned webhook version, because no endpoint exists yet. The endpoint must be subscribed to it.
+- **Limits.** Between the answer and the hold a few moments pass, and a stored answer can be up to 15 minutes old. Stripe then declines the hold itself. Nobody is warned before a homeowner is stopped (register, G-COM-002-7).
 
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 

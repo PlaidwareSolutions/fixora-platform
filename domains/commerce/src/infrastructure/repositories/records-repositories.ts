@@ -294,10 +294,14 @@ export function createReconciliationRepository(): ReconciliationRepository {
       );
       const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
         `SELECT ${ITEM_COLUMNS},
-                (SELECT n.payee_organization_id
-                   FROM commerce.reconciliation_item_operations o
-                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
-                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+                COALESCE(
+                  (SELECT n.payee_organization_id
+                     FROM commerce.reconciliation_item_operations o
+                     JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                    WHERE o.reconciliation_item_id = reconciliation_items.id),
+                  (SELECT s.payee_organization_id FROM commerce.payee_status_items s
+                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1`,
         [limit],

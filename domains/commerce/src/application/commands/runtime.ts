@@ -11,6 +11,7 @@ import type {
   KeptHoldRepository,
   OperationRepository,
   PayeeReferenceRepository,
+  PayeeStatusRepository,
   Payment,
   PaymentRepository,
   ProviderEventRepository,
@@ -80,6 +81,8 @@ export interface CommerceRuntime {
   readonly profiles: CustomerPaymentProfileRepository;
   /** FIX-COM-006 P2-D3: the payee's recorded account at the provider, for a bound status read. */
   readonly payeeReferences: PayeeReferenceRepository;
+  /** G-COM-002-7: what the provider last answered about a company's account. */
+  readonly payeeStatuses: PayeeStatusRepository;
   /** FIX-COM-005 box 4: what staff decided about a kept hold, and a false report of a charge. */
   readonly keptHolds: KeptHoldRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */

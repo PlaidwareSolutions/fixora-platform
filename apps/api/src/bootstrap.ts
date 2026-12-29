@@ -811,6 +811,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 payments: payments.webhook(
                   commerce.providerWebhooks.recorder,
                   database,
+                  // G-COM-002-7: an account the provider reports as changed is asked about again
+                  commerce.payeeStatus.askAfterReport,
                   // G-COM-006-3: an event acknowledged and not applied, by its type and id only
                   (event) => {
                     logger.info('payment webhook acknowledged, not applied', {

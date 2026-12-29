@@ -39,7 +39,6 @@ import {
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/repositories.js';
-import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { COMMERCE_SYSTEM_ACTORS, RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import { reconcileProviderFactsSweep } from './provider-sweep.js';
 import {
@@ -58,6 +57,7 @@ import {
   settleOpenCaptures,
   seedProfile,
   usd,
+  seedPayeeReference,
 } from './application.test-support.js';
 
 /**
@@ -764,12 +764,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         eventId: randomUUID(),
         occurredAt: new Date(world.now.getTime() - 3_600_000),
       });
-      await payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: job.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 8)}`,
-        recordedAt: world.now,
-      });
+      await seedPayeeReference(tx, job, fake.providers.provider);
     });
     const payout = await payoutOf(paymentId);
     if (payout === undefined) throw new Error('no payout');
@@ -3124,7 +3119,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             providerReference: `po_unknown_${ready.payoutId.slice(0, 8)}`,
             amount: outcome === 'CONFIRMED' ? ready.job.price : null,
             occurredAt: minutesFrom(outcome === 'CONFIRMED' ? 1 : 2),
-            named: { request, account: `acct_${ready.job.payeeOrganizationId.slice(0, 8)}` },
+            named: { request, account: `acct_${ready.job.payeeOrganizationId.slice(0, 12)}` },
           }),
         );
         return inTx(async (tx) => {

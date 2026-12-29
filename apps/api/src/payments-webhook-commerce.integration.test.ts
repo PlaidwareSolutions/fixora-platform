@@ -92,6 +92,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
           recorder: commerce.providerWebhooks.recorder,
+          payeeChanged: commerce.payeeStatus.askAfterReport,
         }),
       ),
       logger,

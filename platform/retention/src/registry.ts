@@ -824,6 +824,18 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'Which staff member read at the provider what became of a payout whose reports contradict each other, what it showed, and who confirmed it: ids, codes and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-payee-status-reading',
+    'commerce.payee_status_readings',
+    'CONFIDENTIAL',
+    'What the payment provider answered about the account of a payee company, and when it was asked: ids, one status word and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payee-status-item',
+    'commerce.payee_status_items',
+    'CONFIDENTIAL',
+    'Which payee company an item about its account status concerns: ids, the provider key and an instant only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

@@ -530,8 +530,14 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 - **Question.** Which settings does a company's account get? Stripe takes them once, when the account is created.
 - **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
 - **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
-- **Before it is switched on.** Commerce must read the account's status at the provider and take only `ACTIVE`. The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
+- **Before it is switched on.** Commerce reads the account's status at the provider and takes only `ACTIVE` (built, see below). The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
 - **Placeholder until decided (fails closed).** No company account is opened.
+
+**The account's status is read, 2026-12-29 (on its branch; ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active").** Recommended option taken under the part-owner's standing instruction. A company is charged for and paid out only on the provider's own recent answer `ACTIVE`. Payouts, card entry and first holds are covered. Refunds, releases of holds, charges and raises never wait for it. Proven against the scripted provider only.
+
+- **Waits for approval:** the sentence the homeowner reads when a payment cannot start yet, and the text staff read on the item `PAYEE_NOT_READY`.
+- **Still open, proposed:** tell staff **before** a homeowner is stopped, when a company without an active account has a job with an approved price. It needs a rule for companies that take jobs before payments are switched on. Until then a person is told at the first stopped payment.
+- **Before it is switched on:** subscribe the endpoint to `account.updated` and see one arrive.
 
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)
 

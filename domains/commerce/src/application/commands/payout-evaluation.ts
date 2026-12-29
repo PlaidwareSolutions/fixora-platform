@@ -5,6 +5,7 @@ import { getContext, runWithContext } from '@fixora/platform-observability';
 
 import type { CheckFailureRepository, Payout } from '../../domain/aggregates/model.js';
 import {
+  type PayoutEligibilityFacts,
   evaluatePayoutEligibility,
   markPayoutEligible,
   placePayoutHold,
@@ -12,6 +13,7 @@ import {
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type ReconciliationKind, isWriteConflict } from './advance.js';
 import { CHECK_ALERT_SETTINGS } from './check-alerts.js';
+import { askPayeeStatus, tellOfPayee } from './payee-status.js';
 import {
   type PayoutRuntime,
   eligibilityFactsOf,
@@ -76,7 +78,13 @@ const ACTOR = RECONCILE_PAYMENTS_ACTOR;
 const RULE_ONLY = 'RELEASE_RULE_UNCONFIGURED';
 const ALERT_KIND: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
 /** The reasons that mean "no answer came", not "the answer is no". */
-const UNANSWERED: ReadonlySet<string> = new Set(['CLAIM_STATUS_UNKNOWN', 'RISK_HOLD_UNKNOWN']);
+const UNANSWERED: ReadonlySet<string> = new Set([
+  'CLAIM_STATUS_UNKNOWN',
+  'RISK_HOLD_UNKNOWN',
+  'PAYEE_STATUS_UNKNOWN',
+]);
+/** The reasons the company's account alone gives (G-COM-002-7); the release rule is still looked at. */
+const OF_PAYEE: ReadonlySet<string> = new Set(['PAYEE_STATUS_UNKNOWN', 'PAYEE_NOT_ACTIVE']);
 /** Who asks Trust & Risk for the rule: the job's system actor. */
 const POLICY_ACTOR = Object.freeze({ type: 'system' as const, id: ACTOR.id });
 
@@ -85,9 +93,50 @@ type Evaluated =
   | { readonly kind: 'GONE' }
   | { readonly kind: 'NOT_ELIGIBLE'; readonly reasons: readonly string[] };
 
-/** Nothing is missing but an answer of Trust & Risk. */
+/** Nothing is missing but an answer of Trust & Risk or of the provider. */
 const isUnanswered = (evaluated: Evaluated): boolean =>
   evaluated.kind === 'NOT_ELIGIBLE' && evaluated.reasons.every((reason) => UNANSWERED.has(reason));
+
+/** Only the company's account stands in the way, for this reason. */
+const stoppedOnlyBy = (evaluated: Evaluated, reason: string): boolean =>
+  evaluated.kind === 'NOT_ELIGIBLE' &&
+  evaluated.reasons.length === 1 &&
+  evaluated.reasons[0] === reason;
+
+/** What a payout still lacks, looked at without a decision record; empty when it is about to be held. */
+async function missingFor(
+  runtime: PayoutRuntime,
+  payout: Payout,
+  facts: PayoutEligibilityFacts,
+  now: Date,
+): Promise<readonly string[]> {
+  // without the rule first: only a payout whose other inputs hold asks Trust & Risk for it
+  const others = evaluatePayoutEligibility(payout, facts, null, now).reasons.filter(
+    (reason) => reason !== RULE_ONLY,
+  );
+  if (others.some((reason) => !OF_PAYEE.has(reason))) {
+    return others;
+  }
+  // then the rule without a decision record: a payout it would not hold yet leaves none, however
+  // often it is looked at, and a new rule version counts on the next run (G-COM-004-11)
+  const standing = await standingReleaseRuleOf(runtime, payout);
+  if (standing !== undefined) {
+    const expected = evaluatePayoutEligibility(payout, facts, standing, now);
+    if (!expected.eligible) return expected.reasons;
+  }
+  return others;
+}
+
+async function whatIsMissing(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+  now: Date,
+): Promise<readonly string[]> {
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  if (payout?.state !== 'NOT_ELIGIBLE') return [];
+  return missingFor(runtime, payout, await eligibilityFactsOf(runtime, tx, payout), now);
+}
 
 async function evaluateOne(
   runtime: PayoutRuntime,
@@ -99,18 +148,8 @@ async function evaluateOne(
   // evaluated meanwhile by a person or by another replica
   if (payout?.state !== 'NOT_ELIGIBLE') return { kind: 'GONE' };
   const facts = await eligibilityFactsOf(runtime, tx, payout);
-  // without the rule first: only a payout whose other inputs hold asks Trust & Risk for it
-  const others = evaluatePayoutEligibility(payout, facts, null, now).reasons.filter(
-    (reason) => reason !== RULE_ONLY,
-  );
-  if (others.length > 0) return { kind: 'NOT_ELIGIBLE', reasons: others };
-  // then the rule without a decision record: a payout it would not hold yet leaves none, however
-  // often it is looked at, and a new rule version counts on the next run (G-COM-004-11)
-  const standing = await standingReleaseRuleOf(runtime, payout);
-  if (standing !== undefined) {
-    const expected = evaluatePayoutEligibility(payout, facts, standing, now);
-    if (!expected.eligible) return { kind: 'NOT_ELIGIBLE', reasons: expected.reasons };
-  }
+  const missing = await missingFor(runtime, payout, facts, now);
+  if (missing.length > 0) return { kind: 'NOT_ELIGIBLE', reasons: missing };
   // the recorded decision, asked only for a payout that is about to be held
   const rule = await releaseRuleOf(runtime, payout, POLICY_ACTOR);
   const evaluated = evaluatePayoutEligibility(payout, facts, rule, now);
@@ -256,9 +295,14 @@ export function createEvaluatePayoutsSweep(
       examined += 1;
       afterId = candidate.id;
       try {
-        const evaluated = await database.transaction((tx) =>
-          evaluateOne(runtime, tx, candidate.id, now),
-        );
+        const evaluated = await database.transaction(async (tx) => {
+          const found = await evaluateOne(runtime, tx, candidate.id, now);
+          // G-COM-002-7: everything else holds, so a person is told of the company, once
+          if (stoppedOnlyBy(found, 'PAYEE_NOT_ACTIVE')) {
+            await tellOfPayee(runtime, tx, candidate, OPERATION, ACTOR);
+          }
+          return found;
+        });
         if (!isUnanswered(evaluated)) await answeredLook(candidate.id);
         if (evaluated.kind === 'HELD') count('evaluation_held');
         else if (evaluated.kind === 'GONE') count('evaluation_already_evaluated');
@@ -309,4 +353,70 @@ export function createEvaluatePayoutsSweep(
     getContext() !== undefined
       ? sweep(run)
       : runWithContext({ correlation_id: runtime.newId() }, () => sweep(run));
+}
+
+/** What a run of `createReadPayeeStatusesJob` did: counts only, never an id. */
+export interface PayeeStatusesSummary {
+  readonly examined: number;
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly interrupted: boolean;
+}
+
+/**
+ * G-COM-002-7: asks the provider about the companies whose waiting payouts lack nothing but a recent answer
+ * about their account. The evaluation job may not call a provider, so this runs beside the provider sweep
+ * (ADR-0019 PC-11) and the next evaluation reads the stored answer. Each company is asked once per run. It
+ * moves no payout; without an answer the evaluation's own count of failures tells a person.
+ */
+export function createReadPayeeStatusesJob(
+  runtime: PayoutRuntime,
+): (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary> {
+  let afterId: string | undefined;
+
+  async function read(run: PayoutEvaluationRun): Promise<PayeeStatusesSummary> {
+    const outcomes: Record<string, number> = {};
+    const count = (key: string): void => {
+      outcomes[key] = (outcomes[key] ?? 0) + 1;
+    };
+    const answer = (examined: number, interrupted: boolean): PayeeStatusesSummary =>
+      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+    if (runtime.providers === undefined) return answer(0, false);
+    const database = requireDatabase(runtime);
+    const now = run.now ?? runtime.clock();
+    const limit = run.batch ?? EVALUATE_PAYOUTS_SETTINGS.batch;
+    const from = afterId;
+    const candidates = await database.transaction((tx) =>
+      runtime.payoutRecords.listPayoutsAwaitingEvaluation(tx, {
+        ...(from === undefined ? {} : { afterId: from }),
+        limit,
+      }),
+    );
+    const asked = new Set<string>();
+    let examined = 0;
+    for (const candidate of candidates) {
+      if (run.shouldStop?.() === true) return answer(examined, true);
+      examined += 1;
+      afterId = candidate.id;
+      const company = `${candidate.provider}:${candidate.payeeOrganizationId}`;
+      if (asked.has(company)) continue;
+      try {
+        const reasons = await database.transaction((tx) =>
+          whatIsMissing(runtime, tx, candidate.id, now),
+        );
+        if (reasons.length !== 1 || reasons[0] !== 'PAYEE_STATUS_UNKNOWN') continue;
+        asked.add(company);
+        count(`payee_status_${(await askPayeeStatus(runtime, candidate)).toLowerCase()}`);
+      } catch {
+        // the evaluation looks at the same payout itself, counts its failure and tells a person
+        count('payee_status_failed');
+      }
+    }
+    if (candidates.length < limit) afterId = undefined;
+    return answer(examined, false);
+  }
+
+  return (run: PayoutEvaluationRun = {}) =>
+    getContext() !== undefined
+      ? read(run)
+      : runWithContext({ correlation_id: runtime.newId() }, () => read(run));
 }

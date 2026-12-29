@@ -68,6 +68,14 @@ import {
   preparePaymentEntryCommand,
 } from '../application/commands/payment-entry.js';
 import {
+  type FirstHoldQuestion,
+  type PayoutQuestion,
+  type ReportedPayee,
+  askAfterReport,
+  askBeforeFirstHold,
+  askBeforePayout,
+} from '../application/commands/payee-status.js';
+import {
   type PayeeOnboardingDto,
   type PayeeOnboardingRuntime,
   type StartPayeeOnboardingInput,
@@ -156,7 +164,9 @@ import {
 import {
   type PayoutEvaluationRun,
   type PayoutEvaluationSummary,
+  type PayeeStatusesSummary,
   createEvaluatePayoutsSweep,
+  createReadPayeeStatusesJob,
 } from '../application/commands/payout-evaluation.js';
 import {
   RECONCILE_ACTIONS,
@@ -292,6 +302,7 @@ import {
   payeeReferenceRepository,
   payoutReleaseIntentRepository,
 } from '../infrastructure/repositories/payout-release-repository.js';
+import { payeeStatusRepository } from '../infrastructure/repositories/payee-status-repository.js';
 import { payoutOutcomeReviewRepository } from '../infrastructure/repositories/payout-outcome-repository.js';
 import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
 import {
@@ -552,6 +563,18 @@ export interface CommerceApplicationDeps {
 type Command<I> = (tx: Transaction, input: I) => Promise<CommandResult<PaymentCommandData>>;
 
 export interface CommerceApplication {
+  /**
+   * G-COM-002-7: asks the provider whether a company's account is active and stores the answer. Each runs
+   * outside any transaction, before the command that reads the answer; none of them decides anything.
+   */
+  readonly payeeStatus: {
+    /** Before `authorizePayment`; a person has an item when the answer will stop the hold. */
+    readonly askBeforeFirstHold: (input: FirstHoldQuestion) => Promise<void>;
+    /** Before a staff decision about a payout; an unknown payout asks nothing. */
+    readonly askBeforePayout: (input: PayoutQuestion) => Promise<void>;
+    /** After the provider reported a change of an account: the report itself is never believed. */
+    readonly askAfterReport: (input: ReportedPayee) => Promise<void>;
+  };
   readonly commands: {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
@@ -781,6 +804,11 @@ export interface CommerceApplication {
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
     /**
+     * G-COM-002-7: asks the provider about the companies whose waiting payouts lack only that answer.
+     * `fixora-worker` runs it on the `payments` queue; it moves no payout.
+     */
+    readonly readPayeeStatuses: (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary>;
+    /**
      * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
      * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
      * `approvedScope` and `parties` ports; it is the one job that sends a call, and only that call.
@@ -823,6 +851,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    payeeStatuses: payeeStatusRepository,
     keptHolds: keptHoldRepository,
     database: deps.database,
     providers: deps.providers,
@@ -910,6 +939,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         startPayeeOnboardingCommand(onboardingRuntime, input),
       renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
         renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
+    }),
+    payeeStatus: Object.freeze({
+      askBeforeFirstHold: (input: FirstHoldQuestion) => askBeforeFirstHold(runtime, input),
+      askBeforePayout: (input: PayoutQuestion) => askBeforePayout(payoutRuntime, input),
+      askAfterReport: async (input: ReportedPayee) => {
+        await askAfterReport(runtime, input);
+      },
     }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
@@ -1045,6 +1081,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       evaluatePayouts: createEvaluatePayoutsSweep(
         Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
       ),
+      readPayeeStatuses: createReadPayeeStatusesJob(payoutRuntime),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
       releaseHolds: createReleaseHoldsSweep(runtime),

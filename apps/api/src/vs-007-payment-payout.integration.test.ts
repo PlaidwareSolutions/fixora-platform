@@ -1058,6 +1058,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
           verifier: createTestWebhookVerifier({ secret: WEBHOOK_SECRET }),
           database: a().database,
           recorder: commerce().providerWebhooks.recorder,
+          payeeChanged: commerce().payeeStatus.askAfterReport,
         }),
       ),
       logger: createLogger({

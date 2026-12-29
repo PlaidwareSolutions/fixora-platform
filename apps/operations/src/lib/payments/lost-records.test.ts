@@ -184,7 +184,8 @@ describe('which items are about a lost record (P-7)', () => {
       ...held.slice(from, held.indexOf('] as const', from)).matchAll(/'([A-Z_]+)'/g),
     ].map((m) => m[1] ?? '');
     expect(kinds).toHaveLength(3);
-    expect(Object.keys(COMPANY_ITEM).sort()).toEqual(kinds.sort());
+    // and the item about an account that is not active, which no lost answer opens (G-COM-002-7)
+    expect(Object.keys(COMPANY_ITEM).sort()).toEqual([...kinds, 'PAYEE_NOT_READY'].sort());
     for (const text of Object.values(COMPANY_ITEM)) expect(text.before).not.toMatch(/payout/);
   });
 

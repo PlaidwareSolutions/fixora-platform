@@ -139,6 +139,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'not_taken_confirmations',
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
         'payout_outcome_reviews',
+        // G-COM-002-7: what the provider said about a company's account
+        'payee_status_readings',
+        'payee_status_items',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -909,6 +912,19 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'nothing_taken',
         'confirmed_by_user_id',
         'confirmed_at',
+      ],
+      payee_status_readings: [
+        'id',
+        'payee_provider_reference_id',
+        'status',
+        'asked_at',
+        'created_at',
+      ],
+      payee_status_items: [
+        'reconciliation_item_id',
+        'payee_organization_id',
+        'provider',
+        'created_at',
       ],
       payout_outcome_reviews: [
         'provider_read_id',

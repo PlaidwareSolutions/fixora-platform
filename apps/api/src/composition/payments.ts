@@ -32,8 +32,8 @@ export { paymentsSection };
  *
  * - `providers`: the registered Stripe ports Commerce calls (test mode only; onboarding and payouts
  *   withheld by code until P2-O4 and G-COM-002-8);
- * - `webhook(recorder, database)`: the `/webhooks/payments/stripe` route's composition with the
- *   Stripe verifier and Commerce's recorder;
+ * - `webhook(recorder, database, payeeChanged)`: the `/webhooks/payments/stripe` route's composition with
+ *   the Stripe verifier, Commerce's recorder and Commerce's question about a changed account;
  * - `publishableKey`: the non-secret key the payment entry is opened with (P2-D9). The API serves it
  *   to the client (lead decision 2026-12-02; homeowner-web holds no Stripe variable); the exact field
  *   on the card-entry answer lands with the switch-on change or FIX-HO-013.
@@ -44,6 +44,7 @@ export interface PaymentComposition {
   readonly webhook: (
     recorder: PaymentWebhookRecorder,
     database: Database,
+    payeeChanged: PaymentWebhookComposition['payeeChanged'],
     acknowledged?: (event: AcknowledgedPaymentWebhook) => void,
   ) => PaymentWebhookComposition;
 }
@@ -62,6 +63,7 @@ export function composePayments(
     webhook: (
       recorder: PaymentWebhookRecorder,
       database: Database,
+      payeeChanged: PaymentWebhookComposition['payeeChanged'],
       acknowledged?: (event: AcknowledgedPaymentWebhook) => void,
     ) =>
       Object.freeze({
@@ -69,6 +71,7 @@ export function composePayments(
         verifier,
         recorder,
         database,
+        payeeChanged,
         ...(acknowledged === undefined ? {} : { acknowledged }),
       }),
   });

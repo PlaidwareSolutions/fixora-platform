@@ -7,12 +7,9 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
-import {
-  type OnboardingAddress,
-  askOnboardingAddress,
-  readPayeeStatus,
-} from '@fixora/platform-payments';
+import { type OnboardingAddress, askOnboardingAddress } from '@fixora/platform-payments';
 
+import type { PayeeProviderReference } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PAYEE_NOT_ONBOARDED,
   COMMERCE_PAYEE_ONBOARDING_HELD,
@@ -22,6 +19,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { hasDifferentAnswers, heldItemOf } from './held-asks.js';
 import { type PayeeOnboardingRuntime, requireOutsider } from './payee-onboarding.js';
+import { readAndStorePayeeStatus } from './payee-status.js';
 import { reasonText } from './reason-text.js';
 import { observed, readId, requireDatabase, requireProviders, userActor } from './runtime.js';
 
@@ -55,7 +53,7 @@ async function settledAccount(
   tx: Transaction,
   payeeOrganizationId: string,
   provider: string,
-): Promise<string> {
+): Promise<PayeeProviderReference> {
   const { onboardingIntents, payeeReferences } = runtime;
   // no later ask is recorded while a person has the item of an earlier one: the last one tells
   const last = await onboardingIntents.loadLastOnboardingIntent(tx, payeeOrganizationId, provider);
@@ -69,7 +67,7 @@ async function settledAccount(
   }
   const recorded = await payeeReferences.loadPayeeReference(tx, payeeOrganizationId, provider);
   if (recorded === undefined) throw new AppError(COMMERCE_PAYEE_NOT_ONBOARDED);
-  return recorded.providerPayeeReference;
+  return recorded;
 }
 
 export async function renewPayeeOnboardingAddressCommand(
@@ -123,12 +121,14 @@ export async function renewPayeeOnboardingAddressCommand(
         after: { provider, ...more },
       });
 
-    const payeeReference = await database.transaction(account);
-    const status = await ask(() => readPayeeStatus(providers, { payeeReference }, context));
+    const recorded = await database.transaction(account);
+    const payeeReference = recorded.providerPayeeReference;
+    // stored too: the same answer decides whether the company may be charged for (G-COM-002-7)
+    const status = await ask(() => readAndStorePayeeStatus(runtime, providers, recorded, context));
     if (status === undefined) throw noAddress();
-    if (status.status === 'ACTIVE') throw new AppError(COMMERCE_PAYEE_SETUP_FINISHED);
+    if (status === 'ACTIVE') throw new AppError(COMMERCE_PAYEE_SETUP_FINISHED);
     // it is finished too, but the provider pays it out by itself: no address mends that, a person does
-    if (status.status === 'AUTOMATIC_PAYOUTS') {
+    if (status === 'AUTOMATIC_PAYOUTS') {
       throw new AppError(COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED);
     }
     // written and committed before the request goes out, and only if the account still stands alone

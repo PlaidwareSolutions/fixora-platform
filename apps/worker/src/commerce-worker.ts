@@ -441,6 +441,25 @@ export function createCommerceWorker(deps: {
         interrupted: payouts.interrupted,
         ...payouts.outcomes,
       });
+      // G-COM-002-7: then, within the same bound, the provider is asked about the companies whose waiting
+      // payouts lack only that answer; the next evaluation reads it
+      try {
+        const statuses = await commerce.jobs.readPayeeStatuses({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce read-payee-statuses run', {
+          examined: statuses.examined,
+          interrupted: statuses.interrupted,
+          ...statuses.outcomes,
+        });
+      } catch (error) {
+        // the evaluation then finds no answer, counts it and tells a person
+        deps.logger.warn('commerce read-payee-statuses failed; the next slot runs again', {
+          error_code: isAppError(error) ? error.code : 'INTERNAL',
+        });
+      }
       const run = {
         outcomes: { ...summary.outcomes, ...payouts.outcomes },
         ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
