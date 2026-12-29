@@ -351,7 +351,10 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(answer).not.toContainText(/is kept|send it again only|read the record/);
   await claimsNothingOfTheText(page);
   await axe(page);
+  const reads = queueReads(rs);
   await page.getByRole('button', { name: 'Refresh' }).click();
+  // the list is read without the case before the case is put back below
+  await expect.poll(() => queueReads(rs)).toBeGreaterThan(reads);
   await expect(page.getByTestId('not-in-queue')).toBeVisible();
   await expect(answer).toBeVisible();
   await claimsNothingOfTheText(page);

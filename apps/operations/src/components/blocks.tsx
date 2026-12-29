@@ -66,7 +66,14 @@ export function DoneHere({
   const given = useGiven(by === 'status' ? message : undefined);
   useEffect(() => {
     if (!settled || by !== undefined) return;
-    setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      setSaid({ answer: message, by: (far ? !inField() : nothingFocused()) ? 'focus' : 'status' });
+    });
+    return () => {
+      live = false;
+    };
   }, [message, settled, by, far]);
   useEffect(() => {
     if (by === 'focus') box.current?.focus();
