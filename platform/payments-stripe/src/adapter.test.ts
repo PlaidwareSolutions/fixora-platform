@@ -811,6 +811,8 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
       'PROVIDER_OUTCOME_UNKNOWN',
     ],
     ['400 invalid request', error('invalid_request'), 'PROVIDER_REJECTED'],
+    // a refund of a charge whose dispute is open or was lost: refused for good, nothing was given back
+    ['400 charge_disputed', error('charge_disputed'), 'PROVIDER_REJECTED'],
     ['404 on a mutating call', error('not_found'), 'PROVIDER_REJECTED'],
     ['401 authentication', error('authentication'), 'PROVIDER_REJECTED'],
     ['403 permission', error('permission'), 'PROVIDER_REJECTED'],

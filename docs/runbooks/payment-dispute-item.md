@@ -18,7 +18,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 3. **A dispute has ended:** leave the item open and ask the commerce lead (for a charge that two people recorded, see below). The rule for ended disputes covers only a dispute that Fixora recorded.
 4. **There is no dispute of this charge:** close the item (`ResolveReconciliationItem`) and write in the reason what you looked at and when.
 
-**Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
+**Closing the item lets the payout be released, even when the dispute is real,** unless somebody asked for the check of the disputes: then only a check that shows that the bank gave nothing back lets it go (G-COM-005-34). So ask for the check first. Nothing else checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
 
 ## A refund that waits for the dispute
 
@@ -28,7 +28,7 @@ While one of these items about a dispute is open, no refund of the payment is ta
 
 **What to do about a dispute that Fixora could not record,** on a payment that does not read `DISPUTED`, for example because a part was already refunded:
 
-1. One person uses "Check the disputes at the provider". It settles the matter when every dispute has ended, or when the provider shows no dispute of this charge at all.
+1. One person uses "Check the disputes at the provider". It settles the matter when every dispute has ended, or when the provider shows no dispute of this charge at all. An empty list settles nothing once a report or an earlier check said that the bank took the money: tell the commerce lead.
 2. That person, or a colleague, closes the items about the dispute.
 3. The page shows "Given back by the bank". **Another person,** who did neither, asks for the refund of what is left. If a new report comes in after the check, check again.
 
@@ -104,7 +104,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
 | `UNKNOWN_DISPUTE` | The provider shows a dispute that Fixora was never told about | Look at it at the provider. Wait for its report, then check again. If no report comes, tell the commerce lead |
-| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge |
+| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge |
 | `NOT_READ` | The provider did not answer, or its list changed while it was read | Check again |
 
 **No answer appears?** The read was interrupted. Ask again. Use a new `Idempotency-Key` every time: a repeated key reads nothing.
@@ -158,13 +158,14 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 
-This kind of item (`SWEEP_ADVANCE_FAILED`) has three causes. Find out which one it is first:
+This kind of item (`SWEEP_ADVANCE_FAILED`) has four causes. Find out which one it is first:
 
 | What you see | What happened | What to do |
 | --- | --- | --- |
 | It names **no payout** | Fixora could not finish a request about the payment | Look at that request at the provider |
 | It names a payout, and **one of the payout's release requests lists this item** | Fixora could not finish **sending** the payout. **The money may already have left** | "The payout may have been sent", below |
-| It names a payout, and **no release request lists this item** | Fixora could not **check** whether the payout may wait for release. Nothing was sent because of it | "The check keeps failing", below |
+| It names a payout, no release request lists this item, and **the payment's page shows a check of the disputes that does not say that nothing was given back** | The payout waits for that check. Nothing was sent | Check the disputes again at the provider. If it stays so, tell the commerce lead: who bears a lost dispute is not decided. The item cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go |
+| It names a payout, **no release request lists this item**, and no such check is shown | Fixora could not **check** whether the payout may wait for release. Nothing was sent because of it | "The check keeps failing", below |
 
 Open the payout to see its release requests; each shows the item that belongs to it, if there is one. **Do not go by the payout's state alone:** an item about the check stays open after a good check, so the payout can already be on its way while that item is still open.
 

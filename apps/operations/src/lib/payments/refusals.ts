@@ -503,7 +503,7 @@ const BY_DETAIL: Readonly<
       PAYOUT_STUCK: entry(
         'refetch',
         'The payout behind this item is stuck',
-        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If it offers nothing, tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
       ),
       REQUEST_STUCK: entry(
         'refetch',

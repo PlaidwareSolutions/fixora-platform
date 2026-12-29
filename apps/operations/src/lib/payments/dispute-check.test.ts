@@ -79,6 +79,9 @@ describe('what a check of the disputes found', () => {
     expect(disputeCheckText(check('MISSING_DISPUTE'), back(true)).next).toContain(
       'close the open items about it',
     );
+    expect(disputeCheckText(check('MISSING_DISPUTE'), back(true)).next).toContain(
+      'only if no report and no earlier check said that the bank took the money',
+    );
     expect(disputeCheckText(check('LOST'), back(true)).next).toContain('It does not count yet');
     expect(disputeCheckText(check('OPEN'), back(true))).toEqual(DISPUTE_FINDING.OPEN);
   });
