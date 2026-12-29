@@ -471,7 +471,7 @@ export function createStripeWebhookVerifier(
       }
       return Promise.resolve({ eventId, eventType, payload: { ...payload } });
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : invalid());
     }
   }
 
