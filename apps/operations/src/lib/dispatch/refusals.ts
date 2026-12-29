@@ -151,7 +151,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   actor_not_permitted: {
     title: 'You cannot take this action on this request',
-    body: 'Fixora refused you for this request, for example because you cannot assign yourself. Ask another staff member. Nothing was changed.',
+    body: 'Fixora refused you for this request, for example because you cannot assign yourself or somebody of your own company. Ask another staff member. Nothing was changed.',
   },
   request_not_found: {
     title: 'That request was not found',

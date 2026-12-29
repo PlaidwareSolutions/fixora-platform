@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
@@ -16,14 +16,20 @@ import {
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { readableCode, readableStatus } from '../../lib/words';
 import { shortRef } from '../review/labels';
-import { DispatchCaseLinkSection } from './dispatch-case-link';
+import { DispatchCaseLinkSection, OPEN_CASE } from './dispatch-case-link';
 import {
   type DispatchContext,
   DispatchDecision,
   NOTHING_TOLD,
   type ToldHere,
+  panelId,
 } from './dispatch-forms';
-import { DispatchNotice } from './dispatch-notice';
+import {
+  AnswerNotice,
+  type DispatchAnswer,
+  DispatchNotice,
+  TECHNICIAN_LIST,
+} from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
@@ -63,6 +69,21 @@ function WhoHasIt({
   );
 }
 
+/** What the last command did, with the focus: the button that sent it can be far down the page. */
+function DoneHere({ message }: { readonly message: { readonly text: string } }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // whoever went on to fill in something else meanwhile is not taken away from it
+    if (document.activeElement?.matches('input, select, textarea') === true) return;
+    box.current?.focus();
+  }, [message]);
+  return (
+    <div ref={box} tabIndex={-1}>
+      <Done>{message.text}</Done>
+    </div>
+  );
+}
+
 export function DispatchWorkbenchBody({
   data,
   context,
@@ -70,7 +91,7 @@ export function DispatchWorkbenchBody({
 }: {
   readonly data: DispatchWorkbenchData;
   readonly context: DispatchContext;
-  readonly notice: DispatchRefusal | undefined;
+  readonly notice: DispatchAnswer | undefined;
 }) {
   const { request, candidates, workOrders } = data;
   const stateOffers = dispatchOffer(request.state);
@@ -79,6 +100,13 @@ export function DispatchWorkbenchBody({
   // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
   const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
   const offers = throughCase ? stateOffers.filter((a) => a !== 'take_over') : stateOffers;
+  // a refusal stands by the button it answers; when that panel is gone, above the actions
+  const from = notice?.from;
+  const panels = offers.map(panelId);
+  if (panels.includes('assign')) panels.push(TECHNICIAN_LIST);
+  if (context.caseLink === undefined) panels.push(OPEN_CASE);
+  const placed = from !== undefined && panels.includes(from);
+  const here: DispatchContext = placed ? { ...context, answer: notice } : context;
   return (
     <>
       <div className="bench">
@@ -194,7 +222,9 @@ export function DispatchWorkbenchBody({
           </section>
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">Actions</h2>
-            {notice === undefined ? null : <DispatchNotice refusal={notice} />}
+            {notice === undefined || placed ? null : (
+              <AnswerNotice refusal={notice.refusal} focus={from === TECHNICIAN_LIST} />
+            )}
             {throughCase ? (
               <p data-testid="take-over-through-case">
                 Take this request over in its case (linked below): propose the dispatch takeover
@@ -210,7 +240,7 @@ export function DispatchWorkbenchBody({
             {offers.map((action) => (
               <DispatchDecision
                 key={`${action}:${String(request.version)}:${request.state}`}
-                context={context}
+                context={here}
                 action={action}
                 version={request.version}
                 candidates={candidates}
@@ -220,7 +250,7 @@ export function DispatchWorkbenchBody({
           </section>
         </div>
         <div className="bench-more">
-          <DispatchCaseLinkSection context={context} />
+          <DispatchCaseLinkSection context={here} />
         </div>
       </div>
     </>
@@ -233,13 +263,19 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const deps: DispatchDeps | undefined = useDispatchDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<DispatchAnswer | undefined>(undefined);
+  const [done, setDone] = useState<{ readonly text: string } | undefined>(undefined);
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const [told, setTold] = useState(NOTHING_TOLD);
   const scope = dispatchScope(requestId);
-  const code = useSecondFactor(refresh, setNotice);
+  // the code entered: only a refusal about the code is over
+  const code = useSecondFactor<DispatchRefusal>(refresh, (next) => {
+    setNotice((shown) => {
+      const refusal = typeof next === 'function' ? next(shown?.refusal) : next;
+      return refusal === undefined ? undefined : { ...shown, refusal };
+    });
+  });
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/dispatch' });
@@ -258,14 +294,14 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           scope,
           requestId,
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
           onBlock: code.onBlock,
-          onNotice: (refusal) => {
+          onNotice: (refusal, from) => {
             if (refusal !== undefined) setDone(undefined);
-            setNotice(refusal);
+            setNotice(refusal === undefined ? undefined : { refusal, from });
           },
           caseLink,
           onCaseLink: setCaseLink,
@@ -299,7 +335,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           typed is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a request reference.
