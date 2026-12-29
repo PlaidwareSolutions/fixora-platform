@@ -49,51 +49,53 @@ const WHY_RESULT_NOT_OFFERED = {
     'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (Fixora refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
-/** Answers after which nobody knows whether the command was carried out. */
-const ANSWER_UNKNOWN: ReadonlySet<string> = new Set([
-  'unavailable',
-  'offline',
-  'timeout',
-  'in_progress',
-  'unconfirmed',
-]);
-
 /**
- * What the person did here last, on a page whose forms are gone: a command still under way, the answer
- * it got (also when that comes after the forms went), or text that was typed and never recorded. While
- * it is not known whether a command was carried out, nothing is said about the text.
+ * What the person did here last, on a page whose forms are gone: a command still under way, and the
+ * answer it got, also when that comes after the forms went. Whether typed text was sent or recorded
+ * is not said: the page knows only of its last command, and nothing of one sent before it was opened.
  */
 export function LastStep({
   last,
   notice,
-  unknown,
   typed,
 }: {
   readonly last: LastSend | undefined;
   readonly notice: Refusal | undefined;
-  /** A command of this page got no clear answer, and none since said that it was carried out. */
-  readonly unknown: boolean;
   readonly typed: boolean;
 }) {
-  if (last?.running === true)
-    return <Loading>What you confirmed was sent. Waiting for the answer.</Loading>;
+  // the button goes when it is pressed, so the focus stays on this part of the page
+  const part = useRef<HTMLDivElement>(null);
+  const running = last?.running === true;
+  if (!running && notice === undefined && !typed) return null;
   return (
-    <>
-      {notice === undefined ? null : <ReviewNotice refusal={notice} />}
-      {last !== undefined && notice?.effect === 'retry' ? (
+    <div
+      ref={part}
+      role="group"
+      aria-label="What you did last"
+      tabIndex={-1}
+      data-testid="last-step"
+    >
+      {running ? <Loading>What you confirmed was sent. Waiting for the answer.</Loading> : null}
+      {running || notice === undefined ? null : <ReviewNotice refusal={notice} noForm="send" />}
+      {!running && last !== undefined && notice?.effect === 'retry' ? (
         <p>
-          <button type="button" className="secondary" onClick={last.again}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              part.current?.focus();
+              last.again();
+            }}
+          >
             Send the same again
           </button>{' '}
           If Fixora already has it, it is not recorded twice.
         </p>
       ) : null}
-      {typed && !unknown ? (
-        <p data-testid="typed-not-sent">
-          {last === undefined ? 'What you typed was not sent.' : 'What you typed was not recorded.'}
-        </p>
+      {typed && !running ? (
+        <p data-testid="typed-not-shown">What you typed is no longer shown here.</p>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -136,12 +138,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
   const [left, setLeft] = useState<Refusal | undefined>(undefined);
   const [last, setLast] = useState<LastSend | undefined>(undefined);
-  const [unknown, setUnknown] = useState(false);
   const code = useSecondFactor(refresh, setNotice);
-  const onNotice = useCallback((refusal: Refusal | undefined) => {
-    setNotice(refusal);
-    if (refusal !== undefined && ANSWER_UNKNOWN.has(refusal.id)) setUnknown(true);
-  }, []);
   const blockedByCode = code.onBlock;
   const onBlock = useCallback(
     (refusal: Refusal) => {
@@ -179,9 +176,8 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
     );
   }
 
-  const lastStep = (
-    <LastStep last={last} notice={notice} unknown={unknown} typed={hasTyped(drafts, reviewId)} />
-  );
+  const lastStep = <LastStep last={last} notice={notice} typed={hasTyped(drafts, reviewId)} />;
+  const readWithoutForm = entry === undefined || left !== undefined ? 'read' : undefined;
 
   return (
     <>
@@ -208,14 +204,15 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       </PageHead>
       {offline ? (
         <OfflineNotice>
-          Actions are switched off; the review is read again when you are back online. What you
-          typed is kept.
+          {readWithoutForm === undefined
+            ? 'Actions are switched off; the review is read again when you are back online. What you typed is kept.'
+            : 'The review is read again when you are back online.'}
         </OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the review.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} noForm="read" /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ReviewNotice refusal={state.stale} />
+        <ReviewNotice refusal={state.stale} noForm={readWithoutForm} />
       ) : null}
       {left !== undefined ? <LeftReview refusal={left}>{lastStep}</LeftReview> : null}
       {state.phase === 'ready' && entry === undefined && left === undefined ? (
@@ -244,7 +241,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
             }}
             onRefetch={refresh}
             onBlock={onBlock}
-            onNotice={onNotice}
+            onNotice={setNotice}
             onSend={setLast}
             notice={notice}
             deps={deps}
