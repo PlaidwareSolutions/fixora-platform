@@ -67,6 +67,8 @@ const OPERATIONS = [
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
+  // G-COM-006-3: every event of an item about unreadable events
+  'listUnreadableProviderEvents',
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',

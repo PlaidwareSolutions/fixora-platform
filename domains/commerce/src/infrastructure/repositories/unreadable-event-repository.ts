@@ -13,20 +13,20 @@ const EVENT_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const ACCOUNT = /^[A-Za-z0-9_-]{1,200}$/;
 const EVENT_TYPE = /^[a-z][a-z0-9_.]{0,99}$/;
 
+const isPageSize = (value: unknown): boolean =>
+  Number.isSafeInteger(value) && Number(value) >= 1 && Number(value) <= 50;
+
 const assertEvent = (
   operation: string,
-  event: { readonly provider: string; readonly eventId: string; readonly eventType: string },
+  event: { readonly provider: string; readonly eventId: string },
 ): void => {
   assertThat(isProvider(event.provider), operation, 'provider', 'a provider key');
   assertThat(EVENT_ID.test(event.eventId), operation, 'eventId', 'an event id');
-  assertThat(EVENT_TYPE.test(event.eventType), operation, 'eventType', 'an event type');
 };
 
 interface PlaceRow extends QueryRow {
   readonly known: boolean;
   readonly item_id: string | null;
-  readonly listed: number;
-  readonly listed_of_type: number;
 }
 
 interface ListedRow extends QueryRow {
@@ -34,7 +34,24 @@ interface ListedRow extends QueryRow {
   readonly provider_event_id: string;
   readonly event_type: string;
   readonly provider_payee_reference: string;
+  readonly payee_organization_id: string | null;
+  readonly total: number;
 }
+
+const toListed = (row: ListedRow) =>
+  Object.freeze({
+    reconciliationItemId: row.reconciliation_item_id,
+    eventId: row.provider_event_id,
+    eventType: row.event_type,
+    accountReference: row.provider_payee_reference,
+    payeeOrganizationId: row.payee_organization_id,
+    total: row.total,
+  });
+
+/** The events `u`, with the company Fixora holds the account for. */
+const LISTED_FROM = `commerce.unreadable_provider_events u
+  LEFT JOIN commerce.payee_provider_references r
+    ON r.provider = u.provider AND r.provider_payee_reference = u.provider_payee_reference`;
 
 export const unreadableEventRepository: UnreadableEventRepository =
   Object.freeze<UnreadableEventRepository>({
@@ -54,28 +71,20 @@ export const unreadableEventRepository: UnreadableEventRepository =
       assertEvent(operation, event);
       const row = (
         await tx.query<PlaceRow>(
-          `WITH open_item AS (
-             SELECT i.id FROM commerce.reconciliation_items i
-              WHERE i.status = 'OPEN' AND EXISTS (
-                SELECT 1 FROM commerce.unreadable_provider_events u
-                 WHERE u.reconciliation_item_id = i.id AND u.provider = $1)
-              ORDER BY i.detected_at, i.id LIMIT 1)
-           SELECT EXISTS (SELECT 1 FROM commerce.unreadable_provider_events
+          `SELECT EXISTS (SELECT 1 FROM commerce.unreadable_provider_events
                            WHERE provider = $1 AND provider_event_id = $2) AS known,
-                  (SELECT id FROM open_item) AS item_id,
-                  count(u.provider_event_id)::int AS listed,
-                  count(u.provider_event_id) FILTER (WHERE u.event_type = $3)::int AS listed_of_type
-             FROM commerce.unreadable_provider_events u
-            WHERE u.reconciliation_item_id = (SELECT id FROM open_item)`,
-          [event.provider, event.eventId, event.eventType],
+                  (SELECT i.id FROM commerce.reconciliation_items i
+                    WHERE i.status = 'OPEN' AND EXISTS (
+                      SELECT 1 FROM commerce.unreadable_provider_events u
+                       WHERE u.reconciliation_item_id = i.id AND u.provider = $1)
+                    ORDER BY i.detected_at, i.id LIMIT 1) AS item_id`,
+          [event.provider, event.eventId],
         )
       ).rows[0];
       if (row === undefined) throw new Error(`${operation}: the database gave no answer`);
       return Object.freeze({
         known: row.known,
         openItemId: row.item_id ?? undefined,
-        listed: row.listed,
-        listedOfType: row.listed_of_type,
       });
     },
 
@@ -95,6 +104,7 @@ export const unreadableEventRepository: UnreadableEventRepository =
       const operation = 'recordUnreadableEvent';
       assertTransaction(tx, operation);
       assertEvent(operation, event);
+      assertThat(EVENT_TYPE.test(event.eventType), operation, 'eventType', 'an event type');
       assertThat(
         ACCOUNT.test(event.accountReference),
         operation,
@@ -123,7 +133,7 @@ export const unreadableEventRepository: UnreadableEventRepository =
       );
     },
 
-    async listUnreadableEvents(tx: Transaction, reconciliationItemIds) {
+    async listUnreadableEvents(tx: Transaction, reconciliationItemIds, shown) {
       const operation = 'listUnreadableEvents';
       assertTransaction(tx, operation);
       assertThat(
@@ -134,23 +144,58 @@ export const unreadableEventRepository: UnreadableEventRepository =
         'reconciliationItemIds',
         'at most 51 lowercase uuids',
       );
+      for (const bound of ['perType', 'perItem'] as const) {
+        assertThat(isPageSize(shown[bound]), operation, bound, 'an integer from 1 to 50');
+      }
       if (reconciliationItemIds.length === 0) return Object.freeze([]);
       const { rows } = await tx.query<ListedRow>(
-        `SELECT reconciliation_item_id, provider_event_id, event_type, provider_payee_reference
-           FROM commerce.unreadable_provider_events
-          WHERE reconciliation_item_id = ANY($1::uuid[])
+        `WITH of_item AS (
+           SELECT u.reconciliation_item_id, u.provider_event_id, u.event_type,
+                  u.provider_payee_reference, r.payee_organization_id, u.created_at,
+                  count(*) OVER (PARTITION BY u.reconciliation_item_id)::int AS total,
+                  row_number() OVER (PARTITION BY u.reconciliation_item_id, u.event_type
+                    ORDER BY u.created_at, u.provider_event_id) AS of_type
+             FROM ${LISTED_FROM}
+            WHERE u.reconciliation_item_id = ANY($1::uuid[])),
+         placed AS (
+           SELECT *, row_number() OVER (PARTITION BY reconciliation_item_id
+                    ORDER BY of_type, created_at, provider_event_id) AS place
+             FROM of_item WHERE of_type <= $2)
+         SELECT reconciliation_item_id, provider_event_id, event_type, provider_payee_reference,
+                payee_organization_id, total
+           FROM placed WHERE place <= $3
           ORDER BY created_at, provider_event_id`,
-        [[...reconciliationItemIds]],
+        [[...reconciliationItemIds], shown.perType, shown.perItem],
       );
-      return Object.freeze(
-        rows.map((row) =>
-          Object.freeze({
-            reconciliationItemId: row.reconciliation_item_id,
-            eventId: row.provider_event_id,
-            eventType: row.event_type,
-            accountReference: row.provider_payee_reference,
-          }),
-        ),
+      return Object.freeze(rows.map(toListed));
+    },
+
+    async pageUnreadableEvents(tx: Transaction, input) {
+      const operation = 'pageUnreadableEvents';
+      assertTransaction(tx, operation);
+      const { reconciliationItemId, after, limit } = input;
+      assertThat(
+        isUuid(reconciliationItemId),
+        operation,
+        'reconciliationItemId',
+        'a lowercase uuid',
       );
+      assertThat(after === null || EVENT_ID.test(after), operation, 'after', 'an event id or null');
+      assertThat(isPageSize(limit), operation, 'limit', 'an integer from 1 to 50');
+      // an `after` that is no event of this item answers an empty page
+      const { rows } = await tx.query<ListedRow>(
+        `SELECT u.reconciliation_item_id, u.provider_event_id, u.event_type,
+                u.provider_payee_reference, r.payee_organization_id,
+                (SELECT count(*)::int FROM commerce.unreadable_provider_events
+                  WHERE reconciliation_item_id = $1) AS total
+           FROM ${LISTED_FROM}
+          WHERE u.reconciliation_item_id = $1
+            AND ($2::text IS NULL OR (u.created_at, u.provider_event_id) > (
+              SELECT a.created_at, a.provider_event_id FROM commerce.unreadable_provider_events a
+               WHERE a.reconciliation_item_id = $1 AND a.provider_event_id = $2))
+          ORDER BY u.created_at, u.provider_event_id LIMIT $3`,
+        [reconciliationItemId, after, limit],
+      );
+      return Object.freeze(rows.map(toListed));
     },
   });

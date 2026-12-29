@@ -1979,33 +1979,48 @@ export interface UnreadableEvent {
   readonly accountReference: string;
 }
 
+/** Such an event as staff see it. */
+export interface ItemUnreadableEvent extends Omit<UnreadableEvent, 'provider'> {
+  readonly reconciliationItemId: string;
+  /** The company Fixora holds that account for; null when it holds none. */
+  readonly payeeOrganizationId: string | null;
+  /** How many events the item holds. */
+  readonly total: number;
+}
+
 /** G-COM-006-3: the unreadable events a person was told of, and the one open item that lists them. */
 export interface UnreadableEventRepository {
   /** Orders whoever tells a person about a provider's unreadable events, until the transaction ends. */
   lockUnreadableEvents(tx: Transaction, provider: string): Promise<void>;
-  /** Whether the event was told of, the open item if there is one, and how many events it lists. */
+  /** Whether the event is with an item already, and the open item if there is one. */
   placeOfUnreadableEvent(
     tx: Transaction,
-    event: Pick<UnreadableEvent, 'provider' | 'eventId' | 'eventType'>,
-  ): Promise<{
-    readonly known: boolean;
-    readonly openItemId: string | undefined;
-    readonly listed: number;
-    readonly listedOfType: number;
-  }>;
+    event: Pick<UnreadableEvent, 'provider' | 'eventId'>,
+  ): Promise<{ readonly known: boolean; readonly openItemId: string | undefined }>;
   /** Moves the version of an item that is still open; `false` when it is not. */
   touchOpenItem(tx: Transaction, reconciliationItemId: string): Promise<boolean>;
   recordUnreadableEvent(
     tx: Transaction,
     event: UnreadableEvent & { readonly reconciliationItemId: string },
   ): Promise<void>;
-  /** The events these items list, oldest first. */
+  /**
+   * What is shown at once of these items' events: at most `perType` of one type and `perItem` in all, one
+   * of each type before a second of any, so that many of one type hide no other. Oldest first.
+   */
   listUnreadableEvents(
     tx: Transaction,
     reconciliationItemIds: readonly string[],
-  ): Promise<
-    readonly (Omit<UnreadableEvent, 'provider'> & { readonly reconciliationItemId: string })[]
-  >;
+    shown: { readonly perType: number; readonly perItem: number },
+  ): Promise<readonly ItemUnreadableEvent[]>;
+  /** One page of ALL events of one item, oldest first, after the event `after` of that item. */
+  pageUnreadableEvents(
+    tx: Transaction,
+    input: {
+      readonly reconciliationItemId: string;
+      readonly after: string | null;
+      readonly limit: number;
+    },
+  ): Promise<readonly ItemUnreadableEvent[]>;
 }
 
 /**

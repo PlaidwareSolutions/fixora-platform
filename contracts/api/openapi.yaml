@@ -2109,6 +2109,75 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/reconciliation-items/{reconciliationItemId}/unreadable-events:
+    get:
+      operationId: listUnreadableProviderEvents
+      summary: 'List the provider events nobody could read (staff)'
+      description: 'ListUnreadableProviderEvents (G-COM-006-3): every event of one item of kind UNREADABLE_PROVIDER_EVENT, open or closed, oldest first, 50 a page, by its id, type and account at the payment provider and never its content. An unknown item, or one of another kind, is 404. Permission payment.staff-read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reconciliationItemId
+          in: path
+          required: true
+          description: 'The reconciliation item id.'
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: 'The next_after of the previous page (the last event id it answered).'
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UnreadableProviderEventListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_RECONCILIATION_ITEM_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/payouts/{payoutId}/evaluate:
     post:
       operationId: evaluatePayoutEligibility
@@ -44505,6 +44574,7 @@ components:
                 payout_id,
                 payee_organization_id,
                 unreadable_events,
+                unreadable_events_total,
               ]
             additionalProperties: false
             properties:
@@ -44519,18 +44589,39 @@ components:
               payout_id: { type: [string, 'null'], format: uuid }
               payee_organization_id: { type: [string, 'null'], format: uuid }
               unreadable_events:
-                description: 'Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): the events of the payment provider that Fixora could not read, by their id, type and account there, oldest first. At most 10 of one type are listed. Never their content.'
+                description: 'Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): events of the payment provider that Fixora could not read, by their id, type and account there, oldest first, never their content. At most 10 of one type and 50 in all are shown here; listUnreadableProviderEvents has every one.'
                 type: array
                 maxItems: 50
                 items:
-                  type: object
-                  required: [event_id, event_type, provider_account]
-                  additionalProperties: false
-                  properties:
-                    event_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,200}$' }
-                    event_type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,99}$' }
-                    provider_account: { type: string, minLength: 1, maxLength: 255 }
+                  $ref: '#/components/schemas/UnreadableProviderEvent'
+              unreadable_events_total:
+                description: 'How many such events the item holds; 0 for any other kind.'
+                type: integer
+                minimum: 0
         truncated: { type: boolean }
+    UnreadableProviderEvent:
+      description: 'An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none.'
+      type: object
+      required: [event_id, event_type, provider_account, payee_organization_id]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,200}$' }
+        event_type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,99}$' }
+        provider_account: { type: string, minLength: 1, maxLength: 255 }
+        payee_organization_id: { type: [string, 'null'], format: uuid }
+    UnreadableProviderEventListResponse:
+      description: 'One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page.'
+      type: object
+      required: [events, total, next_after]
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/UnreadableProviderEvent'
+        total: { type: integer, minimum: 0 }
+        next_after: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,200}$' }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object

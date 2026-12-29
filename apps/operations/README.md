@@ -295,7 +295,8 @@ audited list (FIX-OPSW-011 D-12).
 ## The payment and payout workbenches (FIX-OPSW-008)
 
 `/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
-first; the screen says when more exist) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
+first; the screen says when more exist; of reports nobody could read it shows some, says of how many, and reads
+all of them with `listUnreadableProviderEvents`) and the `PAYMENT` queue's cases (needs `ops-queue.read`; the page
 says so without it), and opens a payment or a payout by identifier. `/ops/payments/{paymentId}` reads one
 payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to the provider, items and
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The

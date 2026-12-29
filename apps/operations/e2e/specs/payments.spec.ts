@@ -157,6 +157,32 @@ function unmatchedStub(): PaymentStub {
   return ps;
 }
 
+test('of many reports nobody could read, some are shown, of how many, and every one can be read', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.looseItems = [stubItem(2, { kind: 'UNREADABLE_PROVIDER_EVENT', version: 73 })];
+  ps.unreadable = Array.from({ length: 73 }, (_, n) => ({
+    event_id: `evt_${String(n + 1)}`,
+    event_type: 'refund.updated',
+    provider_account: 'acct_test1',
+    payee_organization_id: null,
+  }));
+  await enter(page, ps, '/ops/payments');
+  const form = panel(page, LOOSE);
+  const reports = form.getByRole('list', { name: 'Reports to look up at the provider' });
+  await expect(form).toContainText('10 of 73 reports shown.');
+  await form.getByRole('button', { name: 'Show every report' }).click();
+  await expect(form).toContainText('50 of 73 reports shown.');
+  await form.getByRole('button', { name: 'Show more reports' }).click();
+  await expect(form).toContainText('73 of 73 reports shown.');
+  await expect(reports.getByRole('listitem')).toHaveCount(73);
+  await expect(reports).toContainText('evt_73');
+  await expect(form.getByRole('button', { name: /^Show/ })).toHaveCount(0);
+  await axe(page);
+  noViolations(ps);
+});
+
 test('an unmatched report is closed with a reason, at its own version', async ({ page }) => {
   const reports: string[] = [];
   page.on('console', (message) => reports.push(message.text()));

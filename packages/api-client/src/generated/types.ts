@@ -3753,13 +3753,25 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
-    readonly unreadable_events: ReadonlyArray<{
-      readonly event_id: string;
-      readonly event_type: string;
-      readonly provider_account: string;
-    }>;
+    readonly unreadable_events: readonly UnreadableProviderEvent[];
+    readonly unreadable_events_total: number;
   }>;
   readonly truncated: boolean;
+};
+
+/** An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none. */
+export type UnreadableProviderEvent = {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly provider_account: string;
+  readonly payee_organization_id: string | null;
+};
+
+/** One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page. */
+export type UnreadableProviderEventListResponse = {
+  readonly events: readonly UnreadableProviderEvent[];
+  readonly total: number;
+  readonly next_after: string | null;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -6645,6 +6657,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
+  };
+  readonly listUnreadableProviderEvents: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnreadableProviderEventListResponse;
   };
   readonly listRefusedCompletions: {
     readonly params: undefined;

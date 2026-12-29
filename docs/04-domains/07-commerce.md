@@ -1322,12 +1322,13 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
 
-# Amendment 2026-12-29: a provider event that cannot be read reaches a person (G-COM-006-3; sections 7, 9, 15 and 16)
+# Amendment 2026-12-29: a provider event that cannot be read reaches a person (G-COM-006-3; sections 7, 8, 9, 15 and 16)
 
 Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "an event that cannot be read reaches a person". In force for test money. The text above is unchanged.
 
-- **Section 7: `ProcessProviderWebhook`** also takes an event that the adapter proved authentic and cannot read. It keeps the event's id, type and account, and opens one item of the new kind `UNREADABLE_PROVIDER_EVENT` for the provider, or adds the event to the open one. No payment, refund, dispute or payout is read or changed.
-- **Bounds.** An event id is told of once and ever. One item lists at most 10 events of one type and 50 in all. What is over the bound is answered and logged by its id and type only; the provider's own list has it.
+- **Section 7: `ProcessProviderWebhook`** also takes an event that the adapter proved authentic and cannot read (not one that a defect of Fixora's own code stopped: that one is refused, so the provider sends it again). It keeps the event's id, type and account, and opens one item of the new kind `UNREADABLE_PROVIDER_EVENT` for the provider, or adds the event to the open one. No payment, refund, dispute or payout is read or changed.
+- **None is lost.** Every such event is kept with an item, once and ever, also in a flood: the provider is answered 2xx and does not send it again. Only what the staff list shows at once is bounded: at most 10 of one type and 50 in all, one of each type before a second of any, with the total.
+- **Section 8: `ListUnreadableProviderEvents`** (`payment.staff-read`) answers every event of one such item, open or closed, 50 a page. Here and in `GetReconciliationStatus` each event names the company Fixora holds the account for, or none.
 - **Closing.** `ResolveUnmatchedReconciliationItem`, with a reason. The item's version moves with every event added, so it cannot be closed on a list that lacks one. The next new event opens a new item.
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the kind, with a null `payment_id`. It is published when an item opens, not for each event, and names no event.
 - **Section 15.** Nothing new: the closing is audited as before.

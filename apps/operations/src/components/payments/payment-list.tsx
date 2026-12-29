@@ -3,6 +3,7 @@
 import type {
   ReconciliationItemListResponse,
   RecoverPayeeAccountResponse,
+  UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -17,13 +18,20 @@ import {
   isLostCompanyAccount,
 } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { ACTION_KEY, isUnmatched, unreadableOf } from '../../lib/payments/offer';
+import {
+  ACTION_KEY,
+  type UnreadableReport,
+  isUnmatched,
+  unreadableOf,
+} from '../../lib/payments/offer';
 import {
   closeUnmatchedItem,
   isUuid,
+  readUnreadableReports,
   recoverPayeeAccount,
   unmatchedScope,
 } from '../../lib/payments/payment-api';
+import type { PaymentRefusal } from '../../lib/payments/refusals';
 import { useOpenItems, usePaymentCases, usePaymentDeps } from '../../lib/payments/use-payment-data';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -141,19 +149,75 @@ export function ItemTable({
   );
 }
 
-/** The reports nobody could read, so that a person can find them at the provider (G-COM-006-3). */
-function UnreadableReports({ item }: { readonly item: OpenItem }) {
-  const reports = unreadableOf(item);
+/** Which company a report is about: the one Fixora holds that account for, or how to find it out. */
+function ReportCompany({ report }: { readonly report: UnreadableReport }) {
+  const companyId = report.payee_organization_id;
+  return companyId === null ? (
+    <>
+      . Fixora holds no company for this account; the account’s name at the provider shows which
+      company it is.
+    </>
+  ) : (
+    <>
+      , of <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>.
+    </>
+  );
+}
+
+/**
+ * The reports nobody could read, so that a person can find them at the provider (G-COM-006-3). The list
+ * shows some of them and says of how many; every one can be read, a page at a time.
+ */
+export function UnreadableReports({
+  context,
+  item,
+}: {
+  readonly context: PaymentContext;
+  readonly item: OpenItem;
+}) {
+  const listed = unreadableOf(item);
+  const [read, setRead] = useState<UnreadableProviderEventListResponse>();
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<PaymentRefusal>();
+  const reports = read?.events ?? listed.reports;
+  const total = read?.total ?? listed.total;
   if (reports.length === 0) return null;
+  const more = (): void => {
+    setBusy(true);
+    setRefusal(undefined);
+    void readUnreadableReports(context.deps, item.id, read?.next_after ?? null).then((answer) => {
+      setBusy(false);
+      if (!answer.ok) {
+        setRefusal(answer.refusal);
+        return;
+      }
+      setRead({ ...answer.data, events: [...(read?.events ?? []), ...answer.data.events] });
+    });
+  };
+  const all = read === undefined ? reports.length >= total : read.next_after === null;
   return (
-    <ul className="plain-rows" aria-label="Reports to look up at the provider">
-      {reports.map((report) => (
-        <li key={report.event_id}>
-          <code>{report.event_id}</code>, type <code>{report.event_type}</code>, account{' '}
-          <code>{report.provider_account}</code>
-        </li>
-      ))}
-    </ul>
+    <div data-unreadable-reports={item.id} aria-busy={busy}>
+      <p role="status">
+        {reports.length} of {total} {total === 1 ? 'report' : 'reports'} shown.
+      </p>
+      <ul className="plain-rows" aria-label="Reports to look up at the provider">
+        {reports.map((report) => (
+          <li key={report.event_id}>
+            <code>{report.event_id}</code>, type <code>{report.event_type}</code>, account{' '}
+            <code>{report.provider_account}</code>
+            <ReportCompany report={report} />
+          </li>
+        ))}
+      </ul>
+      {all ? null : (
+        <p>
+          <button type="button" className="secondary" onClick={more} disabled={busy}>
+            {read === undefined ? 'Show every report' : 'Show more reports'}
+          </button>
+        </p>
+      )}
+      {refusal === undefined ? null : <PaymentNotice refusal={refusal} />}
+    </div>
   );
 }
 
@@ -189,7 +253,8 @@ export function CloseUnmatchedForm({
         {before} Write in the reason what you looked at and what you found.
         {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
       </p>
-      <UnreadableReports item={item} />
+      {/* a report that came since is another version of the item: what was read is then dropped */}
+      <UnreadableReports key={item.version} context={context} item={item} />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

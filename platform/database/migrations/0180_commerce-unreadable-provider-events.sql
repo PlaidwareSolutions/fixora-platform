@@ -5,9 +5,9 @@
 -- new type, another shape. A person must hear of it, and nothing may be concluded from it.
 --
 -- commerce.unreadable_provider_events: which event it was, once per provider and event id, and the
--- reconciliation item of kind UNREADABLE_PROVIDER_EVENT that lists it. Commerce opens at most one such item
--- at a time per provider, under an advisory lock, and lists a bounded number of events on it, so a flood
--- of them fills neither the queue nor this table.
+-- reconciliation item of kind UNREADABLE_PROVIDER_EVENT it belongs to. Commerce opens at most one such item
+-- at a time per provider, under an advisory lock, and keeps EVERY event with it: the provider was answered
+-- 2xx and does not send it again, so one that is not kept would reach nobody.
 --
 -- Expand only: one new table. Append only. Only SQL valid on PostgreSQL 16 and 18.
 -- Retention: deferred like every commerce record (OD-W6-14); the schema refuses DELETE and TRUNCATE.
@@ -29,7 +29,7 @@ CREATE TABLE commerce.unreadable_provider_events (
 );
 
 CREATE INDEX unreadable_provider_events_item_idx
-  ON commerce.unreadable_provider_events (reconciliation_item_id, event_type);
+  ON commerce.unreadable_provider_events (reconciliation_item_id, created_at, provider_event_id);
 
 CREATE TRIGGER unreadable_provider_events_append_only
   BEFORE UPDATE OR DELETE ON commerce.unreadable_provider_events

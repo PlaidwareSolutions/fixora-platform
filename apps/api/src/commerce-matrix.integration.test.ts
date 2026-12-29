@@ -1009,6 +1009,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       path: () => '/manage/reconciliation-items?status=OPEN',
       allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
     },
+    {
+      // G-COM-006-3: every event of one item about events nobody could read
+      operationId: 'listUnreadableProviderEvents',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/unreadable-events`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND',
+      },
+    },
   ];
 
   const call = (row: Row, s: Seed, kind: Kind) =>
@@ -1037,9 +1052,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 38 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 39 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(38);
+    expect(ROWS).toHaveLength(39);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

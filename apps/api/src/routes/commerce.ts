@@ -1273,6 +1273,28 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // G-COM-006-3: every event of one item about events nobody could read; the list above shows some
+      method: 'GET',
+      path: '/manage/reconciliation-items/:reconciliationItemId/unreadable-events',
+      operationId: 'listUnreadableProviderEvents',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND')],
+      handle: async (request) => {
+        if ([...request.query.keys()].some((name) => name !== 'after')) {
+          throw requestInvalid(['query']);
+        }
+        const values = request.query.getAll('after');
+        if (values.length > 1) throw requestInvalid(['after']);
+        return ok(
+          await queries.listUnreadableProviderEvents({
+            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+            after: values[0],
+          }),
+        );
+      },
+    }),
+    route({
       method: 'GET',
       path: '/manage/payments/:paymentId',
       operationId: 'getPaymentAsStaff',

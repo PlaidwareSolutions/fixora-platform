@@ -602,7 +602,9 @@ describe('the lists and the notice', () => {
       event_id: string;
       event_type: string;
       provider_account: string;
+      payee_organization_id: string | null;
     }[],
+    unreadable_events_total: 0,
   };
 
   it('links each item to its payment and payout, and says when it has neither', () => {
@@ -654,8 +656,20 @@ describe('the lists and the notice', () => {
       ...unmatched,
       kind: 'UNREADABLE_PROVIDER_EVENT',
       unreadable_events: [
-        { event_id: 'evt_1', event_type: 'charge.dispute.created', provider_account: 'acct_1' },
+        {
+          event_id: 'evt_1',
+          event_type: 'charge.dispute.created',
+          provider_account: 'acct_1',
+          payee_organization_id: COMPANY_ID,
+        },
+        {
+          event_id: 'evt_2',
+          event_type: 'refund.updated',
+          provider_account: 'acct_2',
+          payee_organization_id: null,
+        },
       ],
+      unreadable_events_total: 37,
     };
     expect(table(item, true)).toContain('Close it below');
     const form = (one: typeof item) =>
@@ -663,8 +677,21 @@ describe('the lists and the notice', () => {
     for (const text of ['evt_1', 'charge.dispute.created', 'acct_1', 'does not stop a payout']) {
       expect(form(item)).toContain(text);
     }
-    // an API older than this screen does not send the field
-    const older = { ...item, unreadable_events: undefined } as unknown as typeof item;
+    // some of them, of how many, with a way to every one; and whose account each is
+    const markup = form(item).replace(/<!-- -->/g, '');
+    expect(markup).toContain('2 of 37 reports shown.');
+    expect(markup).toContain('Show every report</button>');
+    expect(markup).toContain(`/ops/credentials/companies/${COMPANY_ID}`);
+    expect(markup).toContain('the account’s name at the provider shows which company it is');
+    expect(form({ ...item, unreadable_events_total: 2 })).not.toContain(
+      'Show every report</button>',
+    );
+    // an API older than this screen does not send the fields
+    const older = {
+      ...item,
+      unreadable_events: undefined,
+      unreadable_events_total: undefined,
+    } as unknown as typeof item;
     expect(form(older)).not.toContain('evt_1');
   });
 
@@ -752,6 +779,7 @@ describe('a lost customer record or company account (section 4c)', () => {
     payout_id: null,
     payee_organization_id: COMPANY_ID,
     unreadable_events: [],
+    unreadable_events_total: 0,
   });
   const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
     show((context) => (

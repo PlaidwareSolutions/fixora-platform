@@ -5,6 +5,7 @@ import type {
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
+  UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
 
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
@@ -287,6 +288,8 @@ export class PaymentStub {
   payouts: StubPayout[] = [];
   /** Items tied to no payment, listed beside the payments' own open items. */
   looseItems: StubItem[] = [];
+  /** The reports of a loose item nobody could read (G-COM-006-3): the list shows ten of them. */
+  unreadable: UnreadableProviderEventListResponse['events'] = [];
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
@@ -409,7 +412,12 @@ export class PaymentStub {
         payment_id,
         payout_id,
         payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
-        unreadable_events: [],
+        ...(item.kind === 'UNREADABLE_PROVIDER_EVENT'
+          ? {
+              unreadable_events: this.unreadable.slice(0, 10),
+              unreadable_events_total: this.unreadable.length,
+            }
+          : { unreadable_events: [], unreadable_events_total: 0 }),
       });
       return ok({
         items: [
@@ -436,6 +444,15 @@ export class PaymentStub {
             newest_untaken_incident_opened_at: null,
           },
         ],
+      });
+    }
+    if (/^\/api\/v1\/manage\/reconciliation-items\/[0-9a-f-]{36}\/unreadable-events$/.test(path)) {
+      const from = this.unreadable.findIndex((one) => one.event_id === query.after) + 1;
+      const events = this.unreadable.slice(from, from + 50);
+      return ok({
+        events,
+        total: this.unreadable.length,
+        next_after: from + 50 < this.unreadable.length ? (events.at(-1)?.event_id ?? null) : null,
       });
     }
     if (path === `/api/v1/manage/ops/queues/${QUEUE_ID}/cases`) {

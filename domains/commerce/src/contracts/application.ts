@@ -295,7 +295,9 @@ import {
 } from '../application/queries/queries.js';
 import {
   type ReconciliationItemsDto,
+  type UnreadableProviderEventsDto,
   listReconciliationItems,
+  listUnreadableProviderEvents,
 } from '../application/queries/reconciliation-items.js';
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
@@ -746,6 +748,11 @@ export interface CommerceApplication {
     ) => Promise<KeptHoldOptionsDto>;
     /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
     readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
+    /** G-COM-006-3 (`ListUnreadableProviderEvents`): every event of an item about unreadable events (staff). */
+    readonly listUnreadableProviderEvents: (input: {
+      readonly reconciliationItemId: unknown;
+      readonly after: unknown;
+    }) => Promise<UnreadableProviderEventsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     /**
@@ -1044,6 +1051,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getKeptHoldOptions: (input: Parameters<typeof getKeptHoldOptions>[1]) =>
         getKeptHoldOptions(runtime, input),
       listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
+      listUnreadableProviderEvents: (input: Parameters<typeof listUnreadableProviderEvents>[1]) =>
+        listUnreadableProviderEvents(runtime, input),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
         getTechnicianEarnings(

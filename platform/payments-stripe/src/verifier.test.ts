@@ -186,6 +186,9 @@ describe('after the signature (SC-5, SC-10)', () => {
       { account: 'not an account' },
       { account: undefined },
       { created: 'yesterday' },
+      // no date can hold it: refused as a wrong envelope, not a failure of Fixora's own
+      { created: Number.MAX_SAFE_INTEGER },
+      { created: 253_402_300_800 },
       { id: 'evt<b>' },
       { id: `evt_${'x'.repeat(200)}` },
       { object: 'v2.core.event' },

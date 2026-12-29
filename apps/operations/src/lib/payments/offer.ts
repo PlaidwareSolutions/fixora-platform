@@ -231,10 +231,15 @@ export const isUnmatched = (item: {
 
 type ListedItem = ReconciliationItemListResponse['items'][number];
 
-/** The reports of such an item; an API older than this screen leaves the field out. */
-export const unreadableOf = (
-  item: Partial<Pick<ListedItem, 'unreadable_events'>>,
-): ListedItem['unreadable_events'] => item.unreadable_events ?? [];
+export type UnreadableReport = ListedItem['unreadable_events'][number];
+
+/** The reports of such an item that the list shows, and how many it holds; an older API leaves both out. */
+export function unreadableOf(
+  item: Partial<Pick<ListedItem, 'unreadable_events' | 'unreadable_events_total'>>,
+): { readonly reports: readonly UnreadableReport[]; readonly total: number } {
+  const reports = item.unreadable_events ?? [];
+  return { reports, total: item.unreadable_events_total ?? reports.length };
+}
 
 /** What the server says an item is about; an API older than this screen leaves the field out. */
 export const subjectOf = (

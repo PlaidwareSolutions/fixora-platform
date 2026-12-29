@@ -54,7 +54,8 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads. Any
  *   other type, or a mapped type whose object cannot be read exactly, is `unreadableEventPayload`: its
  *   id, its type and its account go to a person, never its content (G-COM-006-3). An id or a type that
- *   may not be stored is `WEBHOOK_PAYLOAD_INVALID`, like everything the points above refuse.
+ *   may not be stored is `WEBHOOK_PAYLOAD_INVALID`, like everything the points above refuse. A defect of
+ *   Fixora's own code is neither: it is thrown on, so the provider sends the event again.
  * - Three exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
  *   whose refund is still pending, `payout.created` with no Fixora key (Stripe's own payout
  *   schedule), and a hold that Stripe itself ended (G-COM-006-1). Their payload is
@@ -79,6 +80,8 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
 /** SC-5 step 4: Stripe's libraries' default tolerance; an engineering constant. */
 export const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
 export const STRIPE_SIGNATURE_HEADER = 'stripe-signature';
+/** The last second of the year 9999: a later `created` is no time of an event, and no date can hold every one. */
+const LATEST_CREATED = 253_402_300_799;
 
 const WEBHOOK_SECRET_PREFIX = 'whsec_';
 const TIMESTAMP = /^\d{1,12}$/;
@@ -450,6 +453,7 @@ export function createStripeWebhookVerifier(
         typeof event.created !== 'number' ||
         !Number.isSafeInteger(event.created) ||
         event.created <= 0 ||
+        event.created > LATEST_CREATED ||
         !isAccountId(event.account)
       ) {
         throw invalid();
@@ -458,12 +462,16 @@ export function createStripeWebhookVerifier(
       let payload: Normalised | Acknowledged;
       try {
         payload = normalise(event, account);
-      } catch {
+      } catch (error) {
+        // only what the rules above call unreadable. Anything else is a defect here: taken as unreadable,
+        // the event would be answered 2xx and lost; refused, it comes again and a repair takes it
+        if (!(error instanceof AppError) || error.code !== WEBHOOK_PAYLOAD_INVALID.code)
+          throw error;
         return Promise.resolve(unreadable(eventId, eventType, account));
       }
       return Promise.resolve({ eventId, eventType, payload: { ...payload } });
     } catch (error) {
-      return Promise.reject(error instanceof AppError ? error : invalid());
+      return Promise.reject(error);
     }
   }
 
