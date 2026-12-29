@@ -174,6 +174,7 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
         requirements: { currently_due: [], disabled_reason: 'requirements.past_due' },
       }),
     ),
+    AUTOMATIC_PAYOUTS: ok(object('account', { settings: null })),
     PROVIDER_INVALID_RESPONSE: ok([]),
   },
   createPayout: {
@@ -206,8 +207,15 @@ function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
 }
 
 function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
-  // a new company also asks for the address of its set-up page
-  const wire = recorder(reply, ...(method === 'onboardPayee' ? [ok(object('account_link'))] : []));
+  // a new company also has its payouts held and asks for the address of its set-up page
+  const held = ok(object('balance_settings_manual'));
+  const replies =
+    method === 'onboardPayee'
+      ? [reply, held, ok(object('account_link'))]
+      : method === 'createOnboardingAddress'
+        ? [held, reply]
+        : [reply];
+  const wire = recorder(...replies);
   const ports = createStripePaymentProviders({
     secretKey: 'rk_test_fixture1234',
     fetch: wire.fetch,

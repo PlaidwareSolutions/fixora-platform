@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type MarketplacePayoutProvider,
+  type PayeeStatus,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
@@ -137,7 +138,7 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
         reason: 'reason' in more ? more.reason : 'the address ran out',
       }),
     );
-  const statusIs = (...statuses: ('PENDING' | 'ACTIVE' | 'RESTRICTED')[]) => {
+  const statusIs = (...statuses: PayeeStatus[]) => {
     fake.scripts.getPayeeStatus.script(
       ...statuses.map((status) => succeed({ status, occurredAt: AT })),
     );
@@ -169,6 +170,16 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
       expect(auditedAtCall).toEqual(['payee.onboarding.address']);
     },
   );
+
+  test('an account the provider pays out by itself gets no address, and nothing is asked', async () => {
+    const { id } = await onboarded();
+    statusIs('AUTOMATIC_PAYOUTS');
+    expect(await appRejection(renew(id))).toMatchObject({
+      code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+      retryable: false,
+    });
+    await nothingAsked();
+  });
 
   test('the audit says who, for which company, why and whether an address came; nothing keeps the address', async () => {
     const { id, reference } = await onboarded();
