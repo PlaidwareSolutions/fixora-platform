@@ -29,8 +29,20 @@ export interface Movement {
   readonly key: string;
 }
 
+/**
+ * What the provider does with the next refund it takes.
+ * - `refused`: answers with an error and pays nothing.
+ * - `refused-but-paid`: answers with an error, pays it all the same, and the refund it keeps names no request.
+ * - `declined`: answers that the refund failed. `payDeclinedRefunds` pays it after all.
+ */
+export type NextRefund = 'refused' | 'refused-but-paid' | 'declined';
+
 export interface PaymentProviderServer {
   mode: ProviderMode;
+  /** Once, for the next refund that is asked for. */
+  nextRefund: NextRefund | undefined;
+  /** Every refund that was declined is paid after all, under the same name. */
+  payDeclinedRefunds(): void;
   /** Every movement, oldest first. */
   readonly moved: readonly Movement[];
   /** The idempotency key of every request that asks for money, taken or not, oldest first. */
@@ -64,9 +76,11 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
   const moved: Movement[] = [];
   const asked: string[] = [];
   const mistakes: string[] = [];
+  const declined: { refund: Obj; key: string }[] = [];
   const sockets = new Set<net.Socket>();
   let mode: ProviderMode = 'answers';
   let taken: (() => Promise<void>) | undefined;
+  let nextRefund: NextRefund | undefined;
   let server: http.Server | undefined;
   let port = 0;
   let reads = 0;
@@ -131,15 +145,24 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
           amount_capturable: amount,
           amount_received: 0,
         });
-      case '/v1/refunds':
-        move('REFUND', amount);
-        return keep({
+      case '/v1/refunds': {
+        const special = nextRefund;
+        nextRefund = undefined;
+        const paid = special === undefined || special === 'refused-but-paid';
+        if (paid) move('REFUND', amount);
+        const refund = {
           ...base,
           id: id('re'),
           object: 'refund',
-          status: 'succeeded',
+          status: paid ? 'succeeded' : 'failed',
           payment_intent: form.get('payment_intent'),
-        });
+          ...(special === 'refused-but-paid' ? { metadata: {} } : {}),
+        };
+        if (special !== 'refused') keep(refund);
+        if (special === 'declined') declined.push({ refund, key });
+        if (special === undefined || special === 'declined') return refund;
+        return { error: { type: 'invalid_request_error', message: 'refused by the drill' } };
+      }
       case '/v1/payouts':
         move('PAYOUT', amount);
         return keep({ ...base, id: id('po'), object: 'payout', status: 'pending' });
@@ -164,8 +187,11 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
           data: data.filter((one) => one.metadata.fixora_operation_id === wanted),
         };
       }
-      case '/v1/refunds':
-        return list('refund');
+      case '/v1/refunds': {
+        const { data, ...rest } = list('refund') as { data: Obj[] };
+        const of = url.searchParams.get('payment_intent');
+        return { ...rest, data: data.filter((one) => of === null || one.payment_intent === of) };
+      }
       case '/v1/payouts':
         return list('payout');
       case '/v1/disputes':
@@ -215,7 +241,7 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
       return;
     }
     if (now === 'silent-after-taking') return;
-    json(200, body);
+    json('error' in body ? 400 : 200, body);
   }
 
   const restore = async (): Promise<void> => {
@@ -256,6 +282,18 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
     },
     set mode(next) {
       mode = next;
+    },
+    get nextRefund() {
+      return nextRefund;
+    },
+    set nextRefund(next) {
+      nextRefund = next;
+    },
+    payDeclinedRefunds() {
+      for (const { refund, key } of declined.splice(0)) {
+        refund.status = 'succeeded';
+        moved.push(Object.freeze({ kind: 'REFUND', amount: Number(refund.amount), key }));
+      }
     },
     moved,
     asked,

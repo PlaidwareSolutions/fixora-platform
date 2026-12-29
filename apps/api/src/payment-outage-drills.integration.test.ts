@@ -532,4 +532,46 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
       expect.stringContaining(operationId),
     ]);
   }, 120_000);
+
+  async function chargedJob(): Promise<Job> {
+    const job = await pricedJob();
+    await newPayment(job);
+    ok(await hold(job), 202);
+    await inState(job, 'AUTHORIZED');
+    ok(await charge(job), 202);
+    await inState(job, 'CAPTURED');
+    return job;
+  }
+  const refundTo = (job: Job, who: Person) =>
+    byStaff(job, 'refundPayment', '/refunds', { amount: usd(REFUND) }, who);
+
+  test('17. the provider refuses a refund and pays it all the same: the homeowner gets the money once', async () => {
+    const job = await chargedJob();
+    const moves = provider.moved.length;
+    provider.nextRefund = 'refused-but-paid';
+    ok(await refundTo(job, staff), 202);
+    await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
+    await refundTo(job, secondStaff);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
+  }, 120_000);
+
+  test('18. the provider declines a refund and pays it later: the homeowner gets the money once', async () => {
+    const job = await chargedJob();
+    const moves = provider.moved.length;
+    provider.nextRefund = 'declined';
+    ok(await refundTo(job, staff), 202);
+    await waitsFor(job, ['PROVIDER_DECLINED']);
+    provider.payDeclinedRefunds();
+    const { refunds } = (await view(job)) as unknown as { refunds: { id: string }[] };
+    await byStaff(
+      job,
+      'retryDeclinedRefund',
+      `/refunds/${only(refunds).id}/retry`,
+      {},
+      secondStaff,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
+  }, 120_000);
 });
