@@ -211,6 +211,24 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     expect(await standing()).toBe('NO');
   });
 
+  test('a charge is asked about only while its payment waits for it, and never once it was taken back', async () => {
+    const charge = (over: Partial<ProviderCallIntent> = {}) =>
+      notTakenStanding(runtime(), tx, request('capture', over));
+    kept.state = 'CAPTURE_PENDING';
+    expect(await charge()).toBe('ASK');
+    expect(await charge({ withdrawnAt: READ_AT })).toBe('NO');
+    for (const state of [
+      'AUTHORIZED',
+      'CAPTURED',
+      'PARTIALLY_REFUNDED',
+      'VOID_PENDING',
+      'AUTH_FAILED',
+    ]) {
+      kept.state = state;
+      expect(await charge(), state).toBe('NO');
+    }
+  });
+
   test('G-COM-005-12 d: only a charge whose own last answer was "declined", after a try that nobody answered', async () => {
     const closed = (kind: Kind) =>
       notTakenStanding(runtime(), tx, request(kind, { resolution: 'RECONCILIATION' }));

@@ -1261,7 +1261,7 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 | DC-2 | The proof is the hold: still on the card and not charged, read after the 23 hours and after the last possible answer (NT-3, NT-4) | A hold is charged at most once, so it answers for every try |
 | DC-3 | A hold that was freed, ran out, was charged or is unclear proves nothing here | No new charge may come from it |
 | DC-4 | Any report about the request, or of a charge of the hold, refuses the confirmation (NT-6) | Two words that differ need a person |
-| DC-5 | Whoever confirmed does not also charge the card (`SECOND_PERSON_NEEDED`) | As for every doubt about a charge (OD-COM-002-05). The confirmation itself names the person, so it holds for every charge that two people ended, whatever kind of item showed it |
+| DC-5 | Whoever confirmed does not also charge the card (`SECOND_PERSON_NEEDED`) | As for every doubt about a charge (OD-COM-002-05). The confirmation itself names the person, so it holds for every charge that two people ended, whatever kind of item showed it. It stands against a new request only: when a third person’s request has no answer, the confirmer may press “send again” for it, because that is the same request, under the same number, and not a second charge |
 | DC-6 | The page says "the card was not charged", never "it never arrived" | The request did arrive |
 
 Tests: NT, "G-COM-005-12 d"; in the browser `never-arrived.spec.ts`.

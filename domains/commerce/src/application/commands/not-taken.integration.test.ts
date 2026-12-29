@@ -1173,6 +1173,24 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([]);
     });
 
+    test('plan R-11: the third person’s charge is declined as well: the decline is announced once for the payment', async () => {
+      const announced = (of: Asked) =>
+        world.recorded
+          .flatMap((r) => r.facts)
+          .filter((f) => f.kind === 'CAPTURE_DECLINED' && f.paymentId === of.id).length;
+      const of = await declinedAfterDoubt();
+      expect(announced(of)).toBe(1);
+      await age(of, WINDOW + 1);
+      await ask(of, STANDS, STANDS);
+      await confirm(of);
+      fake.scripts.capture.script(declined(of));
+      await app.providerCalls.advance(followUpOf(await chargeAgain(of, THIRD_STAFF)));
+      expect(fake.scripts.capture.callCount).toBe(3);
+      // a person is told of it all the same
+      expect(await itemsOf(of.id)).toContain('PROVIDER_DECLINED:OPEN');
+      expect(announced(of)).toBe(1);
+    });
+
     test.each([
       ['charged', (of: Asked) => shown(of, 'SUCCEEDED', of.amount)],
       ['charged with less', (of: Asked) => shown(of, 'SUCCEEDED', usd(100n))],
