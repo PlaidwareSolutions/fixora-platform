@@ -76,7 +76,7 @@ describe('the roster views (FIX-CON-003)', () => {
         ]}
       />,
     );
-    expect(markup).toContain('Licence');
+    expect(markup).toContain('License');
     expect(markup).toContain('Verified');
     expect(markup).toContain('expires Jan 2, 2027');
     expect(renderToStaticMarkup(<CredentialList credentials={[]} />)).toContain(
