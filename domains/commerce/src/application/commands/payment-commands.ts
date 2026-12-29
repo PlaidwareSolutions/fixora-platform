@@ -41,7 +41,7 @@ import {
 } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
-import { prepareHoldRaise } from './hold-raise.js';
+import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
@@ -326,9 +326,8 @@ export async function adjustAuthorizationCommand(
       expectedVersion: input.expectedVersion,
       otherCard,
     });
-    // G-COM-002-7: a new hold is new money at the company's account, so it is allowed as a first hold is. A raise
-    // of the hold that stands waits for nothing
-    if (asked.replacement !== undefined && (await isPayeeActive(runtime, tx, payment)) !== true) {
+    // G-COM-002-7: before anything is saved; `askBeforeFirstHold` asked the provider and told a person
+    if (needsActivePayee(asked) && (await isPayeeActive(runtime, tx, payment)) !== true) {
       throw new AppError(COMMERCE_PAYEE_NOT_READY);
     }
     const saved = await runtime.payments.savePayment(tx, asked.change);
