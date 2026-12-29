@@ -35,6 +35,19 @@ describe('StateView', () => {
     expect(html({ state: 'forbidden', onRetry: () => undefined })).not.toContain('Try again');
   });
 
+  it('tells a refused change from a page that cannot be opened', () => {
+    expect(html({ state: 'forbidden' })).toContain('cannot open this page');
+    const refused = html({ state: 'forbidden', change: true });
+    expect(refused).toContain('You cannot make this change');
+    expect(refused).not.toContain('open this page');
+  });
+
+  it('never tells the person to reload: the installed app has no such control', () => {
+    const markup = html({ state: 'key_reused' });
+    expect(markup).not.toMatch(/reload|refresh/i);
+    expect(markup).toContain('may already have gone through');
+  });
+
   it('has every screen state: loading, empty, error, retry and access denied', () => {
     for (const state of ['loading', 'empty', 'unexpected', 'offline', 'forbidden'] as const) {
       expect(html({ state })).toContain(`data-state="${state}"`);
