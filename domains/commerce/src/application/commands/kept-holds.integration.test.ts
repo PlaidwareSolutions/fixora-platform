@@ -2215,9 +2215,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
 
     test('G-COM-005-21: tries for different amounts asked for the same fee: only a try for the charged amount says how it is split', async () => {
       const of = await kept(usd(20_000n));
-      const tried = async (amount: bigint, feeRateBps: number, version: number) => {
+      const tried = async (amount: bigint, rateBps: number, version: number) => {
         later(60_000);
-        world.policies.set('commerce.platform-fee', { version, values: { feeRateBps } });
+        world.policies.set('commerce.platform-fee', { version, values: { feeRateBps: rateBps } });
         await propose(of, amount);
         const ask = followUpOf(await confirm(of));
         fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
