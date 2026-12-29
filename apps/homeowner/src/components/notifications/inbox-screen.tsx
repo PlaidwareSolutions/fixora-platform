@@ -48,11 +48,11 @@ interface Older {
 function InboxScreen() {
   const { api, session } = useServices();
   const router = useRouter();
-  const { state, retry, revision } = useRevalidatingLoad(
+  const { state, retry, reread, revision } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   // review n1, n3: one send or open per notice at a time, guarded outside React state
   const sendGuard = useRef(createInFlight());
   const openGuard = useRef(createInFlight());
@@ -164,7 +164,11 @@ function InboxScreen() {
             setAnswers((current) => new Map(current).set(target.id.toLowerCase(), result.answer));
             setNotice({ kind: 'read', id: target.id });
             focus.current = { kind: 'notice', id: target.id };
-          } else if (result.kind === 'conflict') {
+            return;
+          }
+          // the pressed button was switched off while it was sent: the focus is not lost with it
+          focus.current = { kind: 'mark_read', id: target.id };
+          if (result.kind === 'conflict') {
             // the command book already re-read page one (never an overwrite)
             setNotice({ kind: 'conflict' });
           } else if (result.kind === 'unreadable') {
@@ -258,7 +262,11 @@ function InboxScreen() {
 
   return (
     <>
-      <InboxNoticeRegion notice={notice} />
+      <InboxNoticeRegion
+        notice={notice}
+        rereading={commands.rereading !== undefined}
+        stale={state.stale}
+      />
       <InboxList
         items={items}
         hasOlder={nextAfter !== null}

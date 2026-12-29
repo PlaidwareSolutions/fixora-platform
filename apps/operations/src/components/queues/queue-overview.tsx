@@ -83,6 +83,9 @@ export function MyCases({ queues }: { readonly queues: readonly OpsQueue[] }) {
     return (
       <Empty icon="inbox" testId="my-cases-empty">
         No open case is assigned to you.
+        {queues.some((queue) => queue.open_case_count > 0)
+          ? ' To take one, open a queue below.'
+          : null}
       </Empty>
     );
   }

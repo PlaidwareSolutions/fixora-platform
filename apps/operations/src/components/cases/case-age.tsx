@@ -33,9 +33,6 @@ export function CaseAgeSection({ age }: { readonly age: CaseRead<CaseAge> }) {
             <Fact label="Since opened" testId="case-age">
               {ageText(state.data.age_seconds)}
             </Fact>
-            <Fact label="Opened">
-              <When iso={state.data.opened_at} />
-            </Fact>
             <Fact label="Measured" testId="case-age-measured">
               <When iso={state.data.measured_at} />
             </Fact>

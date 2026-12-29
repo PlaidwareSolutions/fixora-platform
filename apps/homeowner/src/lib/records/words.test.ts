@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { FORBIDDEN, NOT_OWN } from './wording-scan.test-support';
-import { INTERIM_LABEL, RECORD_WORDS } from './words';
+import { INTERIM_LABEL, RECORD_WORDS, RECORD_WORDS_NOT_READ } from './words';
 
-const all = Object.values(RECORD_WORDS);
+const all = [...Object.values(RECORD_WORDS), ...Object.values(RECORD_WORDS_NOT_READ)];
 
 describe('FIX-HO-016 D-3: the approved wording list', () => {
   it('carries the founder round 16 interim label exactly', () => {

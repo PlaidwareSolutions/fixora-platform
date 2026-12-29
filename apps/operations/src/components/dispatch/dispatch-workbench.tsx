@@ -150,7 +150,7 @@ export function DispatchWorkbenchBody({
                   <tr role="row" key={c.id} data-candidate={c.technician_id}>
                     <RowHead>
                       {shortRef(c.technician_id)}
-                      {request.state === 'MANUAL_DISPATCH' && told.takenOff.includes(c.id) ? (
+                      {c.assignment_ended_by_takeover ? (
                         <span className="row-note"> Taken off this request</span>
                       ) : null}
                     </RowHead>

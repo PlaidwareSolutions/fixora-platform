@@ -346,9 +346,15 @@ test('assigned here, taken over here: the page agrees with itself, without a vis
   );
   await assign.getByRole('button', { name: 'Go back' }).click();
   await axe(page);
-  // a new visit to the page reads nothing that says so, and it claims nothing
+  // the server says so too: a new visit to the page still marks them, and chooses nobody
   await page.reload();
-  await expect(row).toBeVisible();
+  await expect(row).toContainText('Taken off this request');
+  await expect(choice).toHaveValue('other');
+  await expect(choice.locator('option').first()).toContainText('taken off this request');
+  // assigned again on purpose, the mark is gone
+  await choice.selectOption(technicianId(1));
+  await confirm(page, 'assign');
+  await decided(page, `Technician ${short} was assigned.`);
   await expect(row).not.toContainText('Taken off');
   noViolations(ds);
 });

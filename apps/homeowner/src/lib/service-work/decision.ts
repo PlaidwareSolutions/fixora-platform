@@ -72,6 +72,9 @@ export const DECISION_COPY = Object.freeze({
   // review note-8: an earlier answer of the same person (a lost send, another device) may stand
   conflict:
     'Nothing was recorded from this answer. The change had already been answered, perhaps by an earlier answer of yours, or it had changed. This page now shows what Fixora holds.',
+  /** The same, while the change could not be read again: the page then shows nothing newer. */
+  conflictNotRead:
+    'Nothing was recorded from this answer. The change had already been answered, perhaps by an earlier answer of yours, or it had changed. The newest details could not be read just now. Wait a moment, then read the change again before you answer.',
   /** Review note-7: the confirm state closed because the change on the page changed under it. */
   confirmClosed:
     'The change on this page changed before you confirmed, so nothing was sent. Read the change again before you answer.',
