@@ -324,9 +324,9 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     const same = { approvedPrice: PRICE_1 };
     const held = { precondition: 'SCOPE_VERSION_ALREADY_HELD' };
     expect(refusal(() => ask(same))).toMatchObject({ details: held });
-    expect(
-      refusal(() => ask({ ...same, now: new Date(lapsed.getTime() - 1) })),
-    ).toMatchObject({ details: held });
+    expect(refusal(() => ask({ ...same, now: new Date(lapsed.getTime() - 1) }))).toMatchObject({
+      details: held,
+    });
     expect(ask({ ...same, now: lapsed }).hold).toEqual(PRICE_1);
   });
 
@@ -377,8 +377,16 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     expect(() => {
       free();
     }).not.toThrow();
-    expect(refusal(() => { free({ amount: usd(1n) }); })).not.toBeUndefined();
-    expect(refusal(() => { free({ providerReference: 'pi_TEST_2' }); })).toMatchObject({
+    expect(
+      refusal(() => {
+        free({ amount: usd(1n) });
+      }),
+    ).not.toBeUndefined();
+    expect(
+      refusal(() => {
+        free({ providerReference: 'pi_TEST_2' });
+      }),
+    ).toMatchObject({
       details: { precondition: 'PROVIDER_REFERENCE_MISMATCH' },
     });
     expect(
@@ -395,7 +403,9 @@ describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is h
     const later = new Date(lapsed.getTime() - 60_000);
     const second = { ...HELD_2, authorizedAt: later };
     expect(isHoldLapsed([HELD_1, second], lapsed)).toBe(false);
-    expect(isHoldLapsed([HELD_1, { ...second, providerReference: 'pi_TEST_1' }], lapsed)).toBe(true);
+    expect(isHoldLapsed([HELD_1, { ...second, providerReference: 'pi_TEST_1' }], lapsed)).toBe(
+      true,
+    );
   });
 });
 
