@@ -95,6 +95,8 @@ interface Stub {
   read: { status: number; code?: string } | 'abort';
   readonly sent: { path: string; key: string | undefined; body: unknown }[];
   readonly lists: (string | null)[];
+  /** While set, reading the list waits for it. */
+  hold?: Promise<void>;
 }
 
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
@@ -107,9 +109,10 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     lists: [],
     ...over,
   };
-  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications(\\?.*)?$`), (route) => {
+  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications(\\?.*)?$`), async (route) => {
     const after = new URL(route.request().url()).searchParams.get('after');
     if (route.request().method() !== 'OPTIONS') stub.lists.push(after);
+    if (stub.hold !== undefined) await stub.hold;
     if (stub.list !== undefined) {
       return answer(route, stub.list.status, failure(stub.list.status, stub.list.code));
     }
@@ -217,6 +220,46 @@ test('D-6: a 409 on mark-read re-reads the inbox, says nothing was recorded, and
   expect(stub.sent).toHaveLength(1);
   expect(stub.sent[0]?.body).toEqual({ expected_version: 2 });
   expect(stub.sent[0]?.path).toBe(`/api/v1/notifications/${N2}/read`);
+});
+
+test('D-6: a notice refused as out of date can be marked again only with the new version, and the page says why it waits', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    read: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await openInbox(page);
+  const button = page.getByTestId('inbox-item').first().getByTestId('inbox-mark-read');
+  await expect(button).toBeVisible();
+  let release = (): void => undefined;
+  stub.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = stub.pages.first?.items[0];
+  if (first === undefined) throw new Error('fixture');
+  first.version = 3;
+  await button.click();
+  const said = page.getByTestId('inbox-outcome');
+  await expect(said).toHaveText('This notice changed in the meantime. Reading your list again.');
+  await button.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(button).toBeDisabled();
+  await checkAccessibility();
+  expect(stub.sent.map(({ body }) => body)).toEqual([{ expected_version: 2 }]);
+  release();
+  delete stub.hold;
+  await expect(said).toContainText('nothing was recorded');
+  stub.read = { status: 200 };
+  await button.click();
+  await expect(page.getByTestId('inbox-item').first()).toHaveAttribute('data-read', 'true');
+  expect(stub.sent.map(({ body }) => body)).toEqual([
+    { expected_version: 2 },
+    { expected_version: 3 },
+  ]);
 });
 
 test('D-9: a mark-read sent offline fails in place, nothing is queued, and the retry reuses the same key', async ({

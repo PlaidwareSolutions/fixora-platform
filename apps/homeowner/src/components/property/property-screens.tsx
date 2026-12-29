@@ -465,7 +465,7 @@ function EquipmentItemScreen({
   const { api } = useServices();
   // the property's time zone is read in the same load as the item, so one answer carries both, under
   // one correlation id, and a 403 or 404 on either drops both
-  const { state, retry, waiting, revision, fail } = useGatedRead<ItemWithZone>(
+  const { state, retry, reread, waiting, revision, fail } = useGatedRead<ItemWithZone>(
     propertyId,
     `item:${propertyId}:${equipmentId}`,
     async (cid) => {
@@ -501,7 +501,7 @@ function EquipmentItemScreen({
                 propertyId={propertyId}
                 equipment={data.equipment}
                 version={version}
-                onSaved={retry}
+                onReread={reread}
               />
               {data.equipment.identifiers.model === null &&
               data.equipment.identifiers.serial === null ? null : (

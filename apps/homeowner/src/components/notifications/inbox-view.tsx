@@ -42,6 +42,8 @@ const sent = new Intl.DateTimeFormat('en-US', {
 /** The outcome shown in the polite region: about one notice, or about the whole list. */
 export type InboxNotice =
   | { readonly kind: 'read'; readonly id: string }
+  /** Refused as out of date: the list is being read again. */
+  | { readonly kind: 'rereading' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'unreadable_answer' }
   | { readonly kind: 'open_nowhere'; readonly id: string }
@@ -52,6 +54,8 @@ export function noticeWords(notice: InboxNotice): string {
   switch (notice.kind) {
     case 'read':
       return MARK_READ_COPY.read;
+    case 'rereading':
+      return MARK_READ_COPY.rereading;
     case 'conflict':
       return MARK_READ_COPY.conflict;
     case 'unreadable_answer':

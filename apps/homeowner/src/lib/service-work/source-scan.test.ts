@@ -200,7 +200,7 @@ describe('FIX-HO-011 source scans', () => {
     expect(actions).toContain('expected_version: action.version');
     expect(actions).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const screen = code(resolve(SRC, 'components/service-work/completion-screen.tsx'));
-    expect(screen).toContain('useCommandBook(retry)');
+    expect(screen).toContain('useCommandBook(reread)');
     expect(screen).toContain('attemptAction(');
     // H-6, H-8: each control is offered from the server statements only, never from a state word
     expect(screen).toContain(
@@ -256,7 +256,7 @@ describe('FIX-HO-011 source scans', () => {
     expect(feedback).toContain('expected_version: request.version');
     expect(feedback).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const section = code(resolve(SRC, 'components/service-work/feedback-section.tsx'));
-    expect(section).toContain('useCommandBook(retry)');
+    expect(section).toContain('useCommandBook(reread)');
     expect(section).toContain('sendFeedback(');
     expect(section).not.toMatch(/<textarea|type="text"|defaultChecked/);
     for (const t of [feedback, section]) {

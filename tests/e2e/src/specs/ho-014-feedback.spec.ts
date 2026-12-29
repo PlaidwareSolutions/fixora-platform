@@ -64,6 +64,8 @@ interface Stub {
   submit: { status: number; code?: string } | 'abort';
   readonly sent: { key: string | undefined; body: unknown }[];
   readonly calls: string[];
+  /** While set, reading the person's request waits for it. */
+  hold?: Promise<void>;
 }
 
 test.afterEach(() => {
@@ -176,11 +178,12 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       },
     }),
   );
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, (route) =>
-    stub.review === 'none'
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, async (route) => {
+    if (stub.hold !== undefined) await stub.hold;
+    await (stub.review === 'none'
       ? answer(route, 403, failure(403, 'AUTH_FORBIDDEN'))
-      : answer(route, 200, reviewBody(stub)),
-  );
+      : answer(route, 200, reviewBody(stub)));
+  });
   await page.route(`${API_ORIGIN}/api/v1/reviews/${REVIEW}/submit`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
@@ -300,6 +303,49 @@ test('already sent: one line, no form; a second submission refused 409 re-reads 
     'conflict',
   );
   expect(stale.sent).toHaveLength(1);
+});
+
+test('feedback refused as out of date can be sent again only with the new version, and the page says why it waits', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  let release = (): void => undefined;
+  stub.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  stub.version = 2;
+  const send = page.getByTestId('completion-feedback-send');
+  await send.click();
+  await expect(page.getByTestId('completion-feedback-region')).toHaveText(
+    'This changed in the meantime. Reading it again.',
+  );
+  await send.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(send).toBeDisabled();
+  await checkAccessibility();
+  expect(stub.sent.map(({ body }) => body)).toMatchObject([{ expected_version: 1 }]);
+  release();
+  delete stub.hold;
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveAttribute('data-kind', 'conflict');
+  await expect(notice).toBeFocused();
+  // what was chosen is still there
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
+  stub.submit = { status: 200 };
+  await send.click();
+  await expect(notice).toHaveAttribute('data-kind', 'sent');
+  expect(stub.sent.map(({ body }) => body)).toMatchObject([
+    { expected_version: 1 },
+    { expected_version: 2 },
+  ]);
 });
 
 test('offline: nothing is sent and the page says it needs a connection; back online, Send sends once', async ({

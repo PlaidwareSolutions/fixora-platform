@@ -64,6 +64,8 @@ export interface FeedbackViewProps {
   readonly choices: FeedbackChoices;
   readonly busy: boolean;
   readonly result: FeedbackResult | undefined;
+  /** Refused as out of date: the request is being read again, so nothing can be sent yet. */
+  readonly rereading?: boolean;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -76,6 +78,7 @@ export function FeedbackView({
   choices,
   busy,
   result,
+  rereading = false,
   onChoose,
   onSend,
   onClear,
@@ -87,6 +90,7 @@ export function FeedbackView({
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
       <div aria-live="polite" data-testid="completion-feedback-region">
+        {rereading ? <p className="notice">{FEEDBACK_WORDS.reading}</p> : null}
         {words === undefined ? null : (
           <p
             id={FEEDBACK_IDS.notice}
@@ -178,11 +182,11 @@ export interface FeedbackSectionProps {
 
 export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reread } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
     `feedback:${workOrderId}`,
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   const funnel = useServiceFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -253,6 +257,7 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         choices={choices}
         busy={busy || commands.pending !== undefined}
         result={result}
+        rereading={commands.rereading !== undefined}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));

@@ -48,11 +48,11 @@ interface Older {
 function InboxScreen() {
   const { api, session } = useServices();
   const router = useRouter();
-  const { state, retry, revision } = useRevalidatingLoad(
+  const { state, retry, reread, revision } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   // review n1, n3: one send or open per notice at a time, guarded outside React state
   const sendGuard = useRef(createInFlight());
   const openGuard = useRef(createInFlight());
@@ -258,7 +258,9 @@ function InboxScreen() {
 
   return (
     <>
-      <InboxNoticeRegion notice={notice} />
+      <InboxNoticeRegion
+        notice={commands.rereading === undefined ? notice : { kind: 'rereading' }}
+      />
       <InboxList
         items={items}
         hasOlder={nextAfter !== null}
