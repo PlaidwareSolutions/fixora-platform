@@ -283,7 +283,9 @@ describe('G-COM-002-7: a company is charged for only while the provider says it 
       expect(Date.now() - started).toBeLessThan(PAYEE_QUESTION_WAIT_MS + 4_000);
       expect((await appRejection(authorize(paymentId))).code).toBe('COMMERCE_PAYEE_NOT_READY');
       answer({ status: 'ACTIVE', occurredAt: AT });
-      await vi.waitFor(async () => expect(await readings()).toEqual(['ACTIVE']), 5_000);
+      await vi.waitFor(async () => {
+        expect(await readings()).toEqual(['ACTIVE']);
+      }, 5_000);
       // now a recent answer exists, and the provider still hangs
       await askFirst(paymentId);
       expect((await authorize(paymentId)).data.payment.state).toBe('AUTHORIZATION_PENDING');
