@@ -34,6 +34,7 @@ import {
 } from './test-support/identity-api.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-004 Part 1 (plan `docs/implementation/FIX-VS-004-plan.md`): the server-side proof of the
@@ -1217,6 +1218,46 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     for (const r of others) refused(r, 403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
     allIdentical(others);
     expect(await fingerprint(requestId)).toBe(before);
+    // G-FUL-007-1: the visit is days ahead. The assigned technician is not offered "on the way" and is
+    // refused it with its own reason, so the homeowner keeps the free cancellation until the day comes
+    const words = async (
+      name: string,
+      who: Parameters<typeof act>[1],
+      operationId: string,
+      path: string,
+    ) =>
+      (await act(name, who, operationId, 'GET', `${path}/${journeyAppointment}`)).data
+        .allowed_actions;
+    expect(
+      await words(
+        'technician reads the visit days before',
+        t,
+        'getTechnicianAppointment',
+        '/technician/appointments',
+      ),
+    ).not.toContain('MARK_EN_ROUTE');
+    const tooEarly = await act(
+      'technician marks en route days before the visit',
+      t,
+      'markTechnicianEnRoute',
+      'POST',
+      `/technician/appointments/${journeyAppointment}/en-route`,
+    );
+    refused(tooEarly, 409, 'FULFILLMENT_PRECONDITION_NOT_MET');
+    expect(JSON.stringify(tooEarly.body)).toContain('VISIT_DAY_NOT_REACHED');
+    expect(await fingerprint(requestId)).toBe(before);
+    expect(
+      await words('homeowner reads the visit', homeowner1(), 'getAppointment', '/appointments'),
+    ).toMatchObject({ CANCEL: true });
+    await visitDayHasCome(sql, journeyAppointment);
+    expect(
+      await words(
+        'technician reads the visit on its day',
+        t,
+        'getTechnicianAppointment',
+        '/technician/appointments',
+      ),
+    ).toContain('MARK_EN_ROUTE');
     const enRoute = await act(
       'technician marks en route',
       t,
@@ -1479,6 +1520,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       id,
       booked.window,
     );
+    await visitDayHasCome(sql, apt);
     expect(
       (
         await act(
@@ -1620,6 +1662,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       ]),
     ).toEqual([{ technician_id: techA }]);
     const apt = await schedule('the assigned technician schedules', techA, id, booked.window);
+    await visitDayHasCome(sql, apt);
     expect(
       (
         await act(
@@ -1724,6 +1767,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       id,
       booked.window,
     );
+    await visitDayHasCome(sql, apt);
     // the assigned technician is suspended before going en route (the worker is running)
     expect((await suspend(y.technician_id)).status).toBe(200);
     // by design (specification A-9) nothing is reassigned automatically: the worker records a decision a person reads

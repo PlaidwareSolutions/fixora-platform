@@ -62,6 +62,8 @@ export const PRECONDITIONS = Object.freeze([
   'VISIT_UNDER_WAY',
   // G-FUL-002-1 step 1, `EndVisitUnderWay`: no visit is on the way or arrived (the takeover is the way)
   'VISIT_NOT_UNDER_WAY',
+  // G-FUL-007-1: "on the way" is said on the visit's own day, never before it
+  'VISIT_DAY_NOT_REACHED',
   // the work has started, or a stop that staff confirmed ended it: sending somebody else is refused
   'WORK_STARTED',
   'WORK_COMPLETED',

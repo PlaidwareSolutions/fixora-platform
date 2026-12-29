@@ -240,6 +240,7 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
       actor: { kind: 'TECHNICIAN', technicianId: TECH_A },
       assignment: assignment(),
       now: NOW,
+      zone: null,
     }).change,
   markTechnicianArrived: (s) =>
     markTechnicianArrived(appointment(s), {

@@ -148,7 +148,12 @@ test.describe
     const owner = await mintPrincipal('homeowner');
     const householdId = await createHouseholdFor(owner);
     const propertyId = await createPropertyFor(owner, householdId);
-    const visit = await seedVisit({ requester: owner, propertyId, withRegion: true });
+    const visit = await seedVisit({
+      requester: owner,
+      propertyId,
+      withRegion: true,
+      daysAhead: true,
+    });
     // a browser in another zone (review m7): the card must still show the region's time
     const page = await signedIn(browser, WEB_ORIGIN, owner.token, 'Asia/Tokyo');
     const paths = apiPaths(page);

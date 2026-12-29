@@ -69,6 +69,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         windowEndsAt: A_END,
       }),
     );
+    await world.visitDayHasCome(scheduled.data.appointment.id);
     return {
       requestId: assigned.requestId,
       requester: assigned.requester,
