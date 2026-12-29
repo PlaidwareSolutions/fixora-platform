@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { OTHER_TECHNICIAN_ID, TECHNICIAN_ID } from '../../lib/dispatch/fixtures';
-import { type TechnicianChoice, TechnicianChoices } from './technician-picker';
+import { type TechnicianChoice, TechnicianChoices, howMany } from './technician-picker';
 
 /** The rows of the technician list. The reads and the choice are proved in the browser suite. */
 const noop = (): void => undefined;
@@ -37,6 +37,17 @@ const markup = (
   );
 
 describe('the technicians to choose from', () => {
+  it('counts who is listed and who can take the job, and says when nobody can', () => {
+    const list = (technicians: TechnicianChoice[], next_after: string | null = null) =>
+      howMany({ technicians, next_after, limit_reached: false });
+    expect(list([one(), one(), one({ eligible_now: 'NO' })], TECHNICIAN_ID)).toBe(
+      'Listed so far: 3. Can take the job now: 2.',
+    );
+    expect(list([one({ eligible_now: 'NO' }), one({ eligible_now: 'UNKNOWN' })])).toBe(
+      'Listed: 2. Can take the job now: nobody. Not known right now: 1.',
+    );
+  });
+
   it('names the company and the short reference, and offers whoever can take the job', () => {
     const html = markup([one()]);
     expect(html).toContain('Fixture Plumbing LLC');

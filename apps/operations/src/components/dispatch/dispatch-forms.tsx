@@ -30,6 +30,7 @@ import { useShell } from '../../lib/shell-context';
 import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { dispatchReason, requestStateLabel } from './labels';
+import { AnswerNotice, type DispatchAnswer, TECHNICIAN_LIST } from './dispatch-notice';
 import { TechnicianPicker } from './technician-picker';
 
 /**
@@ -72,8 +73,10 @@ export interface DispatchContext {
   readonly onRefetch: () => void;
   /** A refusal that replaces the screen (the second factor). */
   readonly onBlock: (refusal: DispatchRefusal) => void;
-  /** The server's last refusal, shown once above the actions; `undefined` clears it. */
-  readonly onNotice: (refusal: DispatchRefusal | undefined) => void;
+  /** The server's last refusal and what it answers; `undefined` clears it. */
+  readonly onNotice: (refusal: DispatchRefusal | undefined, from?: string) => void;
+  /** That refusal, for the panel it answers to show; one whose panel is gone is not here. */
+  readonly answer?: DispatchAnswer | undefined;
   /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
   readonly caseLink?: DispatchCaseLink | undefined;
   readonly told?: ToldHere | undefined;
@@ -88,10 +91,11 @@ const applied = (replayed: boolean): string =>
 /** What a refusal does to the screen; the takeover's fresh sign-in is D-8. Nothing is resent here. */
 export function useDispatchRefusalHandler(
   context: DispatchContext,
+  from: string,
 ): (refusal: DispatchRefusal) => void {
   const { session, notices } = useServices();
   return (refusal) => {
-    context.onNotice(refusal);
+    context.onNotice(refusal, from);
     if (refusal.effect === 'second_factor') context.onBlock(refusal);
     else if (refusal.effect === 'refetch') context.onRefetch();
     else if (refusal.effect === 'step_up') {
@@ -102,6 +106,10 @@ export function useDispatchRefusalHandler(
     }
   };
 }
+
+/** The refusal of the action with this id, if that is what the server last answered. */
+export const answerTo = (context: DispatchContext, from: string): ReactNode =>
+  context.answer?.from === from ? <AnswerNotice refusal={context.answer.refusal} /> : null;
 
 function Decision<T>({
   context,
@@ -114,6 +122,7 @@ function Decision<T>({
   done,
   learned,
   readBack = false,
+  answer,
   children,
 }: {
   readonly context: DispatchContext;
@@ -132,10 +141,12 @@ function Decision<T>({
    * done, and an answer that did not arrive reads the page again.
    */
   readonly readBack?: boolean;
+  /** Shown in place of the refusal of this command. */
+  readonly answer?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const action = useAction<DispatchRefusal>(DISPATCH_REPORTS);
-  const onRefusal = useDispatchRefusalHandler(context);
+  const onRefusal = useDispatchRefusalHandler(context, id);
   return (
     <ActionPanel
       id={id}
@@ -143,6 +154,7 @@ function Decision<T>({
       statement={statement}
       valid={valid}
       action={action}
+      answer={answer ?? answerTo(context, id)}
       onConfirm={() => {
         context.onNotice(undefined);
         void action.run(reportAs, send, {
@@ -206,18 +218,24 @@ function AssignDecision({
     candidates.filter((c) => c.assignment_ended_by_takeover).map((c) => c.technician_id),
   );
   const again = takenOff.has(technicianId);
-  const onRefusal = useDispatchRefusalHandler(context);
+  const onRefusal = useDispatchRefusalHandler(context, TECHNICIAN_LIST);
   const { permissions = [] } = useShell();
   const mayList = holdsAny(permissions, DISPATCH_ASSIGN_PERMISSION);
   const [company, setCompany] = useState<
     { readonly technicianId: string; readonly name: string } | undefined
   >(undefined);
+  const listed = choice === OTHER && mayList;
+  const listAnswer =
+    context.answer?.from === TECHNICIAN_LIST ? (
+      <AnswerNotice refusal={context.answer.refusal} focus />
+    ) : null;
   const of = company?.technicianId === technicianId ? ` of ${company.name}` : '';
   return (
     <Decision
       context={context}
       id="assign"
       readBack
+      {...(listed ? {} : { answer: listAnswer ?? undefined })}
       reportAs="assign"
       title="Assign a technician"
       statement={`This assigns technician ${UUID.test(technicianId) ? `${shortRef(technicianId)}${of}` : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
@@ -247,7 +265,7 @@ function AssignDecision({
       </div>
       {choice === OTHER ? (
         <>
-          {mayList ? (
+          {listed ? (
             <TechnicianPicker
               deps={deps}
               requestId={requestId}
@@ -255,9 +273,12 @@ function AssignDecision({
                 context.onNotice(undefined);
               }}
               onRefusal={onRefusal}
+              answer={listAnswer}
               chosen={technicianId}
               takenOff={takenOff}
               onChoose={(one) => {
+                // about the list only: a refused or unclear assign stays said
+                if (listAnswer !== null) context.onNotice(undefined);
                 setPicked(OTHER);
                 setTyped(one.technician_id);
                 setCompany({ technicianId: one.technician_id, name: one.company_name });
@@ -287,6 +308,9 @@ function AssignDecision({
     </Decision>
   );
 }
+
+/** The id of an action's panel. */
+export const panelId = (action: DispatchAction): string => action.replaceAll('_', '-');
 
 /** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
 const VISIT_HIDDEN =

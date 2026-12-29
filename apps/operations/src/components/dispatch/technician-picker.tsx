@@ -1,11 +1,12 @@
 'use client';
 
 import type { TechniciansForRequestResponse } from '@fixora/api-client';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { type DispatchDeps, readTechnicians } from '../../lib/dispatch/dispatch-api';
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
 import { useShell } from '../../lib/shell-context';
+import { takeFocus } from '../../lib/use-confirm-focus';
 import { Cell, Loading, Records, RowHead } from '../blocks';
 import { shortRef } from '../review/labels';
 import { notNowReason } from './labels';
@@ -16,6 +17,15 @@ function canTake(one: TechnicianChoice): string {
   if (one.eligible_now === 'YES') return 'Yes';
   if (one.eligible_now === 'NO') return `No: ${one.reason_codes.map(notNowReason).join('; ')}`;
   return 'Not known right now';
+}
+
+/** How many are listed, and how many of them can take the job: said when the list arrives. */
+export function howMany(list: TechniciansForRequestResponse): string {
+  const counted = (answer: TechnicianChoice['eligible_now']): number =>
+    list.technicians.filter((one) => one.eligible_now === answer).length;
+  const yes = counted('YES');
+  const unknown = counted('UNKNOWN');
+  return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? 'nobody' : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
 }
 
 /** The rows of the pages read so far, and what comes after them. */
@@ -109,6 +119,7 @@ export function TechnicianPicker({
   requestId,
   onAsk,
   onRefusal,
+  answer,
   chosen,
   takenOff,
   onChoose,
@@ -118,6 +129,8 @@ export function TechnicianPicker({
   /** The list is asked for: an earlier refusal goes away. */
   readonly onAsk: () => void;
   readonly onRefusal: (refusal: DispatchRefusal) => void;
+  /** The refusal of the last read, shown by the button that asked for it. */
+  readonly answer?: ReactNode;
   readonly chosen: string;
   readonly takenOff: ReadonlySet<string>;
   readonly onChoose: (one: TechnicianChoice) => void;
@@ -125,6 +138,8 @@ export function TechnicianPicker({
   const { degraded, staleLists, readingAgain } = useShell();
   const [list, setList] = useState<TechniciansForRequestResponse | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const [askedMore, setAskedMore] = useState(false);
   // an answer that arrives after this form is gone belongs to nothing on the screen
   const shown = useRef(true);
   useEffect(() => {
@@ -133,18 +148,20 @@ export function TechnicianPicker({
       shown.current = false;
     };
   }, []);
-  // after "Show more" the reader goes on at the first new row: the button they pressed may be gone
+  // after "Show more" the reader goes on at the first new row: the button they pressed may be gone;
+  // after "Choose someone else", at the one chosen before
   const rows = useRef<HTMLDivElement>(null);
   const goTo = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (goTo.current === undefined) return;
     rows.current?.querySelector<HTMLElement>(`[data-technician="${goTo.current}"]`)?.focus();
     goTo.current = undefined;
-  }, [list]);
+  }, [list, folded]);
   const off = busy || degraded !== undefined || staleLists === true || readingAgain === true;
   const read = async (after?: string): Promise<void> => {
     const more = after !== undefined;
     setBusy(true);
+    setAskedMore(more);
     onAsk();
     let result = await readTechnicians(deps, requestId, after);
     // the last technician of the page before is no longer on the list: start again
@@ -166,30 +183,71 @@ export function TechnicianPicker({
         : { ...data, technicians: [...before.technicians, ...data.technicians] },
     );
   };
+  // the choice is made: the long list makes way for it, and what comes next is right below
+  const here = list?.technicians.find((one) => one.technician_id === chosen);
+  const answerAtEnd = askedMore && list !== undefined && list.next_after !== null;
   return (
-    <div data-testid="technician-picker" ref={rows}>
-      <button
-        type="button"
-        className="secondary"
-        disabled={off}
-        onClick={() => {
-          void read();
-        }}
-      >
-        {list === undefined ? 'Show technicians for this job' : 'Read the list again'}
-      </button>
-      {busy ? <Loading>Checking who can take the job.</Loading> : null}
-      {list === undefined ? null : (
-        <TechnicianChoices
-          list={list}
-          chosen={chosen}
-          takenOff={takenOff}
-          busy={off}
-          onChoose={onChoose}
-          onMore={() => {
-            void read(list.next_after ?? undefined);
-          }}
-        />
+    <div className="wide picker" data-testid="technician-picker" ref={rows}>
+      {list !== undefined && folded ? (
+        <>
+          {here === undefined ? null : (
+            <p ref={takeFocus} tabIndex={-1} data-testid="technician-chosen">
+              Chosen: technician {shortRef(here.technician_id)} of {here.company_name}.
+              {here.eligible_now === 'UNKNOWN'
+                ? ' Whether they can take the job is not known right now.'
+                : ''}
+            </p>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              goTo.current = here?.technician_id ?? list.technicians[0]?.technician_id;
+              setFolded(false);
+            }}
+          >
+            {here === undefined ? 'Choose from the list' : 'Choose someone else'}
+          </button>
+          {answer}
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="secondary"
+            disabled={off}
+            onClick={() => {
+              void read();
+            }}
+          >
+            {list === undefined ? 'Show technicians for this job' : 'Read the list again'}
+          </button>
+          {busy ? <Loading>Checking who can take the job.</Loading> : null}
+          {answerAtEnd ? null : answer}
+          <div role="status">
+            {list === undefined || list.technicians.length === 0 ? null : (
+              <p className="hint" data-testid="technicians-count">
+                {howMany(list)}
+              </p>
+            )}
+          </div>
+          {list === undefined ? null : (
+            <TechnicianChoices
+              list={list}
+              chosen={chosen}
+              takenOff={takenOff}
+              busy={off}
+              onChoose={(one) => {
+                onChoose(one);
+                setFolded(true);
+              }}
+              onMore={() => {
+                void read(list.next_after ?? undefined);
+              }}
+            />
+          )}
+          {answerAtEnd ? answer : null}
+        </>
       )}
     </div>
   );
