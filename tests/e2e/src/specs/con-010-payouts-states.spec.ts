@@ -74,6 +74,7 @@ const report = (payouts: unknown[], over: Record<string, unknown> = {}) => ({
     has_more: false,
     payouts,
     unfinished_jobs: [],
+    pay_waiting: [],
     ...over,
   },
 });
@@ -135,12 +136,14 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
       work_order_id: id(1, '6'),
       outcome: 'CHARGED',
       amount: { amount_minor: 4_050, currency: 'USD' },
+      given_back: { amount_minor: 1_250, currency: 'USD' },
       decided_at: '2026-11-30T10:00:00.000Z',
     },
     {
       work_order_id: id(2, '6'),
       outcome: 'NOTHING_CHARGED',
       amount: null,
+      given_back: null,
       decided_at: '2026-11-29T10:00:00.000Z',
     },
   ];
@@ -152,9 +155,28 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
   const listed = page.getByTestId('unfinished-job');
   await expect(listed).toHaveCount(2);
   await expect(listed.first()).toContainText('The homeowner was charged: 40.50 USD');
+  await expect(listed.first()).toContainText('Given back to the homeowner: 12.50 USD');
   await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
   await expect(page.getByTestId('payouts-empty')).toBeVisible();
   await expect(page.getByTestId('payouts-export')).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('G-COM-005-16: a job whose pay waits for Fixora is told, without an amount or a date', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const waiting = [{ work_order_id: id(1, '6'), since: '2026-11-30T10:00:00.000Z' }];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { pay_waiting: waiting })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const section = page.getByTestId('pay-waiting');
+  await expect(section.getByRole('heading')).toHaveText('Pay on hold');
+  await expect(section).toContainText('Your company’s pay for them waits until that is settled.');
+  await expect(section.getByTestId('pay-waiting-job')).toHaveCount(1);
+  await expect(section).not.toContainText('USD');
   await checkAccessibility();
 });
 

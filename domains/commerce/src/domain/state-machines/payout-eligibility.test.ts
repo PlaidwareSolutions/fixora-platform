@@ -395,7 +395,12 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
       report('UPDATED', 1, { recorded: false, providerReference: null }),
     ];
     const checkOf = (seen: readonly DisputeReport[]) =>
-      ({ finding: 'ALL_WON', startedAt: at(100), knownReports: seen.length }) as const;
+      ({
+        finding: 'ALL_WON',
+        startedAt: at(100),
+        knownReports: seen.length,
+        returned: null,
+      }) as const;
     const check = checkOf(DOUBT);
     const heldCheck = checkOf(HELD);
 

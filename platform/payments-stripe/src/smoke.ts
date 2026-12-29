@@ -28,8 +28,8 @@ import { createStripeWebhookVerifier } from './verifier.js';
  * confirmed with Stripe's test card; an authorization; a raise (or its refusal, recorded); a partial
  * capture with an application fee; a refund (and the application fee Stripe returned); a read by
  * operation id after the search delay; the events of the journey through the real verifier. Payouts
- * are not run: they are withheld until G-COM-002-8, and the manual payout schedule waits on the
- * account configuration (P2-O4).
+ * are not run: they are withheld until G-COM-002-8. The new account's payout schedule is set to manual
+ * before its link is asked for, so a run without a link has failed.
  *
  * The record printed at the end holds step names, outcomes and timings: no id, key, secret or URL.
  * It is the source of ADR-0021's "(verify)" items. Every amount below is a smoke value only, never
@@ -123,7 +123,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
   // test-only steps the ports do not offer (confirming the entry with a test card; reading events)
   const stripe = createStripeClient(key, (url, init) => fetch(url, init));
   try {
-    await step(
+    const created = await step(
       'onboardPayee (a new test connected account, Accounts v2, and its hosted link)',
       () =>
         payouts.onboardPayee(
@@ -132,6 +132,11 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
         ),
       (answer) => (answer.onboarding === null ? 'account, no link' : 'account and link'),
     );
+    // the account is made and its payouts were not confirmed as held, or Stripe gave no link: not a pass
+    if (created.onboarding === null) {
+      print('FAILED');
+      return 1;
+    }
     const account = env[ACCOUNT_VAR];
     if (account === undefined || !/^acct_[A-Za-z0-9]+$/.test(account)) {
       skip('payment journey', `no onboarded test account (set ${ACCOUNT_VAR})`);
@@ -289,10 +294,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
       (returned) =>
         returned === null ? 'no application fee found' : `returned ${String(returned)}`,
     );
-    skip(
-      'createPayout',
-      'payouts withheld (G-COM-002-8) and the payout schedule undecided (P2-O4)',
-    );
+    skip('createPayout', 'this run withholds payouts, as every deployable does (G-COM-002-8)');
     await step(
       'getPaymentStatus by operation id (Search, after its delay)',
       async () => {
