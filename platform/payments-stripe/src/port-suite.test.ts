@@ -75,6 +75,17 @@ const disputeList = (count: number): Reply =>
     })),
   });
 
+/** Stripe's list of a charge's refunds: the first was paid, the next is still pending. */
+const refundList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: [object('refund_succeeded'), object('refund_pending', { id: 're_Fx0000000002' })].slice(
+      0,
+      count,
+    ),
+  });
+
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
 
@@ -135,6 +146,12 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     FOUND: disputeList(1),
     SEVERAL: disputeList(2),
     NOT_FOUND: disputeList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+  },
+  listRefunds: {
+    FOUND: refundList(1),
+    SEVERAL: refundList(2),
+    NOT_FOUND: refundList(0),
     PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
   },
   findCustomerReferences: searchReplies('customer', 'cus'),

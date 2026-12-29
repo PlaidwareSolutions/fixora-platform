@@ -197,6 +197,8 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     },
     // no payment of the run is disputed, and an empty list would claim what this double cannot know
     listDisputes: () => Promise.reject(new Error('the load provider keeps no disputes')),
+    // the same: nobody asks for a second refund of a payment in the run
+    listRefunds: () => Promise.reject(new Error('the load provider lists no refunds')),
     findCustomerReferences: () => searchesNothing(),
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({

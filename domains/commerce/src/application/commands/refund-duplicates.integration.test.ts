@@ -46,6 +46,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 
 /**
@@ -158,8 +159,13 @@ describe('one refund, not two: news about the first one while a second one waits
     return { job, paymentId: payment.id };
   }
 
-  async function askRefund(paid: Paid, amount: Money = FIFTY): Promise<Asked> {
+  async function askRefund(
+    paid: Paid,
+    amount: Money = FIFTY,
+    earlier: 'CHECKED' | 'NOT_CHECKED' = 'CHECKED',
+  ): Promise<Asked> {
     const { version } = await paymentOf(paid.paymentId);
+    if (earlier === 'CHECKED') await inTx((tx) => seenUnpaid(tx, paid.paymentId));
     const asked = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -605,6 +611,7 @@ describe('one refund, not two: news about the first one while a second one waits
         answered === null ? null : reference,
       );
       const { version } = await paymentOf(first.paymentId);
+      await inTx((tx) => seenUnpaid(tx, first.paymentId));
       const again = await inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),
@@ -820,6 +827,7 @@ describe('one refund, not two: news about the first one while a second one waits
 
     const sendAgain = async (of: Asked, actor: string) => {
       const { version } = await paymentOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(actor),
@@ -1080,6 +1088,7 @@ describe('one refund, not two: news about the first one while a second one waits
     await closeItems(other.paymentId);
     const first = await decline(await askRefund(other));
     const { version } = await paymentOf(first.paymentId);
+    await inTx((tx) => seenUnpaid(tx, first.paymentId));
     const again = await inTx((tx) =>
       app.commands.retryDeclinedRefund(tx, {
         actor: person(STAFF),
@@ -1222,7 +1231,7 @@ describe('one refund, not two: news about the first one while a second one waits
       const first = await decline(await askRefund(await captured()));
       await report(first, 'CONFIRMED');
       const closing = await held((beforeCommit) => closeConflict(first, beforeCommit));
-      expect(await appRejection(askRefund(first, TEN))).toMatchObject(
+      expect(await appRejection(askRefund(first, TEN, 'NOT_CHECKED'))).toMatchObject(
         PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
       );
       await closing.commit();
@@ -1235,6 +1244,7 @@ describe('one refund, not two: news about the first one while a second one waits
       let second: Asked | undefined;
       const asking = await held((beforeCommit) =>
         inTx(async (tx) => {
+          await seenUnpaid(tx, first.paymentId);
           const asked = await app.commands.refundPayment(tx, {
             actor: person(STAFF),
             paymentId: first.paymentId,
