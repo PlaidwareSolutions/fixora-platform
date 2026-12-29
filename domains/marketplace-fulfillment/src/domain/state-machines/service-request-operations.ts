@@ -56,3 +56,10 @@ export const markUnfulfilled = (request: ServiceRequest) => requestMove(request,
  */
 export const takeOverAssignment = (request: ServiceRequest) =>
   requestMove(request, 'takeOverAssignment');
+
+/**
+ * G-FUL-002-1, Q7a: `MANUAL_DISPATCH -> CANCELLED` by staff. Reachable only through
+ * `CloseServiceRequestBeforeWork`, which checks the tries to reach the homeowner and the work.
+ */
+export const closeRequestBeforeWork = (request: ServiceRequest) =>
+  requestMove(request, 'closeRequestBeforeWork');

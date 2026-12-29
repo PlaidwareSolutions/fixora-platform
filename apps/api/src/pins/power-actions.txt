@@ -10,6 +10,7 @@ capturePaymentV2
 checkCaptureAgain
 checkPaymentDisputes
 closeClaim
+closeServiceRequestBeforeWork
 closeUserAccount
 configureIntegration
 createEligibilityBlock

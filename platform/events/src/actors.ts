@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 53,
+  version: 54,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1352,6 +1352,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 53,
       description:
         'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // G-FUL-002-1, Q7a: the homeowner is told that staff closed the job (version 54)
+    Object.freeze({
+      key: 'engagement.request-closed-before-work',
+      actor_id: 'cfe4c215-e946-41fe-b9dd-df4cfb47bc0f',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 54,
+      description:
+        "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
     }),
   ]),
 });

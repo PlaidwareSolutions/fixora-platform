@@ -1046,6 +1046,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "REQUEST_CLOSED_BEFORE_WORK",
+      "event_type": "fixora.marketplace_fulfillment.request_closed_before_work",
+      "owner": "marketplace-fulfillment",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/request_closed_before_work.v1.schema.json",
+      "examples": "marketplace-fulfillment/request_closed_before_work.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "WORK_ORDER_CREATED",
       "event_type": "fixora.service_execution.work_order_created",
       "owner": "service-execution",

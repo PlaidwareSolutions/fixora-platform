@@ -7,6 +7,8 @@ import {
   matchingPolicy,
   schedulingContextSchema,
   schedulingPolicy,
+  unreachedHomeownerContextSchema,
+  unreachedHomeownerPolicy,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 
@@ -21,4 +23,6 @@ export const FULFILLMENT_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Ob
   { definition: eligibilityFreshnessPolicy, contextSchema: eligibilityFreshnessContextSchema },
   // FIX-FUL-006: the homeowner's booking blocks (OD-W4-17), a policy of its own (plan D-1)
   { definition: bookingBlocksPolicy, contextSchema: bookingBlocksContextSchema },
+  // G-FUL-002-1, Q7a: when staff may close a job whose homeowner cannot be reached
+  { definition: unreachedHomeownerPolicy, contextSchema: unreachedHomeownerContextSchema },
 ]);
