@@ -17,7 +17,7 @@ const said = vi.hoisted(() => ({
   own: [] as { state: string }[],
   answerExpected: false,
   inRepeatWindow: false,
-  until: new Date('2026-12-29T09:00:00.000Z') as Date | undefined,
+  until: new Date('2026-12-29T09:00:00.000Z'),
   answerPossibleUntil: new Date('2026-12-29T08:00:00.000Z'),
   chargeReported: false,
   holdReportedCharged: false,

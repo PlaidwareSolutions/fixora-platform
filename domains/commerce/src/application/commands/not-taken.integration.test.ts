@@ -800,7 +800,7 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         amount: of.job.price,
         occurredAt: AT,
         holdAlreadyEnded: false,
-      }) as never,
+      }),
     );
     await app.jobs.releaseHolds({ now: world.now });
     expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
