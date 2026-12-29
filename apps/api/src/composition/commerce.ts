@@ -8,6 +8,7 @@ import {
   type PayoutRiskPort,
   type WorkOrderClaimsPort,
   type TechnicianWorkPort,
+  type WorkRecordsPort,
   assignmentStandingOf,
   composeCommerceApplication,
   isPayable,
@@ -22,6 +23,7 @@ import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import type {
   ServiceExecutionCompletedWork,
+  ServiceExecutionJobRecords,
   ServiceExecutionFacade,
 } from '@fixora/domain-service-execution';
 import type {
@@ -115,6 +117,7 @@ export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPar
         payerUserId: facts.requesterUserId,
         payeeOrganizationId: affiliation?.contractorId ?? null,
         assignmentStanding,
+        assignmentEndedAt: assignment?.endedAt ?? null,
       });
     },
   });
@@ -211,6 +214,36 @@ export function createTechnicianWorkAdapter(sources: {
       return sources.completedWork.completedWorkOfTechnicians(active, limit);
     },
   });
+}
+
+/**
+ * FIX-COM-005 box 4: the records of one job a staff charge of a kept hold may name: Service Execution's
+ * photos and parts and Fulfillment's visits at which the technician arrived. Both on the decision pool, each
+ * in its own transaction; a rejection propagates (Commerce reads it as unavailable, S6).
+ */
+export function createWorkRecordsAdapter(sources: {
+  readonly jobRecords: ServiceExecutionJobRecords;
+  readonly arrivedVisits: (
+    assignmentId: string,
+  ) => Promise<readonly { readonly appointmentId: string; readonly arrivedAt: Date }[]>;
+}): WorkRecordsPort {
+  return Object.freeze({
+    recordsOf: async ({ workOrderId, assignmentId }) => {
+      const records = await sources.jobRecords.recordsOfWorkOrder(workOrderId);
+      const visits = await sources.arrivedVisits(assignmentId);
+      return Object.freeze([
+        ...records,
+        ...visits.map((visit) =>
+          Object.freeze({
+            kind: 'VISIT' as const,
+            id: visit.appointmentId,
+            recordedAt: visit.arrivedAt,
+            label: null,
+          }),
+        ),
+      ]);
+    },
+  } satisfies WorkRecordsPort);
 }
 
 /** The Commerce policies this deployable hands to Trust & Risk (declaring opens nothing). */

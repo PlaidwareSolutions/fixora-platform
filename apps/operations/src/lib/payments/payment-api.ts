@@ -3,9 +3,11 @@ import {
   type ApiResult,
   type CheckCaptureAgainResponse,
   type Intent,
+  type KeptHoldOptionsResponse,
   type PayeeOnboardingAddressResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
+  type ProposeKeptHoldChargeRequest,
   type ReconciliationItemListResponse,
   type RecoverCustomerRecordResponse,
   type RecoverPayeeAccountRequest,
@@ -225,6 +227,83 @@ export function withdrawRefund(
       body,
       ...keyed(intent),
     }),
+  );
+}
+
+/** What staff may decide about a kept hold now, and the proposal that waits (FIX-COM-005). */
+export const readKeptHold = (
+  deps: PaymentDeps,
+  paymentId: string,
+): Promise<PaymentResult<KeptHoldOptionsResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getKeptHoldOptions', { params: { paymentId }, correlationId }),
+    paymentRefusalOf,
+  );
+
+/** Decides that nothing is charged for an unfinished job: the whole hold is freed. */
+export function freeKeptHold(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:free-kept-hold`, body, (intent) =>
+    deps.api.call('freeKeptHold', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Proposes to charge a part of the hold of an unfinished job; nothing is sent to the provider. */
+export function proposeKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  proposal: {
+    readonly amount: Money;
+    readonly chargedFor: ProposeKeptHoldChargeRequest['charged_for'];
+    readonly evidence: ProposeKeptHoldChargeRequest['evidence'];
+    readonly reason: string;
+  },
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = {
+    expected_version: version,
+    amount: amountToSend(proposal.amount),
+    charged_for: proposal.chargedFor,
+    evidence: proposal.evidence,
+    reason: proposal.reason,
+  };
+  return submit(deps, `${paymentScope(paymentId)}:propose-charge`, body, (intent) =>
+    deps.api.call('proposeKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Confirms a proposed charge: the provider is asked for it once. No amount is sent. */
+export function confirmKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  decisionId: string,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, decision_id: decisionId, reason };
+  return submit(deps, `${paymentScope(paymentId)}:confirm-charge:${decisionId}`, body, (intent) =>
+    deps.api.call('confirmKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Takes a proposed charge back; nothing is sent to the provider. */
+export function withdrawKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  decisionId: string,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, decision_id: decisionId, reason };
+  return submit(deps, `${paymentScope(paymentId)}:withdraw-charge:${decisionId}`, body, (intent) =>
+    deps.api.call('withdrawKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
   );
 }
 

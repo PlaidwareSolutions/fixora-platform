@@ -259,7 +259,9 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         )
       ).rows[0],
     );
-  async function submitted() {
+  async function submitted(
+    before: (caseId: string, frameId: string) => Promise<unknown> = () => Promise.resolve(),
+  ) {
     safety.script(ALLOW);
     const userId = randomUUID();
     consent.grant(userId, { mediaCapture: true, audioNarration: true });
@@ -316,6 +318,7 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         asked.data.asset_id,
       ]),
     );
+    await before(caseId, frameId);
     const now = await state(caseId);
     await inTx((tx) =>
       diagnosis.commands.submitDiagnosticCase(tx, {
@@ -459,5 +462,45 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
     expect(sent).toHaveLength(1);
     expect(await analyses(c.caseId)).toBe(1);
     expect(leaseStore.keys()).toEqual([]);
+  });
+
+  test('FIX-PROD-005: what the household said and what the provider answers reach no log line, whichever way the call ends', async () => {
+    const marker = `logmarker${randomUUID().replaceAll('-', '')}`;
+    logSink.clear();
+    const endings: readonly (readonly [string, () => Promise<Response>])[] = [
+      ['PRELIMINARY_RESULT_READY', () => Promise.resolve(okResponse(GOOD))],
+      ['REVIEW_REQUIRED', () => Promise.resolve(okResponse(undefined, `They said: ${marker}`))],
+      ['REVIEW_REQUIRED', () => Promise.resolve(okResponse({ ...GOOD, [marker]: marker }))],
+      ['REVIEW_REQUIRED', () => Promise.resolve(new Response(marker, { status: 503 }))],
+      ['REVIEW_REQUIRED', () => Promise.resolve(new Response(marker, { status: 400 }))],
+      ['REVIEW_REQUIRED', () => Promise.reject(new Error(`no route to ${marker}`))],
+    ];
+    for (const [status, ending] of endings) {
+      const c = await submitted((caseId, frameId) =>
+        inTx(async (tx) => {
+          await tx.query(
+            `INSERT INTO diagnosis.intake_answers (diagnostic_case_id, question_key, answer, answered_at)
+           VALUES ($1, 'placeholder_issue_description', to_jsonb($2::text), now())`,
+            [caseId, `the tap in the ${marker} drips`],
+          );
+          await tx.query(
+            `INSERT INTO diagnosis.transcripts (diagnostic_case_id, media_asset_id, transcript_text, source_type, recorded_at)
+           VALUES ($1, $2, $3, 'HUMAN_REVIEWED', now())`,
+            [caseId, frameId, `my name is ${marker}`],
+          );
+        }),
+      );
+      sent = [];
+      reply = ending;
+      await drive(rig(), randomUUID(), c.caseId);
+      // positive control: the provider did get both, so they were there to be logged
+      expect(sent[0]?.body).toContain(`the tap in the ${marker} drips`);
+      expect(sent[0]?.body).toContain(`my name is ${marker}`);
+      expect((await state(c.caseId)).status).toBe(status);
+    }
+    expect(logSink.records.length).toBeGreaterThan(endings.length);
+    const logs = JSON.stringify(logSink.records);
+    for (const secret of [marker, KEY, 'signature', 'memory://'])
+      expect(logs).not.toContain(secret);
   });
 });

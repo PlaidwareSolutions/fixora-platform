@@ -200,6 +200,7 @@
         "E2E_CONTRACTOR_PORT",
         "E2E_OPERATIONS_PORT",
         "E2E_STAFF_PROVIDER_PORT",
+        "E2E_MANAGEMENT_PORT",
         "CI"
       ]
     },

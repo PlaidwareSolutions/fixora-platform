@@ -475,6 +475,16 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 8, Queries.** `GetDispatchRequest`: one service request in any state, for dispatch staff (`GET /api/v1/manage/service-requests/{requestId}`, permission `dispatch.exception.read`, two factors and the staff session age). It returns exactly the fields of an entry of `ListOpenDispatchExceptions`: the request id, state, state change time, trade, ZIP code, the recorded reason code and version. No address, name, contact, requester, property or case. It lets a person act on a request the exceptions do not list. Like the exceptions and the candidates, it writes nothing and records no audit row; every command on a request is audited.
 
+# Amendment 2026-12-26: a request cannot be cancelled once the technician is on the way (G-FUL-002-1; sections 7 and 13)
+
+Recommended option, confirmed by the part-owner on 2026-12-28: once the technician is on the way, only staff can cancel (`docs/implementation/G-FUL-002-1-plan.md`). The text above is unchanged and reads together with this note.
+
+- **Section 7, Command contract.** The homeowner's cancellation of a whole request (CancelServiceRequest) is refused while any visit of the request is EN_ROUTE or ARRIVED, with FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY), the answer of the staff takeover, and next_step CONTACT_FIXORA. Nothing is written. A visit stays ARRIVED after the work, so the refusal holds then too. Every earlier state cancels as before, with the reason recorded and no consequence.
+- **Section 13, Concurrency and Idempotency.** A cancellation and "on the way" at the same moment both claim the request row under the version they read: exactly one succeeds.
+- **The way out (sections 7 and 8).** `EndVisitUnderWay` and `ListVisitsForStaff` (amendments G-FUL-002-1 steps 1 and 3 below). A technician suspended on the way, and a job whose "stop" staff confirmed after a rejected change, are both on that list and end there. After `REPLACE` no visit is under way, so the homeowner may cancel again, on the request's page.
+- **The request read (section 8).** The homeowner's request read says whether the caller may cancel the whole request now, with the closed reason list: only for the person who made it, and only when the command would accept it.
+- **Not decided here (OD-W4-10).** What a cancellation costs after that moment, and no-shows.
+
 # Amendment 2026-12-28: G-FUL-002-1 step 1 (staff end a visit that nobody else can end)
 
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statement 4 of the founder direction of 2026-12-28 ("never leave a customer or work order stranded"). The text above is unchanged. No event, migration, fee, reason code or founder value is added.**
@@ -517,4 +527,22 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **What was agreed before.** An assignment that exists stays and is never ended for this, and its visit goes on: it can be moved, cancelled, started and finished. Moving it asks only for the technician's availability, so it does not wait for the household facts. A new visit is refused; staff take the request over and assign another person.
 - **How staff learn of it (sections 8 and 14).** A person can become a party to a job after it was assigned. When their new visit is refused, the request gets the decision `ASSIGNED_TECHNICIAN_UNAVAILABLE` with the reason `TECHNICIAN_OWN_HOUSEHOLD`, as for a technician who was suspended, so `ListOpenDispatchExceptions` lists it and `GetDispatchRequest` gives the reason. The refusal rolls back, so this is written in a transaction of its own on the decision pool (ADR-0011 P1), once for each assignment. It leaves the list with the assignment: after a takeover, or when another person is assigned. If it cannot be written, that is logged, the refusal stays the same, and the next refusal writes it.
 - **What stays unseen.** Nothing looks through the assignments that exist, those made before this rule included: such a request appears when its next new visit is refused, not earlier.
-- **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is classed `INTERNAL`; `CONFIDENTIAL` would fit better and needs a migration, because the table's comment carries the class (`docs/implementation/own-household-matching-plan.md`, D-9). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
+- **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is therefore classed `CONFIDENTIAL`, in the table's comment and in the retention registry (`docs/implementation/own-household-matching-plan.md`, D-9 and D-10). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (staff end a visit after the work has started)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statements 3 and 4 of the founder direction of 2026-12-28. It changes the amendment of step 1 only where it says so. No event of this domain, migration, fee, reason code or founder value is added.**
+
+- **`EndVisitUnderWay` (section 7).** It takes one more input, `work_started_seen`. Work that has started is ended only when it is `true`; without it the command still refuses with `WORK_STARTED`. Both next steps are possible then:
+  - `REPLACE`: as before the start. Staff close the old work order before a replacement can work.
+  - `CLOSE`: the job ends, as after a confirmed stop.
+- **What it refuses, for every reason.** Completed work (`WORK_COMPLETED`), also when the completion is committed while the visit is being ended. Everything step 1 refuses. The authority, the independence rule and the safety exemption are those of step 1.
+- **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
+- **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
+- **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
+
+# Amendment 2026-12-28: FIX-COM-005 box 4 (the visits of an assignment, for Commerce)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
+
+- **Section 8, Query contract.** `GetArrivedVisits` (new query, internal; no route): the visits of one assignment on which the technician arrived, each with its id and the time. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No person, address or reason.

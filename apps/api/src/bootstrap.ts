@@ -12,6 +12,7 @@ import {
   createEligibilityBlockStateReader,
   createOpenClaimStateReader,
   createTrustRiskFacade,
+  relaxesProductionRules,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import {
@@ -73,6 +74,7 @@ import {
 import {
   createServiceExecutionFacade,
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -111,6 +113,7 @@ import {
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
@@ -647,6 +650,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         supply: fulfillmentSupply,
         completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
       }),
+      // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+      workRecords: createWorkRecordsAdapter({
+        jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+        arrivedVisits: (id) => fulfillmentForService.lookups.arrivedVisitsOfAssignment(id),
+      }),
       // FIX-COM-006 Part 2: the Stripe ports, only when PAYMENT_PROVIDER=stripe
       // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
       ...(payments === undefined
@@ -762,6 +770,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             application: commerce,
             // FIX-TECH-013 (plan D-3): the company the earnings path names, confirmed through Supply
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-COM-005 box 4: the existing two-person rule and its exception outside Production
+            onePersonMayDecide: relaxesProductionRules(config.runtime.APP_ENV),
           },
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)

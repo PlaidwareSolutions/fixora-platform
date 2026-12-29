@@ -3,12 +3,18 @@ import type { Ref } from 'react';
 
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import { formatAmount } from '../../lib/payment/money';
-import type { AuthorizedScopeView, HoldRaise, PaymentView } from '../../lib/payment/read';
+import type {
+  AuthorizedScopeView,
+  HoldRaise,
+  PaymentView,
+  RefundView,
+} from '../../lib/payment/read';
 import {
   BEING_PREPARED,
   type Offer,
   RAISE_COPY,
   STATUS_COPY,
+  UNFINISHED_COPY,
   copyKey,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
@@ -38,9 +44,14 @@ export function DraftWording() {
   );
 }
 
-function Support() {
+/** `inText`: it stands beside words, so it flows with them (FIX-HO-020). */
+function Support({ inText = false }: { readonly inText?: boolean }) {
   return (
-    <Link href={ROUTES.support} data-testid="payment-support">
+    <Link
+      {...(inText ? { className: 'in-text' } : {})}
+      href={ROUTES.support}
+      data-testid="payment-support"
+    >
       Fixora support can help
     </Link>
   );
@@ -82,6 +93,82 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
           )}
         </>
       )}
+    </section>
+  );
+}
+
+export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <p data-testid="payment-stale">
+      This may be out of date.{' '}
+      <button className="secondary" type="button" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
+function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
+  if (refunds.length === 0) return null;
+  return (
+    <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
+      {refunds.map((refund, index) => (
+        <li key={index} data-testid="payment-refund">
+          {formatAmount(refund.amount)}{' '}
+          {refund.completed && refund.completedAt !== null
+            ? `refunded, ${when(refund.completedAt)}`
+            : 'refund asked; waiting for the card provider'}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * FIX-COM-005 box 4: what was decided about an unfinished job, why, and how to object. `standalone`: the
+ * page shows no status of this payment beside it, so the state and the refunds are said here.
+ */
+export function UnfinishedChargeSection({
+  payment,
+  standalone = false,
+}: {
+  readonly payment: PaymentView;
+  readonly standalone?: boolean;
+}) {
+  const charge = payment.unfinishedCharge;
+  if (charge === null) return null;
+  const heading = `payment-unfinished-${payment.id}`;
+  return (
+    <section data-testid="payment-unfinished" aria-labelledby={heading}>
+      <h2 id={heading}>{UNFINISHED_COPY.title}</h2>
+      <p>{UNFINISHED_COPY.text}</p>
+      <dl className="amounts">
+        <div>
+          <dt>{UNFINISHED_COPY.amount}</dt>
+          <dd data-testid="payment-unfinished-amount">{formatAmount(charge.amount)}</dd>
+        </div>
+        <div>
+          <dt>{UNFINISHED_COPY.chargedForLabel}</dt>
+          <dd data-testid="payment-unfinished-for">
+            {UNFINISHED_COPY.chargedFor[charge.chargedFor]}
+          </dd>
+        </div>
+        <div>
+          <dt>{UNFINISHED_COPY.decided}</dt>
+          <dd>{when(charge.decidedAt)}</dd>
+        </div>
+      </dl>
+      {standalone ? (
+        <>
+          <p aria-live="polite" data-testid="payment-unfinished-state">
+            {STATUS_COPY[copyKey(payment)].title}.
+          </p>
+          <Refunds refunds={payment.refunds} />
+        </>
+      ) : null}
+      <p data-testid="payment-unfinished-object">
+        {UNFINISHED_COPY.object} <Support inText />
+      </p>
     </section>
   );
 }
@@ -140,26 +227,8 @@ export function StatusSection({
           </div>
         </dl>
       ) : null}
-      {payment !== null && payment.refunds.length > 0 ? (
-        <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
-          {payment.refunds.map((refund, index) => (
-            <li key={index} data-testid="payment-refund">
-              {formatAmount(refund.amount)}{' '}
-              {refund.completed && refund.completedAt !== null
-                ? `refunded, ${when(refund.completedAt)}`
-                : 'refund asked; waiting for the card provider'}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {stale ? (
-        <p data-testid="payment-stale">
-          This may be out of date.{' '}
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
-        </p>
-      ) : null}
+      {payment === null ? null : <Refunds refunds={payment.refunds} />}
+      {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
         <p>
           <Support />
@@ -323,7 +392,7 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           notice.kind === 'refused' ||
           notice.kind === 'entry_unavailable' ||
           notice.kind === 'unsettled' ? (
-            <Support />
+            <Support inText />
           ) : null}
         </p>
       )}

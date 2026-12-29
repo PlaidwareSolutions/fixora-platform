@@ -81,6 +81,12 @@ export {
   type CompletedWork,
   type ServiceExecutionCompletedWork,
 } from '../application/queries/completed-work.js';
+// FIX-COM-005 box 4: the photos and parts of one job, for the staff decision about a kept hold
+export {
+  createServiceExecutionJobRecords,
+  type JobRecord,
+  type ServiceExecutionJobRecords,
+} from '../application/queries/job-records.js';
 // FIX-SVC-007 (plan D-8): the two staff lists' response DTOs and their closed vocabularies, types only
 export type {
   CompletionRefusalBasis,

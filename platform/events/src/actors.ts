@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 51,
+  version: 53,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1288,13 +1288,50 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         "The Operations case intake of INCIDENT_OPENED v1 (Trust & Risk) (G-OPS-004-9, plan D-1, D-5; owner answer of 2026-12-26): opens a SAFETY case about the incident in its kind's queue, or links the signal to the working case of that kind about that incident; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, sets no severity, decides nothing of the incident and reads no other schema.",
     }),
-    // G-COM-004-1 step 3: version 51 (a provisional number; renumbered if another lane takes it first)
+    // G-FUL-002-1 step 3: work that stopped before it was completed (version 51, provisional until merge)
+    Object.freeze({
+      key: 'service-execution.work-started',
+      actor_id: '2f7f4e0c-6f0b-4f7e-9d55-3b7f2f6f5a10',
+      kind: 'consumer',
+      owner: 'service-execution',
+      since: 51,
+      description:
+        'The Service Execution consumer of its own WORK_STARTED (G-FUL-002-1 step 3, D-7): when the assignment of the started work order has ended, publishes WORK_STOPPED_UNFINISHED once for the work order. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
+    }),
+    Object.freeze({
+      key: 'service-execution.visit-cancelled',
+      actor_id: 'fa36ef6c-972c-4b30-a45d-e4c8a6fb3917',
+      kind: 'consumer',
+      owner: 'service-execution',
+      since: 51,
+      description:
+        'The Service Execution consumer of APPOINTMENT_CANCELLED (G-FUL-002-1 step 3, D-7): for a work order of that request whose work had started and whose assignment has ended, publishes WORK_STOPPED_UNFINISHED once, or WORK_COMPLETED_IN_ENDED_VISIT once when the work was completed in the instant in which the visit was ended. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
+    }),
+    Object.freeze({
+      key: 'operations.work-stopped-unfinished',
+      actor_id: 'e47c1b47-f01c-418e-a21b-854f3a6f4f56',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 51,
+      description:
+        "The Operations case intake of WORK_STOPPED_UNFINISHED v1 (Service Execution) (G-FUL-002-1 step 3, D-6): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing about the payment and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.work-completed-in-ended-visit',
+      actor_id: '016a3a8e-1989-48f9-a4be-d0f5c7f85b29',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 51,
+      description:
+        "The Operations case intake of WORK_COMPLETED_IN_ENDED_VISIT v1 (Service Execution) (G-FUL-002-1 step 3, D-9): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order (specification section 5, Part A1). It moves no work order and touches no payment.",
+    }),
+    // G-COM-004-1 step 3: version 53 (51 and 52 belong to two other changes)
     Object.freeze({
       key: 'commerce.release-hold',
       actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
       kind: 'job',
       owner: 'FIX-COM-004',
-      since: 51,
+      since: 53,
       description:
         'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
     }),

@@ -54,6 +54,12 @@ export interface CommerceRoutesOptions {
    * nothing and every caller is refused.
    */
   readonly contractorExists?: (contractorId: string) => Promise<boolean>;
+  /**
+   * FIX-COM-005 box 4: whether the person who proposed to charge a kept hold may confirm it too (founder
+   * round 25 item 3: outside Production only). The bootstrap answers it from `APP_ENV`, never a request.
+   * Absent: a second person is always needed.
+   */
+  readonly onePersonMayDecide?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -91,8 +97,11 @@ const POLICY_ERRORS: readonly ErrorDefinition[] = Object.freeze([
 ]);
 const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, PORT]);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -121,7 +130,7 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
   if (typeof body !== 'object' || Array.isArray(body)) throw requestInvalid(['body']);
   const record = body as Record<string, unknown>;
   const unknown = Object.keys(record).filter((field) => !allowed.includes(field));
-  if (unknown.length > 0) throw requestInvalid(unknown);
+  if (unknown.length > 0) throw requestInvalid(unknown, unknown);
   return record;
 }
 
@@ -132,6 +141,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
+  const onePersonAllowed = options.onePersonMayDecide === true;
   const {
     commands,
     queries,
@@ -664,6 +674,109 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const result = await commands.withdrawUnsentRefund(transactionOf(request), {
           ...onPayment(request),
           refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    // FIX-COM-005 box 4: the job ended after work was started and before it was completed, so its hold is
+    // kept until staff decide: free it, or charge for the work with a second person
+    route({
+      method: 'GET',
+      path: '/manage/payments/:paymentId/kept-hold',
+      operationId: 'getKeptHoldOptions',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await queries.getKeptHoldOptions({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            onePersonAllowed,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/release',
+      operationId: 'freeKeptHold',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.freeKeptHold(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        // a hold that is gone at the provider already: nothing is sent
+        return result.followUp === undefined ? ok(result.data) : accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge',
+      operationId: 'proposeKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'charged_for',
+          'evidence',
+          'reason',
+        ]);
+        const result = await commands.proposeKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          amount: body.amount,
+          chargedFor: body.charged_for,
+          evidence: body.evidence,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/confirm',
+      operationId: 'confirmKeptHoldCharge',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.confirmKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
+          reason: body.reason,
+          onePersonAllowed,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/withdraw',
+      operationId: 'withdrawKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.withdrawKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
           reason: body.reason,
         });
         return ok(result.data);

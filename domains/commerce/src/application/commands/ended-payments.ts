@@ -12,11 +12,16 @@ import type { CommerceRuntime } from './runtime.js';
  * ended after a wrong hold (G-COM-005-15), still means for the next payment of the same job: once
  * anything says that its hold was charged after all, no other card is held or charged (G-COM-005-24).
  */
-type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' | 'reconciliation'>;
+type Records = Pick<
+  CommerceRuntime,
+  'payments' | 'intents' | 'providerEvents' | 'reconciliation' | 'keptHolds'
+>;
 
 /**
  * Whether anything ever said that the hold of this payment was charged: an answer, a report, the
- * provider's record, or a dispute of it, because only a charge can be disputed.
+ * provider's record, or a dispute of it, because only a charge can be disputed. Once two people found at the
+ * provider that such a report is false, only what came after their read counts, and a dispute always
+ * (`confirmFalseCharge`, FIX-COM-005 box 4).
  */
 export async function isEverSaidCharged(
   runtime: Records,
@@ -32,7 +37,10 @@ export async function isEverSaidCharged(
   const attempts = intents.filter(isCaptureAttempt);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about)) return true;
+  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
+  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about, since)) {
+    return true;
+  }
   return runtime.providerEvents.isDisputedCharge(tx, {
     provider: payment.provider,
     references: authorizations.flatMap((a) =>
@@ -42,8 +50,10 @@ export async function isEverSaidCharged(
 }
 
 /**
- * Whether an ended payment of the same job may have been charged after all. Each is locked first, as a
- * report about its hold locks it before it is saved: the report is seen here, or comes after the caller.
+ * Whether an ended payment of the same job may have been charged after all. Each is locked first. A
+ * report that names its request, or only a hold Fixora knows, locks it too before it is committed, and so
+ * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute that was
+ * recorded while the payment still went on locks nothing.
  */
 export async function isEndedPaymentCharged(
   runtime: Records,

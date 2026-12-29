@@ -844,6 +844,21 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         appointmentId: moved.data.appointment.id,
         state: 'CONFIRMED',
       });
+      // FIX-COM-005 box 4: only a visit at which the technician arrived is one, whatever happened later
+      expect(await app.lookups.arrivedVisitsOfAssignment(assignment.id)).toEqual([]);
+      const arrivedAt = new Date(A_START);
+      await inTx((tx) =>
+        tx.query(
+          `UPDATE fulfillment.appointments SET state = 'ARRIVED', en_route_at = $2, arrived_at = $2
+            WHERE id = $1`,
+          [moved.data.appointment.id, arrivedAt],
+        ),
+      );
+      expect(await app.lookups.arrivedVisitsOfAssignment(assignment.id)).toEqual([
+        { appointmentId: moved.data.appointment.id, arrivedAt },
+      ]);
+      expect(await app.lookups.arrivedVisitsOfAssignment(randomUUID())).toEqual([]);
+      await expect(app.lookups.arrivedVisitsOfAssignment('not-a-uuid')).rejects.toThrow(TypeError);
       expect(await app.lookups.assignmentContext(randomUUID())).toBeUndefined();
       expect(await app.lookups.assignmentContext('not-a-uuid')).toBeUndefined();
     });

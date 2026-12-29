@@ -12,7 +12,7 @@ import { ROUTES } from '../../lib/routes';
  * The views of the request flow (FIX-HO-008 D4 to D7). The words written here are plain chrome:
  * headings, labels, and what is and is not yet true. Nothing here states a price, an amount, a
  * time a technician will come or the name of one. The server's own commitment wording (OD-W4-08)
- * is shown as it arrived and only when the server sent it. There is no cancel control (OD-W4-10).
+ * is shown as it arrived and only when the server sent it. There is no cancel control here: `CancelRequest` of the tracking flow is it (G-FUL-002-1).
  */
 const day = new Intl.DateTimeFormat('en-US', {
   weekday: 'long',
@@ -244,7 +244,7 @@ export function RefusalView({
       {refusal.alternative === 'waitlist' ? (
         <p data-testid="booking-waitlist-option">
           If Fixora doesn&apos;t serve your area yet, you can{' '}
-          <Link href={ROUTES.waitlist} data-testid="booking-waitlist">
+          <Link className="in-text" href={ROUTES.waitlist} data-testid="booking-waitlist">
             join the waitlist
           </Link>
           .
@@ -354,6 +354,7 @@ export function RequestOutcomeView({
   stale,
   onRetry,
   notice,
+  focused = false,
 }: {
   readonly outcome: Outcome;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
@@ -361,11 +362,16 @@ export function RequestOutcomeView({
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
+  /** The person's own action led here: the heading takes the focus, because their button is gone. */
+  readonly focused?: boolean;
 }) {
   const copy = TITLES[outcome];
+  const heading = useStepFocus(focused ? 'focused' : 'read');
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
-      <h1 id="request-heading">Your request</h1>
+      <h1 id="request-heading" ref={heading} tabIndex={-1}>
+        Your request
+      </h1>
       <div role="status" aria-live="polite" className="card">
         <span aria-hidden="true" className="icon-chip" data-icon="route" />
         <h2 data-testid="request-title">{copy.title}</h2>

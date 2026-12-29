@@ -52,6 +52,7 @@ completeWork
 concludeHeldCaseWithResult
 configureIntegration
 confirmCredentialEvidenceUpload
+confirmKeptHoldCharge
 confirmMediaUpload
 confirmOnboardingStep
 confirmPaymentReadiness
@@ -98,6 +99,7 @@ escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
+freeKeptHold
 generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
@@ -149,6 +151,7 @@ getInstalledPartsAsTechnician
 getIntakeQuestions
 getIntegrationStatus
 getJobOffer
+getKeptHoldOptions
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
@@ -301,6 +304,7 @@ previewPolicy
 proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeOpsManualAction
 proposeRoleChange
 readEquipmentLabel
@@ -421,4 +425,5 @@ validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawConsent
+withdrawKeptHoldCharge
 withdrawUnsentRefund

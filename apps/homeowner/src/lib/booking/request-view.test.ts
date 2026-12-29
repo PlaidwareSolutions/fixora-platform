@@ -60,6 +60,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
       outcome: 'matching',
       currentAppointmentId: undefined,
       noAppointment: false,
+      cancelReasons: [],
     });
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
@@ -90,6 +91,23 @@ describe('the state table (FIX-HO-008 D7)', () => {
     inherited.id = ID;
     inherited.state = 'SCHEDULED';
     expect(readRequest(inherited)?.currentAppointmentId).toBeUndefined();
+  });
+  it('offers a cancellation only with the reasons the server lists (G-FUL-002-1 step 1b)', () => {
+    const reasons = (over: object) =>
+      readRequest({ id: ID, state: 'MANUAL_DISPATCH', ...over })?.cancelReasons;
+    expect(
+      reasons({ allowed_actions: { cancel: { reason_codes: ['NO_LONGER_NEEDED', 7, 'OTHER'] } } }),
+    ).toEqual(['NO_LONGER_NEEDED', 'OTHER']);
+    for (const bad of [
+      undefined,
+      null,
+      'x',
+      {},
+      { cancel: null },
+      { cancel: { reason_codes: 'OTHER' } },
+    ])
+      expect(reasons({ allowed_actions: bad }), JSON.stringify(bad)).toEqual([]);
+    expect(reasons({})).toEqual([]);
   });
 });
 

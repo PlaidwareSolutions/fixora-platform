@@ -701,8 +701,17 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: SERVICE_REQUEST_READ,
       resource: onRequest,
       errors: [REQUEST_INVALID, NOT_FOUND],
-      handle: async (request) =>
-        ok(await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'))),
+      handle: async (request) => {
+        // G-FUL-002-1 step 1b: whether THIS viewer may cancel now; the permission of the cancel route is
+        // asked on the resource that route authorises on
+        const resource = await onRequest(request);
+        return ok(
+          await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'), {
+            userId: actingUser(request).userId,
+            mayCancel: await holds(request, SERVICE_REQUEST_CANCEL, { resource }),
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',
@@ -1336,9 +1345,18 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
         const requestId = pathId(request, 'requestId', 'request_id');
-        const body = readBody(request.body, ['expected_version', 'next_step', 'reason_code']);
+        const body = readBody(request.body, [
+          'expected_version',
+          'next_step',
+          'reason_code',
+          'work_started_seen',
+        ]);
         const version = request.expectedVersion;
         if (version === undefined) throw requestInvalid(['expected_version']);
+        const seen = body.work_started_seen;
+        if (seen !== undefined && typeof seen !== 'boolean') {
+          throw requestInvalid(['work_started_seen']);
+        }
         if (body.next_step !== 'REPLACE' && body.next_step !== 'CLOSE') {
           throw requestInvalid(['next_step']);
         }
@@ -1350,6 +1368,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           expectedVersion: version,
           nextStep: body.next_step,
           reasonCode: body.reason_code,
+          workStartedSeen: seen,
           readWork: () => workOfRequests([requestId]),
         });
         return ok(result.data);

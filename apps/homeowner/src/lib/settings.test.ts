@@ -27,6 +27,21 @@ describe('clientSettingsFrom (AC-13)', () => {
     ).toThrow(/https/);
   });
 
+  it('offers the label photo only when told to, and never in production (FIX-HO-023)', () => {
+    expect(clientSettingsFrom(BASE).labelPhoto).toBe(false);
+    expect(clientSettingsFrom({ ...BASE, PUBLIC_LABEL_PHOTO: 'on' }).labelPhoto).toBe(true);
+    const production = {
+      ...BASE,
+      PUBLIC_APP_ENV: 'production' as const,
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+      PUBLIC_AUTH_PROVIDER: 'none' as const,
+    };
+    expect(clientSettingsFrom(production).labelPhoto).toBe(false);
+    expect(() => clientSettingsFrom({ ...production, PUBLIC_LABEL_PHOTO: 'on' })).toThrow(
+      /PUBLIC_LABEL_PHOTO/,
+    );
+  });
+
   it('requires the public token for the identity provider and passes it on', () => {
     const provider = {
       ...BASE,

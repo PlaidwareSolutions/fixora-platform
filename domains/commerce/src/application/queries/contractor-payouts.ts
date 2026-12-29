@@ -1,6 +1,6 @@
 import { type MoneyWire, toWire } from '@fixora/money';
 
-import type { PayoutRepository } from '../../domain/aggregates/model.js';
+import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
 
@@ -34,10 +34,44 @@ export interface ContractorPayoutsDto {
   /** True when the company has older payouts than the answer lists. */
   readonly has_more: boolean;
   readonly payouts: readonly ContractorPayoutDto[];
+  /** What Fixora decided about jobs that ended unfinished, newest first (FIX-COM-005 box 4). */
+  readonly unfinished_jobs: readonly UnfinishedJobDto[];
+}
+
+/** Whether the homeowner's card was charged for work that was not completed. Never who decided it, or why. */
+export interface UnfinishedJobDto {
+  readonly work_order_id: string;
+  readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED';
+  /** What the homeowner is charged; `null` when nothing is. No payout follows from it yet. */
+  readonly amount: MoneyWire | null;
+  readonly decided_at: string;
 }
 
 export interface ContractorPayoutsRuntime extends CommerceRuntime {
   readonly payoutRecords: PayoutRepository;
+}
+
+function toUnfinishedJob({
+  decision,
+  workOrderId,
+  paymentState,
+}: PayeeKeptHoldDecision): readonly UnfinishedJobDto[] {
+  if (decision.decidedAt === null) return [];
+  // the hold ended before the charge was made, so nothing was taken
+  const charge = paymentState === 'AUTH_FAILED' ? null : decision.charge;
+  return [
+    Object.freeze({
+      work_order_id: workOrderId,
+      outcome:
+        charge === null
+          ? ('NOTHING_CHARGED' as const)
+          : paymentState === 'CAPTURE_PENDING'
+            ? ('BEING_CHARGED' as const)
+            : ('CHARGED' as const),
+      amount: charge === null ? null : toWire(charge.amount),
+      decided_at: decision.decidedAt.toISOString(),
+    }),
+  ];
 }
 
 export async function getContractorPayouts(
@@ -56,6 +90,11 @@ export async function getContractorPayouts(
       contractor_id: contractor,
       as_of: asOf.toISOString(),
       has_more: rows.length > PAYOUT_REPORT_LIMIT,
+      unfinished_jobs: Object.freeze(
+        (await runtime.keptHolds.listDecisionsOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT)).flatMap(
+          toUnfinishedJob,
+        ),
+      ),
       payouts: Object.freeze(
         rows.slice(0, PAYOUT_REPORT_LIMIT).map((row) =>
           Object.freeze({

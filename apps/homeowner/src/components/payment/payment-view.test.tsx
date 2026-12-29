@@ -6,7 +6,7 @@ import { PAY, WO, paymentBody, scopeBody } from '../../lib/payment/fixtures.test
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import type { EntryResult } from '../../lib/payment/entry';
 import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
-import { BEING_PREPARED, RAISE_COPY, STATUS_COPY } from '../../lib/payment/status';
+import { BEING_PREPARED, RAISE_COPY, STATUS_COPY, UNFINISHED_COPY } from '../../lib/payment/status';
 import { render, testServices } from '../../lib/test-services';
 import { EntryUnavailable, PROVIDER_ENTRY_WORDS, PaymentEntry } from './payment-entry';
 import { PaymentLink } from './payment-link';
@@ -19,6 +19,7 @@ import {
   ScopeSection,
   StatusSection,
   StepUp,
+  UnfinishedChargeSection,
 } from './payment-view';
 import { PLACEHOLDER } from '../placeholder';
 
@@ -74,6 +75,45 @@ describe('FIX-HO-013 D-4: what is being authorized', () => {
     expect(renderToStaticMarkup(<DraftWording />)).toBe(
       `<p class="help">${BEING_PREPARED} <small class="placeholder" data-status="not-for-release" data-testid="payment-not-for-release">${PLACEHOLDER}</small></p>`,
     );
+  });
+});
+
+describe('FIX-COM-005 box 4: the charge for work that was not completed', () => {
+  const charged = (minor: number, what?: string) =>
+    view({ state: 'CAPTURED', capture: minor, unfinished: { minor, for: what ?? 'WORK' } });
+
+  it('says how much, what for, why, and how to object through support', () => {
+    for (const [what, words] of Object.entries(UNFINISHED_COPY.chargedFor)) {
+      const html = renderToStaticMarkup(<UnfinishedChargeSection payment={charged(4050, what)} />);
+      expect(html).toContain('$40.50');
+      expect(html).toContain(words);
+      expect(html).toContain('ended after it was started and before it was completed');
+      expect(html).toContain('If you do not agree with this charge');
+      expect(html).toContain('href="/support"');
+      // the page's own status says whether the card was charged
+      expect(html).not.toContain('payment-unfinished-state');
+    }
+  });
+
+  it('standing alone it also says what became of the charge, and lists its refunds', () => {
+    const pending = view({ state: 'CAPTURE_PENDING', unfinished: { minor: 4050 } });
+    const waiting = renderToStaticMarkup(<UnfinishedChargeSection payment={pending} standalone />);
+    expect(waiting).toContain(STATUS_COPY.CAPTURE_PENDING.title);
+    expect(waiting).not.toContain(STATUS_COPY.CAPTURED.title);
+    const back = view({
+      state: 'REFUNDED',
+      capture: 4050,
+      refunds: [{ minor: 4050, completed: true }],
+      unfinished: { minor: 4050 },
+    });
+    const html = renderToStaticMarkup(<UnfinishedChargeSection payment={back} standalone />);
+    expect(html).toContain(STATUS_COPY.REFUNDED.title);
+    expect(html).toContain('data-testid="payment-refund"');
+  });
+
+  it('is not there for any other payment', () => {
+    const other = view({ state: 'CAPTURED', capture: 4050 });
+    expect(renderToStaticMarkup(<UnfinishedChargeSection payment={other} standalone />)).toBe('');
   });
 });
 

@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
@@ -34,10 +35,22 @@ export const RELEASE_COMMAND = 'ReleaseAuthorization';
  * - `WORK_MAY_HAVE_STARTED`: it ended the same way, but work was started, or nobody can tell. Work and
  *   materials that were authorized may be owed, so a person decides (founder direction 3 of 2026-12-28).
  * - `COMPLETED_FIRST`: it was taken back after the work was completed, so the company may be owed money.
+ * - `JUST_TAKEN_BACK`: it was taken back only moments ago and no start is known yet; one may still be on
+ *   its way (`TAKEN_BACK_SETTLES_MS`). Nothing is done; the next check looks again.
  * - `RUNNING`: neither happened.
  * - `UNKNOWN`: Commerce does not know the work order, its state or how its assignment ended.
  */
-export type JobEnd = 'ENDED' | 'WORK_MAY_HAVE_STARTED' | 'COMPLETED_FIRST' | 'RUNNING' | 'UNKNOWN';
+export type JobEnd =
+  'ENDED' | 'WORK_MAY_HAVE_STARTED' | 'COMPLETED_FIRST' | 'JUST_TAKEN_BACK' | 'RUNNING' | 'UNKNOWN';
+
+/**
+ * How long after a job was taken back a start may still be saved. "Start work" reads the assignment
+ * without a lock and saves later, so a request that began before the end can commit after it. The value is
+ * the platform's longest lease of a running request: the API may not be set to a request limit above half
+ * of it (`API_REQUEST_TIMEOUT_MS`), so it covers every request twice over. A cancelled work order needs no
+ * wait: a start is refused under its lock.
+ */
+export const TAKEN_BACK_SETTLES_MS = MAX_LEASE_MS;
 
 /** Every value but this one counts as started, also one that is missing or not known (`ApprovedScopeView`). */
 const NO_WORK_STARTED = 'NOT_STARTED';
@@ -49,6 +62,7 @@ async function readJobEnd(
   if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
   if (runtime.parties === undefined) throw portUnavailable();
   let assignment: string | undefined;
+  let endedAt: Date | null;
   try {
     // asked as if the work were not completed: this answer then says how the assignment itself ended
     const parties = await runtime.parties.partiesOfRequest(
@@ -57,6 +71,7 @@ async function readJobEnd(
       false,
     );
     assignment = parties?.assignmentStanding;
+    endedAt = parties?.assignmentEndedAt ?? null;
   } catch {
     throw portUnavailable();
   }
@@ -66,7 +81,11 @@ async function readJobEnd(
     return assignment === 'COMPLETED' ? 'UNKNOWN' : ended;
   }
   if (assignment !== 'TAKEN_BACK') return 'RUNNING';
-  return WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState) ? 'COMPLETED_FIRST' : ended;
+  if (WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState)) return 'COMPLETED_FIRST';
+  if (ended !== 'ENDED') return ended;
+  if (endedAt === null) return 'UNKNOWN';
+  const settled = runtime.clock().getTime() - endedAt.getTime() > TAKEN_BACK_SETTLES_MS;
+  return settled ? 'ENDED' : 'JUST_TAKEN_BACK';
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
-import type { HoldRaise, PaymentState, PaymentView } from './read';
+import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
@@ -51,8 +51,9 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
     support: false,
   },
   AUTH_FAILED: {
-    title: 'The card was not authorized',
-    text: 'The card provider did not authorize the card. Nothing was charged. You can try again with a card.',
+    // also a payment that was held and then ended (G-COM-005-14)
+    title: 'No card is authorized',
+    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge. You can try again with a card.',
     support: true,
   },
   CAPTURE_PENDING: {
@@ -87,6 +88,22 @@ export function copyKey(payment: PaymentView): PaymentState | 'checking' {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
   return payment.state;
 }
+
+/** FIX-COM-005 box 4: a charge for work that was begun and not completed. Test money only, draft words. */
+export const UNFINISHED_COPY = Object.freeze({
+  title: 'Charge for work that was not completed',
+  text: 'The work ended after it was started and before it was completed. Fixora decided to charge only the amount below. The rest of the amount held on your card is not charged.',
+  amount: 'Decided charge',
+  chargedForLabel: 'What it is for',
+  chargedFor: {
+    WORK: 'Work that was done',
+    MATERIALS: 'Materials that were used',
+    WORK_AND_MATERIALS: 'Work that was done and materials that were used',
+  } satisfies Readonly<Record<ChargedFor, string>>,
+  decided: 'Decided',
+  object:
+    'If you do not agree with this charge, tell Fixora support. A person at Fixora looks at the job again and can refund a part of the charge or all of it.',
+});
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */
@@ -169,6 +186,12 @@ export const PAYMENT_POLL = Object.freeze({ waitingMs: 5_000, movingMs: 60_000 }
  */
 export function refreshDelay(data: ServicePayment, unsettled = false): number | undefined {
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
+  if (data.kind === 'ended') {
+    if (data.charges.some((charge) => charge.waiting)) return PAYMENT_POLL.waitingMs;
+    return data.charges.some((charge) => MOVING.has(charge.state))
+      ? PAYMENT_POLL.movingMs
+      : undefined;
+  }
   if (data.kind !== 'payment') return undefined;
   const payment = data.payment;
   if (payment?.release === 'RELEASED') return undefined;

@@ -13,6 +13,7 @@ import {
   type PayoutsDisplay,
   type PayoutsRead,
   type StaleReason,
+  UNFINISHED_JOB_WORDS,
   UNKNOWN_STATUS_WORDS,
   payoutsCsv,
   payoutsDisplay,
@@ -129,6 +130,45 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
   );
 }
 
+export const UNFINISHED_NOTE =
+  'Jobs that ended after the work was started and before it was completed. This is what Fixora decided about the homeowner’s card. It is not a payout.';
+
+/** FIX-COM-005 box 4: the company sees each decision about its unfinished jobs. Nothing without one. */
+export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
+  if (report.unfinishedJobs.length === 0) return null;
+  return (
+    <section aria-labelledby="unfinished-jobs-heading" data-testid="unfinished-jobs">
+      <h2 id="unfinished-jobs-heading">Jobs that ended unfinished</h2>
+      <p>{UNFINISHED_NOTE}</p>
+      <ul className="rows">
+        {report.unfinishedJobs.map((job) => (
+          <li
+            key={`${job.workOrderId}-${job.decidedAt}`}
+            data-testid="unfinished-job"
+            data-outcome={job.outcome}
+          >
+            <span className="row-text">
+              <span className="row-title">
+                {UNFINISHED_JOB_WORDS[job.outcome]}
+                {job.amount === undefined ? '' : `: ${job.amount} ${job.currency ?? ''}`}
+              </span>
+              <span>
+                Decided <time dateTime={job.decidedAt}>{job.decidedText}</time>
+              </span>
+              <details className="more reference">
+                <summary>
+                  Work order <code>{shortId(job.workOrderId)}</code>
+                </summary>
+                <code>{job.workOrderId}</code>
+              </details>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The "Not current" notice: text, never colour alone, with the time Fixora last answered. */
 export function StaleNotice({
   report,
@@ -228,6 +268,7 @@ export function PayoutsBody({
               {MORE_NOTE}
             </p>
           ) : null}
+          <UnfinishedJobs report={report} />
         </>
       );
     }

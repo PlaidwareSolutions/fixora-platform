@@ -11,6 +11,7 @@ import {
 } from '@fixora/platform-payments';
 
 import type {
+  Payment,
   ProviderCallIntent,
   ReconciliationItem,
   Refund,
@@ -30,8 +31,10 @@ import type { CommerceRuntime } from './runtime.js';
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
  *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
- * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read only to see that
- *   it is gone, because it lapsed or somebody cancelled it at the provider; then a person records that.
+ * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read to see that it is
+ *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
+ *   charged (FIX-COM-005 box 4); then a person records that.
+ * - The hold of an ended payment that was said to be charged: `false-charge.ts`.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -329,7 +332,9 @@ async function ownAnswerDisagrees(
  * Whether a report, or the call's own answer, stands against what a read found: the money reported as
  * not moved since that read began, or reported or answered as moved under another reference or for
  * another amount. An earlier report that it did not move is older news than the read. For a charge,
- * the reports about and the answers to every request to charge the payment count.
+ * the reports about and the answers to every request to charge the payment count. For a release that ended
+ * in a charge (FIX-COM-005 box 4) the same, and the release itself: a report of that charge names either one
+ * of them or the hold only.
  */
 export async function reportDisagreesWithRead(
   runtime: CommerceRuntime,
@@ -343,15 +348,18 @@ export async function reportDisagreesWithRead(
 ): Promise<boolean> {
   const { fact, intent } = input;
   if (fact.providerReference === null) throw new Error('provider read: a finding names its object');
-  const requests = isCaptureAttempt(intent)
-    ? (await chargesOf(runtime, tx, intent.paymentId)).requests
-    : [intent];
+  const release = intent.providerOperation === 'releaseAuthorization';
+  const aboutCharge = isCaptureAttempt(intent) || release;
+  const requests = [
+    ...(aboutCharge ? (await chargesOf(runtime, tx, intent.paymentId)).requests : []),
+    ...(isCaptureAttempt(intent) ? [] : [intent]),
+  ];
   for (const { operationId } of requests) {
     if (await ownAnswerDisagrees(tx, operationId, fact)) return true;
   }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: isCaptureAttempt(intent) ? 'CAPTURE' : 'REFUND',
+    subject: aboutCharge ? 'CAPTURE' : 'REFUND',
     operationIds: requests.map((r) => r.operationId),
     providerReference: fact.providerReference,
   });
@@ -396,11 +404,12 @@ export async function holdReportedSince(
  * Whether the provider ever reported a charge of a hold that Fixora never recorded: the one this
  * request got, by every answer and report that names it. Fixora charges only a hold it recorded, so
  * such a charge was made outside it, and the money may be gone. The report counts whenever it came and
- * whatever a later read shows: a read says "cancelled" or nothing about a charge of another amount.
+ * whatever a later read shows: a read says "cancelled" or nothing about a charge of another amount. Only once
+ * the payment ended and two people found it to be false does it no longer count (`confirmFalseCharge`).
  * A dispute that names the hold says the same, because only a charge can be disputed (G-COM-005-27).
  */
 export async function isHoldReportedCharged(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -408,30 +417,40 @@ export async function isHoldReportedCharged(
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) return false;
   const { provider } = payment;
-  const operationIds = [intent.operationId];
+  const holdReferences = await namedHolds(runtime, tx, payment, intent);
+  return (
+    (await runtime.providerEvents.hasReportedCharge(tx, {
+      paymentId: payment.id,
+      provider,
+      operationIds: [intent.operationId],
+      holdReferences,
+      since: await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
+    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
+  );
+}
+
+/** Every hold that an answer to this request, or a report about it, names. */
+export async function namedHolds(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<readonly string[]> {
   const call = await readPaymentCall(tx, intent.operationId);
   const named = [
     call !== undefined && 'fact' in call ? call.fact : null,
     ...(await listOwnAnswers(tx, intent.operationId)),
     ...(await runtime.providerEvents.listRequestReports(tx, {
-      provider,
+      provider: payment.provider,
       subject: 'AUTHORIZATION',
-      operationIds,
+      operationIds: [intent.operationId],
       providerReference: null,
     })),
   ];
-  const holdReferences = named.flatMap((n) => {
+  return named.flatMap((n) => {
     const reference = n?.providerReference ?? null;
     return reference === null ? [] : [reference];
   });
-  return (
-    (await runtime.providerEvents.hasReportedCharge(tx, {
-      paymentId: payment.id,
-      provider,
-      operationIds,
-      holdReferences,
-    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
-  );
 }
 
 /**

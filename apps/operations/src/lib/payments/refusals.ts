@@ -281,7 +281,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -316,7 +316,7 @@ const BY_DETAIL: Readonly<
       REFUND_REPORTED_PAID: entry(
         'refetch',
         'The provider reported that this refund was paid',
-        `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
+        `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If it shows another amount, tell the commerce lead. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
@@ -338,6 +338,42 @@ const BY_DETAIL: Readonly<
         'Two earlier card holds for this job must be looked at first',
         `The provider did not take them. A staff member must close every open item of those payments; then the customer can enter a card again. ${NOTHING}`,
       ),
+      // FIX-COM-005: the decision about a kept hold
+      HOLD_NOT_KEPT: entry(
+        'refetch',
+        'No hold of an unfinished job waits for a decision',
+        `The hold may have been charged or freed already, or it has ended, or the job was not ended after work was started. ${NOTHING}`,
+      ),
+      WORK_COMPLETED: entry(
+        'refetch',
+        'The work was completed',
+        `The ordinary charge at the approved price applies, so there is nothing to decide here. ${NOTHING}`,
+      ),
+      WORK_START_NOT_KNOWN: entry(
+        'refetch',
+        'Nothing shows for certain that work was started',
+        `Without that nothing can be charged. The hold can be freed. ${NOTHING}`,
+      ),
+      PROBLEM_REPORT_OPEN: entry(
+        'refetch',
+        'A problem report or dispute about this job is open',
+        `It must be closed first. ${NOTHING}`,
+      ),
+      EVIDENCE_NOT_FOUND: entry(
+        'refetch',
+        'That record does not belong to this job',
+        `It may have been removed or corrected meanwhile. Take the proposal back and choose another record. ${NOTHING}`,
+      ),
+      DECISION_OPEN: entry(
+        'refetch',
+        'There is a decision about this hold already',
+        `A proposed charge must be confirmed or taken back first, and a decided one must have its answer from the provider. ${NOTHING}`,
+      ),
+      DECISION_ENDED: entry(
+        'refetch',
+        'That proposal is not open any more',
+        `Somebody confirmed it or took it back. ${NOTHING}`,
+      ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
         'The provider’s answer is about another payout or refund',
@@ -355,6 +391,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The amount held is not the approved price',
         `The server charges only the exact amount held. ${NOTHING}`,
+      ),
+      CHARGE_ABOVE_LIMIT: entry(
+        'refetch',
+        'That is more than can be charged',
+        `It can be no more than the hold on the card, nor than the price the customer approved. ${NOTHING} What you typed is kept.`,
       ),
       REFUND_EXCEEDS_REFUNDABLE: entry(
         'keep',
@@ -457,7 +498,7 @@ const BY_DETAIL: Readonly<
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card hold is not freed, it can be closed once the work was charged or the hold is older than 7 days. An item can also stay because the provider reported a charge that Fixora did not ask for, even when the payment has ended. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
@@ -487,7 +528,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who closed no such item. ${NOTHING}`,
+        `You asked the provider about a reported charge that may be false, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did neither. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
@@ -507,7 +548,7 @@ const BY_DETAIL: Readonly<
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this hold was charged',
-        `The customer may have paid already, perhaps with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. Look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
+        `The customer may have paid already, perhaps with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. If the page offers to check it with the provider, do that first. Otherwise look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
       ),
     }),
   },
@@ -680,6 +721,22 @@ export const isLostAnswer = ({ id }: PaymentRefusal): boolean =>
 export const paymentCopy = (id: string): RefusalCopy =>
   (Object.hasOwn(COPY, id) ? COPY[id] : undefined) ??
   (Object.hasOwn(REFUSAL_COPY, id) ? REFUSAL_COPY[id as RefusalId] : REFUSAL_COPY.refused);
+
+/**
+ * The words for a reason the server names without refusing a command (`getKeptHoldOptions`): the same as
+ * the refusal would have. An unknown one is shown as sent.
+ */
+export function refusalInWords(word: string): RefusalCopy {
+  for (const { of } of Object.values(BY_DETAIL)) {
+    if (Object.hasOwn(of, word) && of[word] !== undefined) return of[word];
+  }
+  return (
+    (Object.hasOwn(BY_CODE, word) ? BY_CODE[word] : undefined) ?? {
+      title: `The server gave a reason this page does not know (${word})`,
+      body: 'Tell the commerce lead.',
+    }
+  );
+}
 
 const NOT_DONE: Readonly<Record<KeptKind, RefusalCopy>> = Object.freeze({
   refund: {

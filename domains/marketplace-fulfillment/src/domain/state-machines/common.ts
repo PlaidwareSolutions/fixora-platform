@@ -64,14 +64,18 @@ export const PRECONDITIONS = Object.freeze([
   'VISIT_NOT_UNDER_WAY',
   // the work has started, or a stop that staff confirmed ended it: sending somebody else is refused
   'WORK_STARTED',
+  'WORK_COMPLETED',
   'STOP_CONFIRMED',
   // closing needs the stop that staff confirmed after a rejected change
   'STOP_NOT_CONFIRMED',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 
-export function precondition(name: Precondition): AppError {
-  return new AppError(FULFILLMENT_PRECONDITION_NOT_MET, { details: { precondition: name } });
+/** `nextStep` names who can go on, where the caller cannot; a client shows its own words for it. */
+export function precondition(name: Precondition, nextStep?: 'CONTACT_FIXORA'): AppError {
+  return new AppError(FULFILLMENT_PRECONDITION_NOT_MET, {
+    details: { precondition: name, ...(nextStep === undefined ? {} : { next_step: nextStep }) },
+  });
 }
 
 /** Callers pass loaded aggregates; anything else is a programming error (the `TypeError` pattern). */

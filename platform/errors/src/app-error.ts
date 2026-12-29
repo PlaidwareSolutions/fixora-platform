@@ -19,6 +19,12 @@ export interface AppErrorOptions {
    * diagnostics out of it. Shallow-copied and frozen on the error.
    */
   readonly details?: JsonObject;
+  /**
+   * The names in `details.fields` that the caller made up: fields no operation defines. A name is
+   * text the caller chose, so the log line counts these and never repeats them (`describeError`); the
+   * answer to the caller is unchanged. Whoever puts a sent name in `details.fields` lists it here.
+   */
+  readonly unknownFields?: readonly string[];
   /** The internal reason, kept on `Error.cause` for server-side logging. Never serialised. */
   readonly cause?: unknown;
 }
@@ -26,19 +32,22 @@ export interface AppErrorOptions {
 /**
  * A stable application error: an occurrence of a definition. Its code, category, status,
  * retryability and message come from the definition and cannot vary per occurrence (S-5, S-6);
- * `details` and `cause` are the only per-occurrence data. Serialising it yields the public body
+ * `details`, `unknownFields` and `cause` are the only per-occurrence data. Serialising it yields the public body
  * only, so the cause and the stack cannot leak through `JSON.stringify` by accident.
  */
 export class AppError extends Error {
   override readonly name = 'AppError';
   readonly definition: ErrorDefinition;
   readonly details: JsonObject | undefined;
+  /** The names in `details.fields` the caller made up; empty when there is none. Never serialised. */
+  readonly unknownFields: readonly string[];
 
   constructor(definition: ErrorDefinition, options: AppErrorOptions = {}) {
     super(definition.message, 'cause' in options ? { cause: options.cause } : undefined);
     this.definition = definition;
     this.details =
       options.details === undefined ? undefined : Object.freeze({ ...options.details });
+    this.unknownFields = Object.freeze([...(options.unknownFields ?? [])]);
   }
 
   get code(): string {

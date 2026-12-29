@@ -1144,4 +1144,35 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     expect(systemActorId(MEDIA_UPLOADED_CONSUMER)).toMatch(/^[0-9a-f-]{36}$/);
     expect(systemActorId(AI_WORKER_KEY)).toMatch(/^[0-9a-f-]{36}$/);
   });
+
+  test('FIX-PROD-005: a tool and a transcription that fail with the transcript, the file and a link in their error', async () => {
+    const c = await openCase();
+    const failed: string[] = [];
+    for (const failing of ['tool', 'transcription'] as const) {
+      const r = rig();
+      const assetId = await uploadAsset(c, 'video/mp4', 1000);
+      const key = keyOf(c, assetId);
+      r.toolkit.script(key, videoScript);
+      const words = `"${NEEDLE_TEXT}" in ${key}, memory://${key}?signature=1`;
+      const error = new Error(`cannot read ${words}`, { cause: new Error(`because of ${words}`) });
+      if (failing === 'tool') r.toolkit.failNext('extractFrames', 1, error);
+      else r.provider.failNext(1, error);
+      const job = await jobFor(c, assetId);
+      expect(await drive(r.processor, job, 1)).toBe('exhausted');
+      failed.push(job.id);
+    }
+    const lines = sink.records.filter(
+      (record) =>
+        record.message === 'media job failed' && failed.some((id) => id === record.event_id),
+    );
+    expect(lines.map((record) => record.step)).toEqual(['ExtractFrames', 'TranscribeMedia']);
+  });
+
+  test('FIX-PROD-005: no line of this whole suite, failures included, holds a transcript, a file name or a link', () => {
+    const logs = JSON.stringify(sink.records);
+    expect(sink.records.length).toBeGreaterThan(100);
+    for (const secret of [NEEDLE_TEXT, 'diagnostics/', 'memory://']) {
+      expect(logs).not.toContain(secret);
+    }
+  });
 });

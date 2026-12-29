@@ -13,6 +13,7 @@ import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfi
 import {
   cancelAppointment,
   endVisitUnderWay,
+  isVisitUnderWay,
 } from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
@@ -47,10 +48,6 @@ import {
 
 /** The closed first code of the takeover's decision: why the request is back with a person. */
 export const STAFF_TAKEOVER = 'STAFF_TAKEOVER';
-/** The visit states a takeover does not end (OD-FUL-008-01); `EndVisitUnderWay` does. */
-const UNDER_WAY: readonly string[] = ['EN_ROUTE', 'ARRIVED'];
-export const isUnderWay = (visit: Pick<Appointment, 'state'>): boolean =>
-  UNDER_WAY.includes(visit.state);
 const CANCELLABLE: readonly string[] = ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED'];
 
 export interface TakeOverServiceRequestInput {
@@ -189,7 +186,7 @@ export async function endVisits(
 ): Promise<readonly string[]> {
   const ids: string[] = [];
   for (const visit of visits) {
-    const underWay = isUnderWay(visit);
+    const underWay = isVisitUnderWay(visit);
     if (!underWay && !CANCELLABLE.includes(visit.state)) continue;
     const ended = (underWay ? endVisitUnderWay : cancelAppointment)(visit, { request, now });
     await runtime.appointments.saveAppointment(tx, ended.change);
@@ -246,7 +243,7 @@ export async function takeOverServiceRequest(
       (a) => a.assignmentId === active.id,
     );
     // OD-FUL-008-01: a visit under way needs the checks of `EndVisitUnderWay`; refused before any write
-    if (visits.some(isUnderWay)) throw precondition('VISIT_UNDER_WAY');
+    if (visits.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
 
     const ended = await handBackToDispatch(runtime, tx, {
       operation,

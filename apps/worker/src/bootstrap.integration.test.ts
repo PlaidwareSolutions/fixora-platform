@@ -313,6 +313,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-execution.technician-arrived',
         // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
         'service-execution.erasure-held-report',
+        // G-FUL-002-1 step 3: started work whose assignment has ended
+        'service-execution.work-started',
+        'service-execution.visit-cancelled',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
@@ -572,6 +575,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-payee-onboarding-intent',
         // G-COM-002-31 (migration 0162)
         'commerce-check-failure',
+        'commerce-kept-hold-charge',
+        'commerce-kept-hold-decision',
+        'commerce-false-charge-review',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

@@ -8,6 +8,8 @@ export const VISIT_WORK_STATES = Object.freeze([
   'STARTED',
   /** The work had started; after a rejected change a person confirmed the technician's "stop". */
   'STOP_CONFIRMED',
+  /** The work is done. The job is the company's, and nobody ends its visit. */
+  'COMPLETED',
   /** The fact could not be read, or it fits no case above. Never read as "not started". */
   'NOT_KNOWN',
 ] as const);

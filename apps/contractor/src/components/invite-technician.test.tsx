@@ -28,6 +28,8 @@ describe('the invitation panels (FIX-CON-004)', () => {
     expect(markup).toContain('readOnly=""');
     expect(markup).toContain(`value="${LINK}"`);
     expect(markup).toContain('only once');
+    // OD-SEC-H-S1-01: the server refuses the person who made the link
+    expect(markup).toContain('You made this link, so you cannot use it yourself.');
     expect(markup).toContain('expires on Nov 16, 2026');
     expect(markup).toContain('Copy link');
     expect(markup).toContain('Done, I have copied the link');

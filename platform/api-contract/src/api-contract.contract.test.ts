@@ -113,8 +113,9 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     }
     const objects = moneyObjects(document);
     // the three components, the inline signed price change of the approval status and the inline
-    // nullable amount of a provider's answer (FIX-OPSW-008)
-    expect(objects.length).toBe(5);
+    // nullable amount of a provider's answer (FIX-OPSW-008); FIX-COM-005 box 4: the inline nullable
+    // hold and limit of a kept hold, and the amount of a decision that the company sees
+    expect(objects.length).toBe(8);
     for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
   });
 

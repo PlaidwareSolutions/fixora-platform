@@ -113,7 +113,7 @@ for (const [kind, found, shown, effect, after, state] of [
     'showed that the hold is gone',
     'ends this payment',
     'The payment has ended',
-    'The card could not be held',
+    'No hold on the card, no charge recorded',
   ],
 ] as const) {
   test(`a ${kind}: checked, then confirmed by naming exactly that read`, async ({ page }) => {
@@ -288,7 +288,9 @@ test('a charge whose hold is gone: a person confirms it, and the payment ends wi
   const read = ps.payment(1).intents[0]?.provider_read?.id;
   await press(page, 'charge-hold-confirm');
   await expect(page.getByTestId('done')).toContainText('The payment has ended without a charge');
-  await expect(page.getByTestId('payment-state')).toContainText('The card could not be held');
+  await expect(page.getByTestId('payment-state')).toContainText(
+    'No hold on the card, no charge recorded',
+  );
   expect(posts(ps).at(-1)).toEqual([
     RECONCILE,
     { ...BODY, action: 'CONFIRM', provider_read_id: read },

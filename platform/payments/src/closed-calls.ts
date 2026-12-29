@@ -37,8 +37,9 @@ import {
  * for another amount than asked. Only one thing is looked for: that this hold is gone. The provider
  * reads a cancelled hold as one that was not charged, so the same read answers it.
  *
- * The same, 2026-12-28 (G-COM-004-1): for the request to free a hold that the provider refused. Only one
- * thing is looked for here too: that the hold is gone.
+ * The same, 2026-12-28 (G-COM-004-1): for the request to free a hold that the provider refused. It is read
+ * to see that the hold is gone, or that exactly the held amount was charged (FIX-COM-005 box 4): the
+ * provider refuses a release for that reason, and a hold is charged at most once.
  *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
  * calls this. A raise is never read here.
@@ -46,7 +47,8 @@ import {
 
 /**
  * What a read established: the refund paid or the hold charged; the refund not paid or the hold
- * cancelled; or nothing that counts. For the request of a hold, and for one to free it, only `DECLINED` counts: the hold is gone.
+ * cancelled; or nothing that counts. For the request of a hold only `DECLINED` counts: the hold is gone. For
+ * one to free it, `SUCCEEDED` says that the hold was charged instead.
  */
 export const CLOSED_CALL_FINDINGS = Object.freeze(['SUCCEEDED', 'DECLINED', 'NOTHING'] as const);
 export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
@@ -97,9 +99,8 @@ const READ_SUBJECT = Object.freeze({
 
 type ReadOperation = keyof typeof READ_SUBJECT;
 
-/** Read only to see that the hold is gone, which is no fact about what was asked. */
-const isReadForGone = (operation: string): boolean =>
-  operation === 'authorize' || operation === 'releaseAuthorization';
+/** Read only to see that the hold is gone. */
+const isReadForGone = (operation: string): boolean => operation === 'authorize';
 
 const isReadOperation = (operation: string | undefined): operation is ReadOperation =>
   operation !== undefined && Object.hasOwn(READ_SUBJECT, operation);
@@ -260,8 +261,8 @@ export interface ClosedCallRead {
   readonly readAt: Date;
   /**
    * What it established, for a person to confirm (PC-5a option B: a read is never applied without
-   * one); `null` when it established nothing, and for the request of a hold or to free it: that a hold is gone is no
-   * fact about what was asked, so the owning domain goes by `finding`.
+   * one); `null` when it established nothing, and when it shows that a hold is gone which was asked for or was
+   * to be freed: that is no fact about what was asked, so the owning domain goes by `finding`.
    */
   readonly fact: PaymentProviderFact | null;
 }
@@ -299,7 +300,9 @@ export async function latestClosedCallRead(
     finding: read.finding,
     readAt: read.started_at,
     fact:
-      read.finding === 'NOTHING' || isReadForGone(call.operation)
+      read.finding === 'NOTHING' ||
+      isReadForGone(call.operation) ||
+      (call.operation === 'releaseAuthorization' && read.finding === 'DECLINED')
         ? null
         : mintPaymentFact({
             subject: READ_SUBJECT[call.operation],

@@ -44,6 +44,7 @@ import {
   type World,
   OTHER_STAFF,
   STAFF,
+  TEST_FEE_BPS,
   composeFor,
   followUpOf,
   newWorld,
@@ -711,6 +712,34 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       });
     });
 
+    test('after the new card was held: that one is not charged', async () => {
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const of = await wronglyHeld();
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      const again = await asked(of.job);
+      fake.scripts.authorize.script(answer(again.hold, of.job.price));
+      await app.providerCalls.advance(again.ask);
+      const held = await paymentOf(again.paymentId);
+      expect(held.state).toBe('AUTHORIZED');
+      await charged(of);
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.capturePayment(tx, {
+            actor: person(STAFF),
+            paymentId: again.paymentId,
+            expectedVersion: held.version,
+            reason: 'the work is done',
+          }),
+        ),
+      );
+      expect(error).toMatchObject({ details: { precondition: 'CHARGE_REPORTED' } });
+      expect(fake.scripts.capture.callCount).toBe(0);
+    });
+
     test('before Fixora knew the hold: refused all the same, and the sweep names the payment', async () => {
       const of = await asked();
       await charged(of);
@@ -753,6 +782,21 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       },
     );
 
+    test('G-COM-005-24: a dispute of the wrong hold of a payment that goes on tells nobody twice, and waits for nothing', async () => {
+      for (const lost of [false, true]) {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        const before = await kindsOf(of);
+        // somebody else works on that payment: the dispute is recorded all the same
+        await inTx(async (tx) => {
+          await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [
+            of.paymentId,
+          ]);
+          await disputed(of);
+        });
+        expect(await kindsOf(of)).toEqual(before);
+      }
+    });
+
     test('G-COM-005-27: the dispute comes after the payment ended: no new card is held', async () => {
       for (const lost of [false, true]) {
         const of = lost ? await lostAnswer() : await wronglyHeld();
@@ -761,7 +805,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         await disputed(of);
         const holds = fake.scripts.authorize.callCount;
         expect((await appRejection(asked(of.job))).details).toMatchObject({
-          precondition: 'EARLIER_REQUEST_UNDECIDED',
+          precondition: 'EARLIER_ANSWER_IN_CONFLICT',
         });
         expect(fake.scripts.authorize.callCount).toBe(holds);
       }

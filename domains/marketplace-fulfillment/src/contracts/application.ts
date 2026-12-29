@@ -114,6 +114,7 @@ import {
   getJobOffer,
   getMatchCandidates,
   getServiceRequest,
+  type ServiceRequestViewer,
   homeownerAppointmentView,
   technicianAppointmentView,
   getTechnicianEta,
@@ -482,7 +483,10 @@ export interface FulfillmentApplication {
   };
   /** Each query runs in its own transaction on the request pool (a read route opens none). */
   readonly queries: {
-    readonly getServiceRequest: (id: string) => ReturnType<typeof getServiceRequest>;
+    readonly getServiceRequest: (
+      id: string,
+      viewer?: ServiceRequestViewer,
+    ) => ReturnType<typeof getServiceRequest>;
     readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
     readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
     /** FIX-FUL-006 D-8: the caller's own requests booked from one case (founder round 20, D-9). */
@@ -562,6 +566,14 @@ export interface FulfillmentApplication {
     readonly assignmentContext: (
       assignmentId: string,
     ) => Promise<AssignmentContextFacts | undefined>;
+    /**
+     * FIX-COM-005 box 4: the visits of one assignment at which the technician arrived, oldest first, for
+     * the staff member who proposes to charge a kept hold. No address and no person. In its own transaction;
+     * a failed read, a malformed id and a composition with no database reject: never "no visit" (S6).
+     */
+    readonly arrivedVisitsOfAssignment: (
+      assignmentId: string,
+    ) => Promise<readonly { readonly appointmentId: string; readonly arrivedAt: Date }[]>;
     /**
      * FIX-CON-009 (plan D-1, D-2; OD-W5-15 A): how many assignments of the named technician rows are
      * live and how many ended by each reason, for the contractor job report. Which rows belong to a
@@ -687,7 +699,7 @@ export function composeFulfillmentApplication(
     return deps.database.transaction(work);
   };
   const queries: FulfillmentApplication['queries'] = Object.freeze({
-    getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
+    getServiceRequest: (id, viewer) => read((tx) => getServiceRequest(runtime, tx, id, viewer)),
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
     listCaseServiceRequests: (diagnosticCaseId, propertyId, userId) =>
@@ -800,6 +812,32 @@ export function composeFulfillmentApplication(
               ? null
               : Object.freeze({ appointmentId: live.id, state: live.state }),
         });
+      });
+    },
+    arrivedVisitsOfAssignment: async (assignmentId: string) => {
+      if (deps.database === undefined) {
+        throw new TypeError('arrivedVisitsOfAssignment: no database is composed');
+      }
+      if (!isUuid(assignmentId)) {
+        throw new TypeError('arrivedVisitsOfAssignment: assignmentId must be a lowercase uuid');
+      }
+      return deps.database.transaction(async (tx) => {
+        const assignment = await runtime.assignments.loadAssignment(tx, assignmentId);
+        if (assignment === undefined) return Object.freeze([]);
+        const appointments = await runtime.appointments.listAppointmentsForRequest(
+          tx,
+          assignment.serviceRequestId,
+        );
+        return Object.freeze(
+          appointments
+            .filter((a) => a.assignmentId === assignment.id)
+            .flatMap((a) =>
+              a.arrivedAt === null
+                ? []
+                : [Object.freeze({ appointmentId: a.id, arrivedAt: a.arrivedAt })],
+            )
+            .sort((a, b) => a.arrivedAt.getTime() - b.arrivedAt.getTime()),
+        );
       });
     },
     requestFacts: async (id: string) => {

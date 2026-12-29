@@ -2,9 +2,11 @@ import { type MoneyWire, toWire } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
+  ChargedFor,
   Dispute,
   DisputeCheck,
   FeeSplitRecord,
+  KeptHoldDecision,
   Payment,
   PaymentAuthorization,
   PaymentCapture,
@@ -16,6 +18,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import type { HoldRaise } from '../commands/hold-raise.js';
+import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
 /**
@@ -73,12 +76,23 @@ export interface PaymentDto {
   readonly refunds: readonly RefundDto[];
   readonly requests: readonly PendingRequestDto[];
   readonly hold_release: HoldReleaseDto | null;
+  readonly unfinished_work_charge: UnfinishedWorkChargeDto | null;
+}
+
+/**
+ * FIX-COM-005 box 4: staff decided to charge a part or all of the hold for work that was started and not
+ * completed. The charge itself is `capture`, once the provider made it. Never who decided it or why in words.
+ */
+export interface UnfinishedWorkChargeDto {
+  readonly amount: MoneyWire;
+  readonly charged_for: ChargedFor;
+  readonly decided_at: string;
 }
 
 /** G-COM-004-1 step 3: the hold of an ended job is being freed, or was freed. */
 export type HoldReleaseDto = 'PENDING' | 'RELEASED';
 
-/** The one request to free the hold, as staff see it. No person asked for it. */
+/** The request to free the hold that stands, as staff see it: Fixora's own, or a staff decision's. */
 export interface HoldReleaseRequestDto {
   readonly operation_id: string;
   readonly amount: MoneyWire;
@@ -170,8 +184,22 @@ export interface PaymentPayoutDto {
   readonly state_changed_at: string;
 }
 
+/**
+ * FIX-COM-005 box 4: the payment ended without a charge, and something said since that its hold was charged,
+ * so no card can be entered for the job. `operation_id` is the request to ask the provider about; `null` when
+ * nobody can ask, because there is not exactly one hold or its answer is still expected.
+ */
+export interface ReportedChargeDto {
+  readonly operation_id: string | null;
+  /** Who asked for the latest read: another person must confirm it. */
+  readonly read_by_user_id: string | null;
+}
+
 export interface StaffPaymentDto extends PaymentDto {
+  readonly reported_charge: ReportedChargeDto | null;
   readonly hold_release_request: HoldReleaseRequestDto | null;
+  /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
+  readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: readonly FeeSplitDto[];
@@ -205,9 +233,11 @@ export interface PaymentFacts {
   readonly captures: readonly PaymentCapture[];
   readonly refunds: readonly Refund[];
   readonly intents: readonly ProviderCallIntent[];
+  readonly keptHoldDecisions: readonly KeptHoldDecision[];
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
+  readonly reportedCharge: ReportedChargeDto | null;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   /** By the item's id. */
@@ -270,10 +300,25 @@ export function publishedStateOf(state: PaymentState): {
   return { state, hold_release: null };
 }
 
-/** A request a person asked for: every one but the release of the hold, which has its own field. */
+const RELEASE = 'ReleaseAuthorization';
+/** Every request but the release of the hold, which has its own field. */
 type AskedIntent = ProviderCallIntent & { readonly askedByUserId: string };
 const askedByPerson = (intent: ProviderCallIntent): intent is AskedIntent =>
-  intent.askedByUserId !== null;
+  intent.askedByUserId !== null && intent.command !== RELEASE;
+
+function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
+  const decided = facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
+  const charge = decided?.charge ?? null;
+  if (charge === null || decided?.decidedAt === undefined || decided.decidedAt === null)
+    return null;
+  // the hold ended before it was charged: nothing is taken
+  if (facts.payment.state === 'AUTH_FAILED') return null;
+  return Object.freeze({
+    amount: toWire(charge.amount),
+    charged_for: charge.chargedFor,
+    decided_at: iso(decided.decidedAt),
+  });
+}
 
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
@@ -296,6 +341,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
             amount: toWire(capture.amount),
             captured_at: iso(capture.capturedAt),
           }),
+    unfinished_work_charge: unfinishedWorkCharge(facts),
     // the payer sees the refund that replaced a failed one, not both
     refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(
@@ -329,7 +375,8 @@ const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_r
     : Object.freeze({ id: read.id, found: read.finding, read_at: iso(read.readAt) });
 
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
-  const release = facts.intents.find((i) => i.command === 'ReleaseAuthorization');
+  // one that was taken back was never done, and never will be
+  const release = facts.intents.find((i) => i.command === RELEASE && i.withdrawnAt === null);
   return Object.freeze({
     ...toPaymentDto(facts),
     authorizations: holdsOf(facts),
@@ -347,6 +394,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             provider_answer: answerTo(facts, release.operationId),
           }),
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    reported_charge: facts.reportedCharge,
+    kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

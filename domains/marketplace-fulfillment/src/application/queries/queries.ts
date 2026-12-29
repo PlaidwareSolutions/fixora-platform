@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import { regionZoneOf } from '../commands/region-zone.js';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
   type HomeownerAppointmentDto,
@@ -18,7 +18,12 @@ import {
   toTechnicianAssignmentDto,
   toTechnicianOfferDto,
 } from '../../domain/aggregates/dto.js';
-import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import type {
+  Appointment,
+  Assignment,
+  FulfillmentDecision,
+  ServiceRequest,
+} from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
   isLiveAppointment,
@@ -32,7 +37,7 @@ import {
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
-import { CANCEL_REASONS_PROVISIONAL } from '../commands/request-commands.js';
+import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
   actorNotPermitted,
@@ -74,19 +79,46 @@ export const LIST_LIMIT = 50;
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
  * CURRENT appointment id (FIX-FUL-007 D-6; closes FIX-HO-009 H-1), so the homeowner's card is found
- * from the request and follows a replacement made by either side.
+ * from the request and follows a replacement made by either side. With a `viewer`, also whether THIS
+ * person may cancel the whole request now (G-FUL-002-1 step 1b): only the one who made it, asked of the
+ * command's own rule.
  */
 export async function getServiceRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   id: string,
+  viewer?: ServiceRequestViewer,
 ): Promise<HomeownerServiceRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(id, 'id'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   return toHomeownerServiceRequestDto(
     found,
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
+    viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
   );
+}
+
+export interface ServiceRequestViewer {
+  readonly userId: string;
+  /** The caller holds the permission of the cancel route on this request. */
+  readonly mayCancel: boolean;
+}
+
+async function cancelReasonsFor(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+  viewer: ServiceRequestViewer,
+): Promise<readonly string[]> {
+  if (!viewer.mayCancel || request.requesterUserId !== readId(viewer.userId, 'userId')) return [];
+  const visits = await runtime.appointments.listAppointmentsForRequest(tx, request.id);
+  try {
+    homeownerCancellation(request, visits);
+  } catch (error) {
+    if (isAppError(error)) return [];
+    throw error;
+  }
+  return CANCEL_REASONS_PROVISIONAL;
 }
 
 export interface MatchCandidateDto {
@@ -171,13 +203,35 @@ export interface DispatchExceptionDto {
   readonly version: number;
 }
 
+/**
+ * The decisions a reason is read from. "The assigned technician is not available" is about one
+ * assignment: it counts only while that assignment is live, the rule `listAssignedRequestsFlagged`
+ * reads the list by. A record written while the request was being taken over says nothing any more.
+ */
+async function currentDecisions(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+): Promise<readonly FulfillmentDecision[]> {
+  const decisions = await runtime.decisions.listDecisions(tx, requestId);
+  if (!decisions.some((d) => d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE)) return decisions;
+  const live = await runtime.assignments.loadActiveAssignment(tx, requestId);
+  return decisions.filter((d) => {
+    if (d.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE) return true;
+    if (live === undefined) return false;
+    return (
+      d.technicianId === live.technicianId && d.evaluatedAt.getTime() >= live.assignedAt.getTime()
+    );
+  });
+}
+
 /** The one mapping of a request to the staff dispatch view, the rule for `reason` included. */
 async function dispatchView(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<DispatchExceptionDto> {
-  const decisions = await runtime.decisions.listDecisions(tx, request.id);
+  const decisions = await currentDecisions(runtime, tx, request.id);
   // the decision that sent it to a person, else the latest (equal times are possible)
   const latest =
     decisions.findLast(
