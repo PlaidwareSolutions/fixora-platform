@@ -225,11 +225,12 @@ async function refundCheckInTheWay(
 }
 
 /**
- * What still needs a check: the first earlier refund of the payment that does, or the list as a whole. Asked last, because its answer says
- * what to do: when a person asks for a refund, and in the claim just before the send, because news can
- * arrive in between. So nothing is refunded while anything may have been paid that Fixora does not know
- * of, and the limit of the refunds rests on that. `except` is the request about to be sent. The state of
- * the payment plays no part: a refund of an ended payment follows the same rule.
+ * What still needs a check: the first earlier refund of the payment that does, or the list as a whole.
+ * Asked last, because its answer says what to do: when a person asks for a refund, and in the claim just
+ * before the send, because news can arrive in between. So nothing is refunded while anything may have
+ * been paid that Fixora does not know of, and the limit of the refunds rests on that. `except` is the
+ * request about to be sent. The state of the payment plays no part: a refund of an ended payment follows
+ * the same rule.
  */
 export async function uncheckedRefundInTheWay(
   runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,

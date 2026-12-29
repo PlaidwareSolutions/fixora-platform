@@ -435,9 +435,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
-    ...(facts.refundListToAsk === null
-      ? {}
-      : { refund_list_operation_id: facts.refundListToAsk }),
+    ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(
