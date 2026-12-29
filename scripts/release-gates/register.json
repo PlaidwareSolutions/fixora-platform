@@ -293,7 +293,11 @@
         },
         {
           "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "routes and the staff session transport is not decided (rule R-1). Placeholder text, not for"
+          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
+        },
+        {
+          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
+          "text": "not for release."
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -301,7 +305,7 @@
         },
         {
           "file": "packages/staff-shell/src/state-view.tsx",
-          "text": "<p className=\"notice\">Who to contact: a placeholder, not for release.</p>"
+          "text": "<p className=\"help\">Who to contact: a placeholder, not for release.</p>"
         }
       ],
       "settings": [
@@ -1219,7 +1223,7 @@
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred',",
-          "count": 19
+          "count": 20
         },
         {
           "file": "platform/retention/src/registry.ts",
@@ -1665,7 +1669,7 @@
         },
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
-          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
+          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or settles two minimums of which neither is the more specific (one narrower by area, one by trade); or the area of the job is not known while a minimum is in force somewhere, or its trade is not known while a minimum for a single trade is in force. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
         }
       ]
     },
@@ -1865,11 +1869,11 @@
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
         },
         {
           "file": "apps/operations/src/components/review/action-forms.tsx",
