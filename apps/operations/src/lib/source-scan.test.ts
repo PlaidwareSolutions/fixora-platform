@@ -182,6 +182,7 @@ describe('source scans', () => {
       'getDispatchRequest',
       'getMatchCandidates',
       'listOpenDispatchExceptions',
+      'listTechniciansForRequest',
       'listWorkOrdersForServiceRequestAsStaff',
       'offerJob',
       'startMatching',

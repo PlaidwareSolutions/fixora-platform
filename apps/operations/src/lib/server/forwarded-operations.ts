@@ -55,6 +55,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listOpenDispatchExceptions',
   'getDispatchRequest',
   'getMatchCandidates',
+  'listTechniciansForRequest',
   'listWorkOrdersForServiceRequestAsStaff',
   'startMatching',
   'generateMatchCandidates',
