@@ -583,15 +583,40 @@ test('on a phone every answer is on the screen: the list that failed, the refusa
   await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeFocused();
   await expect(assign.getByLabel('Technician reference')).toHaveValue(technicianId(20));
   await axe(page);
+  // opened again, the list says of the one just refused what Fixora said, and does not offer them
   await assign.getByRole('button', { name: 'Choose someone else' }).click();
+  const refused = assign.locator(`[data-technician="${technicianId(20)}"]`);
+  await expect(refused).toContainText('No:');
+  await expect(refused.getByRole('button')).toHaveCount(0);
   await assign
     .getByRole('button', { name: `Choose technician ${technicianId(3).slice(0, 8)} of` })
     .click();
+  // the refusal was about somebody else
+  await expect(refusal(page)).toHaveCount(0);
   await confirm(page, 'assign');
   await decided(page, 'was assigned');
   await expect(page.getByTestId('request-state')).toHaveText('Assigned');
   await expect(page.getByTestId('done')).toBeInViewport();
   await expect(page.locator(':focus')).toContainText('was assigned');
+  noViolations(ds);
+});
+
+test('on a phone a refused assignment is on the screen, and goes when another reference is typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.ineligible.add(technicianId(3));
+  await enter(page, ds, workbench(1));
+  const reference = panel(page, 'assign').getByLabel('Technician reference');
+  await reference.fill(technicianId(3));
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
+  await expect(refusal(page)).toBeInViewport();
+  await reference.fill(technicianId(4));
+  await expect(refusal(page)).toHaveCount(0);
   noViolations(ds);
 });
 

@@ -13,11 +13,36 @@ import { notNowReason } from './labels';
 
 export type TechnicianChoice = TechniciansForRequestResponse['technicians'][number];
 
+const reasons = (one: TechnicianChoice): string => one.reason_codes.map(notNowReason).join('; ');
+
 function canTake(one: TechnicianChoice): string {
   if (one.eligible_now === 'YES') return 'Yes';
-  if (one.eligible_now === 'NO') return `No: ${one.reason_codes.map(notNowReason).join('; ')}`;
+  if (one.eligible_now === 'NO') return reasons(one) === '' ? 'No' : `No: ${reasons(one)}`;
   return 'Not known right now';
 }
+
+/** What the list says against the chosen one: the reference of anybody on it can be typed. */
+export function chosenNote(one: TechnicianChoice): string {
+  if (one.eligible_now === 'YES') return '';
+  if (one.eligible_now === 'UNKNOWN')
+    return ' Whether they can take the job is not known right now.';
+  return ` They cannot take the job now${reasons(one) === '' ? '' : `: ${reasons(one)}`}.`;
+}
+
+/** The technicians Fixora refused for this request after the list was read, with its reasons. */
+export type RefusedSince = ReadonlyMap<string, TechnicianChoice['reason_codes']>;
+
+/** The list with what an assignment has told since: it was right when it was read. */
+export const withRefused = (
+  list: TechniciansForRequestResponse,
+  refused: RefusedSince,
+): TechniciansForRequestResponse => ({
+  ...list,
+  technicians: list.technicians.map((one) => {
+    const reason_codes = refused.get(one.technician_id);
+    return reason_codes === undefined ? one : { ...one, eligible_now: 'NO', reason_codes };
+  }),
+});
 
 /** How many are listed, and how many of them can take the job: said when the list arrives. */
 export function howMany(list: TechniciansForRequestResponse): string {
@@ -25,7 +50,9 @@ export function howMany(list: TechniciansForRequestResponse): string {
     list.technicians.filter((one) => one.eligible_now === answer).length;
   const yes = counted('YES');
   const unknown = counted('UNKNOWN');
-  return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? 'nobody' : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
+  // "nobody" only when everybody was read and each answer is a clear no
+  const none = unknown === 0 && list.next_after === null ? 'nobody' : 'none confirmed so far';
+  return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? none : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
 }
 
 /** The rows of the pages read so far, and what comes after them. */
@@ -122,6 +149,8 @@ export function TechnicianPicker({
   answer,
   chosen,
   takenOff,
+  refused,
+  onRead,
   onChoose,
 }: {
   readonly deps: DispatchDeps;
@@ -133,10 +162,14 @@ export function TechnicianPicker({
   readonly answer?: ReactNode;
   readonly chosen: string;
   readonly takenOff: ReadonlySet<string>;
+  readonly refused: RefusedSince;
+  /** The list was read from its start: what was refused before is in it. */
+  readonly onRead: () => void;
   readonly onChoose: (one: TechnicianChoice) => void;
 }) {
   const { degraded, staleLists, readingAgain } = useShell();
-  const [list, setList] = useState<TechniciansForRequestResponse | undefined>(undefined);
+  const [asRead, setList] = useState<TechniciansForRequestResponse | undefined>(undefined);
+  const list = asRead === undefined ? undefined : withRefused(asRead, refused);
   const [busy, setBusy] = useState(false);
   const [folded, setFolded] = useState(false);
   const [askedMore, setAskedMore] = useState(false);
@@ -156,7 +189,7 @@ export function TechnicianPicker({
     if (goTo.current === undefined) return;
     rows.current?.querySelector<HTMLElement>(`[data-technician="${goTo.current}"]`)?.focus();
     goTo.current = undefined;
-  }, [list, folded]);
+  }, [asRead, folded]);
   const off = busy || degraded !== undefined || staleLists === true || readingAgain === true;
   const read = async (after?: string): Promise<void> => {
     const more = after !== undefined;
@@ -176,6 +209,7 @@ export function TechnicianPicker({
       return;
     }
     const { data } = result;
+    if (after === undefined) onRead();
     goTo.current = more ? data.technicians[0]?.technician_id : undefined;
     setList((before) =>
       after === undefined || before === undefined
@@ -193,9 +227,7 @@ export function TechnicianPicker({
           {here === undefined ? null : (
             <p ref={takeFocus} tabIndex={-1} data-testid="technician-chosen">
               Chosen: technician {shortRef(here.technician_id)} of {here.company_name}.
-              {here.eligible_now === 'UNKNOWN'
-                ? ' Whether they can take the job is not known right now.'
-                : ''}
+              {chosenNote(here)}
             </p>
           )}
           <button
