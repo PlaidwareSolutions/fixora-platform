@@ -20,20 +20,10 @@ import { DispatchCaseLinkSection } from './dispatch-case-link';
 import { type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
-import {
-  Cell,
-  Coded,
-  Done,
-  Empty,
-  Fact,
-  Loading,
-  Records,
-  RowHead,
-  SecondFactorNeeded,
-  When,
-} from '../blocks';
+import { Cell, Coded, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One request's dispatch workbench (FIX-OPSW-006 D-3 to D-11): the request as the server reads it now,
@@ -105,13 +95,13 @@ export function DispatchWorkbenchBody({
               <Records
                 label="Candidates"
                 caption="In the order they would be offered the job"
-                columns={['Technician', 'Rank', 'Eligibility when admitted', 'Withdrawn']}
+                columns={['Technician', 'Rank', 'Eligibility when listed', 'Withdrawn']}
               >
                 {candidates.map((c) => (
                   <tr role="row" key={c.id} data-candidate={c.technician_id}>
                     <RowHead>{shortRef(c.technician_id)}</RowHead>
-                    <Cell label="Rank">{c.rank ?? 'None'}</Cell>
-                    <Cell label="Eligibility when admitted">
+                    <Cell label="Rank">{c.rank ?? 'Not ranked'}</Cell>
+                    <Cell label="Eligibility when listed">
                       {readableCode(c.eligibility_result)}
                     </Cell>
                     <Cell label="Withdrawn">{c.withdrawn ? 'Yes' : 'No'}</Cell>
@@ -183,12 +173,12 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const deps: DispatchDeps | undefined = useDispatchDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const scope = dispatchScope(requestId);
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/dispatch' });
@@ -196,11 +186,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: DispatchContext | undefined =
     deps === undefined
@@ -214,7 +201,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -230,7 +217,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
       <PageHead
         title={`Request ${shortRef(requestId)}`}
         lead="Where the request stands, who could take it, and what you can do."
-        back={{ href: '/ops/dispatch', label: 'Back to the open exceptions' }}
+        back={{ href: '/ops/dispatch', label: 'Back to the dispatch exceptions' }}
         state={state.phase === 'ready' ? requestStateLabel(state.data.request.state) : undefined}
       >
         <RefreshButton

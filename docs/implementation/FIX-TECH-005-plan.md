@@ -86,3 +86,7 @@ The detail gained the two taps, the maps link, the queued state and the refusal 
 | m5 location scan bypasses | A bare `\bgeolocation\b` check (comments stripped) runs over the same widened file set; the only exception is `lib/security-headers.ts`, whose Permissions-Policy value DENIES it (`geolocation=()`). |
 | m6 auto-send on load took focus | The `sending` state carries an `initial` flag, set only when a stored unsent tap is sent by the load itself; `takesFocus` is false for it (as for unconfirmed). The settled answer still takes focus. Component test. |
 | 6, 7 (notes) | Finding 6 is an observation only. Finding 7 is addressed by m6. |
+
+## Note 2026-12-28 on D4 (OD-W4-09, recommendation A, built off)
+
+The server can now send `customer_disclosure.address`, behind a switch that is off and that Production refuses, so the maps link appears where it is on. The rule of the link is unchanged, except that it takes the longest address the contract allows (640 characters). Plan: `docs/implementation/customer-disclosure-plan.md`.

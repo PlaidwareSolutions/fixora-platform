@@ -518,6 +518,25 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(repeated), ['RAILWAY_VARIABLE_INVALID fixora-api']);
   });
 
+  test('the address of a job for its technician is switched on in no manifest; a test environment may say test-data and no other word (OD-W4-09)', () => {
+    const KEY = 'TECHNICIAN_CUSTOMER_DISCLOSURE';
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const service of shipped.services) {
+        const names = [...Object.keys(service.variables ?? {}), ...(service.sealedVariables ?? [])];
+        assert.equal(names.includes(KEY), false, `${file} ${service.name}`);
+      }
+    }
+    const findingsWith = (value) => {
+      const manifest = copy();
+      byName(manifest, 'fixora-api').variables[KEY] = value;
+      return findingsOf(manifest);
+    };
+    assert.deepEqual(findingsWith('off'), []);
+    assert.deepEqual(findingsWith('test-data'), []);
+    assert.deepEqual(findingsWith('on'), ['RAILWAY_VARIABLE_INVALID fixora-api']);
+  });
+
   test('refuses a partial set of the credential document limits', () => {
     const manifest = copy();
     delete byName(manifest, 'fixora-api').variables.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
@@ -4183,6 +4202,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ]),
     ),
     [
+      'the address of a job told to its technician (OD-W4-09)',
+      (m) => (byName(m, 'fixora-api').variables.TECHNICIAN_CUSTOMER_DISCLOSURE = 'test-data'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
       'the label photo offered (FIX-HO-023)',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
       'RAILWAY_PRODUCTION homeowner-web',
@@ -4223,6 +4247,7 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-api', 'LABEL_READING_PROVIDER_API_KEY'],
       ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
       ['fixora-api', 'INTEGRATION_SCRIPTED_PARTNER'],
+      ['fixora-api', 'TECHNICIAN_CUSTOMER_DISCLOSURE'],
       ['fixora-api', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'INTEGRATION_SCRIPTED_PARTNER'],
       ['fixora-worker', 'INTEGRATION_SECRET_TEST_RECEIVER'],

@@ -1005,13 +1005,26 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           organizationId === undefined
             ? new Set<VisitAction>()
             : await heldActions(request, 'TECHNICIAN', { organizationId });
+        const appointment = await queries.getTechnicianAppointment(
+          userId,
+          appointmentId,
+          permitted,
+          proved.technicianId,
+        );
+        // OD-W4-09: absent unless the switch is on and every rule holds; the reason is never said. The
+        // visit does not depend on it: an address that cannot be told now is stated beside the visit
+        const disclosure = await queries.discloseCustomer({
+          userId,
+          appointmentId,
+          technicianId: proved.technicianId,
+          readWork: (requestId) => workOfRequests([requestId]),
+        });
         return ok(
-          await queries.getTechnicianAppointment(
-            userId,
-            appointmentId,
-            permitted,
-            proved.technicianId,
-          ),
+          disclosure === undefined
+            ? appointment
+            : 'status' in disclosure
+              ? { ...appointment, customer_disclosure_status: disclosure.status }
+              : { ...appointment, customer_disclosure: disclosure },
         );
       },
     }),
