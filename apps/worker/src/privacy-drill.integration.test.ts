@@ -99,16 +99,17 @@ import { createPrivacyExportStorage } from '@fixora/platform-storage';
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { RETENTION_BINDINGS } from './bootstrap.js';
+import { RETENTION_BINDINGS, createBookingExportConsumers } from './bootstrap.js';
 import { createCommerceWorker } from './commerce-worker.js';
 import { createConsumerRouter } from './consumers.js';
 import { ENGAGEMENT_DELIVERY_SETTINGS } from './engagement-composition.js';
 import { FULFILLMENT_JOB_SETTINGS, FULFILLMENT_RETRY_SETTINGS } from './fulfillment-config.js';
 import { GROWTH_JOB_SETTINGS } from './growth-composition.js';
 import { INTELLIGENCE_JOB_SETTINGS, outboxEventSource } from './intelligence-composition.js';
-import { COPY } from './test-support/privacy-drill-copy.js';
+import { COPY, leadsUnsaid } from './test-support/privacy-drill-copy.js';
 import {
   type Column,
+  type PlantOverride,
   createPlanter,
   holdsPersonId,
   holdsWords,
@@ -353,6 +354,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
         createHomeExportConsumer(sectionDeps),
         createDiagnosisExportConsumer(sectionDeps),
         engagement().privacyExportConsumer(sectionDeps),
+        ...createBookingExportConsumers(sectionDeps, identityWorker.openHomes),
         // the Trust & Risk half: no deployable composes it yet (plan D-1)
         createIdentityDeletionRequestedConsumer(trustRiskDeps()),
         createDeletionRequestedConsumer(trustRiskDeps()),
@@ -767,6 +769,22 @@ describe('FIX-PROD-005: the privacy drill', () => {
     }
   });
 
+  test('a table that leads to a person is in the list of the copy, whatever the register calls it', async () => {
+    expect(leadsUnsaid(columns)).toEqual([]);
+    await rows(
+      `CREATE TABLE home.drill_leading (id uuid PRIMARY KEY, work_order_id uuid,
+         about uuid REFERENCES home.properties (id), label text)`,
+    );
+    try {
+      expect(leadsUnsaid(await readColumns(rows))).toEqual([
+        "home.drill_leading.about: leads to home.properties, and the copy's list does not name it",
+        "home.drill_leading.work_order_id: leads to service.work_orders, and the copy's list does not name it",
+      ]);
+    } finally {
+      await rows('DROP TABLE home.drill_leading');
+    }
+  });
+
   test('the search finds the person in every place a row or a file was planted', async () => {
     await activateVetoWindow();
     now = new Date(now.getTime() + HOUR);
@@ -797,8 +815,33 @@ describe('FIX-PROD-005: the privacy drill', () => {
    * `of`. The tables that only lead to a person get a row for both people here. Undone at the end.
    */
   const undone = new Error('undone on purpose');
-  /** A table that only leads to the person, and that the copy reads. */
-  const linkedTables = ['engagement.delivery_attempts'];
+  /** The tables that only lead to the person: all of the two domains of a booking, and one the copy reads. */
+  const linkedTables = lines.flatMap(([table, line]) =>
+    table === 'engagement.delivery_attempts' ||
+    (!line.person && line.open !== undefined && /^(fulfillment|service)\./.test(table))
+      ? [table]
+      : [],
+  );
+  /** The app shows findings, parts and the outcome of completed work only. */
+  const LINKED_ROWS: Readonly<Record<string, PlantOverride>> = {
+    'service.work_orders': {
+      set: { state: 'COMPLETED', state_changed_at: '2026-01-02T00:00:00Z' },
+    },
+    'fulfillment.dispatch_attempts': { set: { mode: 'MANUAL' } },
+    'fulfillment.request_availability_windows': {
+      set: { starts_at: '2026-01-02T08:00:00Z', ends_at: '2026-01-02T12:00:00Z' },
+    },
+  };
+  /** The app opens a home through a household's grant only; the register's own row is a direct one. */
+  const GRANTS = 'identity.property_access_grants';
+  const householdGrant = (owner: SyntheticPerson): PlantOverride => ({
+    set: {
+      id: randomUUID(),
+      grantee_type: 'household',
+      household_id: plantedId(owner, 'identity.households'),
+      user_id: null,
+    },
+  });
   async function copyOf(person: SyntheticPerson, without?: string, of = person): Promise<string> {
     let copy = '';
     const files = createPrivacyExportStorage(
@@ -808,11 +851,12 @@ describe('FIX-PROD-005: the privacy drill', () => {
       await tx.query('SET LOCAL session_replication_role = replica');
       const plant = createPlanter(inTransaction(tx), columns);
       for (const table of linkedTables) {
-        for (const owner of [me, other]) await plant(owner, table);
+        for (const owner of [me, other]) await plant(owner, table, LINKED_ROWS[table]);
       }
+      for (const owner of [me, other]) await plant(owner, GRANTS, householdGrant(owner));
       if (without !== undefined) {
         // a row of a linked table holds no value of the person, only the id of another planted row
-        const values = linkedTables.includes(without)
+        const values = [...linkedTables, GRANTS].includes(without)
           ? lines.map(([table]) => plantedId(of, table))
           : [of.userId, of.street, of.marker];
         const removed = await tx.query(
@@ -849,6 +893,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
         createHomeExportConsumer(section),
         createDiagnosisExportConsumer(section),
         engagement().privacyExportConsumer(section),
+        ...createBookingExportConsumers(section, worker.openHomes),
       ];
       const at = now.toISOString();
       const event = {
@@ -891,17 +936,16 @@ describe('FIX-PROD-005: the privacy drill', () => {
     return copy;
   }
 
+  const NO_COPY_WITHOUT = ['identity.users', 'service.scope_version_price_lines'];
+
   test('copy: which tables a person’s copy is made from is exactly what the list says', async () => {
-    const named = lines.flatMap(([table, line]) => (line.person ? [table] : []));
-    expect(Object.keys(COPY).sort()).toEqual([...named, ...linkedTables].sort());
     const whole = await copyOf(me);
     expect(await copyOf(me)).toBe(whole); // so that a difference below comes from the table alone
     const wrong: string[] = [];
     for (const table of [...plantedTables, ...linkedTables]) {
-      // without the account there is no copy at all
-      if (table === 'identity.users') continue;
+      if (NO_COPY_WITHOUT.includes(table)) continue;
       const used = (await copyOf(me, table)) !== whole;
-      if (used !== (COPY[table] === 'in the copy')) {
+      if (used !== (typeof COPY[table] === 'string')) {
         wrong.push(`${table}: ${used ? 'in the copy' : 'left out'}, and the list says otherwise`);
       }
     }
@@ -912,7 +956,9 @@ describe('FIX-PROD-005: the privacy drill', () => {
       if ((await copyOf(me, table, other)) !== whole) strangers.push(table);
     }
     expect(strangers, 'tables whose rows of another person are in the copy').toEqual([]);
+    // without the account there is no copy at all, and a price without its lines cannot be read
     await expect(copyOf(me, 'identity.users')).rejects.toThrow('The user account was not found');
+    await expect(copyOf(me, 'service.scope_version_price_lines')).rejects.toThrow(TypeError);
   });
 
   test('export: the bundle holds the person’s data, nothing of the other person, and expires', async () => {
@@ -931,7 +977,13 @@ describe('FIX-PROD-005: the privacy drill', () => {
     const text = new TextDecoder('utf-8', { fatal: false }).decode(bundle);
     expect(kindsIn(me, text)).toEqual(expect.arrayContaining(['account id', 'contact']));
     expect(kindsIn(other, text)).toEqual([]);
-    for (const name of ['home-intelligence', 'diagnosis-ai', 'engagement']) {
+    for (const name of [
+      'home-intelligence',
+      'diagnosis-ai',
+      'engagement',
+      'marketplace-fulfillment',
+      'service-execution',
+    ]) {
       expect(text).toContain(`"section": "${name}"`);
     }
     // the export has no Supply section and no audit record: the working times are not in it, neither

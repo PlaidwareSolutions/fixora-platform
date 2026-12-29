@@ -65,3 +65,16 @@ export interface ObjectStore {
    */
   delete(key: string, context: ProviderCallContext): Promise<void>;
 }
+
+/**
+ * A store that can also say which objects are under a prefix (FIX-PROD-005 plan section 17): a clean-up
+ * must find what an older or a newer version of the program wrote, not only the names it knows.
+ */
+export interface ListableObjectStore extends ObjectStore {
+  /**
+   * The keys under `<prefix>/`, at most the provider's one page (1,000): whoever empties a prefix asks
+   * again until nothing is left. A `PROVIDER_*` failure when the provider cannot say; never an empty
+   * answer in its place.
+   */
+  list(prefix: string, context: ProviderCallContext): Promise<readonly string[]>;
+}

@@ -343,7 +343,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
 | X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
-| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | In CI with a made-up person (FIX-PROD-005); not yet on Staging. What the copy must hold is open (G-PROD-005-3) |
+| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | In CI with a made-up person (FIX-PROD-005); not yet on Staging. Requests, jobs and own problem reports are in the copy (decided 2026-12-28); the other areas are open (G-PROD-005-3) |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |
 | X-9 | This checklist complete and signed | Owner | blocking | Not ready to present |
 
