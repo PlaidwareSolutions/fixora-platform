@@ -7,6 +7,7 @@ import {
   TechnicianChoices,
   chosenNote,
   howMany,
+  whyNobody,
   readSince,
   withRefused,
 } from './technician-picker';
@@ -111,6 +112,35 @@ describe('the technicians to choose from', () => {
     );
     expect(html).not.toContain('</button>');
     expect(html).not.toContain('CREDENTIAL');
+  });
+
+  it('when nobody can take the job: says why, how often, and what the person can do', () => {
+    const no = (...reason_codes: TechnicianChoice['reason_codes'][number][]) =>
+      one({ eligible_now: 'NO', reason_codes });
+    const list = [no('CREDENTIAL'), no('AVAILABILITY', 'CREDENTIAL')];
+    expect(whyNobody({ technicians: list, next_after: null, limit_reached: false })).toEqual([
+      'a required document is missing or out of date (2)',
+      'has not set any times to work (1)',
+    ]);
+    const html = markup(list);
+    expect(html).toContain('Nobody on this list can take the job at the moment.');
+    expect(html).toContain('read the list again later');
+    expect(html).toContain('tell your lead');
+    // nobody listed at all: there is no reason to give, and the same next step
+    const none = markup([]);
+    expect(none).toContain('tell your lead');
+    expect(none).not.toContain('Why, with the number');
+  });
+
+  it('does not say that nobody can while somebody can, is not known, or is still to be read', () => {
+    const no = one({ eligible_now: 'NO', reason_codes: ['TRADE'] });
+    const said = 'data-testid="technicians-nobody"';
+    expect(markup([no, one()])).not.toContain(said);
+    expect(markup([no, one({ eligible_now: 'UNKNOWN' })])).not.toContain(said);
+    expect(markup([no], { next: TECHNICIAN_ID })).not.toContain(said);
+    // the list was cut: somebody it does not name can still be assigned by reference
+    expect(markup([no], { limit: true })).not.toContain(said);
+    expect(markup([no])).toContain(said);
   });
 
   it('a technician the rules exclude is not said to be free later', () => {
