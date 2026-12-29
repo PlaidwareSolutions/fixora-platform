@@ -1786,6 +1786,36 @@ export interface KeptHoldRepository {
   ): Promise<readonly PayeeWaitingPay[]>;
 }
 
+/** What a staff member read about one request of a payout, for another one to confirm (G-COM-005-19). */
+export interface PayoutOutcomeReview {
+  /** The kept read at the provider. */
+  readonly providerReadId: string;
+  readonly payoutId: string;
+  readonly operationId: string;
+  readonly finding: 'PAID' | 'FAILED' | 'NOTHING';
+  readonly readAt: Date;
+  readonly readByUserId: string;
+  readonly confirmed: boolean;
+}
+
+export interface PayoutOutcomeReviewRepository {
+  recordRead(
+    tx: Transaction,
+    input: Omit<PayoutOutcomeReview, 'confirmed'> & {
+      /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
+      readonly paidReference: string | null;
+    },
+  ): Promise<void>;
+  /** Every such read about the payout, newest first. */
+  listReads(tx: Transaction, payoutId: string): Promise<readonly PayoutOutcomeReview[]>;
+  /** The second person's confirmation. False when it was confirmed already. */
+  confirmRead(
+    tx: Transaction,
+    providerReadId: string,
+    input: { readonly userId: string; readonly at: Date },
+  ): Promise<boolean>;
+}
+
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------
 
 /** The payout hold an open claim places on its work order (OD-W6-16 placeholder; invariant 5). */
@@ -1981,6 +2011,15 @@ export interface PayoutReleaseIntentRepository {
    * (`RECONCILIATION`) and that no open item shows any more. Oldest first.
    */
   listUnshownStuckReleases(
+    tx: Transaction,
+    input: { readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-19: the requests that were sent again, of payouts that are `FAILED`, with no open item and no
+   * read that two people confirmed. A repeat closes the item it was asked from, so such a request can be
+   * undecided with nothing that shows it. The payouts that failed last first.
+   */
+  listUnshownRepeats(
     tx: Transaction,
     input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;

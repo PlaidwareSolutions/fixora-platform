@@ -538,12 +538,17 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
         'The request may still reach the provider',
         `Nobody can end it yet, because it could still move money. The page says from when it cannot arrive any more. Ask the provider again after that. ${NOTHING}`,
+      ),
+      OTHER_REQUEST_UNDECIDED: entry(
+        'refetch',
+        'Another request of this payout may have paid too',
+        `A payout is paid once, so it cannot be recorded as paid while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',

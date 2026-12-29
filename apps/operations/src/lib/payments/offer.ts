@@ -161,10 +161,20 @@ export const latestRelease = (payout: StaffPayoutResponse): ReleaseRequest | und
 export const isReadable = (payout: StaffPayoutResponse): boolean =>
   payout.stuck_step === 'ASK_PROVIDER' || payout.stuck_step === 'CONFIRM_FOUND';
 
-/** What a payout's newest release request offers: only it can still be settled. */
+/**
+ * The requests whose reports contradict each other (G-COM-005-19): one person asks the provider, another
+ * one confirms. Any request can be one, also of a payout that counts as paid or failed. An API older than
+ * this screen leaves the field out, and then none is offered.
+ */
+export const undecidedReleases = (payout: StaffPayoutResponse): readonly ReleaseRequest[] =>
+  payout.release_requests.filter(
+    ({ outcome_step: step }) => step === 'ASK_PROVIDER' || step === 'CONFIRM_FOUND',
+  );
+
+/** What a payout's newest release request offers, unless two people must settle it (above). */
 export function releaseOffer(payout: StaffPayoutResponse): ReleaseOffer {
   const request = latestRelease(payout);
-  if (request === undefined) return NO_OFFER;
+  if (request === undefined || undecidedReleases(payout).includes(request)) return NO_OFFER;
   const { provider_answer: answer, provider_read: read, resolution } = request;
   const found = read?.found === 'PAID' || read?.found === 'FAILED';
   if (payout.state === 'RELEASED') {

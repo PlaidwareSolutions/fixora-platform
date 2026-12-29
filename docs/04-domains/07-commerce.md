@@ -1210,7 +1210,7 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **When the homeowner disputes such a charge.** While a dispute is open, is only reported, is in a person's hands or its reports contradict each other, nothing leaves and the newer payment waits. The same while a report was never recorded as a dispute, whatever state the payment reads and also after its item was closed: closing an item is no answer. **The way out** of the last two is `CheckPaymentDisputes`, which a person may ask for on such a charge whenever a dispute of it was reported: once the provider lists every known dispute as ended, exactly what the bank gave back in all counts. Whoever asked for that check, or closed an item about the dispute, cannot ask for or repeat the refund (`SECOND_PERSON_NEEDED`). Once there is a check, only the latest one decides, also against reports that agree with each other, as for a payout. A report that comes after a check that showed a loss leaves it open again. `LOST` gives back exactly the disputed amount, so a rest stays owed. `WON`, or an inquiry that ended without a chargeback, gives nothing back: the amount is still owed, and the ordinary refund is open again with every rule it has. The payment stays `DISPUTED`; nothing is sent by itself. An ordinary disputed payment still has no refund. Who bears a lost dispute stays with the owner (G-COM-005-6).
 - **Section 8.** `GetPaymentStatus` answers with the job's own payment: the one that is held or was charged for it, else the newest that failed, never one beside it. The payer and staff see `charge_difference` (what was authorized, what is still owed back, whether a dispute leaves that undecided, whether another payment was charged) and `dispute_return` (what the bank gave back, or that nobody knows it yet); an item says whether it is about a dispute; the company's unfinished jobs say what the homeowner has back of a charge (`given_back`); the payment status of a job lists `charged_beside`; the company's payout report lists `pay_waiting`, the job and the date only.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`. When such a payment stays `DISPUTED`, the `payment_state` of `REFUND_COMPLETED` tells how much of the charge was refunded, by the rule it always had.
-- **Section 16.** `commerce.dispute_check_returns` (migration `0174`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
+- **Section 16.** `commerce.dispute_check_returns` (migration `0175`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
 
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
 
@@ -1252,6 +1252,33 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
 
+# Amendment 2026-12-29: a payout whose reports contradict each other (FIX-COM-005 box 4; G-COM-005-19, G-COM-005-26; sections 5, 7, 8 and 15)
+
+Recorded as "recommended option taken under the part-owner's standing instruction, 2026-12-29" (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`). **In force for test money only; the owner confirms it before live keys.** The text above is unchanged except where it says so.
+
+It goes further than the owner's decision of 2026-12-02. That decision let a report move a released payout to `FAILED`, and left open what follows when a payout already `PAID` is reported failed ("Not decided" in the amendment "a failed payout and its retry"). It is decided now for one way only: two staff members, on the provider's own record. A report still never does it.
+
+- **Section 5: two arrows are added to the Payout machine.**
+
+```text
+PAID -> FAILED
+FAILED -> PAID
+```
+
+- **When.** The reports about a request contradict each other, came in an order that proves nothing, name a payout that nobody reported, or leave an answer unexplained. No rule picks one of them. Also when the payout was released by a report while the request itself was turned down.
+- **Section 7: `ReconcilePayout`, `READ`,** for any request of the payout, also one that a later request replaced. The provider is asked about every payout named for that request. The read is kept with the person who asked. An open item shows the request from then on.
+- **`CONFIRM` needs a second person** (`SECOND_PERSON_NEEDED`; the database refuses it too). Neither may be the payer or a member of the paid company. It names the read, and that must be the newest read of any request of this payout (`READ_REPLACED`; from now on also for the reads of the amendments above). A report or an answer added since refuses it (`REPORT_SINCE_READ`).
+- **Found failed:** `PAID -> FAILED` or `RELEASED -> FAILED`. For a request that a later one replaced, or a payout that is `FAILED` already, the finding is recorded and no state moves. **No new money follows by itself:** another person than the one who confirmed starts the retry, with every check of a retry.
+- **Found paid:** `FAILED -> PAID`, or `RELEASED` then `PAID`, only when exactly one payout is paid with exactly the asked amount and currency, every other one named for the request failed, and no other request of the payout can have paid (`OTHER_REQUEST_UNDECIDED`).
+- **The recorded reference on `FAILED -> PAID`.** A payout keeps the reference of its last request, written once; until now only a retry could clear it (amendment "a failed payout and its retry"). Second exception: when an earlier request is found paid, the payout takes the reference of that one. The database allows `FAILED -> PAID` only when the newest confirmed check of this payout found exactly this reference paid, and it refuses every other change of a recorded reference. Amount, currency, company and payment stay fixed. The replaced reference stays on its own request's call record.
+- **Paid twice is not settled.** When two requests of the payout may have paid, neither is confirmed and the item stays open. When a second one is reported paid after the payout was recorded as paid, an item opens again.
+- **One item stays open until then.** `ResolveReconciliationItem` refuses the items of such a request (`PAYOUT_STUCK`). `ReconcilePayments` opens one when a request that was sent again is undecided and nothing shows it, once no answer can come any more. It asks the provider nothing.
+- **`RepeatPayoutRelease`** is refused (`PROVIDER_REPORTED`) only by a report about the request that is sent again, or one that names no request of the payout. This replaces "any provider report about the payout" in point 4 of the amendment "a second person sends a stuck payout again". A report about an earlier request is judged by the rules of a retry. The same request number, the 23 hours and the second person stay.
+- **Section 8.** Each release request also carries `outcome_step` (`ASK_PROVIDER`, `CONFIRM_FOUND` or null), `outcome` (`PAID`, `NOT_PAID`, or null while it is not certain), and `provider_read` carries `read_by_user_id` when another person must confirm.
+- **Section 9.** No new event: `PAYOUT_FAILED` and `PAYOUT_PAID` announce the two moves, so the last event says what is true.
+- **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
+- **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
+
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It extends the rule of the amendment for G-COM-005-16 to every charged payment that does not read `DISPUTED`. No state, arrow, event, permission or table changes.
@@ -1263,4 +1290,4 @@ AUTHORIZED -> AUTH_FAILED
 - **Two people.** Whoever asked for the check, or closed an item about the dispute, neither asks for the refund nor repeats it (`SECOND_PERSON_NEEDED`).
 - **Any report after the check** leaves it open again.
 - **What does not change.** An ordinary payment that reads `DISPUTED` has no refund. The payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
-- **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer's view does not change.
+- **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.

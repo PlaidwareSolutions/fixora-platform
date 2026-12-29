@@ -14,6 +14,7 @@ import {
   INSERT_STUCK_PAYOUT_READ_SQL,
   LATEST_PAYOUT_FAILURE_READ_SQL,
   LATEST_PAYOUT_READ_SQL,
+  NEWEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
 } from './sql.js';
@@ -153,6 +154,9 @@ export interface PayoutReadBasis {
  * transaction (PC-4). `PAID`: exactly one is paid, with the asked amount, and every other one failed.
  * `FAILED`: every one failed. Anything else is `NOTHING`: one that is pending, not found or paid with
  * another amount, two that are paid, or a read the provider did not answer.
+ *
+ * `keepWith` runs in the transaction that keeps the read, so what the caller records about it is kept
+ * exactly when the read is.
  */
 export async function readStuckPayout(
   database: Database,
@@ -160,6 +164,7 @@ export async function readStuckPayout(
   operationId: string,
   basis: PayoutReadBasis,
   context: ProviderCallContext,
+  keepWith?: (tx: Transaction, read: KeptPayoutRead) => Promise<void>,
 ): Promise<SilentPayoutReadOutcome> {
   const where = 'readStuckPayout';
   assertDatabase(database, where);
@@ -214,8 +219,8 @@ export async function readStuckPayout(
   const complete = paid.length + failed.length === references.length && paid.length <= 1;
   const shown = complete ? (paid[0] ?? failed[0]) : undefined;
   const finding = shown === undefined ? 'NOTHING' : paid.length === 1 ? 'PAID' : 'FAILED';
-  await database.transaction((tx) =>
-    tx.query(INSERT_STUCK_PAYOUT_READ_SQL, [
+  await database.transaction(async (tx) => {
+    const kept = await tx.query<{ readonly read_id: string }>(INSERT_STUCK_PAYOUT_READ_SQL, [
       operationId,
       finding,
       shown?.occurredAt ?? null,
@@ -225,9 +230,29 @@ export async function readStuckPayout(
       basis.undeclined,
       shown?.reference ?? null,
       shownNotFailed,
-    ]),
-  );
+    ]);
+    const id = kept.rows[0]?.read_id;
+    if (id === undefined) throw new Error(`${where}: the read was not kept`);
+    await keepWith?.(
+      tx,
+      Object.freeze({
+        id,
+        finding,
+        paidReference: finding === 'PAID' ? (shown?.reference ?? null) : null,
+        readAt: new Date(begun.startedAt),
+      }),
+    );
+  });
   return Object.freeze({ kind: 'READ', finding, failureCode, shownNotFailed });
+}
+
+/** A read as it was kept. */
+export interface KeptPayoutRead {
+  readonly id: string;
+  readonly finding: SilentPayoutFinding;
+  /** The one provider payout found paid; `null` for every other finding. */
+  readonly paidReference: string | null;
+  readonly readAt: Date;
 }
 
 interface Shown {
@@ -252,6 +277,7 @@ export interface SilentPayoutRead {
 
 /** The latest finding that every payout of a stuck request had failed (G-COM-005-9). */
 export interface PayoutFailureRead {
+  readonly id: string;
   readonly basis: PayoutReadBasis;
   /** A read that started later showed one of the payouts pending or paid. */
   readonly contradicted: boolean;
@@ -259,26 +285,30 @@ export interface PayoutFailureRead {
 
 /**
  * That finding, also when a later read found nothing: a read the provider did not answer takes no
- * finding away. `undefined` when no read found that they had failed.
+ * finding away. `undefined` when no read found that they had failed. `without`: reads that do not count,
+ * because the person who must confirm them has not.
  */
 export async function latestPayoutFailureRead(
   tx: Transaction,
   operationId: string,
+  without: readonly string[] = [],
 ): Promise<PayoutFailureRead | undefined> {
   const where = 'latestPayoutFailureRead';
   assertTransaction(tx, where);
   assertOperationId(operationId, where);
   const row = (
     await tx.query<{
+      readonly read_id: string;
       readonly asked_references: readonly string[];
       readonly reports_seen: number;
       readonly undeclined_reports_seen: number;
       readonly contradicted: boolean;
       readonly [column: string]: unknown;
-    }>(LATEST_PAYOUT_FAILURE_READ_SQL, [operationId])
+    }>(LATEST_PAYOUT_FAILURE_READ_SQL, [operationId, without])
   ).rows[0];
   if (row === undefined) return undefined;
   return Object.freeze({
+    id: row.read_id,
     basis: Object.freeze({
       references: Object.freeze([...row.asked_references]),
       reports: row.reports_seen,
@@ -310,10 +340,46 @@ export async function latestSilentPayoutRead(
   tx: Transaction,
   operationId: string,
 ): Promise<SilentPayoutRead | undefined> {
-  const where = 'latestSilentPayoutRead';
+  return keptPayoutRead(tx, operationId, null, 'latestSilentPayoutRead');
+}
+
+/** One kept read of this payout call by its id; `undefined` when there is none. */
+export async function payoutReadOfId(
+  tx: Transaction,
+  operationId: string,
+  readId: string,
+): Promise<SilentPayoutRead | undefined> {
+  const where = 'payoutReadOfId';
+  assertOperationId(readId, where);
+  return keptPayoutRead(tx, operationId, readId, where);
+}
+
+/**
+ * The id of the newest read of any of these payout calls. One payout can have several requests, and
+ * what an older read of one of them showed may be over once another one was read (G-COM-005-19).
+ */
+export async function newestPayoutReadOf(
+  tx: Transaction,
+  operationIds: readonly string[],
+): Promise<string | undefined> {
+  const where = 'newestPayoutReadOf';
+  assertTransaction(tx, where);
+  for (const operationId of operationIds) assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly read_id: string }>(NEWEST_PAYOUT_READ_SQL, [
+    operationIds,
+  ]);
+  return rows[0]?.read_id;
+}
+
+async function keptPayoutRead(
+  tx: Transaction,
+  operationId: string,
+  readId: string | null,
+  where: string,
+): Promise<SilentPayoutRead | undefined> {
   assertTransaction(tx, where);
   assertOperationId(operationId, where);
-  const read = (await tx.query<ReadRow>(LATEST_PAYOUT_READ_SQL, [operationId])).rows[0];
+  const read = (await tx.query<ReadRow>(LATEST_PAYOUT_READ_SQL, [operationId, readId])).rows[0];
   if (read === undefined) return undefined;
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   const asked = (await amountsOf(tx, operationId)).asked;
