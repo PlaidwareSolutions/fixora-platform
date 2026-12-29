@@ -557,6 +557,8 @@ test('another page of the menu asks first while areas are not saved', async ({ p
   await support.click();
   await page.getByRole('button', { name: 'Drop them' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+  // an administrator is offered what they can look up
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
   expect(world.saves).toEqual([]);
   // once saved, nothing is asked
   await page.goBack();
