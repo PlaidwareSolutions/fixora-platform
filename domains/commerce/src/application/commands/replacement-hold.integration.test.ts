@@ -96,7 +96,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     return payment;
   };
   const amounts = async () =>
-    (await staffView()).authorizations.map((a) => Number(a.amount.amount_minor));
+    (await staffView()).authorizations.map((a) => a.amount.amount_minor);
 
   /** The payer asks for the hold, at the version the page shows. */
   const ask = async (card?: string, by = app) => {
@@ -310,7 +310,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           actor: person(job.payerUserId),
           paymentId: id,
           cancellation: new AbortController().signal,
-        } as never);
+        });
       expect(await entry()).toBeDefined();
       await askAndSend(made());
       expect(await refusal(entry())).toMatchObject({ precondition: 'SCOPE_VERSION_ALREADY_HELD' });
@@ -457,7 +457,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         outcome: 'CONFIRMED',
         providerReference: OLD,
         amount: job.price,
-        operationId: null as never,
+        operationId: null,
       });
       await app.providerCalls.advance(asked);
       expect(fake.scripts.capture.callCount).toBe(0);
@@ -465,14 +465,14 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     });
 
     test('a charge of the hold is reported before the new one is sent: no second hold', async () => {
-      fake.scripts.replaceAuthorization.script(made() as never);
+      fake.scripts.replaceAuthorization.script(made());
       const asked = followUpOf(await ask());
       await report({
         subject: 'CAPTURE',
         outcome: 'CONFIRMED',
         providerReference: OLD,
         amount: job.price,
-        operationId: null as never,
+        operationId: null,
       });
       await app.providerCalls.advance(asked);
       expect(fake.scripts.replaceAuthorization.callCount).toBe(0);

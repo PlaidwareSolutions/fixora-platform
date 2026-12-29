@@ -985,10 +985,8 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     const second = await charge('retryDeclinedCapture', 'capture/retry');
     expect(second.status, JSON.stringify(second.body)).toBe(202);
     await inState(() => staffPayment(id), 'CAPTURED');
-    expect((await items()).sort()).toEqual([
-      'PROVIDER_DECLINED:OPEN',
-      'PROVIDER_DECLINED:RESOLVED',
-    ]);
+    // charged in full: neither item is about anything that is still owed
+    expect(await items()).toEqual(['PROVIDER_DECLINED:RESOLVED', 'PROVIDER_DECLINED:RESOLVED']);
     expect(fake.sentInputs('capture').at(-1)).toMatchObject({ amount: money(15_000n, 'USD') });
   }, 60_000);
 
