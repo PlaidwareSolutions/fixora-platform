@@ -164,18 +164,23 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
       path: `/api/v1/booking/service-requests?property_id=${onProperty}&diagnostic_case_id=${caseId}`,
       principal: who,
     });
-  const book = (caseId: string, window: { starts_at: string; ends_at: string }) =>
+  const book = (
+    caseId: string,
+    window: { starts_at: string; ends_at: string },
+    more: { key?: string; known?: unknown } = {},
+  ) =>
     a().call({
       operationId: 'createServiceRequest',
       method: 'POST',
       path: '/api/v1/service-requests',
       principal: principal('owner'),
-      key: randomUUID(),
+      key: more.key ?? randomUUID(),
       body: {
         property_id: propertyId,
         diagnostic_case_id: caseId,
         urgency: 'STANDARD',
         availability_windows: [window],
+        ...(more.known === undefined ? {} : { known_request_ids: more.known }),
       },
     });
   interface Offer {
@@ -346,6 +351,39 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
       await holder;
     }
   }, 60_000);
+
+  test('a booking whose answer was lost: the same send replays it, other times are refused until the open request is named', async () => {
+    const caseId = (await publishedCase(a(), here(), undefined, 'PLUMBING')).caseId;
+    const o = offered((await offer(caseId, principal('owner'))).data);
+    const [x, y] = (o?.allowed_windows ?? []).map(({ starts_at, ends_at }) => ({
+      starts_at,
+      ends_at,
+    }));
+    if (x === undefined || y === undefined) throw new Error('no blocks');
+    const key = randomUUID();
+    const first = await book(caseId, x, { key });
+    expect(first.status).toBe(201);
+    const { id } = first.data.request as { id: string };
+    // the very same send: the stored answer, no second request
+    const again = await book(caseId, x, { key });
+    expect([again.status, again.data]).toEqual([201, first.data]);
+    // other times are another request: a client that names nothing is refused as well
+    const other = await book(caseId, y);
+    expect([other.status, other.code]).toEqual([409, 'FULFILLMENT_OPEN_REQUEST_EXISTS']);
+    expect((other.body.error as { details: unknown }).details).toEqual({ open_request_ids: [id] });
+    const ids = async () =>
+      (
+        (await requestsOf(caseId, principal('owner'))).data.service_requests as { id: string }[]
+      ).map((one) => one.id);
+    expect(await ids()).toEqual([id]);
+    for (const known of ['x', ['x'], null, [1]]) {
+      const bad = await book(caseId, y, { known });
+      expect([bad.status, bad.code]).toEqual([400, 'FULFILLMENT_REQUEST_INVALID']);
+    }
+    const second = await book(caseId, y, { known: [id] });
+    expect(second.status).toBe(201);
+    expect(await ids()).toEqual([(second.data.request as { id: string }).id, id]);
+  });
 
   test('amendment of 2026-11-26 (FIX-VS-004 finding 1): a home created before its ZIP was covered has no offer; once a coverage change covers it, it has one', async () => {
     /** A second fixture ZIP in the 997xx test range, uncovered until this test covers it. */

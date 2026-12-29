@@ -161,6 +161,15 @@ back-dated start before sending), retire an active one or abandon one never acti
 version in force answers and records nothing; it cannot evaluate a draft (G-RISK-014-1), and its
 context is typed as JSON (G-MGMT-005-1). Record: `docs/implementation/FIX-MGMT-005-plan.md`.
 
+## The lowest job prices (FIX-MGMT-008)
+
+`/manage/pricing` (`trade.manage`) shows the lowest price of a job for each trade and place, in dollars, with the
+next step of each row. A price is a version of the policy `service.minimum-job-price`, so the page calls the
+policy routes above: enter a price (`createPolicyVersion`), make it ready (`validatePolicyVersion`), approve it
+as a second person, start it, stop it, or enter an earlier one again. Every amount entered here is sent as a
+placeholder, which Production refuses. Amounts are read and written only in `src/lib/pricing/price-list.ts`, with
+`@fixora/money`. Record: `docs/implementation/FIX-MGMT-008-plan.md`.
+
 ## The partners screen (FIX-MGMT-009)
 
 `/manage/partners` (`ecosystem.partner.read`) shows every partner with its entitlements and, for a
@@ -339,6 +348,10 @@ the source to this table.
 | `policy_decision_load_failed`  | error  | `/manage/policies`                        | the decision lookup (on the policies list) failed                    | the refusal                     |
 | `policy_version_changed`       | funnel | `/manage/policies/[policy]`               | a draft or lifecycle step succeeded                                  | `<action>:ok`                   |
 | `policy_action`                | error  | `/manage/policies/[policy]`               | a draft or step was refused or failed                                | `<action>:refused` or `:failed` |
+| `price_list_opened`            | funnel | `/manage/pricing`                         | the price list opened                                                |                                 |
+| `price_list_load_failed`       | error  | `/manage/pricing`                         | its read failed                                                      | the refusal                     |
+| `price_list_changed`           | funnel | `/manage/pricing`                         | a price was entered or a step succeeded                              | `<action>:ok`                   |
+| `price_list_action`            | error  | `/manage/pricing`                         | a price or a step was refused or failed                              | `<action>:refused` or `:failed` |
 | `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                 |
 | `access_read`                  | error  | `/manage/access`                          | its read failed                                                      | the refusal                     |
 | `account_opened`               | funnel | `/manage/access/[user]`                   | an account opened                                                    |                                 |

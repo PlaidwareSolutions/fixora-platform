@@ -374,6 +374,9 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     ends_at: iso(days * DAY + 4 * HOUR),
   });
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** A request booked by the homeowner from the published result, through the real route. */
   async function book(
     step: string,
@@ -394,11 +397,14 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
       (r) => `request ${String((r.data.request as { state?: string } | undefined)?.state)}`,
     );
     expect([created.status, created.code]).toEqual([201, undefined]);
-    return { id: (created.data.request as { id: string }).id, window };
+    const { id } = created.data.request as { id: string };
+    bookedRequests.push(id);
+    return { id, window };
   }
   const matchingSteps = async (requestId: string, prefix: string) => {
     const started = await act(

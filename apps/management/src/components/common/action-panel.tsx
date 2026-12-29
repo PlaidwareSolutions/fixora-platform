@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { Refusal } from '../../lib/commands/refusals';
 import type { ActionState } from '../../lib/commands/use-action';
-import { useOpen } from '../../lib/use-open';
+import { type OnePanel, usePanelOpen } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
 
 /** The sign-in rule of a power action, said once for every screen (FIX-MGMT-014 D-1). */
@@ -64,6 +64,7 @@ export function ActionPanel({
   blockedBy,
   blocked,
   level = 4,
+  one,
   action,
   onConfirm,
   children,
@@ -84,6 +85,8 @@ export function ActionPanel({
   readonly blocked: 'stale' | 'reading' | undefined;
   /** The heading level of the panel's title, under its record's heading. */
   readonly level?: 2 | 3 | 4 | 5 | undefined;
+  /** Given by a screen that keeps at most one panel open. */
+  readonly one?: OnePanel | undefined;
   readonly action: Pick<
     ActionState<Refusal<string>>,
     'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
@@ -96,7 +99,7 @@ export function ActionPanel({
   // a line about the fields only when filling them in can help
   const incomplete = !valid && blockedBy === undefined;
   const Heading = level === 2 ? 'h2' : level === 3 ? 'h3' : level === 5 ? 'h5' : 'h4';
-  const { open, onToggle } = useOpen(`panel:${id}`);
+  const { open, onToggle } = usePanelOpen(id, one);
   const statementRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
