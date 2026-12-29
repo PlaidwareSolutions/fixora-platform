@@ -62,8 +62,8 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
   switch (intent.provider_answer.status) {
     case 'NOT_ASKED':
       return {
-        title: `Send the refund that was held back: ${what}`,
-        statement: `Fixora held back ${request} before it was sent, because an earlier refund had to be checked first. This sends it now, once. If the provider takes it, ${effectOf(intent)}. If the earlier refund still has to be checked, the server says so and sends nothing.`,
+        title: `Send the refund that was not sent yet: ${what}`,
+        statement: `${request.charAt(0).toUpperCase()}${request.slice(1)} was not sent yet. This sends it now, once. If the provider takes it, ${effectOf(intent)}. If an earlier refund has to be checked first, the server says so and sends nothing.`,
         movesMoney: true,
         action: 'SEND_AGAIN',
       };

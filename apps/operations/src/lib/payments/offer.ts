@@ -108,7 +108,7 @@ export function callOffer(
 }
 
 /**
- * A refund that was held back just before it was sent, and that a person has an item about: nobody can ask the
+ * A refund that was not sent yet, and that a person has an item about: nobody can ask the
  * provider about it, but staff can order it to be sent (`SEND_AGAIN`). The server says what must happen first.
  */
 export const isUnsentRefund = (intent: ProviderRequest): boolean =>

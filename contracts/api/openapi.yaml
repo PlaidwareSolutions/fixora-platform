@@ -43493,7 +43493,7 @@ components:
             allows_payout: { type: boolean }
             checked_at: { type: string, format: date-time }
         refund_list_operation_id:
-          description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present only while that list did not agree with Fixora's records and no staff member has seen it agree since; until then no further refund goes out. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves."
+          description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present from when that list did not agree with Fixora's records until two different staff members have seen it agree since. No further refund goes out before another staff member than the one who asks for it has seen it agree. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves."
           type: string
           format: uuid
         payouts:

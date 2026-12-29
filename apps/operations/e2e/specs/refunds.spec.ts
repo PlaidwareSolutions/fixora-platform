@@ -244,7 +244,7 @@ test('sending again before the first refund was checked: refused with the next s
   expect(ps.violations).toEqual([]);
 });
 
-test('the list of refunds did not match: the look at the whole list is offered at the paid refund, until it matches', async ({
+test('the list of refunds did not match: the look at the whole list is offered at the paid refund, until the server no longer asks for it', async ({
   page,
 }) => {
   const ps = refunded('CONFIRMED');
@@ -256,7 +256,7 @@ test('the list of refunds did not match: the look at the whole list is offered a
   stored.refund_list_operation_id = stored.intents[0]?.operation_id ?? '';
   await open(page, ps);
   await expect(panel(page, 'check')).toHaveCount(0);
-  await expect(panel(page, 'list')).toContainText('no further refund of this payment can be made');
+  await expect(panel(page, 'list')).toContainText('once the list matches');
   await expect(await review(page, 'list')).toContainText('nothing is sent again');
   await axe(page);
   await confirm(page, 'list');
@@ -265,7 +265,7 @@ test('the list of refunds did not match: the look at the whole list is offered a
   expect(ps.violations).toEqual([]);
 });
 
-test('a refund held back before it was sent: refused with the next step, then sent once', async ({
+test('a refund that was not sent yet: refused with the next step, then sent once', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
@@ -275,7 +275,7 @@ test('a refund held back before it was sent: refused with the next step, then se
   ps.refundNotChecked = true;
   await open(page, ps);
   const send = page.locator(`[data-action="ask-${stored.intents[0]?.operation_id ?? ''}"]`);
-  await expect(send).toContainText('Send the refund that was held back');
+  await expect(send).toContainText('Send the refund that was not sent yet');
   await send.getByLabel('Reason (required)').fill(REASON);
   await send.getByRole('button', { name: 'Review and confirm' }).click();
   await axe(page);
@@ -286,7 +286,7 @@ test('a refund held back before it was sent: refused with the next step, then se
   ps.refundNotChecked = false;
   await send.getByRole('button', { name: 'Review and confirm' }).click();
   await send.getByRole('button', { name: /^Confirm: / }).click();
-  await expect(send).not.toContainText('Send the refund that was held back');
+  await expect(send).not.toContainText('Send the refund that was not sent yet');
   expect(ps.payment(1).refunds).toHaveLength(1);
   expect(ps.violations).toEqual([]);
 });

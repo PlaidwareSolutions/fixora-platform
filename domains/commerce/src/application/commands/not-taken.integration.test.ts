@@ -519,7 +519,8 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
           resolverUserId: STAFF,
         });
-        expect((await paymentOf(of.id)).refund_list_operation_id).toBeUndefined();
+        // one person saw it, so somebody else may ask for the refund; a second one may still look
+        expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
         await again(of);
       }
     },
@@ -546,7 +547,8 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
       resolverUserId: STAFF,
     });
-    expect((await paymentOf(of.id)).refund_list_operation_id).toBeUndefined();
+    // one person saw it, so somebody else may ask for the refund; a second one may still look
+    expect((await paymentOf(of.id)).refund_list_operation_id).toBe(of.ask.operationId);
     await again(of);
   });
 

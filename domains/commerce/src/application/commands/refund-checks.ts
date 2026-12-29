@@ -137,10 +137,22 @@ const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | nu
     .filter((check) => check.refundsShown === 'AS_RECORDED' && beganAfter(check, since))
     .map((check) => check.readByUserId);
 
+/** Whether the provider's list did not agree with Fixora's records, and nobody saw it agree since. */
+export async function isRefundListInDoubt(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<boolean> {
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  return listSeenRightBy(checks, reported)?.length === 0;
+}
+
 /**
  * The request to ask about when the provider's list has to be seen again: it did not agree with Fixora's
- * records, or a refund that no request is known for was reported after two people ended this one, and nobody
- * saw the list agree since. `undefined` when nothing of the kind stands in the way.
+ * records, or a refund that no request is known for was reported after two people ended this one. `undefined`
+ * when there is nothing of the kind, or two different people saw the list agree since. One is not enough to
+ * stop asking: that may be the person who asked for the refund that waits, and then somebody else has to look.
  */
 export async function refundListToCheck(
   runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
@@ -149,10 +161,12 @@ export async function refundListToCheck(
 ): Promise<string | undefined> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  if (listSeenRightBy(checks, reported)?.length === 0) {
+  const isSeen = (seenBy: readonly string[]) => new Set(seenBy).size >= 2;
+  const seenBy = listSeenRightBy(checks, reported);
+  if (seenBy !== undefined && !isSeen(seenBy)) {
     return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
   }
-  if (reported === null || listAgreedBy(checks, [reported]).length > 0) return undefined;
+  if (reported === null || isSeen(listAgreedBy(checks, [reported]))) return undefined;
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   return intents.find(
     (i) => i.providerOperation === 'refund' && i.notTakenAt !== null && i.notTakenAt <= reported,

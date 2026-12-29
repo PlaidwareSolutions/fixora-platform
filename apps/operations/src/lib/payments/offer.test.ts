@@ -147,7 +147,7 @@ describe('an open request to the provider', () => {
   });
 });
 
-describe('a refund that was held back before it was sent', () => {
+describe('a refund that was not sent yet', () => {
   const held = {
     ...intent({ command: 'RefundPayment', resolution: null, reconciliation_item_id: 'item' }),
     provider_answer: { status: 'NOT_ASKED' as const, amount: null, needs_confirmation: false },

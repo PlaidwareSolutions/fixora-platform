@@ -1942,11 +1942,12 @@ async function askIfNotTaken(
             null,
           );
     // a list that does not agree stops every further refund, whatever becomes of this request,
-    // until a later one agrees
+    // until later ones agree. The question about a closed request keeps the list itself
     if (
       listed !== undefined &&
       (shown === 'DIFFERENT' ||
-        (shown === 'AS_RECORDED' &&
+        (intent.resolution === null &&
+          shown === 'AS_RECORDED' &&
           (await refundListToCheck(
             runtime,
             tx,
@@ -2044,7 +2045,8 @@ async function onRefundChecked(
 
 /**
  * A person's READ about a refund that is recorded as paid, while the provider's list of refunds did not agree
- * with Fixora's records and nobody saw it agree since (`refundListToCheck`): only the list is read again.
+ * with Fixora's records and no two people saw it agree since (`refundListToCheck`): only the list is read
+ * again.
  * Nothing is sent and nothing moves. `undefined` when there is nothing of the kind to ask.
  */
 async function askForRefundList(

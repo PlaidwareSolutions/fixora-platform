@@ -176,7 +176,7 @@ function RefundListForm({
       id={id}
       reportAs="check_refund_list"
       title="Check all refunds of this payment with the provider"
-      statement={`The provider’s list of refunds of this payment did not match the refunds shown here. This asks the provider for the list again. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the list matches now, another staff member than you can ask for a further refund. If it still does not match, an item is opened: tell the commerce lead. ${NEEDS_SIGN_IN}`}
+      statement={`The provider’s list of refunds of this payment once did not match the refunds shown here. This asks the provider for the list again. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the list matches now, another staff member than you can ask for a further refund. If it still does not match, an item is opened: tell the commerce lead. ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() =>
         reconcilePayment(
@@ -194,7 +194,8 @@ function RefundListForm({
       }}
     >
       <p data-testid={`refund-list-found-${refund.id}`}>
-        Until the list matches, no further refund of this payment can be made.
+        A further refund of this payment can be made once the list matches and another staff member
+        than the one who asks for it has seen that. This stays here until two people have seen it.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
