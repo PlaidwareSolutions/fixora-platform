@@ -155,6 +155,8 @@ test('a contact somebody else moved on is read again, and an old sign-in is aske
   await write(page, 'Set a contact', '512-555-0142', FIRST.hours);
   const [change] = cs.changes;
   if (change === undefined) throw new Error('no change was drafted');
+  // The page's own read after the save has to come first, or it already shows the other person's step.
+  await expect(panel(page, 'Make ready for approval')).toBeVisible();
   change.version = 2;
   change.status = 'VALIDATED';
   change.drafted_by = ADMIN_B;
