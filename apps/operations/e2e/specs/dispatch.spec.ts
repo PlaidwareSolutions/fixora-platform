@@ -179,7 +179,7 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   // a matching request is in no list: the workbench reads the request itself (G-OPSW-006-2)
   await expect(page.getByTestId('request-state')).toHaveText('Matching');
   await confirm(page, 'generate-candidates');
-  await decided(page, 'Candidates generated');
+  await decided(page, 'Candidates listed');
   await decided(page, '2 admitted');
   await expect(page.locator('[data-section="candidates"] tbody tr')).toHaveCount(2);
   await confirm(page, 'offer');

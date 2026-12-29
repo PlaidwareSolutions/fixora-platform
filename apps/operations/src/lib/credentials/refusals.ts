@@ -218,7 +218,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
   },
   clear_reason_mismatch: {
     title: 'That reason for clearing does not fit this block',
-    body: 'Fixora refused the reason for clearing for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
+    body: 'Fixora refused this reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
   },
   override_company_person: {
     title: 'Someone independent of this company must clear this block',
