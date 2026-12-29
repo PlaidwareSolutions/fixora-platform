@@ -119,6 +119,32 @@
     "requirements": { "currently_due": [], "disabled_reason": null },
     "metadata": {}
   },
+  "account_new_v2_read_by_v1": {
+    "id": "acct_Fx0000000001",
+    "object": "account",
+    "created": 1764583200,
+    "charges_enabled": false,
+    "payouts_enabled": false,
+    "requirements": {
+      "currently_due": ["business_type", "external_account", "tos_acceptance.date"],
+      "disabled_reason": "requirements.past_due"
+    },
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-00000000000a" }
+  },
+  "account_v2": {
+    "id": "acct_Fx0000000001",
+    "object": "v2.core.account",
+    "applied_configurations": ["merchant"],
+    "configuration": null,
+    "contact_email": null,
+    "created": "2025-12-01T10:00:00.000Z",
+    "dashboard": "express",
+    "defaults": null,
+    "identity": null,
+    "livemode": false,
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-00000000000a" },
+    "requirements": null
+  },
   "account_link": {
     "object": "account_link",
     "created": 1764583200,
