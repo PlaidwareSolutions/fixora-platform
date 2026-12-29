@@ -145,7 +145,7 @@ export async function technicianAssignmentView(
   return toTechnicianAssignmentDto(assignment, loaded, windows);
 }
 
-const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
+export const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
   serviceRequestId: request.id,
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,

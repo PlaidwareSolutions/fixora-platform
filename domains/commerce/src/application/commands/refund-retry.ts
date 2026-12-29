@@ -9,6 +9,7 @@ import { closeItem } from './advance.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
+  closeOwedRefundItems,
   decidePolicy,
   recordIntent,
   respond,
@@ -112,6 +113,13 @@ export async function retryDeclinedRefundCommand(
         : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
     const closed = item?.status === 'OPEN' ? item.id : null;
     if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    const owed = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      (refund) => refund.id === refundId,
+      actor.userId,
+    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const failed = await runtime.payments.failRefund(tx, paymentId, saved.version, asked.failure);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, failed.rootVersion, {
@@ -139,7 +147,7 @@ export async function retryDeclinedRefundCommand(
         refund_id: refund.id,
         retried_operation_id: declined.operationId,
         failed_refund_id: refundId,
-        closed_reconciliation_item_id: closed,
+        closed_reconciliation_item_id: closed ?? owed[0] ?? null,
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: decided.policyVersion,
       },

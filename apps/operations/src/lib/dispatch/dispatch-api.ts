@@ -9,6 +9,7 @@ import {
   type MatchingResponse,
   type ServiceRequestCommandResponse,
   type TakeOverServiceRequestResponse,
+  type TechniciansForRequestResponse,
   type WorkOrderListResponse,
   createCorrelation,
   createIntent,
@@ -81,6 +82,28 @@ export const readCandidates = (
   readWith(deps, (correlationId) =>
     deps.api.call('getMatchCandidates', { params: { requestId }, correlationId }),
   );
+
+/**
+ * One page of the technicians to choose from. Only the server's own trade and area; it is asked when a
+ * person presses for it, because each page is put on record.
+ */
+export const readTechnicians = async (
+  deps: DispatchDeps,
+  requestId: string,
+  after?: string,
+): Promise<DispatchResult<TechniciansForRequestResponse>> => {
+  const result = await readWith(deps, (correlationId) =>
+    deps.api.call('listTechniciansForRequest', {
+      params: { requestId },
+      ...(after === undefined ? {} : { query: { after } }),
+      correlationId,
+    }),
+  );
+  // the page has just read the request, so "not found" here means that it no longer waits for a person
+  return !result.ok && result.refusal.id === 'request_not_found'
+    ? { ok: false, refusal: { ...result.refusal, id: 'state_changed' } }
+    : result;
+};
 
 export const readWorkOrders = (
   deps: DispatchDeps,

@@ -46,6 +46,9 @@ export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequ
           ...payment.hold_release_request,
           command: 'ReleaseAuthorization',
           refund_id: null,
+          // freeing a hold twice moves nothing, so it is simply sent again
+          not_taken: null,
+          not_taken_at: null,
         },
       ]
     : payment.intents;
@@ -77,8 +80,10 @@ export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undef
   if (payment.state === 'DISPUTED' && difference !== null && isNoAmount(difference.owed_back)) {
     return undefined;
   }
-  // as the server counts it: a refund that was asked for is not asked for twice, and one that failed is free
-  const asked = payment.refunds.filter((refund) => refund.failed_at === undefined);
+  // as the server counts it: a refund that was asked for is not asked for twice, and one that failed or was not paid is free
+  const asked = payment.refunds.filter(
+    (refund) => refund.failed_at === undefined && refund.not_paid === undefined,
+  );
   return isSomeLeft(capture.amount, [byBank.amount, ...asked.map((refund) => refund.amount)])
     ? 'refund'
     : undefined;

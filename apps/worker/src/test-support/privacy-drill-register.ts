@@ -177,6 +177,11 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.reconciliation_item_operations': linked(PAYMENT, COMMERCE),
   'commerce.reconciliation_items': linked(PAYMENT, COMMERCE, { resolved_by_user_id: STAFF }),
   'commerce.refund_checks': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.not_taken_reads': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.not_taken_confirmations': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
   'commerce.work_order_service_facts': linked(PAYMENT, COMMERCE),
 

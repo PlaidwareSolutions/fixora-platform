@@ -45,6 +45,9 @@ export interface CaptureDto {
   readonly captured_at: string;
 }
 
+/** `OWED`: an item still asks staff for it. `CLOSED`: a staff member closed it, so it is not promised any more. */
+export type NotPaid = 'OWED' | 'CLOSED';
+
 export interface RefundDto {
   readonly id: string;
   readonly payment_id: string;
@@ -54,6 +57,8 @@ export interface RefundDto {
   readonly completed_at: string | null;
   /** FIX-COM-005: only a refund that failed and was replaced carries it. */
   readonly failed_at?: string;
+  /** G-COM-002-16: only a refund whose request ended while the provider paid nothing carries it. */
+  readonly not_paid?: NotPaid;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -176,6 +181,23 @@ export interface IntentDto {
     readonly found: ClosedCallFinding;
     readonly read_at: string;
   } | null;
+  /**
+   * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
+   * cannot arrive any more, and a read by one person that shows that nothing was taken can be confirmed by another.
+   */
+  readonly not_taken: {
+    readonly possible_from: string;
+    readonly read: {
+      readonly id: string;
+      readonly nothing_taken: boolean;
+      /** A raise: its hold is gone and was never charged, so confirming it also ends a payment that still stood. */
+      readonly hold_gone: boolean;
+      readonly read_at: string;
+      readonly read_by_user_id: string;
+    } | null;
+  } | null;
+  /** When two people had seen at the provider that it never arrived; else `null`. */
+  readonly not_taken_at: string | null;
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -295,15 +317,17 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
-  /** What the disputes of such a charge gave back; `null` while nobody can tell. */
+  /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
+  readonly disputesCounted: boolean;
+  /** What those disputes gave back; `null` while nobody can tell. Zero when they are not counted. */
   readonly disputeReturn: Money | null;
   /** Whether another payment of the job was charged. */
   readonly otherPaymentCharged: boolean;
+  /** The refunds whose requests ended while the provider paid nothing (`refundsNotPaidOf`). */
+  readonly refundsNotPaid: ReadonlyMap<string, NotPaid>;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
-  /** Whether what the disputes gave back counts for a refund: then `disputeReturn` says it (G-COM-005-34). */
-  readonly disputesCounted: boolean;
   readonly reportedCharge: ReportedChargeDto | null;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
@@ -321,6 +345,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly answers: ReadonlyMap<string, ProviderAnswerDto>;
   /** The latest read a person asked for, by operation id. */
   readonly reads: ReadonlyMap<string, ClosedCallRead>;
+  /** The requests that may never have arrived, by operation id. */
+  readonly notTaken: ReadonlyMap<string, NonNullable<IntentDto['not_taken']>>;
 }
 
 const iso = (value: Date): string => value.toISOString();
@@ -328,9 +354,9 @@ const isoOrNull = (value: Date | null): string | null => (value === null ? null 
 
 /**
  * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
- * built before it reads a third status as a broken answer.
+ * built before it reads a third status as a broken answer. One that was not paid says so beside it.
  */
-export const toRefundDto = (refund: Refund): RefundDto =>
+export const toRefundDto = (refund: Refund, notPaid?: NotPaid): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
@@ -339,7 +365,39 @@ export const toRefundDto = (refund: Refund): RefundDto =>
     requested_at: iso(refund.requestedAt),
     completed_at: isoOrNull(refund.completedAt),
     ...(refund.failedAt === null ? {} : { failed_at: iso(refund.failedAt) }),
+    ...(notPaid !== undefined && refund.status === 'REQUESTED' ? { not_paid: notPaid } : {}),
   });
+
+/**
+ * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
+ * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
+ */
+function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
+  const { refunds, refundsNotPaid, disputeReturn: byBank } = facts;
+  // the payer of an ordinary charge is not told what the bank gave back, so nothing is promised (G-COM-005-34)
+  const nothingPromised =
+    facts.recordedChargeJob === null && (byBank === null || byBank.amountMinor > 0n);
+  const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
+  const shown = refunds.filter((r) => r.status !== 'FAILED');
+  const isCovered = (owed: Refund): boolean => {
+    const later = shown.filter((r) => r.id !== owed.id && r.requestedAt > owed.requestedAt);
+    const given = later
+      .filter((r) => !notPaid(r))
+      .reduce((sum, r) => sum + r.amount.amountMinor, 0n);
+    return (
+      given >= owed.amount.amountMinor ||
+      // asked for again, and that one is the one to tell of
+      later.some((r) => notPaid(r) && r.amount.amountMinor >= owed.amount.amountMinor)
+    );
+  };
+  return Object.freeze(
+    shown
+      .filter((r) => !notPaid(r) || !isCovered(r))
+      .map((r) =>
+        toRefundDto(r, notPaid(r) && nothingPromised ? 'CLOSED' : refundsNotPaid.get(r.id)),
+      ),
+  );
+}
 
 const holdsOf = (facts: PaymentFacts): readonly AuthorizationDto[] =>
   Object.freeze(
@@ -470,8 +528,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
     dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
-    // the payer sees the refund that replaced a failed one, not both
-    refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
+    refunds: refundsForPayer(facts),
     requests: Object.freeze(
       facts.intents.filter(askedByPerson).map((intent) =>
         Object.freeze({
@@ -520,7 +577,9 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             provider_read: toProviderRead(facts.reads.get(release.operationId)),
             provider_answer: answerTo(facts, release.operationId),
           }),
-    refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    refunds: Object.freeze(
+      facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
+    ),
     reported_charge: facts.reportedCharge,
     recorded_charge: facts.recordedChargeJob !== null,
     dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
@@ -555,6 +614,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           reconciliation_item_id: i.reconciliationItemId,
           refund_id: i.refundId,
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
+          not_taken: facts.notTaken.get(i.operationId) ?? null,
+          not_taken_at: isoOrNull(i.notTakenAt),
           provider_answer: answerTo(facts, i.operationId),
         }),
       ),

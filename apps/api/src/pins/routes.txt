@@ -279,6 +279,7 @@ listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment
 listTechnicians
+listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers

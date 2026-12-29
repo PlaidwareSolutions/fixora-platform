@@ -206,6 +206,8 @@ describe('a charge that only a report tells of', () => {
           resolution: 'APPLIED',
           resolved_at: '2026-12-20T11:00:01.000Z',
           reconciliation_item_id: null,
+          not_taken: null,
+          not_taken_at: null,
           refund_id: null,
           provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
           provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },
@@ -375,8 +377,27 @@ describe('a charge that only a report tells of', () => {
         expect(
           of(false, 700, { refunds: [{ ...rest, failed_at: '2026-12-21T11:00:00.000Z' }] }),
         ).toContain(REFUND);
+        expect(of(false, 700, { refunds: [{ ...rest, not_paid: 'OWED' }] })).toContain(REFUND);
       },
     );
+
+    it('a refund that did not go through is not called owed once the bank gave money back, or may have', () => {
+      const of = (undecided: boolean, back: number) =>
+        page(
+          ended(undecided, back, {
+            refunds: [refund({ not_paid: 'OWED' })],
+            reconciliation_items: [item({ kind: 'PROVIDER_NOT_APPLIED', about_dispute: false })],
+          }),
+        );
+      const owed = 'the customer still has to get it';
+      const title = 'still owed to the customer';
+      expect(of(false, 0)).toContain(owed);
+      expect(of(false, 0)).toContain(title);
+      for (const html of [of(true, 0), of(false, 700)]) {
+        expect(html).not.toContain(owed);
+        expect(html).not.toContain(title);
+      }
+    });
 
     it('says what the bank gave back, or that nobody knows it yet', () => {
       expect(page(ended(false, 0))).toContain('data-testid="bank-return">Nothing');

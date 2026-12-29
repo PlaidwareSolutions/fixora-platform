@@ -620,9 +620,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check make 30
         // FIX-COM-005 box 4 (migration 0169): the decisions about a kept hold, the charge one asks for, and
         // the checks of a false report of a charge
-        // G-COM-005-13 (migration 0172): the staff checks of an earlier refund make 34
-        // G-COM-005-16 (migration 0173): what a check of the disputes showed as given back by the bank make 35
-      ).toEqual([{ tables: '35', rows: '0' }]);
+        // G-COM-005-13 (migration 0172): the staff checks of an earlier refund make 34; G-COM-002-16 (0173): 36
+        // G-COM-005-16 (migration 0174): what a check of the disputes showed as given back by the bank make 37
+      ).toEqual([{ tables: '37', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -714,7 +714,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
           [ids.user],
         ),
-        // `beside_live` (migration 0173) is new to the row: its value is checked after the upgrade
+        // `beside_live` (migration 0174) is new to the row: its value is checked after the upgrade
         payments: await ta().rows(
           "SELECT to_jsonb(t) - 'beside_live' AS row FROM commerce.payments t WHERE id = $1",
           [paymentId],

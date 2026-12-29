@@ -4,18 +4,27 @@ import {
   type ClosedCallRead,
   isClosedCallReadReplaced,
   latestClosedCallRead,
+  paymentCallRepeatableUntil,
 } from '@fixora/platform-payments';
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
-import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
+import type {
+  IntentDto,
+  NotPaid,
+  PaymentFacts,
+  ReportedChargeDto,
+  StaffPaymentFacts,
+} from './dto.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -36,6 +45,7 @@ export async function readPaymentFacts(
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
+  const disputesCounted = await areDisputesCounted(runtime, tx, payment);
   return Object.freeze({
     payment,
     authorizations,
@@ -44,7 +54,10 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
     recordedChargeJob,
-    disputeReturn: recorded ? await disputeReturnOf(runtime, tx, payment) : zero(payment.currency),
+    disputesCounted,
+    disputeReturn: disputesCounted
+      ? await disputeReturnOf(runtime, tx, payment)
+      : zero(payment.currency),
     otherPaymentCharged:
       recorded &&
       (await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)).some(
@@ -53,7 +66,31 @@ export async function readPaymentFacts(
           !other.besideLive &&
           PAYMENT_STATES_CHARGED.includes(other.state),
       ),
+    refundsNotPaid: await refundsNotPaidOf(runtime, tx, intents),
   });
+}
+
+/**
+ * The refunds whose requests ended while the provider paid nothing. Not one about which two answers disagree now:
+ * nobody can say then that it is still owed.
+ */
+export async function refundsNotPaidOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: PaymentFacts['intents'],
+): Promise<ReadonlyMap<string, NotPaid>> {
+  const [paymentId] = intents.map((i) => i.paymentId);
+  const found = new Map<string, NotPaid>();
+  if (paymentId === undefined) return found;
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  for (const { refundId, operationId } of intents) {
+    if (refundId === null || !tookNothing.has(refundId)) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    const open = items.filter((item) => item.status === 'OPEN');
+    if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
+    found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
+  }
+  return found;
 }
 
 /** The newest read of any request about the hold, in the order in which `confirmRead` asks for it. */
@@ -109,6 +146,38 @@ async function reportedChargeOf(
   });
 }
 
+/** Each request that may never have arrived, and what the newest read of it showed (G-COM-002-16). */
+async function notTakenOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: PaymentFacts['intents'],
+): Promise<ReadonlyMap<string, NonNullable<IntentDto['not_taken']>>> {
+  const found = new Map<string, NonNullable<IntentDto['not_taken']>>();
+  for (const intent of intents) {
+    if ((await notTakenStanding(runtime, tx, intent)) === 'NO') continue;
+    const until = await paymentCallRepeatableUntil(tx, intent.operationId);
+    if (until === undefined) continue;
+    const check = await runtime.intents.latestNotTakenCheck(tx, intent.operationId);
+    found.set(
+      intent.operationId,
+      Object.freeze({
+        possible_from: until.toISOString(),
+        read:
+          check === undefined
+            ? null
+            : Object.freeze({
+                id: check.id,
+                nothing_taken: check.nothingTaken,
+                hold_gone: check.holdGone,
+                read_at: check.startedAt.toISOString(),
+                read_by_user_id: check.readByUserId,
+              }),
+      }),
+    );
+  }
+  return found;
+}
+
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
@@ -158,13 +227,8 @@ export async function readStaffPaymentFacts(
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
       ? aboutList.operationId
       : null;
-  const disputesCounted = await areDisputesCounted(runtime, tx, facts.payment);
   return Object.freeze({
     ...facts,
-    disputeReturn: disputesCounted
-      ? await disputeReturnOf(runtime, tx, facts.payment)
-      : facts.disputeReturn,
-    disputesCounted,
     refundListToAsk,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
@@ -177,5 +241,6 @@ export async function readStaffPaymentFacts(
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,
     reads,
+    notTaken: await notTakenOf(runtime, tx, facts.intents),
   });
 }

@@ -5,12 +5,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
+import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
+  OWED_REFUND_ITEM,
   itemText,
   requestInWords,
 } from '../../lib/payments/labels';
@@ -34,7 +37,12 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { readOffer } from '../../lib/payments/read-offer';
-import { refundInWords, refundOffer } from '../../lib/payments/refund-offer';
+import {
+  isOwedRefundItem,
+  isWithBank,
+  refundInWords,
+  refundOffer,
+} from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -75,8 +83,12 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item) ? CUSTOMER_ITEM.label : itemText(payment, item).label} (item{' '}
-          {shortRef(item.id)}), opened {when(item.detected_at)}
+          {isLostCustomerRecord(item)
+            ? CUSTOMER_ITEM.label
+            : isOwedRefundItem(payment, item)
+              ? OWED_REFUND_ITEM.label
+              : itemText(payment, item).label}{' '}
+          (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
             <strong>Open.</strong>
@@ -164,7 +176,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             <ul>
               {payment.refunds.map((refund) => (
                 <li key={refund.id}>
-                  {amountText(refund.amount)}: {refundInWords(refund, when)}
+                  {amountText(refund.amount)}: {refundInWords(refund, when, isWithBank(payment))}
                 </li>
               ))}
             </ul>
@@ -209,6 +221,9 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {isNotTaken(intent)
+                ? ' Two staff members saw at the provider that nothing came of it.'
+                : ''}
             </li>
           ))}
         </ul>
@@ -291,6 +306,11 @@ export function PaymentBody({
       : callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
   });
+  // a request that may never have arrived: two people can end it (G-COM-002-16)
+  const unarrived = payment.intents.flatMap((intent) => {
+    const notTaken = notTakenOf(intent);
+    return notTaken === null ? [] : [{ intent, notTaken }];
+  });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
   const disputed = canCheckDisputes(payment);
   const refunds = payment.refunds.flatMap((refund) => {
@@ -351,6 +371,17 @@ export function PaymentBody({
                 payment={payment}
                 intent={intent}
                 action={action}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? unarrived.map(({ intent, notTaken }) => (
+              <NotTakenActions
+                key={`not-taken:${intent.operation_id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                intent={intent}
+                notTaken={notTaken}
               />
             ))
           : null}

@@ -21,6 +21,7 @@ import {
   latestClosedCallRead,
   readChargeRefunds,
   readClosedCall,
+  readNothingTaken,
   markAnswerCompared,
   readPaymentCall,
   readPaymentCallStanding,
@@ -50,6 +51,7 @@ import {
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
@@ -63,7 +65,9 @@ import { earlierRequestInTheWay } from './earlier-requests.js';
 import {
   type RefundCheckInput,
   isRefundListAsked,
+  refundListToCheck,
   keepRefundCheck,
+  refundsShown,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
@@ -100,6 +104,7 @@ import {
   mayStillAskFor,
   requireDatabase,
   requireProviders,
+  loadPayment,
 } from './runtime.js';
 
 /**
@@ -1258,9 +1263,20 @@ export async function statusReadScopeOf(
     intent.providerOperation === 'releaseAuthorization'
       ? await holdReferenceOf(runtime, tx, intent)
       : capture?.providerReference;
+  // a first hold is looked for among the holds of its customer, a list that is read to its end (G-COM-002-16)
+  const customer =
+    intent.providerOperation === 'authorize'
+      ? await runtime.profiles.loadProfileReference(
+          tx,
+          payment.payerUserId,
+          payment.provider,
+          payment.payeeOrganizationId,
+        )
+      : undefined;
   return {
     ...(payee === undefined ? {} : { accountReference: payee.providerPayeeReference }),
     ...(paymentReference === undefined || paymentReference === null ? {} : { paymentReference }),
+    ...(customer === undefined ? {} : { customerReference: customer.providerCustomerReference }),
   };
 }
 
@@ -1830,7 +1846,7 @@ async function resolutionOf(
 
 export interface AdvanceOptions {
   readonly read?: boolean;
-  /** `FollowUp.sendAgain`: without it, a `read` never sends a refund. */
+  /** `FollowUp.sendAgain`: without it, a `read` sends nothing. */
   readonly sendAgain?: boolean;
   /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
   readonly resolverUserId?: string;
@@ -1863,10 +1879,117 @@ export async function advancePaymentIntent(
 ): Promise<AdvanceOutcome> {
   // FIX-COM-004 D-6: the audit row and the events of an applied answer carry a correlation; an
   // advance called outside any unit of work (a test, a bare script) runs in a fresh one
-  if (getContext() !== undefined) return advanceInContext(runtime, operationId, options);
-  return runWithContext({ correlation_id: runtime.newId() }, () =>
-    advanceInContext(runtime, operationId, options),
-  );
+  const run = async (): Promise<AdvanceOutcome> => {
+    const outcome = await advanceInContext(runtime, operationId, options);
+    // last, so a request whose outcome the question settled is not asked about again
+    if (options.read === true && options.sendAgain !== true && options.recordOnly !== true) {
+      await askIfNotTaken(runtime, operationId, options.actor ?? PROVIDER_ANSWER_ACTOR);
+    }
+    return outcome;
+  };
+  if (getContext() !== undefined) return run();
+  return runWithContext({ correlation_id: runtime.newId() }, run);
+}
+
+/**
+ * A person's READ of a request whose outcome nobody knows and that cannot arrive any more (G-COM-002-16):
+ * whether the provider's own record shows that nothing was taken, kept with who asked, for another person to
+ * confirm (`ReconcilePayment CONFIRM_NOT_TAKEN`). Nothing moves and nothing is settled here.
+ */
+async function askIfNotTaken(
+  runtime: CommerceRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<void> {
+  if (actor.type !== 'user') return;
+  const database = requireDatabase(runtime);
+  const providers = requireProviders(runtime);
+  const asked = await database.transaction(async (tx) => {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    if (intent === undefined || (await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
+      return undefined;
+    }
+    const scope = {
+      ...(await statusReadScopeOf(runtime, tx, operationId)),
+      ...(await notTakenScopeOf(runtime, tx, intent)),
+    };
+    if (intent.providerOperation !== 'refund') return { scope };
+    const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
+    return { scope, captureReference: capture?.providerReference ?? null };
+  });
+  if (asked === undefined) return;
+  const context = {
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: NEVER_CANCELLED,
+  };
+  const read = await readNothingTaken(database, providers, operationId, context, asked.scope);
+  if (read === undefined) return;
+  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  // the refund that the provider keeps may name no request of Fixora, so every refund must be a known one
+  const listed =
+    asked.captureReference === undefined
+      ? undefined
+      : await refundsAtProvider(runtime, asked.captureReference, context);
+  await database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+    const shown =
+      listed === undefined
+        ? 'AS_RECORDED'
+        : refundsShown(
+            { startedAt: read.startedAt, listed },
+            await runtime.payments.listRefunds(tx, intent.paymentId),
+            null,
+          );
+    // a list that does not agree stops every further refund, whatever becomes of this request,
+    // until later ones agree. The question about a closed request keeps the list itself
+    if (
+      listed !== undefined &&
+      (shown === 'DIFFERENT' ||
+        (intent.resolution === null &&
+          shown === 'AS_RECORDED' &&
+          (await refundListToCheck(
+            runtime,
+            tx,
+            await loadPayment(runtime, tx, intent.paymentId),
+          )) !== undefined))
+    ) {
+      const check = { startedAt: read.startedAt, listed };
+      await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
+    }
+    const nothingTaken = read.nothingTaken && shown === 'AS_RECORDED';
+    // settled meanwhile, by a colleague or a report
+    if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
+      // two people ended it while this read was on its way, and this read shows something of it all the same.
+      // A read that only proves nothing says nothing against the one they saw
+      if (intent.notTakenAt !== null && (read.showsRequest || shown === 'DIFFERENT')) {
+        await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { actor });
+      }
+      return;
+    }
+    const id = runtime.newId();
+    await runtime.intents.recordNotTakenCheck(tx, {
+      id,
+      paymentId: intent.paymentId,
+      operationId,
+      readByUserId: actor.id,
+      nothingTaken,
+      holdGone: nothingTaken && read.holdGone,
+      startedAt: read.startedAt,
+    });
+    await runtime.audit(tx, {
+      actor: { type: actor.type, id: actor.id },
+      action: 'payment.reconcile.not-taken-read',
+      resource: { type: 'payment', id: intent.paymentId },
+      after: {
+        operation_id: operationId,
+        provider_read_id: id,
+        nothing_taken: nothingTaken,
+        hold_gone: nothingTaken && read.holdGone,
+      },
+    });
+  });
 }
 
 /** G-COM-002-5: counted by error code, so a lasting refusal is told apart from an unclear call. */
@@ -2267,7 +2390,12 @@ async function endIfRepeatWindowOver(
 ): Promise<AdvanceOutcome | undefined> {
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
-  if (intent.resolution !== null || (await isPaymentCallInRepeatWindow(tx, operationId))) {
+  if (
+    intent.resolution !== null ||
+    // a release frees money, so it has no last moment
+    intent.providerOperation === 'releaseAuthorization' ||
+    (await isPaymentCallInRepeatWindow(tx, operationId))
+  ) {
     return undefined;
   }
   if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
@@ -2310,23 +2438,17 @@ async function advanceInContext(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  // FIX-COM-005 box 2 (G-COM-002-29): a question about a refund never sends it. One that was not taken goes
-  // out again only when a person asks for exactly that
-  const onlyReads =
-    prepared.kind === 'CALL' &&
-    prepared.request.operation === 'refund' &&
-    options.read === true &&
-    options.sendAgain !== true;
+  // FIX-COM-005 box 2 (G-COM-002-16, G-COM-002-29): a question never sends anything. A request that was not
+  // taken goes out again only when a person asks for exactly that
+  const onlyReads = options.read === true && options.sendAgain !== true;
   let outcome: CallOutcome;
   const held =
     prepared.kind === 'CALL' && options.noResend === true
       ? await recordedOutcome(runtime, operationId)
       : undefined;
-  if (held?.kind === 'RESULT' && held.result.status === 'NOT_APPLIED') {
-    // the replay path never re-sends: the record answers, and the intent stays open for a person's
-    // READ, which may send again (canResend keeps describing what a person may do)
-    outcome = held;
-  } else if (prepared.kind === 'CALL' && providers !== undefined && !onlyReads) {
+  const replayed =
+    held?.kind === 'RESULT' && held.result.status === 'NOT_APPLIED' ? held : undefined;
+  if (replayed === undefined && prepared.kind === 'CALL' && providers !== undefined) {
     // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
     const { operation } = prepared.request;
     const withheld =
@@ -2347,7 +2469,14 @@ async function advanceInContext(
               run,
               prepared.decided,
             );
+    // a question ends such a request as well: it must never go out
     if (withheld !== undefined) return withheld;
+  }
+  if (replayed !== undefined) {
+    // the replay path never re-sends: the record answers, and the intent stays open for a person's
+    // READ, which may send again (canResend keeps describing what a person may do)
+    outcome = replayed;
+  } else if (prepared.kind === 'CALL' && providers !== undefined && !onlyReads) {
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {

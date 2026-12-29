@@ -1522,7 +1522,44 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(fake.scripts.refund.callCount).toBe(1);
       });
 
-      test('a payment without a report, and the view of the payer, say nothing of it', async () => {
+      test('a refund that was not sent: the payer is promised nothing while a dispute leaves open what is owed', async () => {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        const paymentId = await captured(job, charge);
+        const asked = followUpOf(await askRefund(paymentId, 500n));
+        const told = async () => {
+          const { refunds, dispute_return } = await app.queries.getPayment(
+            { kind: 'payer', userId: job.payerUserId },
+            paymentId,
+          );
+          return { notPaid: refunds.map((r) => r.not_paid), dispute_return };
+        };
+        await dispute(evt, { reference, charge, stage: 'OPENED', amount: null });
+        expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
+        expect(await told()).toEqual({ notPaid: ['CLOSED'], dispute_return: null });
+        for (const [lost, answer_] of [
+          [700n, 'CLOSED'],
+          [0n, 'OWED'],
+        ] as const) {
+          await checkList(paymentId, lost === 0n ? [] : [[reference, 'LOST', lost]]);
+          for (const item of await itemsOf(paymentId)) {
+            if (item.status === 'OPEN' && item.kind === 'PROVIDER_FACT_REFUSED') {
+              await inTx((tx) =>
+                app.commands.resolveReconciliationItem(tx, {
+                  actor: person(CLOSER),
+                  paymentId,
+                  reconciliationItemId: item.id,
+                  expectedVersion: 1,
+                  reason: 'looked at with the provider',
+                }),
+              );
+            }
+          }
+          expect((await told()).notPaid).toEqual([answer_]);
+        }
+      });
+
+      test('a payment without a report says nothing of it, and there is nothing to ask', async () => {
         const job = seedJob(world);
         const { charge } = refs();
         const paymentId = await captured(job, charge);

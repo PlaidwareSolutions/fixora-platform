@@ -25,6 +25,7 @@ export type {
 export type { ContractorDto, CredentialDto, TechnicianDto } from '../domain/aggregates/dto.js';
 export { createMarketplaceSupplyFacade } from '../application/queries/facade.js';
 export type {
+  AreaTechnicians,
   MarketplaceSupplyFacade,
   OutsideEligibilityInputs,
   TechnicianEligibilityFacts,
