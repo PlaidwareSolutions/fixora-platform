@@ -83,7 +83,7 @@ function OpenClaimForm({
   return (
     <section className="card single" aria-labelledby="open-claim-title" data-section="open-claim">
       <h2 id="open-claim-title">Open a claim</h2>
-      {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+      {notice === undefined ? null : <ClaimNotice refusal={notice} reads="unsaid" />}
       {opened === undefined ? null : (
         <OpenedRecord noun="claim" path="/ops/claims" opened={opened} />
       )}
@@ -181,10 +181,10 @@ export function ClaimList() {
         </select>
       </div>
       {state.phase === 'loading' ? <Loading>Reading the claims.</Loading> : null}
-      {state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="claim-list-title" data-section="claim-list">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="claim-list-title">Claims {CLAIM_STATUS[status].toLowerCase()}</h2>
           {state.data.claims.length === 0 ? (
             <Empty icon="shield" testId="claim-list-empty">

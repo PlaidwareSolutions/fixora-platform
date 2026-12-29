@@ -324,7 +324,7 @@ async function leaveWhileSending(page: Page, rs: ReviewStub) {
   await press(form, 'Confirm: Write the result').click();
   await expect(page.getByText('Sending.')).toBeVisible();
   const kept = rs.reviews;
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   return { release, kept, stubs };
@@ -372,6 +372,8 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
   await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  // the part that waited is gone, and the focus is on what became of it, not at the top of the page
+  await expect(page.getByRole('group', { name: 'What you did last' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
@@ -453,15 +455,18 @@ test('two commands under way, and the last one is refused: the page does not say
   await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
   await confirm(page, 'conclude', 'Write the result');
   await confirm(page, 'send-back', 'Send back for more evidence');
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   rs.failNext = { match: /\/complete$/, answer: unroutable };
   refuse();
   await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  const other = page.getByText('Something else you confirmed was sent too.');
+  await expect(other).toBeVisible();
   await expect(page.getByTestId('typed-not-shown')).toBeVisible();
   await claimsNothingOfTheText(page);
   release();
+  await expect(other).toHaveCount(0);
 });
 
 test('a result that is recorded after the case left the page: the page says so', async ({
@@ -483,7 +488,7 @@ test('a case that leaves while something is typed: the page says that it is no l
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
   await enter(page, rs, open(1));
   await panel(page, 'conclude').getByLabel('Scope note for the household').fill('inspect the fan');
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   await expect(page.getByTestId('typed-not-shown')).toHaveText(
@@ -499,7 +504,7 @@ test('evidence refused once the case is no longer under review', async ({ page }
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   // the safety questions read again at any moment and may say the same, so the proof is the answer to
   // the evidence itself; the page then says it once for all its parts
   const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
@@ -521,7 +526,7 @@ test('Refresh after the case left the review reads the queue again, and shows th
   rs.reviews = [held];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
   await page.getByRole('button', { name: 'Show evidence' }).click();
   await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Refresh' }).click();
@@ -875,6 +880,28 @@ test('a safety close refused for the reviewer sends them to another reviewer at 
   await expect(form.getByLabel('Guidance reference')).toHaveValue('GUIDE_ONE');
   await expect(page.getByTestId('done')).toHaveCount(0);
   await axe(page);
+});
+
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { escalation: true })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'safety-close');
+  await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
+  await form.getByLabel('Guidance version').fill('1');
+  const current = rs.find(1);
+  if (current !== undefined) current.case_version = 9;
+  await press(form, 'Review and confirm').click();
+  rs.failNext = { match: /\/manage\/diagnostic-reviews$/, answer: unavailable };
+  await press(form, 'Confirm: Close with safety guidance').click();
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
 });
 
 test('a version conflict reads the lists again, keeps the text and sends the new version under a new key', async ({

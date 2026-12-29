@@ -213,7 +213,7 @@ describe('FIX-HO-014 H-6, H-8: what the page says after an answer', () => {
       ACTION_WORDS.recorded.concern,
     );
     expect(noticeWords({ kind: 'result', result: { kind: 'conflict' } })).toBe(
-      ACTION_WORDS.conflict,
+      'Nothing was recorded. The work changed in the meantime. This page now shows what Fixora has on record. Check it, then try again.',
     );
     expect(noticeWords({ kind: 'result', result: { kind: 'not_approved' } })).toBe(
       ACTION_WORDS.notApproved,
@@ -234,7 +234,10 @@ describe('FIX-HO-014 H-6, H-8: what the page says after an answer', () => {
     expect(html).toContain(`id="${IDS.notice}"`);
     expect(html).toContain('tabindex="-1"');
     const notRead = renderToStaticMarkup(
-      <ActionNoticeView notice={{ kind: 'result', result: { kind: 'conflict' } }} stale />,
+      <ActionNoticeView
+        notice={{ kind: 'result', result: { kind: 'conflict' } }}
+        reads={{ failed: true, running: false }}
+      />,
     );
     expect(notRead).toContain('Nothing was recorded.');
     expect(notRead).toContain('could not be read just now');

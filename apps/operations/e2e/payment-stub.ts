@@ -816,6 +816,7 @@ export class PaymentStub {
       if (this.refundListMatches) delete payment.refund_list_operation_id;
       return this.waiting({ payment });
     }
+    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
@@ -850,7 +851,6 @@ export class PaymentStub {
       }
       return ok({ payment, result: 'APPLIED' });
     }
-    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));

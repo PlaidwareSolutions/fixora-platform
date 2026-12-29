@@ -15,6 +15,9 @@ const said = vi.hoisted(() => ({
   lastShown: null as string | null,
   doubts: [] as string[],
   own: [] as { state: string }[],
+  recorded: 'UNKNOWN',
+  ownAnswer: null as string | null,
+  attempts: 1,
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
@@ -34,11 +37,11 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
   paymentCallRepeatableUntil: () => Promise.resolve(said.isRecorded ? said.until : undefined),
-  readPaymentCall: () => Promise.resolve({ status: 'UNKNOWN' }),
+  readPaymentCall: () => Promise.resolve({ status: said.recorded }),
   readPaymentCallStanding: () =>
     Promise.resolve({
-      ownAnswer: null,
-      attempts: 1,
+      ownAnswer: said.ownAnswer,
+      attempts: said.attempts,
       settledAfterLoss: false,
       answerExpected: said.answerExpected,
       answerPossibleUntil: said.answerPossibleUntil,
@@ -74,12 +77,19 @@ let kept: {
   report: boolean;
   items: { kind: string; status: string }[];
   refundChecks: { operationId: string; refundsShown: string }[];
+  state: string;
   unknownRefundAt: Date | null;
 };
 
 beforeEach(() => {
   Object.assign(said, structuredClone(QUIET));
-  kept = { report: false, items: [], refundChecks: [], unknownRefundAt: null };
+  kept = {
+    report: false,
+    items: [],
+    refundChecks: [],
+    unknownRefundAt: null,
+    state: 'AUTHORIZATION_PENDING',
+  };
 });
 
 const runtime = () =>
@@ -97,7 +107,7 @@ const runtime = () =>
     intents: { listIntentsForPayment: () => Promise.resolve([]) },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
-      loadPayment: () => Promise.resolve({ state: 'AUTHORIZATION_PENDING' }),
+      loadPayment: () => Promise.resolve({ state: kept.state }),
     },
     keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
   }) as never;
@@ -106,6 +116,7 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
     operationId: OPERATION,
     paymentId: payment.id,
     providerOperation,
+    withdrawnAt: null,
     resolution: null,
     notTakenAt: null,
     updatedAt: READ_AT,
@@ -198,6 +209,51 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     expect(await standing()).toBe('ASK');
     said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
     expect(await standing()).toBe('NO');
+  });
+
+  test('a charge is asked about only while its payment waits for it, and never once it was taken back', async () => {
+    const charge = (over: Partial<ProviderCallIntent> = {}) =>
+      notTakenStanding(runtime(), tx, request('capture', over));
+    kept.state = 'CAPTURE_PENDING';
+    expect(await charge()).toBe('ASK');
+    expect(await charge({ withdrawnAt: READ_AT })).toBe('NO');
+    for (const state of [
+      'AUTHORIZED',
+      'CAPTURED',
+      'PARTIALLY_REFUNDED',
+      'VOID_PENDING',
+      'AUTH_FAILED',
+    ]) {
+      kept.state = state;
+      expect(await charge(), state).toBe('NO');
+    }
+  });
+
+  test('G-COM-005-12 d: only a charge whose own last answer was "declined", after a try that nobody answered', async () => {
+    const closed = (kind: Kind) =>
+      notTakenStanding(runtime(), tx, request(kind, { resolution: 'RECONCILIATION' }));
+    kept.state = 'CAPTURE_PENDING';
+    const declinedAgain = {
+      recorded: 'DECLINED',
+      ownAnswer: 'DECLINED',
+      attempts: 2,
+      own: [{ state: 'NOT_APPLIED' }, { state: 'DECLINED' }],
+    };
+    Object.assign(said, declinedAgain);
+    expect(await closed('capture')).toBe('ASK');
+    // any other kind of request has a way of its own
+    expect(await closed('adjustAuthorization')).toBe('NO');
+    // still open: it is settled by its own answer
+    expect(await notTakenStanding(runtime(), tx, request('capture'))).toBe('NO');
+    // declined at its only try: proven
+    said.attempts = 1;
+    expect(await closed('capture')).toBe('NO');
+    // only a report or a read says "declined"
+    Object.assign(said, declinedAgain, { ownAnswer: null, own: [{ state: 'NOT_APPLIED' }] });
+    expect(await closed('capture')).toBe('NO');
+    // another try was answered with something else
+    Object.assign(said, declinedAgain, { own: [...declinedAgain.own, { state: 'PENDING' }] });
+    expect(await closed('capture')).toBe('NO');
   });
 
   test('a read counts only from after both limits', async () => {

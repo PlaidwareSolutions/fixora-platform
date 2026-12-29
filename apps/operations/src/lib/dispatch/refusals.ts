@@ -2,7 +2,7 @@ import type { ApiFailure } from '@fixora/api-client';
 import type { EarlierUnknown } from '@fixora/staff-shell';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a dispatch call means on screen (FIX-OPSW-006 D-7). The stable `code`
@@ -151,7 +151,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   actor_not_permitted: {
     title: 'You cannot take this action on this request',
-    body: 'Fixora refused you for this request, for example because you cannot assign yourself. Ask another staff member. Nothing was changed.',
+    body: 'Fixora refused you for this request, for example because you cannot assign yourself or somebody of your own company. Ask another staff member. Nothing was changed.',
   },
   request_not_found: {
     title: 'That request was not found',
@@ -181,6 +181,6 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
 
 export function dispatchCopy(id: DispatchRefusal['id']): RefusalCopy {
   return (
-    (DISPATCH_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId]
+    (DISPATCH_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId)
   );
 }

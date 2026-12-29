@@ -1039,6 +1039,7 @@ No state, arrow, event, permission or table changes.
 - **Section 7, Command contract.** `RenewPayeeOnboardingAddress` (Mutation): a staff member asks the provider for another setup address for a company that already has its account, because the first was lost or ran out. Permission `payee.onboard`, two factors, a sign-in within 15 minutes and a reason; never a member of the company. Route `POST /api/v1/manage/payees/{organizationId}/onboarding-address`. It moves no money, creates nothing that lasts and publishes no event.
 - **Each press asks anew.** The request carries no operation id and is not a recorded provider call (ADR-0019 PC-1, note of 2026-12-25). It is sent once and never again by itself. When the answer is lost, staff ask for another address. Fixora does not claim that an earlier address stopped working.
 - **Refusals, before the provider is asked for an address.** No recorded account (`COMMERCE_PAYEE_NOT_ONBOARDED`); an open item about the company's account (`COMMERCE_PAYEE_ONBOARDING_HELD`); a setup the provider says is finished (`COMMERCE_PAYEE_SETUP_FINISHED`), because the address lets its holder enter bank details; a status the provider did not answer (`COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE`, retryable).
+- **Finished, but not held** (added 2026-12-29). When the provider says that the setup is finished but does not confirm that only Fixora starts the company's payouts, the answer is `COMMERCE_PAYEE_PAYOUTS_NOT_HELD`, and no address is asked for. A person changes the setting at the provider.
 - **Refused for good.** When the provider refuses the status or the address for good, or setup is withheld, the answer is `COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED`. It is not retryable: asking again does not help while nothing else has changed (the company's account at the provider, or Fixora's setting). Fixora does not claim that it can never succeed later.
 - **The address is never stored, logged or audited.** Section 15: `payee.onboarding.address` (with the reason, written before the request goes out) and `payee.onboarding.address-answer` (whether an address came).
 - **Not decided.** Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).
@@ -1251,6 +1252,18 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+
+# Amendment 2026-12-29: a charge that was sent more than once and then declined (G-COM-005-12 d; sections 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. It widens the amendment "a request that never arrived can be ended by two people" to one more case; no action, state, event, table or permission is new.
+
+**The case.** A charge got no answer, was sent again under the same number, and that try was declined. The decline answers the last try only. The earlier one may have charged the card, so the charge was not tried again and nobody could end it.
+
+- **Section 7: `CONFIRM_NOT_TAKEN` serves it too,** with every condition of that amendment. The proof is the hold itself: the provider shows it still on the card and not charged, in a read that began after the 23 hours and after the last possible answer. A hold is charged at most once, so this answers for every try.
+- **Not proof:** a hold that was freed or ran out, that was charged with any amount, or that the provider does not show clearly. No new charge follows from this path. A hold that is gone ends its payment as before (G-COM-005-14).
+- **When only a report said "declined"** and no try had an answer of its own, it is asked about as any lost answer, and the report refuses the confirmation (`REPORT_DISAGREES`). A charge declined at its only try needs none of this.
+- **What follows.** The charge is still owed, and a `PROVIDER_NOT_APPLIED` item says so. A further try is `RetryDeclinedCapture`, with all its checks, by another person than the one who confirmed (`SECOND_PERSON_NEEDED`).
+- **Section 8.** `not_taken` and `not_taken_at` are shown for it as well. The page says that the card was not charged, not that the request never arrived: it did arrive.
 
 # Amendment 2026-12-29: a payout whose reports contradict each other (FIX-COM-005 box 4; G-COM-005-19, G-COM-005-26; sections 5, 7, 8 and 15)
 
