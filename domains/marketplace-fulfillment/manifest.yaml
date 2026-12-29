@@ -46,6 +46,9 @@ operations:
     - TakeOverServiceRequest
     # Amendment 2026-12-28 (G-FUL-002-1 step 1)
     - EndVisitUnderWay
+    # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+    - RecordHomeownerContact
+    - CloseServiceRequestBeforeWork
   # Section 8
   queries:
     - GetServiceRequest
@@ -90,6 +93,8 @@ publishes:
   - TECHNICIAN_EN_ROUTE
   - TECHNICIAN_ARRIVED
   - MANUAL_DISPATCH_REQUIRED
+  # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+  - REQUEST_CLOSED_BEFORE_WORK
 # Section 10
 consumes:
   - DIAGNOSTIC_RESULT_READY

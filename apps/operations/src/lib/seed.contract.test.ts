@@ -498,7 +498,7 @@ describe('the service-exception lists: permissions and operations (FIX-OPSW-011 
     }
   });
 
-  it('the five reads exist in the contract as GETs, each stating the key the screen gates it by', () => {
+  it('the six reads exist in the contract as GETs, each stating the key the screen gates it by', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const base = '/api/v1/manage';
     const expected: [string, string, string][] = [
@@ -514,6 +514,7 @@ describe('the service-exception lists: permissions and operations (FIX-OPSW-011 
         `${base}/ended-assignment-work-orders:`,
         WORK_ORDER_STAFF_READ_PERMISSION,
       ],
+      ['listOpenCustomerConcerns', `${base}/customer-concerns:`, WORK_ORDER_STAFF_READ_PERMISSION],
       ['listJobFailures', `${base}/job-failures:`, JOB_FAILURE_READ_PERMISSION],
     ];
     for (const [id, path, key] of expected) {

@@ -78,6 +78,8 @@ const POWER_ACTIONS = [
   // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
   // need a sign-in within 15 minutes in every environment
   'closeClaim',
+  // G-FUL-002-1, Q7a: staff close a homeowner's job before its work starts, as endVisitUnderWay
+  'closeServiceRequestBeforeWork',
   'closeUserAccount',
   // FIX-ECO-002 D-3
   'configureIntegration',

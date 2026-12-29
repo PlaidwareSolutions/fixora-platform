@@ -49,6 +49,8 @@ function Support() {
 export interface SignoffSectionProps {
   /** The server's `can_sign_off` and the OD-W7-13 environment gate, both true. */
   readonly offered: boolean;
+  /** Fixora holds this person's sign-off. */
+  readonly signed: boolean;
   readonly confirming: boolean;
   readonly busy: boolean;
   readonly onChoose: () => void;
@@ -58,12 +60,21 @@ export interface SignoffSectionProps {
 
 export function SignoffSection({
   offered,
+  signed,
   confirming,
   busy,
   onChoose,
   onConfirm,
   onBack,
 }: SignoffSectionProps) {
+  if (!offered && signed) {
+    return (
+      <section data-testid="completion-signoff" aria-labelledby="completion-signoff-heading">
+        <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
+        <p data-testid="completion-signoff-signed">{SIGNOFF_WORDS.signed}</p>
+      </section>
+    );
+  }
   if (!offered) {
     return (
       <section data-testid="completion-signoff" aria-labelledby="completion-signoff-heading">

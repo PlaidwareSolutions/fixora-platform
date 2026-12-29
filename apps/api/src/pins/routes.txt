@@ -43,6 +43,7 @@ closeComplaint
 closeOpsCase
 closeOwnAccount
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -317,6 +318,7 @@ recordClaimEvidence
 recordCustomerConcern
 recordCustomerSignoff
 recordCustomerSignoffAsHomeowner
+recordHomeownerContact
 recordInstalledPart
 recordInsurance
 recordIntakeAnswer
