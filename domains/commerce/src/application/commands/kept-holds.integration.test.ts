@@ -114,7 +114,19 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       );
     });
   };
-  beforeEach(fresh);
+  /**
+   * The work of the last long test (`alone`). Over its time limit vitest goes on to the next test, but the work does
+   * not stop by itself, and it would replace the provider and the app under that one.
+   */
+  let last: Promise<unknown> = Promise.resolve();
+  const alone = (work: Promise<void>): Promise<void> => {
+    last = work.catch(() => undefined);
+    return work;
+  };
+  beforeEach(async () => {
+    await last;
+    await fresh();
+  }, 120_000);
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
@@ -2950,15 +2962,27 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         dispute: disputed(ORDINARY),
       },
     ];
-    const named = CASES.map((each) => [each.name, each] as const);
-    test.each(named)(
-      '%s',
-      async (name, { make, asked: asks, none, said, dispute }) => {
-        const found: Record<string, string[]> = {};
-        for (const news of NEWS) {
-          if (news === 'none' && none === undefined) continue;
+    // one test for each kind of news, so that none is long
+    const table = CASES.flatMap((each) =>
+      NEWS.flatMap((news) => {
+        const expected = {
+          none: each.none,
+          dispute: each.dispute,
+          charge: each.said,
+          other: each.said,
+        }[news];
+        return expected === undefined ? [] : [[each.name, news, each, expected] as const];
+      }),
+    );
+    test.for(table)(
+      '%s, news: %s',
+      { timeout: 120_000 },
+      ([name, news, { make, asked: asks, none }, expected], { signal }) => {
+        const everyAnswer = async () => {
           const outcomes: string[] = [];
           for (const shown of SHOWN) {
+            // over the time limit: the next test starts, so this one ends here
+            if (signal.aborted) return;
             await fresh();
             refusals.length = 0;
             const of = await make(news);
@@ -2987,16 +3011,10 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
               expect.arrayContaining([...new Set(refusals)]),
             );
           }
-          found[news] = outcomes;
-        }
-        expect(found, name).toEqual({
-          ...(none === undefined ? {} : { none }),
-          charge: said,
-          other: said,
-          dispute,
-        });
+          expect(outcomes, `${name}, ${news}`).toEqual(expected);
+        };
+        return alone(everyAnswer());
       },
-      120_000,
     );
 
     /** Everything that would charge the card, hold more, or free the hold. Answers which were accepted. */
