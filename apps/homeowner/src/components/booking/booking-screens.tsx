@@ -9,6 +9,7 @@ import { loadBooking } from '../../lib/booking/load';
 import { type BookingOffer, sortedChoice } from '../../lib/booking/offer';
 import { refusalOf } from '../../lib/booking/refusal';
 import { useSend } from '../../lib/booking/use-booking';
+import { stateToSay } from '../../lib/commands';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
@@ -105,7 +106,8 @@ function Booking({
     if (refusal === undefined) {
       return (
         <StateView
-          state={state.outcome.state}
+          state={stateToSay(state.outcome)}
+          change
           reference={state.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}

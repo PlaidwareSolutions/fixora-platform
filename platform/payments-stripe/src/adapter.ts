@@ -47,7 +47,9 @@ import {
   parseObjectId,
 } from './references.js';
 import {
+  STRIPE_ACCOUNT_CREATION_API_VERSION,
   STRIPE_PROVIDER_NAME,
+  type StripeApi,
   type StripeClient,
   type StripeFetch,
   createStripeClient,
@@ -94,13 +96,21 @@ import {
  */
 
 /**
- * How a connected account is created and onboarded (SC-7, OD-W6-21 A). Not decided: the account's
- * controller settings carry who bears a negative balance and who is the merchant of record (P2-O4,
- * counsel and Stripe). `null` (every deployable today) refuses `onboardPayee` before any send.
+ * How a connected account is created and onboarded (SC-7, OD-W6-21 A; Accounts v2, amendment of
+ * 2026-12-29). Not decided: these values carry who pays Stripe's fees, who bears a negative balance
+ * and who is the merchant of record (P2-O4, counsel and Stripe). Stripe takes them once, when the
+ * account is created. `null` (every deployable today) refuses `onboardPayee` before any send.
  */
 export interface StripePayeeOnboarding {
-  /** Stripe's `controller` parameters for a new connected account, as decided by the owner. */
-  readonly controller: Readonly<Record<string, unknown>>;
+  /** The Stripe-hosted dashboard the company gets. */
+  readonly dashboard: 'express' | 'full' | 'none';
+  /**
+   * Whom Stripe charges its fees for a direct charge: `stripe` takes them from the company's account
+   * (OD-W6-05: the contractor absorbs the card fee); `application` bills Fixora.
+   */
+  readonly feesCollector: 'application' | 'stripe';
+  /** Who bears a negative balance of the company's account: Fixora (`application`) or Stripe. */
+  readonly lossesCollector: 'application' | 'stripe';
   /** The country of the connected account (ISO 3166-1 alpha-2). */
   readonly country: string;
   /** Where Stripe sends the person when the onboarding link has expired, and when it is done. */
@@ -147,6 +157,17 @@ function stringField(value: Obj, key: string, operation: string): string {
     throw failure('PROVIDER_INVALID_RESPONSE', operation);
   }
   return found;
+}
+
+/** When an object of Stripe's v2 API was created: a UTC text (RFC 3339), where v1 answers seconds. */
+function createdAtV2(value: Obj, operation: string): Date {
+  const { created } = value;
+  const time =
+    typeof created === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(created)
+      ? Date.parse(created)
+      : Number.NaN;
+  if (!Number.isFinite(time)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  return new Date(time);
 }
 
 function createdAt(value: Obj, operation: string): Date {
@@ -413,13 +434,14 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     context: ProviderCallContext,
     request: () => Promise<unknown>,
     onError: (meaning: Meaning) => T,
+    api: StripeApi = 'v1',
   ): Promise<Sent<T>> {
     if (context.cancellation.aborted) throw failure('PROVIDER_UNAVAILABLE', operation);
     let raw: unknown;
     try {
       raw = await request();
     } catch (error) {
-      return { ok: false, answer: onError(meaningOf(error)) };
+      return { ok: false, answer: onError(meaningOf(error, api)) };
     }
     return { ok: true, value: asObject(raw, operation) };
   }
@@ -429,8 +451,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     operation: string,
     context: ProviderCallContext,
     request: () => Promise<unknown>,
+    api: StripeApi = 'v1',
   ): Promise<Obj> {
-    const sent = await attempt(operation, context, request, rethrow(operation));
+    const sent = await attempt(operation, context, request, rethrow(operation), api);
     if (!sent.ok) throw failure('PROVIDER_OUTCOME_UNKNOWN', operation);
     return sent.value;
   }
@@ -1191,21 +1214,34 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const operation = 'onboardPayee';
       const key = keyFor(operation, input.operationId);
       if (onboarding === null) throw failure('PROVIDER_REJECTED', operation);
-      const account = await send(operation, context, () =>
-        stripe.accounts.create(
-          {
-            controller: onboarding.controller,
-            country: onboarding.country,
-            // OD-W6-11: Fixora keeps the account reference only; Stripe collects the rest. SC-4:
-            // the operation id only (the call record names the organization)
-            metadata: metadataOf(input.operationId),
-          },
-          { idempotencyKey: key },
-        ),
+      const account = await send(
+        operation,
+        context,
+        () =>
+          stripe.v2.core.accounts.create(
+            {
+              identity: { country: onboarding.country },
+              dashboard: onboarding.dashboard,
+              defaults: {
+                responsibilities: {
+                  fees_collector: onboarding.feesCollector,
+                  losses_collector: onboarding.lossesCollector,
+                },
+              },
+              // the company is the seller (FD-11): it takes card payments itself (direct charges)
+              configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+              // OD-W6-11: Fixora keeps the account reference only; Stripe's hosted page asks the
+              // company for its name, email and the rest. SC-4: the operation id only (the call
+              // record names the organization)
+              metadata: metadataOf(input.operationId),
+            },
+            { idempotencyKey: key, apiVersion: STRIPE_ACCOUNT_CREATION_API_VERSION },
+          ),
+        'v2',
       );
       const payeeReference = stringField(account, 'id', operation);
       if (!isAccountId(payeeReference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
-      const occurredAt = createdAt(account, operation);
+      const occurredAt = createdAtV2(account, operation);
       // the hosted onboarding page a person opens (OD-W6-21 A); short-lived and CONFIDENTIAL, never
       // stored by the call record (PC-8). A link that could not be made is asked for again later
       // (`createOnboardingAddress`).

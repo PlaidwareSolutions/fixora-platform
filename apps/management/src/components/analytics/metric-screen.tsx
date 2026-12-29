@@ -13,6 +13,7 @@ import {
   kindWords,
   metricKeyOf,
   metricWords,
+  ownMetricWords,
   minimumText,
   nextVersion,
   sourceWords,
@@ -126,7 +127,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
       <ScreenHead
         back={{ href: ROUTE, label: 'All analytics' }}
         kind={entry === undefined ? undefined : 'Metric'}
-        title={entry === undefined ? 'Metric' : metricWords(entry.metric_key)}
+        // known at the move where it can be: that is when a screen reader is told the page's name
+        title={
+          entry === undefined
+            ? (ownMetricWords(metricKey) ?? 'Metric')
+            : metricWords(entry.metric_key)
+        }
         code={entry?.metric_key}
         lead="What it counts, its figures by period and by service region."
         again={{ what: 'the metric', onClick: refresh, disabled: reading }}
