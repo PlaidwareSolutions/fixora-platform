@@ -618,3 +618,12 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 
 - **Section 7.** `AssignTechnician` applies the company part of the independence rule of `EndVisitUnderWay` (G-FUL-002-1) to the chosen technician. The refusal is `FULFILLMENT_ACTOR_NOT_PERMITTED`; a fact that cannot be read is the retryable `FULFILLMENT_PORT_UNAVAILABLE`.
 - **Section 8.** `ListTechniciansForRequest` answers such a technician `NO` with `POLICY`, and `UNKNOWN` when the fact cannot be read.
+
+## Amendment 2026-12-29: independence in staff dispatch, completed (G-FUL-002-3)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged where this does not say so; no command, state, event, error code, permission or migration is added.** It completes the amendment of the same day (G-FUL-002-2).
+
+- **Section 7, one rule.** `AssignTechnician` and `TakeOverServiceRequest` apply the whole independence rule of `EndVisitUnderWay` (G-FUL-002-1): the job's requester and household, and the company of the technician. For the takeover that is the technician whose assignment would end. The refusal is `FULFILLMENT_ACTOR_NOT_PERMITTED`.
+- **A fact that cannot be read** is the retryable `FULFILLMENT_PORT_UNAVAILABLE`, and nothing is written. The takeover has no exception for a safety concern: nobody is on the way or at the home yet.
+- **An approved manual action** (`DISPATCH_ASSIGN`, `DISPATCH_TAKEOVER`): the rule is asked about the person who proposed it, the one who authorized it and the one who executes it. Operations hands over their ids; Fulfillment decides.
+- **Section 8.** `ListTechniciansForRequest` answers every technician `NO` with `POLICY` to a reader with a tie to the job. The reader's homes and companies are read once for a page.

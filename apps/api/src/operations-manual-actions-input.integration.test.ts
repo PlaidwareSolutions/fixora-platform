@@ -407,6 +407,20 @@ describe('FIX-OPS-006: manual actions with a recorded input', () => {
     expect(await requestTrace(requestId)).toBe(before);
   });
 
+  test('DISPATCH_ASSIGN: Fulfillment refuses a person with a tie who only proposed and authorized it (G-FUL-002-3)', async () => {
+    const [behind, executor] = [await world.staffUser(), await world.staffUser()];
+    const ownRow = await technicianRow(behind.userId);
+    const requestId = await manualDispatchRequest();
+    const before = await requestTrace(requestId);
+    const action = await assignOn(behind.principal, requestId, ownRow);
+    expect((await execute(executor.principal, action)).status).toBe(202);
+    expect(await settled(action.id)).toMatchObject({
+      state: 'REJECTED',
+      outcome_code: 'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    });
+    expect(await requestTrace(requestId)).toBe(before);
+  });
+
   test('Supply’s own-company rule holds for the executor: a technician of the company cannot verify its credential through an action', async () => {
     const executor = await world.staffUser();
     await technicianRow(executor.userId);
