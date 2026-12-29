@@ -22,6 +22,7 @@ import {
   createStaticMediaConsent,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
+import { dayBoundsAt } from '../../domain/value-objects/ai-cost.js';
 import { aiProviderCallRepository } from '../../infrastructure/repositories/ai-provider-call-repository.js';
 import {
   type TestHandle,
@@ -330,6 +331,22 @@ describe('FIX-DIAG-012: the AI provider cost record and its monthly read', () =>
       unanswered_calls: 1,
       cost_micro_usd: 905,
       label_reading_cost_micro_usd: 905,
+    });
+    // the same calls by the day: a read counts on the day it was sent, answered or not
+    const day = (instant: string) =>
+      inTx((tx) => aiProviderCallRepository.totals(tx, dayBoundsAt(new Date(instant))));
+    expect(await day('2031-09-30T00:00:00.000Z')).toMatchObject({
+      labelReads: 2,
+      labelReadingCostMicroUsd: 977,
+    });
+    expect(await day('2031-09-29T23:59:59.999Z')).toMatchObject({ labelReads: 0 });
+    expect(await day('2031-10-01T12:00:00.000Z')).toMatchObject({
+      labelReads: 0,
+      labelReadingCostMicroUsd: 0,
+    });
+    expect(await day('2031-11-01T23:59:59.999Z')).toMatchObject({
+      labelReads: 2,
+      labelReadingCostMicroUsd: 905,
     });
     // a label read always has a price, and its row is as fixed as the cost row
     expect(

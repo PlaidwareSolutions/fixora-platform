@@ -55,6 +55,10 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'reconciliation_items.difference_minor': 'signed',
   // FIX-COM-002 (migration 0071): the amount a command asked the provider for
   'provider_call_intents.amount_minor': 'positive',
+  // FIX-COM-005 box 4 (migration 0169): the hold, the most of it that could be charged, and the amount
+  'kept_hold_charges.hold_minor': 'positive',
+  'kept_hold_charges.chargeable_minor': 'positive',
+  'kept_hold_charges.amount_minor': 'positive',
   // FIX-COM-004 Part 2 (migration 0092): the amount a provider reported in a webhook fact
   'provider_event_fact_amounts.amount_minor': 'positive',
   // FIX-COM-002 Part 3 (migration 0117): the payout amount a person's release asked the provider for
@@ -124,6 +128,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payee_onboarding_intents',
         // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
         'check_failures',
+        // FIX-COM-005 box 4 (migration 0169): decisions about a kept hold, and a false report set aside
+        'kept_hold_charges',
+        'kept_hold_decisions',
+        'false_charge_reviews',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -246,7 +254,11 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     );
     // M-12: the basis is the approved price the authorization of the named scope version holds
     expect(def('platform_fees_approved_price_fkey')).toBe(
-      'FOREIGN KEY (payment_authorization_id, payment_id, currency, scope_version_id, basis_minor) REFERENCES commerce.payment_authorizations(id, payment_id, currency, scope_version_id, amount_minor)',
+      'FOREIGN KEY (approved_price_authorization_id, payment_id, currency, scope_version_id, basis_minor) REFERENCES commerce.payment_authorizations(id, payment_id, currency, scope_version_id, amount_minor)',
+    );
+    // FIX-COM-005 box 4: but for a decided charge, whose basis is exactly the decided amount
+    expect(def('platform_fees_kept_hold_charge_fkey')).toBe(
+      'FOREIGN KEY (kept_hold_charge_id, payment_id, currency, payment_authorization_id, scope_version_id, basis_minor) REFERENCES commerce.kept_hold_charges(id, payment_id, currency, payment_authorization_id, scope_version_id, amount_minor)',
     );
     // D-29: a payout is held to the share and to the processing fee of the same capture
     expect(def('payouts_payee_amount_fkey')).toBe(
@@ -388,7 +400,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-9: the repeats of a payout release (0153), CONFIDENTIAL
     // G-COM-005-5: the staff checks of a payment's disputes (0161), CONFIDENTIAL
     // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
-    expect(comments).toHaveLength(30);
+    // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
+    expect(comments).toHaveLength(33);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -445,6 +458,11 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
         'payee_onboarding_intents.asked_by_user_id',
+        // FIX-COM-005 box 4 (0169)
+        'kept_hold_decisions.proposed_by_user_id',
+        'kept_hold_decisions.decided_by_user_id',
+        'false_charge_reviews.read_by_user_id',
+        'false_charge_reviews.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -506,6 +524,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'policy_name',
         'policy_version',
         'computed_at',
+        // FIX-COM-005 box 4 (migration 0169): the decided charge it was taken from; else the price's own hold
+        'kept_hold_charge_id',
+        'approved_price_authorization_id',
         'created_at',
       ],
       payee_amounts: [
@@ -669,6 +690,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'split_policy_name',
         'split_policy_version',
         'split_rate_bps',
+        // FIX-COM-005 box 4 (migration 0169): the staff decision it carries out, and that it was taken back
+        'kept_hold_decision_id',
+        'withdrawn_at',
         'asked_by_user_id',
         'asked_at',
         'resolution',
@@ -807,6 +831,48 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'created_at',
         'updated_at',
+      ],
+      // FIX-COM-005 box 4 (migration 0169): references, codes, instants and the three amounts; the reason is
+      // in the audit record (D-17)
+      kept_hold_charges: [
+        'id',
+        'payment_id',
+        'currency',
+        'payment_authorization_id',
+        'scope_version_id',
+        'hold_minor',
+        'chargeable_minor',
+        'amount_minor',
+        'evidence_kind',
+        'evidence_id',
+        'charged_for',
+        'proposed_audit_id',
+        'created_at',
+      ],
+      kept_hold_decisions: [
+        'id',
+        'payment_id',
+        'outcome',
+        'status',
+        'kept_hold_charge_id',
+        'proposed_by_user_id',
+        'proposed_at',
+        'decided_by_user_id',
+        'decided_at',
+        'one_person_allowed',
+        'ended_at',
+        'created_at',
+        'updated_at',
+      ],
+      false_charge_reviews: [
+        'provider_read_id',
+        'payment_id',
+        'operation_id',
+        'read_at',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
       ],
     };
     const byTable = new Map<string, string[]>();

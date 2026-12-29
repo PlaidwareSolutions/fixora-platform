@@ -47,6 +47,19 @@ export type HoldRelease = 'PENDING' | 'RELEASED';
 const isHoldRelease = (value: unknown): value is HoldRelease =>
   value === 'PENDING' || value === 'RELEASED';
 
+/** What was charged of the hold of a job that ended unfinished (`unfinished_work_charge`; FIX-COM-005 box 4). */
+export const CHARGED_FOR = Object.freeze(['WORK', 'MATERIALS', 'WORK_AND_MATERIALS'] as const);
+export type ChargedFor = (typeof CHARGED_FOR)[number];
+const isChargedFor = (value: unknown): value is ChargedFor =>
+  typeof value === 'string' && (CHARGED_FOR as readonly string[]).includes(value);
+
+export interface UnfinishedChargeView {
+  readonly amount: Money;
+  /** `null`: nobody at Fixora decided it. The hold was to be freed, and the card provider charged it. */
+  readonly chargedFor: ChargedFor | null;
+  readonly decidedAt: string;
+}
+
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
 const MAX_WORK_DESCRIPTION = 4000;
 
@@ -120,6 +133,8 @@ export interface PaymentView {
   readonly holds: readonly HoldView[];
   readonly capture: { readonly amount: Money; readonly at: string } | null;
   readonly refunds: readonly RefundView[];
+  /** Fixora decided to charge this for work that was begun and not completed; null otherwise. */
+  readonly unfinishedCharge: UnfinishedChargeView | null;
   /** Whether any provider request of the payment still waits for its answer (WAITING). */
   readonly waiting: boolean;
 }
@@ -187,6 +202,19 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     );
   }
 
+  // absent: an API older than this page, which charges nothing for an unfinished job
+  const rawUnfinished = own(raw, 'unfinished_work_charge') ?? null;
+  let unfinishedCharge: UnfinishedChargeView | null = null;
+  if (rawUnfinished !== null) {
+    if (!isRecord(rawUnfinished)) return bad;
+    const amount = readAmount(own(rawUnfinished, 'amount'), currency);
+    const chargedFor = own(rawUnfinished, 'charged_for');
+    const decidedAt = own(rawUnfinished, 'decided_at');
+    if (chargedFor !== null && !isChargedFor(chargedFor)) return bad;
+    if (amount === undefined || !isInstant(decidedAt)) return bad;
+    unfinishedCharge = Object.freeze({ amount, chargedFor, decidedAt });
+  }
+
   const rawRequests = own(raw, 'requests');
   if (!Array.isArray(rawRequests)) return bad;
   let waiting = false;
@@ -207,6 +235,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
       holds: Object.freeze(holds),
       capture,
       refunds: Object.freeze(refunds),
+      unfinishedCharge,
       waiting,
     }),
   };

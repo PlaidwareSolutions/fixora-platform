@@ -45,7 +45,7 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
 const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
   split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
-  asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+  kept_hold_decision_id, withdrawn_at, asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 
 interface IntentRow extends QueryRow {
   readonly operation_id: string;
@@ -61,6 +61,8 @@ interface IntentRow extends QueryRow {
   readonly split_policy_version: number | null;
   readonly split_rate_bps: number | null;
   readonly asked_by_user_id: string | null;
+  readonly kept_hold_decision_id: string | null;
+  readonly withdrawn_at: Date | null;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
   readonly resolved_at: Date | null;
@@ -90,6 +92,8 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
             rate: basisPoints(row.split_rate_bps),
           }),
     askedByUserId: row.asked_by_user_id,
+    keptHoldDecisionId: row.kept_hold_decision_id,
+    withdrawnAt: row.withdrawn_at,
     askedAt: row.asked_at,
     resolution: row.resolution,
     resolvedAt: row.resolved_at,
@@ -131,13 +135,22 @@ function assertNewIntent(input: NewProviderCallIntent, operation: string): void 
     );
     assertThat(isRate(fee.rate), operation, 'feePolicy.rate', 'a basis-point Rate');
   }
+  const decision = input.keptHoldDecisionId ?? null;
   assertThat(
-    input.command === 'ReleaseAuthorization'
+    decision === null ||
+      (isUuid(decision) &&
+        (input.command === 'ReleaseAuthorization' || input.command === 'CapturePayment')),
+    operation,
+    'keptHoldDecisionId',
+    'a lowercase uuid, on a release or a charge only',
+  );
+  assertThat(
+    input.command === 'ReleaseAuthorization' && decision === null
       ? input.askedByUserId === null
       : isUuid(input.askedByUserId),
     operation,
     'askedByUserId',
-    'a lowercase uuid, and null for a release',
+    'a lowercase uuid, and null for a release that nobody decided',
   );
   assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
 }
@@ -165,8 +178,9 @@ export function createIntentRepository(): IntentRepository {
         `INSERT INTO commerce.provider_call_intents
            (operation_id, payment_id, currency, command, provider_operation, amount_minor,
             scope_version_id, payment_authorization_id, refund_id,
-            split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at,
+            kept_hold_decision_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING ${COLUMNS}`,
         [
           input.operationId,
@@ -183,6 +197,7 @@ export function createIntentRepository(): IntentRepository {
           fee === null ? null : Number(fee.rate.bps),
           input.askedByUserId,
           input.askedAt,
+          input.keptHoldDecisionId ?? null,
         ],
       );
       return toIntent(row);
@@ -462,6 +477,22 @@ export function createIntentRepository(): IntentRepository {
         resolved: updated.rowCount === 1,
         intent: await reload(tx, operationId, operation),
       });
+    },
+
+    async withdrawIntent(tx: Transaction, operationId, withdrawnAt) {
+      const operation = 'withdrawIntent';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isDate(withdrawnAt), operation, 'withdrawnAt', 'a valid Date');
+      const updated = await write(
+        tx,
+        `UPDATE commerce.provider_call_intents
+           SET resolution = 'RECONCILIATION', resolved_at = COALESCE(resolved_at, $2),
+               withdrawn_at = $2, updated_at = now()
+           WHERE operation_id = $1 AND withdrawn_at IS NULL AND resolution IS DISTINCT FROM 'APPLIED'`,
+        [operationId, withdrawnAt],
+      );
+      return updated.rowCount === 1;
     },
   });
 }

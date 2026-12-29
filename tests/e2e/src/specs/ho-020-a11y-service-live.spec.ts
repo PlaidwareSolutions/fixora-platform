@@ -516,6 +516,7 @@ test.describe
       propertyId,
       withRegion: true,
       diagnosticCaseId: made.diagnostic_case_id,
+      daysAhead: true,
     });
     const held = data<{ window_starts_at: string; window_ends_at: string }>(
       await api(owner, 'GET', `/appointments/${visit.appointmentId}`),

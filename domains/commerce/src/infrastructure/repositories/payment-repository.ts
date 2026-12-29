@@ -583,8 +583,9 @@ export function createPaymentRepository(): PaymentRepository {
         operation,
         `INSERT INTO commerce.platform_fees
            (id, payment_id, basis_minor, currency, payment_capture_id, payment_authorization_id,
-            scope_version_id, rate_bps, amount_minor, policy_name, policy_version, computed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${FEE_COLUMNS}`,
+            scope_version_id, rate_bps, amount_minor, policy_name, policy_version, computed_at,
+            kept_hold_charge_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${FEE_COLUMNS}`,
         [
           randomUUID(),
           paymentId,
@@ -597,6 +598,7 @@ export function createPaymentRepository(): PaymentRepository {
           input.policyName,
           input.policyVersion,
           input.computedAt,
+          input.keptHoldDecisionId ?? null,
         ],
       );
       const share = await insertOne<PayeeRow>(
@@ -718,6 +720,9 @@ export function createPaymentRepository(): PaymentRepository {
            JOIN commerce.payments p ON p.id = c.payment_id
           WHERE p.provider = $1
             AND c.provider_reference IS NOT NULL
+            -- a charge Fixora never asked for has no share for the company (FIX-COM-005 box 4)
+            AND EXISTS (
+              SELECT 1 FROM commerce.payee_amounts s WHERE s.payment_capture_id = c.id)
             AND NOT EXISTS (
               SELECT 1 FROM commerce.processing_fees f WHERE f.payment_capture_id = c.id)
             AND NOT EXISTS (

@@ -84,6 +84,13 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'provider_call_intents_pkey',
   // FIX-COM-005 (migration 0151): one open request to charge a payment
   'provider_call_intents_open_capture_key',
+  // FIX-COM-005 box 4 (migration 0169): one open decision about a kept hold, one request for each, and one
+  // release that stands; a decision or a read confirmed twice
+  'provider_call_intents_release_key',
+  'provider_call_intents_decision_key',
+  'kept_hold_decisions_pkey',
+  'kept_hold_decisions_open_key',
+  'false_charge_reviews_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',
   'provider_event_fact_amounts_pkey',

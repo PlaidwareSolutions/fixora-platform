@@ -95,3 +95,11 @@ The check reported 26 unregistered lines and 5 register entries that matched not
 The register now holds the lines as they are: 36 gates open, 0 unregistered, 0 stale, 0 disagreements.
 
 It went unnoticed because the check is not in CI (D-9, open point 1), and its own tests read small trees, not this repository. It also exits 1 as long as any gate is open, so its exit code did not change. Open point 1 stays open. The smallest answer to it is a step that fails only on unregistered, stale or disagreeing entries and lets open gates pass; it would also fail a pull request that only rewords a registered line.
+
+## Note 2026-12-28 (second): lines added since
+
+| Merge | Pull request | What was added | Registered as |
+| --- | --- | --- | --- |
+| #1088 | #1070 (G-FUL-002-1, Q7a) | The policy `fulfillment.unreached-homeowner`. Its numbers are not decided and it has no version | `OUT-01`; its refusal of a sample in Production is the protection `PR-12` |
+
+A count was behind as well: checklist line Z-27 said nineteen policies. The code declares twenty-one with this one.

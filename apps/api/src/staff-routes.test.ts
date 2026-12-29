@@ -83,6 +83,8 @@ const POWER_ACTIONS = [
   'closeUserAccount',
   // FIX-ECO-002 D-3
   'configureIntegration',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'confirmKeptHoldCharge',
   // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
   // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
   // person's access, money, eligibility or a governed value; the founder told with the report)
@@ -117,6 +119,8 @@ const POWER_ACTIONS = [
   'evaluatePayoutEligibility',
   // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
   'executeOpsManualAction',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'freeKeptHold',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
   // FIX-MGMT-009 Part 2 (P2-D2): the successor
@@ -129,6 +133,8 @@ const POWER_ACTIONS = [
   'proposeAiRollout',
   // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)
   'proposeFeatureFlagRollout',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'proposeKeptHoldCharge',
   // FIX-ID-009 D-12 (as approveRoleChange)
   'proposeRoleChange',
   // FIX-INT-005 review M-2 (G-INT-005-3, OD-W8-24 A): a rebuild deletes every fact and value and
@@ -225,6 +231,8 @@ const POWER_ACTIONS = [
   'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'withdrawKeptHoldCharge',
   // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
   'withdrawUnsentRefund',
 ];

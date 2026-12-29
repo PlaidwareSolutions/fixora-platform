@@ -626,3 +626,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `service-execution.privacy-export` under its own registered system actor. It writes a private object `exports/privacy/<export-id>/service-execution.json`, and one audit row. In it: the person's own problem reports; and, while they can still open the home, the jobs they booked, by the rules of the app's own reads (scope and price for whoever booked; findings, parts and the outcome of completed work, without what a correction replaced). Never a technician, a file, a task or a staff record.
+
+# Amendment 2026-12-28: FIX-COM-005 box 4 (the photos and parts of a job, for Commerce)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
+
+- **Section 8, Query contract.** `GetJobRecords` (new query, internal; no route): the uploaded photos and the recorded parts of one work order, each with its id and the time, and the name of a part. A part that was corrected is not listed. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No price, person or picture.

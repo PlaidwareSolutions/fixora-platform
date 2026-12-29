@@ -39,6 +39,31 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
       });
     }
   }
+  for (const decision of payment.kept_hold_decisions) {
+    const { charge } = decision;
+    entries.push({
+      id: `decision-${decision.id}`,
+      at: decision.proposed_at,
+      text:
+        charge === null
+          ? 'Staff decided to free the hold without a charge.'
+          : `A charge of ${amountText(charge.amount)} for unfinished work was proposed.`,
+    });
+    if (charge !== null && decision.decided_at !== null) {
+      entries.push({
+        id: `decision-made-${decision.id}`,
+        at: decision.decided_at,
+        text: `The charge of ${amountText(charge.amount)} for unfinished work was confirmed by staff.`,
+      });
+    }
+    if (charge !== null && decision.ended_at !== null) {
+      entries.push({
+        id: `decision-ended-${decision.id}`,
+        at: decision.ended_at,
+        text: `The decision to charge ${amountText(charge.amount)} for unfinished work ended without a charge.`,
+      });
+    }
+  }
   if (payment.capture !== null) {
     entries.push({
       id: `charge-${payment.capture.id}`,

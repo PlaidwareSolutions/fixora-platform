@@ -113,6 +113,7 @@ const factsOf = (c: Case) => ({
   request: request(c.requestState),
   assignment: assignment({ id: ASSIGNMENT_ID, endedAt: c.ended ? NOW : null }),
   now: NOW,
+  zone: null,
 });
 
 describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
@@ -206,6 +207,25 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
     expect(Object.isFrozen(got)).toBe(true);
   });
 
+  test('G-FUL-007-1: before the day of the visit "on the way" is not offered, the other words are', () => {
+    const facts = {
+      appointment: appointment('CONFIRMED', {
+        windowStartsAt: new Date(NOW.getTime() + 864e5 * 7),
+      }),
+      request: request('SCHEDULED'),
+      assignment: assignment(),
+      now: NOW,
+      zone: 'America/Chicago',
+    };
+    const viewer = {
+      side: 'TECHNICIAN' as const,
+      isParty: true,
+      permitted: new Set(VISIT_ACTIONS),
+      standing: 'ACTIVE' as const,
+    };
+    expect(allowedVisitActions(facts, viewer, 'ALLOW')).toEqual(['RESCHEDULE', 'CANCEL']);
+  });
+
   test('a programming error is not read as a refusal: a foreign request is rethrown', () => {
     expect(() =>
       allowedVisitActions(
@@ -214,6 +234,7 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
           request: request('SCHEDULED', { id: OTHER_REQUEST_ID }),
           assignment: assignment(),
           now: NOW,
+          zone: null,
         },
         {
           side: 'TECHNICIAN',

@@ -414,3 +414,5 @@ export function createPolicyEffectiveDateJob(options: PolicyEffectiveDateJobOpti
     settings: options.settings,
   });
 }
+// FIX-COM-005 box 4: the same rule of founder round 25, for the staff decision to charge a kept hold
+export { relaxesProductionRules } from '../domain/value-objects/deployment-environment.js';
