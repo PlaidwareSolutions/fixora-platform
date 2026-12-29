@@ -456,8 +456,15 @@ test('H-6: the creator signs off: the interim statement is labelled; Sign off op
       body: { expected_version: 7 },
     },
   ]);
-  // the re-read states no second sign-off
-  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  // the re-read states no second sign-off, and the page says that this person signed off
+  await expect(page.getByTestId('completion-signoff-signed')).toHaveText(
+    'You signed off on this work, and Fixora has recorded it.',
+  );
+  await expect(page.getByTestId('completion-signoff-not-offered')).toHaveCount(0);
+  // whether Fixora asks for feedback is read only now: before the sign-off it cannot
+  const at = (call: string) => stub.calls.indexOf(call);
+  const review = `GET /api/v1/work-orders/${WO}/review`;
+  await expect.poll(() => at(review)).toBeGreaterThan(at(`POST ${signoffPath}`));
   await expect(page.getByTestId('completion-signoff-choose')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(MONEY);
   await checkAccessibility();

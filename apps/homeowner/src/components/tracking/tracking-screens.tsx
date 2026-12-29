@@ -8,12 +8,14 @@ import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
+import { workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
 import {
+  type AppointmentOutcome,
   type AppointmentView,
   isUnderway,
   readAppointment,
@@ -21,7 +23,7 @@ import {
 import { readTechnician } from '../../lib/tracking/technician';
 import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
-import { RequestOutcomeView } from '../booking/booking-views';
+import { RequestOutcomeView, type VisitStage } from '../booking/booking-views';
 import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
@@ -43,15 +45,20 @@ function AppointmentPanel({
   appointmentId,
   tick,
   onChanged,
-  onUnderway,
+  yields,
+  onForm,
+  onOutcome,
 }: {
   readonly requestId: string;
   readonly appointmentId: string;
   readonly tick: number;
   /** Read the request again after a change was sent. */
   readonly onChanged: () => void;
-  /** Whether the visit as read is under way: the page's own words must agree with this card. */
-  readonly onUnderway: (underway: boolean) => void;
+  /** The form for the whole request was opened: a form of this card closes. */
+  readonly yields: boolean;
+  readonly onForm: (open: boolean) => void;
+  /** The visit as read: the page's own words must agree with this card. */
+  readonly onOutcome: (outcome: AppointmentOutcome) => void;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad<{
@@ -78,6 +85,8 @@ function AppointmentPanel({
   } = useAppointmentAction(appointmentId);
   const [refocus, setRefocus] = useState(false);
   const [mode, setMode] = useState<Mode>('view');
+  // a change that is being sent finishes first
+  if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
   useEffect(() => {
     if (tick > 0 && action.phase !== 'sending') retry();
     // a poll tick only: the action state is read, not a trigger
@@ -85,8 +94,8 @@ function AppointmentPanel({
   }, [tick]);
   const read = state.phase === 'success' ? state.data.model?.outcome : undefined;
   useEffect(() => {
-    if (read !== undefined) onUnderway(isUnderway(read));
-  }, [read, onUnderway]);
+    if (read !== undefined) onOutcome(read);
+  }, [read, onOutcome]);
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
@@ -157,8 +166,10 @@ function AppointmentPanel({
         onMode={(next) => {
           forget();
           setMode(next);
+          onForm(next !== 'view');
         }}
         focusOnMount={refocus}
+        yields={yields}
         onReschedule={(w) => {
           void reschedule(w).then(readAgain);
         }}
@@ -180,12 +191,12 @@ function AppointmentPanel({
 function ServiceWork({
   requestId,
   tick,
-  onStarted,
+  onWork,
   children,
 }: {
   readonly requestId: string;
   readonly tick: number;
-  readonly onStarted: (started: boolean) => void;
+  readonly onWork: (work: 'none' | 'started' | 'done') => void;
   readonly children: (started: boolean) => ReactNode;
 }) {
   const { api, session } = useServices();
@@ -209,9 +220,11 @@ function ServiceWork({
     [session],
   );
   const started = startedFor(STARTED_MEMORY, requestId, work);
+  const stage =
+    work?.kind === 'work' && workCompleted(work.outcome) ? 'done' : started ? 'started' : 'none';
   useEffect(() => {
-    onStarted(started);
-  }, [started, onStarted]);
+    onWork(stage);
+  }, [stage, onWork]);
   return (
     <>
       {children(started)}
@@ -262,9 +275,10 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [tick, setTick] = useState(0);
   const [cancelSent, setCancelSent] = useState(false);
   const [left, setLeft] = useState(0);
-  const [choosing, setChoosing] = useState(false);
-  const [underway, setUnderway] = useState(false);
-  const [started, setStarted] = useState(false);
+  // one form at a time: the visit's own, or the one for the whole request
+  const [form, setForm] = useState<'visit' | 'request' | undefined>(undefined);
+  const [visit, setVisit] = useState<AppointmentOutcome | undefined>(undefined);
+  const [work, setWork] = useState<'none' | 'started' | 'done'>('none');
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -315,24 +329,33 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const appointmentId = state.data.currentAppointmentId;
-  const visitBegun = state.data.outcome === 'scheduled' && (underway || started);
+  const visitStage: VisitStage =
+    state.data.outcome !== 'scheduled'
+      ? 'planned'
+      : work === 'done'
+        ? 'done'
+        : work === 'started' || (visit !== undefined && (isUnderway(visit) || visit === 'closed'))
+          ? 'begun'
+          : visit === 'cancelled'
+            ? 'cancelled'
+            : 'planned';
   return (
     <>
       <RequestOutcomeView
         outcome={state.data.outcome}
         noVisit={state.data.noAppointment}
-        visitBegun={visitBegun}
+        visitStage={visitStage}
         stale={state.stale}
         onRetry={retry}
         focusStep={
           // also when somebody else cancelled it while the person had the form open
-          (cancelSent || choosing) && state.data.outcome === 'cancelled'
+          (cancelSent || form === 'request') && state.data.outcome === 'cancelled'
             ? 'cancelled'
             : `read:${String(left)}`
         }
       />
       {isActive(state.data.outcome) ? (
-        <ServiceWork requestId={requestId} tick={tick} onStarted={setStarted}>
+        <ServiceWork requestId={requestId} tick={tick} onWork={setWork}>
           {(workStarted) =>
             appointmentId === undefined || workStarted ? null : (
               <AppointmentPanel
@@ -340,7 +363,11 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                 appointmentId={appointmentId}
                 tick={tick}
                 onChanged={retry}
-                onUnderway={setUnderway}
+                yields={form === 'request'}
+                onForm={(open) => {
+                  setForm(open ? 'visit' : undefined);
+                }}
+                onOutcome={setVisit}
               />
             )
           }
@@ -358,8 +385,11 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                 : 'request'
           }
           reasons={state.data.cancelReasons}
-          visitBegun={visitBegun}
-          onChoosing={setChoosing}
+          visitBegun={visitStage === 'begun' || visitStage === 'done'}
+          yields={form === 'visit'}
+          onForm={(open) => {
+            setForm(open ? 'request' : undefined);
+          }}
           onSent={() => {
             setCancelSent(true);
           }}

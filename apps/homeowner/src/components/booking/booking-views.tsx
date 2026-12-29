@@ -67,14 +67,19 @@ export function blockLabel(w: AllowedWindow, zone: string): string {
 /** The first run takes focus only when asked to (`onMount`); every later run (a step change) always does. */
 export const takesFocus = (firstRun: boolean, onMount: boolean): boolean => !firstRun || onMount;
 
-/** Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step. */
-export function useStepFocus(step: string, onMount = false) {
+/**
+ * Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step.
+ * `quiet` is for a step that ends because the person opened something else: the focus belongs there.
+ */
+export function useStepFocus(step: string, onMount = false, quiet = false) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
     const focus = takesFocus(first.current, onMount);
     first.current = false;
-    if (focus) ref.current?.focus();
+    if (focus && !quiet) ref.current?.focus();
+    // the step decides, not when the other thing closes again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, onMount]);
   return ref;
 }
@@ -348,16 +353,27 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
 };
 
-/** The request itself stays "scheduled" to its end: once the visit has begun, its own card says how it stands. */
-const VISIT_BEGUN = {
-  title: "Your technician's visit",
-  text: 'How it stands now is shown below.',
+/**
+ * The request itself stays "scheduled" to its end, so what became of the visit gives the heading: its own
+ * card, or the card of the work, says how it stands.
+ */
+export type VisitStage = 'planned' | 'begun' | 'cancelled' | 'done';
+const STAGES: Readonly<Record<Exclude<VisitStage, 'planned'>, { title: string; text: string }>> = {
+  begun: { title: "Your technician's visit", text: 'How it stands now is shown below.' },
+  cancelled: {
+    title: 'No visit is planned now',
+    text: 'Your appointment was cancelled. Your request is still open, and your technician can set a new time.',
+  },
+  done: {
+    title: "Your technician's visit is over",
+    text: "What Fixora's record says about it is shown below.",
+  },
 };
 
 export function RequestOutcomeView({
   outcome,
   noVisit = false,
-  visitBegun = false,
+  visitStage = 'planned',
   stale,
   onRetry,
   notice,
@@ -366,15 +382,16 @@ export function RequestOutcomeView({
   readonly outcome: Outcome;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
-  /** The visit is under way or its work has started. */
-  readonly visitBegun?: boolean;
+  /** What became of the visit, as its own card and the card of the work were last read. */
+  readonly visitStage?: VisitStage;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
   /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
   readonly focusStep?: string;
 }) {
-  const copy = visitBegun && outcome === 'scheduled' ? VISIT_BEGUN : TITLES[outcome];
+  const copy =
+    outcome === 'scheduled' && visitStage !== 'planned' ? STAGES[visitStage] : TITLES[outcome];
   const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">

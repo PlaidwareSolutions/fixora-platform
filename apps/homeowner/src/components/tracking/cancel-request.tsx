@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import {
@@ -50,6 +50,7 @@ export function CancelRequestView({
   sending,
   refusal,
   visitBegun,
+  yields = false,
   reference,
   onOpen,
   onSend,
@@ -63,13 +64,15 @@ export function CancelRequestView({
   readonly refusal: CancelRefusal | undefined;
   /** The visit as read is under way: a request that changed cannot be cancelled here any more. */
   readonly visitBegun: boolean;
+  /** The person opened a form of the visit instead: it has the focus. */
+  readonly yields?: boolean;
   readonly reference: string | undefined;
   readonly onOpen: (open: boolean) => void;
   readonly onSend: (reasonCode: string) => void;
   /** From a refusal back to the request. */
   readonly onBack: () => void;
 }) {
-  const heading = useStepFocus(refusal ?? (open ? 'form' : 'closed'));
+  const heading = useStepFocus(refusal ?? (open ? 'form' : 'closed'), false, yields);
   if (reasons.length === 0 && refusal === undefined) return null;
   return (
     <section data-testid="cancel-request" aria-labelledby="cancel-request-heading">
@@ -148,7 +151,8 @@ export function CancelRequest({
   ends,
   reasons,
   visitBegun,
-  onChoosing,
+  yields,
+  onForm,
   onSent,
   onLeft,
   onReadAgain,
@@ -157,8 +161,10 @@ export function CancelRequest({
   readonly ends: Ends;
   readonly reasons: readonly string[];
   readonly visitBegun: boolean;
-  /** Whether the form is open: if the request ends meanwhile, the page takes the focus. */
-  readonly onChoosing: (choosing: boolean) => void;
+  /** A form of the visit was opened: this one closes. */
+  readonly yields: boolean;
+  /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
+  readonly onForm: (open: boolean) => void;
   /** The send is over, whatever came of it: the request, read again, says what holds now. */
   readonly onSent: () => void;
   /** The person left a refusal and nothing is offered any more: this section goes, the page takes the focus. */
@@ -166,10 +172,12 @@ export function CancelRequest({
   readonly onReadAgain: () => void;
 }) {
   const { state, cancel, reset } = useRequestCancel(requestId);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    onChoosing(open);
-  }, [open, onChoosing]);
+  const [open, setOpenHere] = useState(false);
+  const setOpen = (next: boolean): void => {
+    setOpenHere(next);
+    onForm(next);
+  };
+  if (yields && open && state.phase === 'idle') setOpenHere(false);
   const failure = state.phase === 'failed' ? state.outcome.failure : undefined;
   // the choice went away while the person was making it: said, not taken from under them
   const gone = open && state.phase === 'idle' && reasons.length === 0;
@@ -182,6 +190,7 @@ export function CancelRequest({
       sending={state.phase === 'sending'}
       refusal={refusal}
       visitBegun={visitBegun}
+      yields={yields}
       reference={failure?.correlationId}
       onOpen={setOpen}
       onSend={(code) => {

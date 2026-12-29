@@ -692,9 +692,41 @@ test('a cancel sends a reason the server listed with a key, then reads the serve
   await expect(page.getByTestId('appointment-window')).toHaveCount(0);
   await expect(page.getByTestId('cancel-open')).toHaveCount(0);
   await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  // the card above it does not still call the visit scheduled
+  await expect(page.getByTestId('request-title')).toHaveText('No visit is planned now');
   await checkAccessibility();
   await page.reload();
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+  await expect(page.getByTestId('request-title')).toHaveText('No visit is planned now');
+});
+
+test('one form at a time: opening the form of the visit closes the one of the request, and the other way round', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestCancel: ['OTHER'] });
+  await open(page);
+  const reasons = page.getByTestId('cancel-reason');
+  await page.getByTestId('cancel-open').click();
+  await expect(page.locator('#appointment-heading')).toBeFocused();
+  await expect(reasons).toHaveCount(2);
+  await page.getByTestId('cancel-request-open').click();
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(reasons).toHaveCount(1);
+  await expect(page.getByTestId('cancel-open')).toBeVisible();
+  await checkAccessibility();
+  for (const form of ['reschedule', 'cancel']) {
+    await page.getByTestId(`${form}-open`).click();
+    await expect(page.locator('#appointment-heading')).toBeFocused();
+    await expect(page.getByTestId(`${form}-form`)).toHaveCount(1);
+    await expect(page.locator('#cancel-request-heading')).toHaveText('No longer need this?');
+    await page.getByTestId('cancel-request-open').click();
+    await expect(page.locator('#cancel-request-heading')).toBeFocused();
+    await expect(page.getByTestId('reschedule-form')).toHaveCount(0);
+  }
+  expect(stub.posted).toEqual([]);
 });
 
 test('a refusal is read by code, neutral, changes nothing and a repeat is a new submission', async ({

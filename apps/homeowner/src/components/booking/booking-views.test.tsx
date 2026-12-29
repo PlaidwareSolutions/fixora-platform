@@ -13,6 +13,7 @@ import {
   RefusalView,
   RequestOutcomeView,
   SentView,
+  type VisitStage,
 } from './booking-views';
 
 const noop = () => undefined;
@@ -171,16 +172,23 @@ describe('outcomes and refusals', () => {
     for (const o of outcomes.filter((x) => x !== 'assigned'))
       expect(text(o, true)).toBe(text(o, false));
   });
-  it('a visit that has begun is no longer called scheduled; no other state changes its words', () => {
-    const text = (o: Outcome, visitBegun: boolean) =>
+  it('a visit begun, cancelled or done is no longer called scheduled; no other state changes its words', () => {
+    const text = (o: Outcome, visitStage: VisitStage) =>
       renderToStaticMarkup(
-        <RequestOutcomeView outcome={o} visitBegun={visitBegun} stale={false} onRetry={noop} />,
+        <RequestOutcomeView outcome={o} visitStage={visitStage} stale={false} onRetry={noop} />,
       );
-    expect(text('scheduled', false)).toContain('Your appointment is scheduled');
-    expect(text('scheduled', true)).not.toMatch(/scheduled(?!")/);
-    expect(text('scheduled', true)).toContain('How it stands now is shown below.');
-    for (const o of outcomes.filter((x) => x !== 'scheduled'))
-      expect(text(o, true)).toBe(text(o, false));
+    expect(text('scheduled', 'planned')).toContain('Your appointment is scheduled');
+    const words = {
+      begun: 'How it stands now is shown below.',
+      cancelled: 'Your appointment was cancelled. Your request is still open',
+      done: 'visit is over',
+    } as const;
+    for (const stage of ['begun', 'cancelled', 'done'] as const) {
+      expect(text('scheduled', stage)).not.toMatch(/scheduled(?!")/);
+      expect(text('scheduled', stage)).toContain(words[stage]);
+      for (const o of outcomes.filter((x) => x !== 'scheduled'))
+        expect(text(o, stage)).toBe(text(o, 'planned'));
+    }
   });
   it('a stale outcome is marked', () => {
     expect(
