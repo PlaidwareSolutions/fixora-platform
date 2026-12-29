@@ -9,6 +9,7 @@ import { type StripePayeeOnboarding, createStripePaymentProviders } from './adap
  *
  * - **Payee onboarding** (`onboardPayee`): the connected account's configuration decides who bears a
  *   negative balance and who is the merchant of record (ADR-0021 SC-2; P2-O4, counsel and Stripe).
+ *   A new account also pays out daily until its schedule is set to manual, which no code does yet.
  *   Until the owner decides it, this is `null` and every onboarding is refused before any send.
  * - **Payouts** (`createPayout`, `getPayoutStatus`): withheld until G-COM-002-8 is closed (Commerce
  *   applies a payout fact after release). Every payout is refused before any send.
