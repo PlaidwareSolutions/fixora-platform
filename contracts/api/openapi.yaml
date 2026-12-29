@@ -22430,7 +22430,7 @@ paths:
     get:
       operationId: listTechniciansForRequest
       summary: 'The technicians staff can choose from for a request'
-      description: 'ListTechniciansForRequest, staff only: the active technicians whose zones cover the trade and area of a request that waits for a person (MANUAL_DISPATCH), the one who has been with Fixora longest first, at most 10 on a page and 200 in all. Trade and area are those of the request; there is no filter. A request in any other state is answered 404 FULFILLMENT_SERVICE_REQUEST_NOT_FOUND, like an unknown one. The own technician records of the caller are left out. It decides nothing: assignTechnician checks the chosen technician again. No name of a person, contact, address or credential. Every page read is audited. Permission dispatch.assign.'
+      description: 'ListTechniciansForRequest, staff only: the active technicians whose zones cover the trade and area of a request that waits for a person (MANUAL_DISPATCH), the one who has been with Fixora longest first, at most 20 on a page and 100 in all. Trade and area are those of the request; there is no filter. A request in any other state is answered 404 FULFILLMENT_SERVICE_REQUEST_NOT_FOUND, like an unknown one. The own technician records of the caller are left out. It decides nothing: assignTechnician checks the chosen technician again. No name of a person, contact, address or credential. Every page read is audited. Permission dispatch.assign.'
       security:
         - bearerAuth: []
       parameters:
@@ -41656,7 +41656,7 @@ components:
       properties:
         technicians:
           type: array
-          maxItems: 10
+          maxItems: 20
           items:
             type: object
             required: [technician_id, company_name, eligible_now, reason_codes]

@@ -306,10 +306,10 @@ export class DispatchStub {
       const from =
         query.after === undefined ? 0 : all.findIndex((t) => t.technician_id === query.after) + 1;
       if (query.after !== undefined && from === 0) return err(400, 'FULFILLMENT_REQUEST_INVALID');
-      const page = all.slice(from, from + 10);
+      const page = all.slice(from, from + 20);
       return ok({
         technicians: page,
-        next_after: from + 10 < all.length ? page.at(-1)?.technician_id : null,
+        next_after: from + 20 < all.length ? page.at(-1)?.technician_id : null,
         limit_reached: false,
       });
     }

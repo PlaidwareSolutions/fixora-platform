@@ -27,9 +27,9 @@ import type { AreaTechnician } from '../ports/area-technicians.js';
  */
 
 /** Each row is a full eligibility check, so a page is short (an engineering bound). */
-export const TECHNICIAN_PAGE = 10;
+export const TECHNICIAN_PAGE = 20;
 /** The most technicians the pages of one request reach (an engineering bound). */
-export const TECHNICIAN_LIST_LIMIT = 200;
+export const TECHNICIAN_LIST_LIMIT = 100;
 
 export const TECHNICIAN_LIST_ACTION = 'service_request.list_technicians';
 
