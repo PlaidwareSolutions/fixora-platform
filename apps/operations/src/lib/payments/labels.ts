@@ -196,12 +196,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
 });
 
 /**
- * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has two causes, and in one of them the money
+ * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has three causes, and in one of them the money
  * may have left. The payment's page cannot tell which: only the payout lists the items of its requests.
  */
 const PAYOUT_STEP_FAILED = kind(
   'Fixora could not finish something about a payout',
-  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, look at the check of the disputes on the payment’s page. If it does not show that the bank gave nothing back, the payout waits for that: check the disputes again, or tell the commerce lead. Otherwise Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
 );
 
 /** A refund that ended without paying anything: two people have looked at the provider already (G-COM-002-16). */
@@ -249,7 +249,7 @@ export function itemText(payment: StaffPaymentResponse, item: PaymentItem): Item
     item.kind === 'PROVIDER_FACT_REFUSED' && item.about_dispute
       ? REFUSED_DISPUTE
       : itemKind(item.kind, isAboutPayout(payment, item));
-  // of a charge that two staff members recorded, the provider's list settles such a report
+  // where a refund can follow, the provider's list settles such a report
   return payment.dispute_return !== null && text.before === NEVER_RECORDED
     ? kind(text.label, CHECK_FIRST, true)
     : text;
@@ -274,3 +274,11 @@ export const RECORDED_CLOSE_EFFECT =
 
 export const DISPUTE_CLOSE_EFFECT =
   'Closing an item about a dispute can let the payout be sent, even when the dispute is real. The server then does not let you send that payout yourself: another staff member must.';
+
+/** What closing an item about a dispute does; an ordinary charge can have a payout and a refund (G-COM-005-34). */
+export const disputeCloseEffect = (payment: StaffPaymentResponse): string =>
+  payment.recorded_charge
+    ? RECORDED_CLOSE_EFFECT
+    : payment.dispute_return === null
+      ? DISPUTE_CLOSE_EFFECT
+      : `${DISPUTE_CLOSE_EFFECT} You may not ask for a refund of this charge afterwards either.`;

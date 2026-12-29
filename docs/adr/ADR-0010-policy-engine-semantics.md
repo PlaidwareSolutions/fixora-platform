@@ -132,3 +132,11 @@ Option A. **Supersession:** this ADR refines and supersedes the single-chain rea
 - **Going back.** An application release before this one reads a version for one trade as one for every trade. Retire such versions before that release runs again.
 
 Not decided here: every amount. The payment processing thresholds of the same direction are not built; no policy holds them yet.
+
+## Amendment, 2026-12-29 (values a policy allows no version to hold; FIX-MGMT-008)
+
+**Status of this amendment:** Engineering, under the standing delegation for amendments that record what a requirement builds. The text above is unchanged and reads together with this note. No amount is decided here.
+
+- **PE-15, added.** `ValidatePolicyVersion` checked that each value is of the declared kind. A minimum price of zero is a whole number, so it could be approved and activated, and then refused every price it covered. A policy may now be declared with `wrongValues`, a pure check that names the parameters whose value no version may hold. Validation, approval and activation each refuse such a version with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`), and it keeps its state. Approval and activation ask too, because a version may have been validated or approved before its policy declared the check. Retiring never asks.
+- **Only `service.minimum-job-price` declares one:** an amount of zero or less, or a currency Fixora has no prices in (`isSupportedCurrency`). A value that waits for a decision is not a wrong one.
+- **Not changed.** The policy itself still answers `VALUES_INVALID`, so a version already active from before this note stays refused where it is used, until somebody retires it.

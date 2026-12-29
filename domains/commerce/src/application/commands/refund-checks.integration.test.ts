@@ -531,7 +531,7 @@ describe('a second refund of a payment', () => {
       expect(sent()).toBe(2);
     });
 
-    test('a dispute was reported and its item closed: a READ sends nothing, and the person who closed it cannot send', async () => {
+    test('a dispute was reported, its item closed and the provider shows none: a READ sends nothing, and the person who dealt with it cannot send', async () => {
       const paymentId = await captured();
       const paid = await askRefund(paymentId, STAFF, 500);
       fake.scripts.refund.script(answer('SUCCEEDED', paid.reference, usd(500n)));
@@ -560,6 +560,21 @@ describe('a second refund of a payment', () => {
       }
       for (const actor of [STAFF, OTHER_STAFF]) await ask(of, actor);
       expect(sent()).toBe(2);
+      // closing the item says nothing of what the bank gave back: the provider's list does (G-COM-005-34)
+      expect((await appRejection(sendAgain(of, OTHER_STAFF))).details).toEqual({
+        precondition: 'DISPUTE_REPORTED',
+      });
+      fake.scripts.listDisputes.script(succeed({ complete: true as const, disputes: [] }));
+      const { version } = await paymentOf(paymentId);
+      const { checkFollowUp } = await inTx((tx) =>
+        app.commands.checkPaymentDisputes(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reason: 'there is no dispute at the provider',
+          expectedVersion: version,
+        }),
+      );
+      await app.disputeChecks.run(checkFollowUp);
       expect((await appRejection(sendAgain(of, STAFF))).details).toEqual(SECOND_PERSON);
       fake.scripts.refund.script(answer('SUCCEEDED', of.reference, usd(600n)));
       expect(await sendAgain(of, OTHER_STAFF)).toMatchObject({ kind: 'APPLIED' });

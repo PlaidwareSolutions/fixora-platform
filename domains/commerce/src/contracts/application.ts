@@ -940,7 +940,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     disputeChecks: Object.freeze({
-      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(runtime, followUp),
+      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(payoutRuntime, followUp),
     }),
     payoutCalls: Object.freeze({
       advance: (

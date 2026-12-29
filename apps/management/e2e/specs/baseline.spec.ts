@@ -19,7 +19,7 @@ import { ANALYTICS_ME, AnalyticsStub, NO_ANALYTICS_ME } from '../analytics-stub'
 import { CAMPAIGNS_ME, CampaignsStub, NO_CAMPAIGNS_ME, SEEDED_CAMPAIGN } from '../campaigns-stub';
 import { FLAGS_ME, FlagsStub, NO_FLAGS_ME } from '../flags-stub';
 import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
-import { POLICY_ADMIN_ME, PoliciesStub, VETO } from '../policies-stub';
+import { POLICY_ADMIN_ME, PRICING_ME, PoliciesStub, VETO, pricingStub } from '../policies-stub';
 import { NO_TRADES_ME, TRADES_ME, TradesStub } from '../trades-stub';
 
 /**
@@ -87,6 +87,17 @@ const SCREENS: readonly Screen[] = [
     handler: () => new PoliciesStub().handler,
     read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
     failedReport: 'policy_versions_load_failed',
+  },
+  {
+    name: 'pricing',
+    path: '/manage/pricing',
+    guard: 'Nobody has approved a real price yet',
+    heading: 'Lowest job prices',
+    me: PRICING_ME,
+    refusedMe: NO_TRADES_ME,
+    handler: () => pricingStub().handler,
+    read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
+    failedReport: 'price_list_load_failed',
   },
   {
     name: 'partners',

@@ -12,6 +12,7 @@ import {
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type ReconciliationKind, isWriteConflict } from './advance.js';
 import { CHECK_ALERT_SETTINGS } from './check-alerts.js';
+import { tellOfHeldPayouts } from './held-payouts.js';
 import {
   type PayoutRuntime,
   eligibilityFactsOf,
@@ -269,6 +270,15 @@ export function createEvaluatePayoutsSweep(
           if (isUnanswered(evaluated)) {
             count('evaluation_unanswered');
             await failedLook(candidate, evaluated.reasons[0] ?? 'INTERNAL');
+          }
+          if (evaluated.reasons.includes('DISPUTE_RECORDED')) {
+            // set up after the check that holds it back: nobody was told of it then
+            await database.transaction(async (tx) => {
+              const payment = await runtime.payments.lockPayment(tx, candidate.paymentId);
+              if (payment !== undefined) {
+                await tellOfHeldPayouts(runtime, tx, payment, OPERATION, ACTOR);
+              }
+            });
           }
         }
       } catch (error) {

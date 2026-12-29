@@ -855,6 +855,8 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       journeys++
     ];
     if (window === undefined) throw new Error('no offered block');
+    // the case is booked again while an earlier request is open: each booking names the earlier ones
+    const bookedRequests: string[] = [];
     const book = async (stepName: string): Promise<string> => {
       const booked = await step(
         stepName,
@@ -868,10 +870,13 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
           trade_code: 'PLUMBING',
           urgency: 'STANDARD',
           availability_windows: [{ starts_at: window.starts_at, ends_at: window.ends_at }],
+          known_request_ids: bookedRequests,
         },
       );
       ok(booked, 201);
-      return (booked.data.request as { id: string }).id;
+      const { id } = booked.data.request as { id: string };
+      bookedRequests.push(id);
+      return id;
     };
     // G-FUL-002-1 (Q7a): a first request that finds nobody, so it waits for a person
     await skill(technicianId, false);

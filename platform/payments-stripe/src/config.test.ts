@@ -20,6 +20,12 @@ const SECRET = key('rk', 'test');
 const WEBHOOK = 'whsec_Fixture1234abcd';
 const PUBLISHABLE = key('pk', 'test');
 
+/** Production's own refusal, whatever the keys are. */
+const NO_PROVIDER = expect.objectContaining({
+  key: 'PAYMENT_PROVIDER',
+  code: 'CONFIG_INVALID',
+}) as unknown;
+
 function config(changes: Partial<Record<keyof PaymentsConfig, unknown>> = {}): PaymentsConfig {
   return {
     PAYMENT_PROVIDER: 'stripe',
@@ -129,7 +135,10 @@ describe('the payments section (P2-D9)', () => {
           PAYMENT_PROVIDER_SECRET: new SecretValue(key(prefix, 'live')),
           PAYMENT_PUBLISHABLE_KEY: key('pk', 'live'),
         });
+        // Production may select no provider at all, so it names that first
+        const refused = env === 'production' ? [NO_PROVIDER] : [];
         expect(findings(() => paymentApiSettingsFrom(live, env))).toEqual([
+          ...refused,
           expect.objectContaining({ key: 'PAYMENT_PROVIDER_SECRET', code: 'CONFIG_INVALID' }),
           expect.objectContaining({ key: 'PAYMENT_PUBLISHABLE_KEY', code: 'CONFIG_INVALID' }),
         ]);
@@ -140,7 +149,7 @@ describe('the payments section (P2-D9)', () => {
               env,
             ),
           ),
-        ).toEqual([expect.objectContaining({ key: 'PAYMENT_PROVIDER_SECRET' })]);
+        ).toEqual([...refused, expect.objectContaining({ key: 'PAYMENT_PROVIDER_SECRET' })]);
       }
       expect(
         findings(() =>
@@ -150,6 +159,31 @@ describe('the payments section (P2-D9)', () => {
         expect.objectContaining({ key: 'PAYMENT_PUBLISHABLE_KEY', code: 'CONFIG_INVALID' }),
       );
     }
+  });
+
+  test('Production refuses to start with a provider and names each test key, never a value', () => {
+    for (const prefix of ['sk', 'rk']) {
+      const test = config({ PAYMENT_PROVIDER_SECRET: new SecretValue(key(prefix, 'test')) });
+      const found = findings(() => paymentApiSettingsFrom(test, 'production'));
+      expect(found).toEqual([
+        NO_PROVIDER,
+        expect.objectContaining({ key: 'PAYMENT_PROVIDER_SECRET', code: 'CONFIG_INVALID' }),
+        expect.objectContaining({ key: 'PAYMENT_PUBLISHABLE_KEY', code: 'CONFIG_INVALID' }),
+      ]);
+      expect(found[1]?.message).toContain('is a test-mode key, refused in production');
+      expect(findings(() => paymentWorkerSettingsFrom(test, 'production'))).toEqual([
+        NO_PROVIDER,
+        expect.objectContaining({ key: 'PAYMENT_PROVIDER_SECRET', code: 'CONFIG_INVALID' }),
+      ]);
+    }
+    // without a key too, and unselected still starts
+    const empty = config({ PAYMENT_PROVIDER_SECRET: undefined });
+    expect(findings(() => paymentWorkerSettingsFrom(empty, 'production'))).toContainEqual(
+      NO_PROVIDER,
+    );
+    const off = config({ PAYMENT_PROVIDER: 'unselected' });
+    expect(paymentApiSettingsFrom(off, 'production')).toEqual({ provider: 'unselected' });
+    expect(paymentWorkerSettingsFrom(off, 'production')).toEqual({ provider: 'unselected' });
   });
 
   test('a key of the wrong kind is refused: a secret key where the publishable key goes, and the reverse', () => {

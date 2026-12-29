@@ -42,6 +42,7 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
     unfinished_work_charge: null,
     charge_difference: null,
     dispute_return: null,
+    recorded_charge: false,
     kept_hold_decisions: [],
     reported_charge: null,
     intents: [],
