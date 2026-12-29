@@ -65,6 +65,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'payouts_payee_amount_key',
   'payouts_provider_reference_key',
   'payouts_provider_reference_fixed',
+  'payouts_paid_after_failed_fixed',
   'payout_adjustments_pkey',
   'provider_events_pkey',
   'provider_events_provider_event_key',
@@ -91,6 +92,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'kept_hold_decisions_pkey',
   'kept_hold_decisions_open_key',
   'false_charge_reviews_pkey',
+  'payout_outcome_reviews_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',
   'provider_event_fact_amounts_pkey',

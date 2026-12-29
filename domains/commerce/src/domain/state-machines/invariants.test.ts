@@ -425,6 +425,8 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
       'completeRefund',
       'confirmPayoutRelease',
       'confirmPayoutPaid',
+      // FIX-COM-005 box 4: two people on the provider's own record
+      'confirmFailedPayoutPaid',
     ]);
     for (const target of ['CAPTURED', 'REFUNDED']) {
       for (const t of PAYMENT_MACHINE.transitions.filter((r) => r.to === target)) {

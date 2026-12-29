@@ -127,6 +127,8 @@ export const release = (overrides: Partial<Release> = {}): Release => ({
   resolved_at: null,
   reconciliation_item_id: null,
   provider_read: null,
+  outcome_step: null,
+  outcome: null,
   provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
   ...overrides,
 });

@@ -2,6 +2,8 @@
 
 import { createContext, useContext } from 'react';
 
+import type { ScreenReads } from '@fixora/staff-shell';
+
 import type { KeptDenial } from './access';
 
 /**
@@ -21,6 +23,8 @@ export interface ShellState {
   readonly retryAccess?: (() => void) | undefined;
   /** A list re-read failed and the lists shown may be out of date: actions are switched off. */
   readonly staleLists?: boolean | undefined;
+  /** The last read of the record did not answer; a lost connection alone is not that. */
+  readonly readFailed?: boolean | undefined;
   /** A read is in flight (FIX-OPSW-007 D-3): actions wait for its answer, with no notice. */
   readonly readingAgain?: boolean | undefined;
 }
@@ -28,3 +32,9 @@ export interface ShellState {
 export const ShellContext = createContext<ShellState>({});
 
 export const useShell = (): ShellState => useContext(ShellContext);
+
+/** The reads of the screen around a notice, unless the notice is told of others. */
+export function useReads(told: ScreenReads | 'unsaid' | undefined): ScreenReads | 'unsaid' {
+  const { readFailed, readingAgain } = useShell();
+  return told ?? { failed: readFailed === true, running: readingAgain === true };
+}

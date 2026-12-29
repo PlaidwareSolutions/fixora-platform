@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import { StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
@@ -30,8 +31,16 @@ import {
  * whole permission check on the client; the server decides each command.
  */
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => tradeCopy(refusal.id)} />;
+function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return (
+    <OutcomeNotice outcome={outcome} reads={reads} copyOf={(refusal) => tradeCopy(refusal.id)} />
+  );
 }
 
 function State({
@@ -192,7 +201,12 @@ export function TradesScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}

@@ -29,6 +29,8 @@ import {
   OfferSection,
   RETURN_WORDS,
   ScopeSection,
+  PaymentUnreadable,
+  StaleNote,
   StatusSection,
   StepUp,
   PastPaymentSection,
@@ -420,6 +422,14 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     for (const words of Object.values(PROVIDER_ENTRY_WORDS)) {
       expect(words).not.toMatch(/authorized|approved|successful|paid/i);
     }
+  });
+
+  it('every "Try again" of the page is the shared one, which answers a press', () => {
+    for (const view of [
+      <StaleNote key="stale" onRetry={noop} />,
+      <PaymentUnreadable key="unreadable" onRetry={noop} />,
+    ])
+      expect(renderToStaticMarkup(view)).toContain('data-testid="try-again-said"');
   });
 
   it('Part 2, P2-2, P2-6: the entry notices never say a payment happened; the entry step-up asks to open card entry again', () => {

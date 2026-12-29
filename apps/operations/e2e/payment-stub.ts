@@ -165,6 +165,8 @@ export const stubRelease = (n: number, overrides: Partial<StubRelease> = {}): St
   resolved_at: null,
   reconciliation_item_id: null,
   provider_read: null,
+  outcome_step: null,
+  outcome: null,
   provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
   ...overrides,
 });
@@ -326,6 +328,8 @@ export class PaymentStub {
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
+  /** Another request of the payout may have paid too. */
+  otherRequestUndecided = false;
   /** The server refuses to charge again, for this precondition. */
   captureRetryRefused: string | undefined;
   /** What the provider shows for a charge whose amount differed, when it is read again. */
@@ -1353,13 +1357,25 @@ export class PaymentStub {
       this.advance(id);
       return answer;
     }
+    const undecided = payout.release_requests.find(
+      (one) => one.operation_id === fields.operation_id && one.outcome_step !== null,
+    );
+    if (undecided !== undefined) return this.settleUndecided(payout, undecided, fields);
     if (latest === undefined || latest.operation_id !== fields.operation_id) {
       return err(404, 'COMMERCE_INTENT_NOT_FOUND');
     }
     if (fields.action === 'READ') {
       payout.release_requests = [
         ...payout.release_requests.slice(0, -1),
-        { ...latest, provider_read: { id: uuid(9900), found: this.readFinds, read_at: AT } },
+        {
+          ...latest,
+          provider_read: {
+            id: uuid(9900),
+            found: this.readFinds,
+            read_at: AT,
+            read_by_user_id: null,
+          },
+        },
       ];
       if (payout.stuck_step !== null) {
         payout.stuck_step = this.readFinds === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND';
@@ -1377,6 +1393,40 @@ export class PaymentStub {
     payout.state = latest.provider_read?.found === 'FAILED' ? 'FAILED' : 'PAID';
     payout.version += 1;
     payout.stuck_step = null;
+    return ok({ payout, result: 'APPLIED' });
+  }
+
+  /** Two people settle a request whose reports contradict each other (G-COM-005-19). */
+  private settleUndecided(
+    payout: StubPayout,
+    request: StubRelease,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const change = (to: Partial<StubRelease>) => {
+      payout.release_requests = payout.release_requests.map((one) =>
+        one.operation_id === request.operation_id ? { ...one, ...to } : one,
+      );
+    };
+    const refused = (reason: string): ApiAnswer =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (fields.action === 'READ') {
+      const found = this.readFinds;
+      change({
+        provider_read: { id: uuid(9901), found, read_at: AT, read_by_user_id: ME_ID },
+        outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
+      });
+      return this.waiting({ payout });
+    }
+    const read = request.provider_read;
+    if (read === null || fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    if (read.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    if (this.otherRequestUndecided) return refused('OTHER_REQUEST_UNDECIDED');
+    change({ outcome_step: null, outcome: read.found === 'PAID' ? 'PAID' : 'NOT_PAID' });
+    if (read.found === 'PAID') payout.state = 'PAID';
+    else if (request.operation_id === payout.release_requests.at(-1)?.operation_id) {
+      payout.state = 'FAILED';
+    }
+    payout.version += 1;
     return ok({ payout, result: 'APPLIED' });
   }
 }

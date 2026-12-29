@@ -271,7 +271,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/payment-status`, async (route) => {
     if (route.request().method() !== 'OPTIONS') stub.reads += 1;
     if (stub.statusAnswer !== 200) {
-      await answer(route, stub.statusAnswer, failure(stub.statusAnswer, 'AUTH_FORBIDDEN'));
+      const code = stub.statusAnswer === 503 ? 'DATABASE_UNAVAILABLE' : 'AUTH_FORBIDDEN';
+      await answer(route, stub.statusAnswer, failure(stub.statusAnswer, code));
       return;
     }
     const p = stub.payment;
@@ -1508,6 +1509,32 @@ test('G-HO-013-H5-1: a hold that ran out is not shown as held, and can be made a
   await page.getByTestId('payment-raise-ask').click();
   await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
   expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
+});
+
+test('a payment that may be out of date: every press of Try again is answered, and what was read stays', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: toRaise() });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-hold-amount')).toBeVisible();
+  stub.statusAnswer = 503;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('payment-stale');
+  const again = note.getByRole('button', { name: 'Try again' });
+  for (let press = 0; press < 2; press += 1) {
+    const before = stub.reads;
+    await again.click();
+    await expect.poll(() => stub.reads).toBeGreaterThan(before);
+    await expect(note.getByTestId('try-again-said')).toHaveText(
+      'Nothing new yet. Try again in a moment.',
+    );
+  }
+  await expect(page.getByTestId('payment-hold-amount')).toBeVisible();
+  stub.statusAnswer = 200;
+  await again.click();
+  await expect(note).toHaveCount(0);
 });
 
 test('H-5: the provider answers between the two reads of one refresh: the page still reads the decline by itself', async ({

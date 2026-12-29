@@ -24,6 +24,7 @@ import {
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /**
  * The payment page's presentation (FIX-HO-013 D-4, D-5, D-10, D-15). Everything shown comes from
@@ -102,13 +103,10 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
   );
 }
 
-export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
+export function StaleNote({ onRetry }: { readonly onRetry: () => unknown }) {
   return (
     <p data-testid="payment-stale">
-      This may be out of date.{' '}
-      <button className="secondary" type="button" onClick={onRetry}>
-        Try again
-      </button>
+      This may be out of date. <TryAgain onRetry={onRetry} />
     </p>
   );
 }
@@ -264,7 +262,7 @@ export function StatusSection({
   /** The card provider keeps the hold no longer (G-HO-013-H5-1). */
   readonly ranOut?: boolean;
   readonly stale: boolean;
-  readonly onRetry: () => void;
+  readonly onRetry: () => unknown;
 }) {
   const key = payment === null ? 'none' : copyKey(payment);
   const copy =
@@ -600,16 +598,13 @@ export function PaymentNoWorkOrder() {
   );
 }
 
-export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void }) {
+export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => unknown }) {
   return (
     <section data-testid="payment-unreadable" aria-labelledby="payment-unreadable-heading">
       <h2 id="payment-unreadable-heading">The payment could not be shown</h2>
       <p>This app could not read what Fixora holds for this payment, so it shows nothing.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Support />
+        <TryAgain onRetry={onRetry} /> <Support />
       </p>
     </section>
   );

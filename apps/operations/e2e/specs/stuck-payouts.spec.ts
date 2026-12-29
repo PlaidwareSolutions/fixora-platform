@@ -11,6 +11,7 @@ import {
   test,
 } from '../fixtures';
 import {
+  OTHER_STAFF_ID,
   PAYMENTS_ME,
   PAYMENT_KEYS,
   PaymentStub,
@@ -364,6 +365,177 @@ test('a lost answer to a confirmation is not sent again by itself', async ({ pag
   await expect(payoutState(page)).toHaveText('Paid');
   expect(posts(ps)).toHaveLength(3);
   expect(posts(ps)[2]?.key).toBe(posts(ps)[1]?.key);
+});
+
+// two people settle contradicting reports ------------------------------------------------------------
+
+const UNDECIDED = 'outcome-undecided';
+const READ_ID = 'a0000000-0000-4000-8000-000000009901';
+
+/** A payout with one request whose reports contradict each other, seen by the signed-in person. */
+async function undecided(
+  page: Page,
+  state: 'PAID' | 'FAILED' | 'RELEASED',
+  readBy: string | null,
+  change: (ps: PaymentStub) => void = () => undefined,
+  found: 'PAID' | 'FAILED' = 'FAILED',
+): Promise<PaymentStub> {
+  return stuck(page, 'ASK_PROVIDER', (s) => {
+    const payout = s.payout(1);
+    payout.state = state;
+    payout.stuck_step = null;
+    payout.release_requests = [
+      stubRelease(1, {
+        resolution: 'APPLIED',
+        resolved_at: '2026-12-21T09:01:00.000Z',
+        reconciliation_item_id: itemId(1),
+        provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+        outcome_step: readBy === null ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
+        provider_read:
+          readBy === null
+            ? null
+            : {
+                id: READ_ID,
+                found,
+                read_at: '2026-12-21T10:00:00.000Z',
+                read_by_user_id: readBy,
+              },
+      }),
+    ];
+    change(s);
+  });
+}
+
+test('contradicting reports about a paid payout: one person asks, and is told that another one confirms', async ({
+  page,
+}) => {
+  const ps = await undecided(page, 'PAID', null, (s) => {
+    s.readFinds = 'FAILED';
+  });
+  await expect(page.getByTestId(UNDECIDED)).toContainText('contradict each other');
+  await expect(page.getByTestId('no-action')).toHaveCount(0);
+  await expect(panel(page, CONFIRM)).toHaveCount(0);
+  await axe(page);
+  await press(page, ASK);
+  await expect(page.getByTestId('needs-second-person')).toContainText('somebody else must confirm');
+  await expect(page.getByTestId('needs-second-person')).toContainText('this payout as FAILED');
+  // the server would refuse it from this person, so it is not offered
+  await expect(panel(page, CONFIRM)).toHaveCount(0);
+  await expect(payoutState(page)).toHaveText('Paid');
+  await axe(page);
+  expect(posts(ps)).toHaveLength(1);
+  expect(ps.violations).toEqual([]);
+});
+
+for (const [from, found, state, consequence] of [
+  ['PAID', 'FAILED', 'Failed', 'it then counts as failed'],
+  ['FAILED', 'PAID', 'Paid', 'then counts as paid'],
+] as const) {
+  test(`another person confirms: a payout that counts as ${from} is found ${found}`, async ({
+    page,
+  }) => {
+    const ps = await undecided(page, from, OTHER_STAFF_ID, () => undefined, found);
+    await expect(page.getByTestId('needs-second-person')).toHaveCount(0);
+    // no new request while it is not certain that no earlier one paid
+    await expect(panel(page, 'payout-retry')).toHaveCount(0);
+    await reasonOf(page, CONFIRM).fill(REASON);
+    await review(page, CONFIRM).click();
+    await expect(page.getByTestId(`${CONFIRM}-statement`)).toContainText(consequence);
+    await axe(page);
+    await send(page, CONFIRM).click();
+    await expect(payoutState(page)).toContainText(state);
+    await expect(page.getByTestId(UNDECIDED)).toHaveCount(0);
+    expect(posts(ps).map((r) => r.body)).toEqual([
+      {
+        operation_id: operationId(1),
+        expected_version: 4,
+        reason: REASON,
+        action: 'CONFIRM',
+        provider_read_id: READ_ID,
+      },
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
+test('an earlier request is found paid: both requests and what became of them stay readable', async ({
+  page,
+}) => {
+  await undecided(
+    page,
+    'FAILED',
+    OTHER_STAFF_ID,
+    (s) => {
+      const payout = s.payout(1);
+      const later = stubRelease(2, {
+        resolution: 'APPLIED',
+        resolved_at: '2026-12-21T09:30:00.000Z',
+        provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+        outcome: 'NOT_PAID',
+      });
+      payout.release_requests = [...payout.release_requests, later];
+    },
+    'PAID',
+  );
+  const request = (n: number) =>
+    page.locator('[data-section="releases"]').locator(`[data-request="${operationId(n)}"]`);
+  await expect(request(1)).toContainText('It is not known yet whether the company got the money');
+  await expect(request(2)).toContainText('The company got no money from this request.');
+  const confirm = `${CONFIRM}-${operationId(1)}`;
+  await reasonOf(page, confirm).fill(REASON);
+  await review(page, confirm).click();
+  await send(page, confirm).click();
+  await expect(payoutState(page)).toContainText('Paid');
+  await expect(request(1)).toContainText('The company got the money from this request.');
+  await expect(request(2)).toContainText('The company got no money from this request.');
+  await axe(page);
+});
+
+test('another request may have paid too: refused in words, and nothing changes', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = await undecided(
+    page,
+    'FAILED',
+    OTHER_STAFF_ID,
+    (s) => {
+      s.otherRequestUndecided = true;
+    },
+    'PAID',
+  );
+  await press(page, CONFIRM);
+  await expect(refusal(page)).toContainText('Another request of this payout may have paid too');
+  expect(ps.payout(1).state).toBe('FAILED');
+  expect(ps.violations).toEqual([]);
+});
+
+test('an earlier request is settled beside the newest one, on a screen 320 pixels wide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const ps = await undecided(page, 'RELEASED', null, (s) => {
+    const payout = s.payout(1);
+    payout.release_requests = [
+      ...payout.release_requests,
+      stubRelease(2, {
+        resolution: 'APPLIED',
+        resolved_at: '2026-12-22T09:01:00.000Z',
+        provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+      }),
+    ];
+  });
+  const earlier = `${ASK}-${operationId(1)}`;
+  await expect(panel(page, ASK)).toBeVisible();
+  await expect(panel(page, earlier)).toBeVisible();
+  await expectReflow(page);
+  await axe(page);
+  await press(page, earlier);
+  await expect(page.getByTestId('needs-second-person')).toBeVisible();
+  expect(posts(ps).map((r) => (r.body as { operation_id: string }).operation_id)).toEqual([
+    operationId(1),
+  ]);
+  expect(ps.violations).toEqual([]);
 });
 
 // both --------------------------------------------------------------------------------------------

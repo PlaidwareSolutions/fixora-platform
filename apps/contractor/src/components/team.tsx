@@ -17,6 +17,7 @@ import { NO_NAMES_NOTE, happenedOn } from '../lib/technician-status';
 import {
   ROLE_CHOICES,
   REFUSAL_COPY,
+  SIGN_IN_AGAIN_UNCLEAR,
   type Identity,
   canReview,
   changeRefusal,
@@ -249,7 +250,9 @@ function Review({
       ? undefined
       : kind === undefined
         ? `${mayBeCarriedOut(failed) ? 'We could not confirm whether these roles were changed.' : 'Could not change these roles.'} Try again. Support reference ${failed.failure.correlationId}.`
-        : REFUSAL_COPY[kind];
+        : kind === 'sign_in_again' && mayBeCarriedOut(failed)
+          ? SIGN_IN_AGAIN_UNCLEAR
+          : REFUSAL_COPY[kind];
   return (
     <ReviewChange
       member={member}
@@ -260,13 +263,16 @@ function Review({
       onBack={onBack}
       onConfirm={() => {
         onSend();
+        const request = {
+          params: { organizationId, membershipId: member.organization_membership_id },
+          body: { role_keys: [...after] },
+        };
         void command
-          .submit((intent) =>
+          .submit(request, (intent) =>
             api.call('changeOrganizationMemberRoles', {
-              params: { organizationId, membershipId: member.organization_membership_id },
+              ...request,
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
-              body: { role_keys: [...after] },
             }),
           )
           .then((outcome) => {

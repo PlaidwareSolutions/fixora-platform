@@ -293,6 +293,7 @@ import {
   payeeReferenceRepository,
   payoutReleaseIntentRepository,
 } from '../infrastructure/repositories/payout-release-repository.js';
+import { payoutOutcomeReviewRepository } from '../infrastructure/repositories/payout-outcome-repository.js';
 import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
 import {
   customerPaymentProfileRepository,
@@ -866,6 +867,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     consumedFacts: consumedFactRepository,
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
+    payoutReviews: payoutOutcomeReviewRepository,
     riskHolds: deps.riskHolds,
   });
   const checkAlertRuntime: CheckAlertRuntime = Object.freeze({

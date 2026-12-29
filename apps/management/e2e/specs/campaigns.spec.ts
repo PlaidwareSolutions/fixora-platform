@@ -594,6 +594,35 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     expect(campaigns.violations).toEqual([]);
   });
 
+  test('a refused change while the campaign cannot be read: the page never says that it was read again', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const campaigns = CampaignsStub.seeded();
+    const stubs = await enter(page, campaigns, DETAIL);
+    await oneReady(page, 'Autumn heating check', 'DRAFT');
+    await review(page, 'add-version', 'First version');
+    campaigns.touchBehind(SEEDED_CAMPAIGN);
+    const answer = campaigns.handler;
+    stubs.handler = (request) =>
+      request.method === 'GET' && request.path.startsWith(`${BASE}/campaigns/`)
+        ? {
+            status: 503,
+            body: {
+              error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+            },
+          }
+        : answer(request);
+    await press(page, 'add-version');
+    const conflict = page.locator('[data-refusal="conflict"]');
+    await expect(conflict).toContainText('could not be read again just now');
+    await expect(conflict).not.toContainText('was read again');
+    await expect(page.getByText('The campaign could not be read again')).toBeVisible();
+    stubs.handler = answer;
+    await page.getByRole('button', { name: READ_ONE }).click();
+    await expect(conflict).toContainText('was read again');
+  });
+
   test('without a recent sign-in the sign-in opens in place, what was typed is kept, and the same approval is sent after', async ({
     page,
   }) => {

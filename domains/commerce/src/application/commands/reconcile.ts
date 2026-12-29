@@ -51,6 +51,7 @@ import {
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isOutcomeUndecided } from './payout-outcome.js';
 import { isStuck } from './payout-stuck.js';
 import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import {
@@ -1181,7 +1182,7 @@ export interface ResolveReconciliationItemData {
 }
 
 export async function resolveReconciliationItemCommand(
-  runtime: CustomerReferenceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
+  runtime: CustomerReferenceRuntime & PayoutRuntime,
   tx: Transaction,
   input: ResolveReconciliationItemInput,
 ): Promise<CommandResult<ResolveReconciliationItemData>> {
@@ -1237,6 +1238,10 @@ export async function resolveReconciliationItemCommand(
           if (release.resolution === null) throw notApplicable('INTENT_OPEN');
           // G-COM-005-9: no command moves this payout any more, so its item is all that shows it
           if (await isStuck(runtime, tx, payout, release)) throw notApplicable('PAYOUT_STUCK');
+          // G-COM-005-19: only the provider's own record settles this one, so its item stays until then
+          if (await isOutcomeUndecided(runtime, tx, payout, release)) {
+            throw notApplicable('PAYOUT_STUCK');
+          }
           operationId = release.operationId;
         }
         // FIX-COM-002 Part 15 (P15-D4): closing the item of an unclear customer-reference ask alone
