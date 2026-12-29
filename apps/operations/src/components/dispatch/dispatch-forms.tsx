@@ -238,7 +238,7 @@ function AssignDecision({
       {...(listed ? {} : { answer: listAnswer ?? undefined })}
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? `${shortRef(technicianId)}${of}` : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? `${shortRef(technicianId)}${of}` : ''}${again ? ', who was taken off this request,' : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself or somebody of your own company. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}

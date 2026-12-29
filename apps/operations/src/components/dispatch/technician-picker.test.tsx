@@ -66,6 +66,12 @@ describe('the technicians to choose from', () => {
     expect(html).not.toContain('CREDENTIAL');
   });
 
+  it('a technician the rules exclude is not said to be free later', () => {
+    // the household, or the reader's own company: the server gives the general reason
+    const html = markup([one({ eligible_now: 'NO', reason_codes: ['POLICY'] })]);
+    expect(html).toContain('No: Fixora’s rules do not allow it for this job');
+  });
+
   it('never reads an unknown answer as a yes, and still lets a person try', () => {
     const html = markup([one({ eligible_now: 'UNKNOWN' })]);
     expect(html).toContain('Not known right now');
