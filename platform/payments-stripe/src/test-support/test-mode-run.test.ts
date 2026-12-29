@@ -1,0 +1,195 @@
+import { describe, expect, test } from 'vitest';
+
+import { stripeStandIn } from './stripe-stand-in.js';
+import { differences, main } from './test-mode-run.js';
+
+/**
+ * The run of the port suite in Stripe's test mode (FIX-COM-006 box 4, plan P2-10), against a stand-in.
+ * It proves what the run does and prints; it proves nothing about Stripe.
+ */
+const ACCOUNT = 'acct_1SignedUpCompany';
+const parts = (prefix: string, mode: string) => `${prefix}_${mode}_Fixture1234`;
+const ENV = {
+  STRIPE_SMOKE_SECRET_KEY: parts('rk', 'test'),
+  STRIPE_SMOKE_CONNECTED_ACCOUNT: ACCOUNT,
+};
+
+interface Printed {
+  status: string;
+  cases: number;
+  passed: Record<string, number>;
+  failed: number;
+  notReached: { case: string; reason: string; anotherRunMayReachIt: boolean }[];
+  results: { case: string; madeBy: string; outcome: string; stripe: string[] }[];
+  fixtures: {
+    objects: { fixture: string; differs: string[] }[];
+    errors: { error: string; fixture: boolean }[];
+  };
+}
+
+async function run(
+  standIn = stripeStandIn(),
+  argv: string[] = [],
+  env: NodeJS.ProcessEnv = ENV,
+): Promise<{ code: number; text: string; record: Printed }> {
+  const out: string[] = [];
+  const code = await main(argv, env, { ...standIn, write: (text) => out.push(text) });
+  const text = out.join('');
+  return { code, text, record: (text.startsWith('{') ? JSON.parse(text) : {}) as Printed };
+}
+
+const RAISES = [
+  'SUCCEEDED',
+  'PENDING',
+  'DECLINED',
+  'OTHER_AMOUNT',
+  'PROVIDER_INVALID_RESPONSE',
+].map((one) => `adjustAuthorization: ${one}`);
+const NEVER = [...RAISES, 'capture: DECLINED'];
+
+describe('the port suite in test mode', () => {
+  test('runs every case of the suite, and says which ones no run can reach', async () => {
+    const { code, record } = await run();
+    expect(record.results.filter(({ outcome }) => outcome.startsWith('failed'))).toEqual([]);
+    expect(record.notReached.map((one) => one.case)).toEqual(NEVER);
+    expect(record.notReached.every((one) => !one.anotherRunMayReachIt)).toBe(true);
+    // a gap is never a pass
+    expect(record.status).toBe('INCOMPLETE');
+    expect(code).toBe(0);
+    const { stripe = 0, line = 0, altered = 0, table = 0 } = record.passed;
+    expect(stripe + line + altered + table + record.notReached.length).toBe(record.cases);
+    // 54 answers and 4 failures of each of the 17 methods, and the table itself
+    expect(record.cases).toBe(123);
+  });
+
+  test('prints no id, key, address or message', async () => {
+    const standIn = stripeStandIn();
+    const { text } = await run(standIn);
+    expect(standIn.ids.length).toBeGreaterThan(100);
+    for (const secret of [...standIn.ids, ACCOUNT, ENV.STRIPE_SMOKE_SECRET_KEY]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toMatch(
+      /https?:|No such|(acct|cus|pi|ch|re|po|dp|pm|seti|req)_[A-Za-z0-9]{8}/,
+    );
+  });
+
+  test('a failure prints no id either, and fails the run', async () => {
+    const standIn = stripeStandIn({
+      change: (path, body) =>
+        body.object === 'refund' ? { ...body, id: 're_AnotherRefund00001', amount: 1 } : body,
+    });
+    const { code, text, record } = await run(standIn, ['--only=refund,listRefunds']);
+    expect(record.status).toBe('FAILED');
+    expect(code).toBe(1);
+    expect(record.results.find((one) => one.case === 'refund: SUCCEEDED')?.outcome).toContain(
+      'the amount the provider stated',
+    );
+    for (const id of [...standIn.ids, 're_AnotherRefund00001']) expect(text).not.toContain(id);
+  });
+
+  test('a comparison whose own text would show the values says only that they differ', async () => {
+    const { text, record } = await run(stripeStandIn({ everyPaymentExists: true }), [
+      '--only=getPaymentStatus',
+    ]);
+    expect(record.results.find((one) => one.case === 'getPaymentStatus: NOT_FOUND')?.outcome).toBe(
+      'failed: another answer than expected',
+    );
+    expect(text).not.toContain('NoSuchPayment');
+    expect(text).not.toContain(ACCOUNT);
+  });
+
+  test("an outcome made on our side is never shown as Stripe's", async () => {
+    const { record } = await run();
+    const made = (name: string) => record.results.find((one) => one.case === name)?.madeBy;
+    expect(made('authorize: SUCCEEDED')).toBe('STRIPE');
+    expect(made('authorize: DECLINED')).toBe('STRIPE');
+    expect(made('refund: PROVIDER_OUTCOME_UNKNOWN')).toBe('STRIPE');
+    expect(made('getPayeeStatus: PROVIDER_OUTCOME_UNKNOWN')).toBe('LINE');
+    for (const { case: name, madeBy } of record.results) {
+      if (name.endsWith('PROVIDER_UNAVAILABLE')) expect(madeBy, name).toBe('LINE');
+      if (name.endsWith('PROVIDER_INVALID_RESPONSE') && !NEVER.includes(name)) {
+        expect(madeBy, name).toBe('ALTERED');
+      }
+    }
+    expect(made('createPayout: SUCCEEDED')).toBe('ALTERED');
+    expect(made('capture: DECLINED')).toBe('-');
+  });
+
+  test('a payout still on its way is not reached, and a later run may reach it', async () => {
+    const { record } = await run(stripeStandIn({ payoutsArrive: false }), [
+      '--only=getPayoutStatus',
+    ]);
+    expect(record.notReached.map((one) => [one.case, one.anotherRunMayReachIt])).toEqual([
+      ['getPayoutStatus: SUCCEEDED', true],
+      ['getPayoutStatus: OTHER_AMOUNT', true],
+    ]);
+    expect(record.failed).toBe(0);
+  });
+
+  test('payouts are by hand again after the case that changes it, also when that case fails', async () => {
+    for (const change of [undefined, () => ({})]) {
+      const standIn = stripeStandIn(
+        change === undefined
+          ? {}
+          : { change: (path, body) => (path.startsWith('/v1/accounts/') ? change() : body) },
+      );
+      await run(standIn, ['--only=getPayeeStatus']);
+      expect(standIn.interval()).toBe('manual');
+    }
+  });
+
+  test('a run of some methods is never the whole suite', async () => {
+    const { record } = await run(stripeStandIn(), ['--only=createPaymentEntry']);
+    expect(record.failed + record.notReached.length).toBe(0);
+    expect(record.status).toBe('INCOMPLETE');
+    expect((await run(stripeStandIn(), ['--only=noSuchMethod'])).code).toBe(1);
+  });
+
+  test('without the variables, or with a live key, it sends nothing and is a failure', async () => {
+    const standIn = stripeStandIn();
+    const live = parts('sk', 'live');
+    for (const env of [
+      {},
+      { ...ENV, STRIPE_SMOKE_CONNECTED_ACCOUNT: '' },
+      { ...ENV, STRIPE_SMOKE_SECRET_KEY: live },
+      { ...ENV, STRIPE_SMOKE_SECRET_KEY: parts('rk', 'live') },
+    ]) {
+      const { code, text } = await run(standIn, [], env);
+      expect(code).toBe(1);
+      expect(text).toContain('FAILED');
+      expect(text).not.toContain(live);
+    }
+    expect(standIn.ids).toEqual([]);
+  });
+});
+
+describe('the comparison with the fixtures', () => {
+  test('names a field that is absent or of another kind, never its value', () => {
+    expect(
+      differences(
+        { id: 'x', amount: 1, fees: [{ type: 'a' }], note: null, metadata: { a: 'b' } },
+        { id: 'secret', amount: null, fees: [{}], note: 'secret' },
+      ),
+    ).toEqual([
+      'amount: fixture number, Stripe null',
+      'fees[].type: fixture string, Stripe absent',
+    ]);
+  });
+
+  test('lists the errors Stripe gave and whether a fixture has them', async () => {
+    const { record } = await run(stripeStandIn(), ['--only=createPayout,getPayoutStatus']);
+    expect(record.fixtures.errors).toContainEqual(
+      expect.objectContaining({
+        error: '400 invalid_request_error balance_insufficient',
+        fixture: true,
+      }),
+    );
+    expect(record.fixtures.errors).toContainEqual(
+      expect.objectContaining({
+        error: '403 invalid_request_error account_invalid',
+        fixture: false,
+      }),
+    );
+  });
+});

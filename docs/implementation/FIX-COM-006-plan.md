@@ -519,3 +519,35 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 
 - A run against Stripe's test mode. The fixtures are written from Stripe's published object shapes (P2-3 item 1), so the suite shows that the adapter reads those shapes, not that Stripe sends them. Acceptance item 4 stays open until that run is recorded (P2-O1).
 - A status read by Fixora's operation id. The suite reads by the provider's reference only; the adapter's own tests cover the other form.
+
+## P2-10. The port suite in Stripe's test mode (2026-12-29; tests and documents only; tier HIGH)
+
+**For acceptance item 4:** "the adapter passes the same port suite as the fake in test mode". P2-9 runs the suite over fixtures. This part runs the same suite against Stripe itself. **The box stays open until the owner's run is recorded here.** No production code changes, and every deployable still withholds payouts and raises.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| TM-1 | The suite itself runs, not a copy of it. A host may now prepare a case asynchronously, with an operation id of its own and references that are known only after the call. A list of refunds is checked by content, not by order, which the port never promised (Stripe lists the newest first) | A longer smoke run with checks of its own, which would be a second suite |
+| TM-2 | Every case says who made its outcome: `STRIPE`, `LINE` or `ALTERED` (README). They are counted apart | One number, which would show our own staging as Stripe's behaviour |
+| TM-3 | A case that cannot be made is `not reached`, with its reason, and the run is then `INCOMPLETE`, never `PASSED` | Leaving it out |
+| TM-4 | Manual, with the smoke run's variables. No workflow reads them. A live key is refused before anything is sent | A CI job |
+| TM-5 | The record holds Stripe's words for a kind, a status and an error code, nothing else | Printing answers |
+| TM-6 | The fixtures are compared with Stripe's answers by field and kind. A difference is corrected in the fixture by hand, with made-up ids (P2-3 item 1) | Storing real answers, also cleaned ones, in a public repository |
+
+**What the run can show.** The suite has 123 cases: one for its own table, and 122 for the 17 methods.
+
+| Made by | Cases | Which |
+| --- | ---: | --- |
+| `STRIPE` | 64 | Every other case, among them: a hold, a charge and a refund; a declined hold; a pending refund; the four releases; payouts that wait, are paid, are cancelled or lack the balance; disputes won and open; a refused request for every method. An unclear outcome of a call that changes something is Stripe's refusal of a key that another request used |
+| `LINE` | 26 | `PROVIDER_UNAVAILABLE` for all 17 methods (a refused connection). `PROVIDER_OUTCOME_UNKNOWN` for the seven reads and searches, the new company and its set-up page (the request reaches Stripe, its answer is thrown away) |
+| `ALTERED` | 26 | `PROVIDER_INVALID_RESPONSE` for 16 methods. A hold or charge that waits, or states another amount; a refund that is refused at once or states another amount; a charge read while it waits; a restricted company; a payout paid at once or of another amount |
+| Not reachable | 6 | `adjustAuthorization`: `SUCCEEDED`, `PENDING`, `DECLINED`, `OTHER_AMOUNT` and `PROVIDER_INVALID_RESPONSE`, because Stripe does not raise a hold on this account. `capture: DECLINED`, because Stripe has no test card for it (G-COM-005-11) |
+
+**Three cases depend on Stripe's timing** and may be `not reached` in one run: a payout read as paid (two cases) and two refunds of which one still waits.
+
+**Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed.
+
+**Not covered:** the webhook (the smoke run has it), a status read by operation id (the smoke run has it for a hold), and the refund that fails minutes after it was paid.
+
+**Result of the run:** none yet.
+
+**Rollback:** revert; only tests, test support, a script and documents change.

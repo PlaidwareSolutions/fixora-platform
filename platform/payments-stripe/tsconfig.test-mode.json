@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "${configDir}/dist/test-mode",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts"]
+}

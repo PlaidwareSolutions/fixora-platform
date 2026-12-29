@@ -74,3 +74,26 @@ STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_WEBHOOK_SECRET=… \
 Without both variables it prints `SKIPPED` (and fails with `--require-credentials`). Optional:
 `STRIPE_SMOKE_CONNECTED_ACCOUNT`, an onboarded test connected account, without which the payment
 steps are recorded as skipped. The printed record has step names, outcomes and timings only.
+
+## The port suite in Stripe's test mode (manual, never in CI)
+
+The same suite the fake passes, with this adapter and Stripe's test mode (plan P2-10). It needs a test key
+and a test connected account in the US that finished its sign-up and has a bank account.
+
+```sh
+pnpm --filter '@fixora/platform-payments-stripe...' build
+STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_CONNECTED_ACCOUNT=… \
+  pnpm --filter @fixora/platform-payments-stripe port-suite:test-mode > port-suite-record.txt
+```
+
+- `--only=createPayout,getPayoutStatus` runs some methods only, for example when Stripe has marked an
+  earlier payout paid.
+- Exit code 1: a case failed, or nothing was run. `INCOMPLETE`: no case failed and some were not reached.
+- `madeBy` says who made an outcome: `STRIPE` (Stripe's own answer), `LINE` (the connection failed on our
+  side, on purpose) or `ALTERED` (a real answer with one thing changed, because the test mode never gives it).
+- The record holds no id, key, message or address. `fixtures` compares Stripe's answers with
+  `src/fixtures/*.json` by field and kind.
+- **It leaves test objects behind:** about seven new test companies, some customers, charges, holds, refunds and
+  disputes. It may pay out the account's whole available test balance. For one case it sets the account's
+  payout schedule to daily, then back to manual. If the run is stopped in between, run it again with
+  `--only=getPayeeStatus`.

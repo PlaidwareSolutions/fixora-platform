@@ -1,0 +1,618 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
+
+import {
+  PORT_SUITE_AMOUNTS,
+  PORT_SUITE_OTHER_AMOUNT,
+  type PortMethod,
+  type PortOutcome,
+  type PortSuiteHost,
+  type PortUnderTest,
+} from '@fixora/platform-payments/testing';
+import type { MutatingOperation } from '@fixora/platform-payments';
+
+import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
+import { composite, idempotencyKey, isAccountId } from '../references.js';
+import { type StripeFetch, createStripeClient } from '../transport.js';
+
+/**
+ * TEST SUPPORT, never in the built package: Stripe's test mode as a host of the shared port suite
+ * (FIX-COM-006 box 4, plan P2-10). `prepare` makes the situation a case names at Stripe itself, with
+ * Stripe's own test cards, and hands the suite the real adapter over the real network.
+ *
+ * Who made the outcome is recorded with every case, because they do not prove the same:
+ * - `STRIPE`: Stripe's own answer, untouched.
+ * - `LINE`: the connection fails on our side, on purpose: refused before the send, or the answer of a
+ *   request that did reach Stripe is thrown away.
+ * - `ALTERED`: a real answer of Stripe in which one thing is changed on our side, because Stripe's test
+ *   mode has no way to give it. It shows that the adapter reads it, not that Stripe sends it.
+ *
+ * What cannot be made at all is a `NotReached` with its reason. It is never counted as passed.
+ */
+export type MadeBy = 'STRIPE' | 'LINE' | 'ALTERED';
+
+/** Why a case could not be prepared. `lasting`: no run on this account can; otherwise a later one may. */
+export class NotReached extends Error {
+  readonly lasting: boolean;
+  constructor(reason: string, lasting = false) {
+    super(reason);
+    this.name = 'NotReached';
+    this.lasting = lasting;
+  }
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (value: unknown): value is Obj =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Only Stripe's own words for a kind, a status or a code: never an id, a message or a name. */
+export const safeWord = (value: unknown): string =>
+  typeof value === 'string' && /^[a-z][a-z0-9_.]{0,80}$/.test(value) && !/_[a-z]*\d/.test(value)
+    ? value
+    : '-';
+
+/** What an answer was, in Stripe's words only. */
+export function labelOf(status: number, body: unknown): string {
+  if (!isObj(body)) return String(status);
+  if (isObj(body.error)) {
+    return `${String(status)} ${safeWord(body.error.type)} ${safeWord(body.error.code)}`;
+  }
+  const said = typeof body.status === 'string' ? ` ${safeWord(body.status)}` : '';
+  return `${String(status)} ${safeWord(body.object)}${said}`;
+}
+
+export interface TestModeOptions {
+  readonly secretKey: string;
+  /** A test connected account that finished its sign-up. */
+  readonly account: string;
+  readonly fetch: StripeFetch;
+  readonly sleep: (ms: number) => Promise<void>;
+  /** Sees every answer of Stripe, for the comparison with the fixtures. */
+  readonly onAnswer?: (status: number, body: unknown) => void;
+}
+
+export interface TestModeHost extends PortSuiteHost {
+  madeBy(method: PortMethod, outcome: PortOutcome): MadeBy;
+  /** What Stripe answered to the adapter's requests in the last case, in Stripe's words only. */
+  answers(): readonly string[];
+  /** Puts back what the last case changed on the account. */
+  settle(): Promise<void>;
+}
+
+/** Test values, as the smoke run uses them: NOT the decision P2-O4 waits for. */
+const ONBOARDING: StripePayeeOnboarding = Object.freeze({
+  dashboard: 'express',
+  feesCollector: 'stripe',
+  lossesCollector: 'stripe',
+  country: 'US',
+  refreshUrl: 'https://example.com/fixora-port-suite/refresh',
+  returnUrl: 'https://example.com/fixora-port-suite/return',
+});
+
+const OTHER = Number(PORT_SUITE_OTHER_AMOUNT.amountMinor);
+const HOLD = Number(PORT_SUITE_AMOUNTS.releaseAuthorization.amountMinor);
+const CAPTURED = Number(PORT_SUITE_AMOUNTS.capture.amountMinor);
+const REFUNDED = Number(PORT_SUITE_AMOUNTS.refund.amountMinor);
+const PAID_OUT = Number(PORT_SUITE_AMOUNTS.createPayout.amountMinor);
+/** One charge that fills the available balance, so refunds and payouts have something to take. */
+const FUNDING = 100_000;
+
+const NO_SUCH = {
+  account: 'acct_FixoraNoSuchCompany',
+  customer: 'cus_FixoraNoSuchCustomer',
+  payment: 'pi_FixoraNoSuchPayment',
+  payout: 'po_FixoraNoSuchPayout',
+} as const;
+
+const NO_RAISE =
+  'Stripe does not raise a hold on this account (incremental authorization is not enabled)';
+const LASTING: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
+  'adjustAuthorization: SUCCEEDED': NO_RAISE,
+  'adjustAuthorization: PENDING': NO_RAISE,
+  'adjustAuthorization: DECLINED': NO_RAISE,
+  'adjustAuthorization: OTHER_AMOUNT': NO_RAISE,
+  'adjustAuthorization: PROVIDER_INVALID_RESPONSE': NO_RAISE,
+  'capture: DECLINED':
+    'Stripe has no test card whose charge is refused after the hold (G-COM-005-11)',
+};
+
+/** What Stripe's test mode never says, and the one change that says it. */
+const ALTERED: Partial<Record<`${PortMethod}: ${PortOutcome}`, (body: Obj) => unknown>> = {
+  'authorize: PENDING': (body) => ({ ...body, status: 'processing' }),
+  'authorize: OTHER_AMOUNT': (body) => ({ ...body, amount_capturable: OTHER }),
+  'capture: PENDING': (body) => ({ ...body, status: 'processing' }),
+  'capture: OTHER_AMOUNT': (body) => ({ ...body, amount_received: OTHER }),
+  'refund: OTHER_AMOUNT': (body) => ({ ...body, amount: OTHER }),
+  'refund: DECLINED': (body) => ({ ...body, status: 'failed' }),
+  'getPaymentStatus: PENDING': (body) => ({ ...body, status: 'processing' }),
+  'getPayeeStatus: RESTRICTED': (body) => ({
+    ...body,
+    requirements: {
+      ...(isObj(body.requirements) ? body.requirements : {}),
+      disabled_reason: 'rejected.other',
+    },
+  }),
+  'createPayout: SUCCEEDED': (body) => ({ ...body, status: 'paid' }),
+  'createPayout: OTHER_AMOUNT': (body) => ({ ...body, status: 'paid', amount: OTHER }),
+};
+
+/** Reads, and the one creation in Stripe's v2 API, where a used key is not refused as in v1. */
+const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
+  'getPaymentStatus',
+  'listDisputes',
+  'listRefunds',
+  'findCustomerReferences',
+  'onboardPayee',
+  'createOnboardingAddress',
+  'getPayeeStatus',
+  'getPayoutStatus',
+  'findPayees',
+]);
+
+function madeBy(method: PortMethod, outcome: PortOutcome): MadeBy {
+  if (outcome === 'PROVIDER_UNAVAILABLE') return 'LINE';
+  if (outcome === 'PROVIDER_OUTCOME_UNKNOWN')
+    return LOST_ANSWER_ONLY.has(method) ? 'LINE' : 'STRIPE';
+  if (outcome === 'PROVIDER_INVALID_RESPONSE') return 'ALTERED';
+  return ALTERED[`${method}: ${outcome}`] === undefined ? 'STRIPE' : 'ALTERED';
+}
+
+type Stage =
+  | { readonly kind: 'NONE' }
+  | { readonly kind: 'NOT_SENT' }
+  | { readonly kind: 'LOST' }
+  | { readonly kind: 'ALTERED'; readonly change: (body: Obj) => unknown };
+
+/** A port of this machine on which nothing listens: a connection to it is refused, by the network itself. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  if (address === null || typeof address === 'string') throw new NotReached('no closed port');
+  return address.port;
+}
+
+/** The adapter's connection for one case. The stage applies to the first request only. */
+function wire(options: TestModeOptions, stage: Stage, otherKey?: string) {
+  const keys: string[] = [];
+  const labels: string[] = [];
+  let made: string | undefined;
+  let requests = 0;
+  const send: StripeFetch = async (url, init) => {
+    requests += 1;
+    const first = requests === 1;
+    const headers = new Headers(init.headers);
+    const key = headers.get('idempotency-key');
+    if (key !== null) keys.push(key);
+    if (first && stage.kind === 'NOT_SENT') {
+      return fetch(`http://127.0.0.1:${String(await closedPort())}/`);
+    }
+    if (key !== null && otherKey !== undefined) headers.set('idempotency-key', otherKey);
+    const response = await options.fetch(url, { ...init, headers });
+    const body: unknown = await response
+      .clone()
+      .json()
+      .catch(() => undefined);
+    options.onAnswer?.(response.status, body);
+    labels.push(labelOf(response.status, body));
+    if (first && isObj(body)) {
+      const refused = isObj(body.error) ? body.error.payment_intent : undefined;
+      const id = isObj(refused) ? refused.id : body.id;
+      if (typeof id === 'string') made = id;
+    }
+    if (first && stage.kind === 'LOST') {
+      // the request reached Stripe; only its answer is thrown away
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    }
+    if (first && stage.kind === 'ALTERED' && response.ok && isObj(body)) {
+      return new Response(JSON.stringify(stage.change(body)), {
+        status: response.status,
+        headers: response.headers,
+      });
+    }
+    return response;
+  };
+  return { fetch: send, keys, labels, made: () => made };
+}
+
+/** The object a call makes, whose id only Stripe can say. */
+const MAKES: Partial<Record<PortMethod, 'authorization' | 'refund' | 'payout'>> = {
+  authorize: 'authorization',
+  refund: 'refund',
+  createPayout: 'payout',
+};
+
+export function createTestModeHost(options: TestModeOptions): TestModeHost {
+  const { account, sleep } = options;
+  if (!isAccountId(account))
+    throw new TypeError('createTestModeHost: a connected account is required');
+  const on = { stripeAccount: account };
+  const stripe = createStripeClient(options.secretKey, async (url, init) => {
+    const response = await options.fetch(url, init);
+    if (options.onAnswer !== undefined) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+      options.onAnswer(response.status, body);
+    }
+    return response;
+  });
+  const at = (id: string) => composite(account, id);
+  let current: ReturnType<typeof wire> | undefined;
+  let undo: (() => Promise<void>) | undefined;
+
+  const portsOver = (
+    method: PortMethod,
+    line: ReturnType<typeof wire>,
+    country = 'US',
+    key?: string,
+  ) =>
+    createStripePaymentProviders({
+      secretKey: key ?? options.secretKey,
+      fetch: line.fetch,
+      payeeOnboarding: { ...ONBOARDING, country },
+      // this run only: every deployable withholds both (environments.ts)
+      payouts: 'enabled',
+      holdRaises: method === 'adjustAuthorization' ? 'enabled' : 'withheld',
+    });
+
+  /** Asks again until Stripe shows it, or says that it did not in time. */
+  async function until<T>(
+    read: () => Promise<T | undefined>,
+    seconds: number,
+    otherwise: string,
+  ): Promise<T> {
+    for (let waited = 0; ; waited += 3) {
+      const found = await read();
+      if (found !== undefined) return found;
+      if (waited >= seconds) throw new NotReached(otherwise);
+      await sleep(3_000);
+    }
+  }
+
+  let customerId: Promise<string> | undefined;
+  const customer = () =>
+    (customerId ??= stripe.customers.create({ metadata: {} }, on).then(({ id }) => id));
+  const cards = new Map<string, Promise<string>>();
+  const card = (token = 'pm_card_visa') => {
+    const known =
+      cards.get(token) ??
+      customer().then((id) =>
+        stripe.paymentMethods.attach(token, { customer: id }, on).then((method) => method.id),
+      );
+    cards.set(token, known);
+    return known;
+  };
+  const pay = async (cents: number, capture: 'manual' | 'automatic', token?: string) =>
+    (
+      await stripe.paymentIntents.create(
+        {
+          amount: cents,
+          currency: 'usd',
+          customer: await customer(),
+          payment_method: await card(token),
+          allowed_payment_method_types: ['card'],
+          capture_method: capture,
+          confirm: true,
+          off_session: true,
+        },
+        on,
+      )
+    ).id;
+  const hold = (cents = HOLD) => pay(cents, 'manual');
+  const charge = (cents = CAPTURED, token?: string) => pay(cents, 'automatic', token);
+
+  const available = async () => {
+    const balance = await stripe.balance.retrieve({}, on);
+    return balance.available.find(({ currency }) => currency === 'usd')?.amount ?? 0;
+  };
+  /** Enough in the available balance for what follows. */
+  const fund = async (needed: number) => {
+    if ((await available()) >= needed) return;
+    await charge(FUNDING, 'pm_card_bypassPending');
+    await until(
+      async () => ((await available()) >= needed ? true : undefined),
+      30,
+      'the available balance did not grow',
+    );
+  };
+  const payOut = async (cents: number) => {
+    await fund(cents);
+    return (await stripe.payouts.create({ amount: cents, currency: 'usd' }, on)).id;
+  };
+  /** A payout Stripe has marked paid: one of an earlier run, or a new one when Stripe is quick. */
+  const paidPayout = async (cents: number) => {
+    const paid = async () =>
+      (await stripe.payouts.list({ status: 'paid', limit: 100 }, on)).data.find(
+        (one) => one.amount === cents && one.currency === 'usd',
+      )?.id;
+    const earlier = await paid();
+    if (earlier !== undefined) return earlier;
+    const underway = (await stripe.payouts.list({ limit: 100 }, on)).data.some(
+      (one) => one.amount === cents && ['pending', 'in_transit'].includes(one.status),
+    );
+    if (!underway) await payOut(cents);
+    return until(
+      paid,
+      60,
+      'the payout was made and Stripe has not marked it paid yet: run again later',
+    );
+  };
+  const dispute = async (count: 1 | 2) => {
+    const intent = await charge(
+      CAPTURED,
+      count === 1 ? 'pm_card_createDispute' : 'pm_card_createMultipleDisputes',
+    );
+    const list = async () =>
+      (await stripe.disputes.list({ payment_intent: intent, limit: 100 }, on)).data;
+    const [first] = await until(
+      async () => {
+        const all = await list();
+        return all.length >= count ? all : undefined;
+      },
+      60,
+      `Stripe's test card did not make ${String(count)} dispute(s)`,
+    );
+    if (first === undefined) throw new NotReached('no dispute');
+    // Stripe's own test value that wins a dispute. Only here: the adapter has no such call (SC-11)
+    await stripe.disputes.update(
+      first.id,
+      { evidence: { uncategorized_text: 'winning_evidence' }, submit: true },
+      on,
+    );
+    await until(
+      async () => (await list()).find((one) => one.id === first.id && one.status === 'won'),
+      120,
+      'Stripe did not close the test dispute as won in time',
+    );
+    return { capture: at(intent), dispute: at(first.id) };
+  };
+
+  /** What the adapter itself makes: a new company, or a customer, `count` times under one operation id. */
+  const make = async (method: 'onboardPayee' | 'createCustomerReference', operationId: string) => {
+    // another key: Stripe takes the second one for a new request, as after it forgot the first
+    const ports = portsOver(
+      method,
+      wire(options, { kind: 'NONE' }, `fixora-port-suite.${randomUUID()}`),
+    );
+    const context = { correlationId: 'payment-port-suite', cancellation: { aborted: false } };
+    return method === 'onboardPayee'
+      ? (
+          await ports.payouts.onboardPayee(
+            { operationId, payeeOrganizationId: randomUUID() },
+            context,
+          )
+        ).payeeReference
+      : (
+          await ports.gateway.createCustomerReference(
+            { operationId, customerId: randomUUID(), payeeReference: account },
+            context,
+          )
+        ).customerReference;
+  };
+  let company: Promise<string> | undefined;
+  /** A company that has not signed up. */
+  const newCompany = () => (company ??= make('onboardPayee', randomUUID()));
+
+  type References = Partial<PortSuiteHost['references']>;
+  /** The account's own situation for one outcome: what the call names. */
+  async function arrange(
+    method: PortMethod,
+    outcome: PortOutcome,
+    operationId: string,
+  ): Promise<References> {
+    const refused = outcome === 'PROVIDER_REJECTED';
+    const base = { payee: account };
+    switch (method) {
+      case 'createCustomerReference':
+        return refused ? { payee: NO_SUCH.account } : base;
+      case 'createPaymentEntry':
+        return { customer: at(refused ? NO_SUCH.customer : await customer()) };
+      case 'authorize':
+        return {
+          customer: at(refused ? NO_SUCH.customer : await customer()),
+          paymentMethod: await card(
+            outcome === 'DECLINED' ? 'pm_card_chargeCustomerFail' : 'pm_card_visa',
+          ),
+        };
+      case 'adjustAuthorization':
+        return { authorization: at(refused ? NO_SUCH.payment : await hold()) };
+      case 'releaseAuthorization': {
+        if (refused) return { authorization: at(NO_SUCH.payment) };
+        if (outcome === 'DECLINED') return { authorization: at(await charge()) };
+        const intent = await hold(outcome === 'OTHER_AMOUNT' ? OTHER : HOLD);
+        if (outcome === 'ALREADY_ENDED') await stripe.paymentIntents.cancel(intent, {}, on);
+        return { authorization: at(intent) };
+      }
+      case 'capture': {
+        const intent = at(refused ? NO_SUCH.payment : await hold());
+        return { authorization: intent, capture: intent };
+      }
+      case 'refund':
+        if (refused) return { capture: at(NO_SUCH.payment) };
+        // a refund above the available balance waits at Stripe
+        await fund(REFUNDED);
+        return {
+          capture: at(
+            await charge(CAPTURED, outcome === 'PENDING' ? 'pm_card_pendingRefund' : undefined),
+          ),
+        };
+      case 'getPaymentStatus':
+        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (outcome === 'NOT_FOUND') return { capture: at(NO_SUCH.payment) };
+        if (outcome === 'DECLINED') {
+          const intent = await hold();
+          await stripe.paymentIntents.cancel(intent, {}, on);
+          return { capture: at(intent) };
+        }
+        return { capture: at(await charge(outcome === 'OTHER_AMOUNT' ? OTHER : CAPTURED)) };
+      case 'listDisputes':
+        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (outcome === 'FOUND') return dispute(1);
+        if (outcome === 'SEVERAL') return dispute(2);
+        return { capture: at(await charge()) };
+      case 'listRefunds': {
+        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return { capture: at(await charge()) };
+        await fund(2 * REFUNDED);
+        const several = outcome === 'SEVERAL';
+        const intent = await charge(CAPTURED, several ? 'pm_card_pendingRefund' : undefined);
+        const back = async () =>
+          (await stripe.refunds.create({ payment_intent: intent, amount: REFUNDED }, on)).id;
+        const paid = await back();
+        if (several) {
+          await until(
+            async () =>
+              (await stripe.refunds.retrieve(paid, {}, on)).status === 'succeeded'
+                ? true
+                : undefined,
+            300,
+            'the first of two refunds was still pending after five minutes: run again later',
+          );
+          await back();
+        }
+        return { capture: at(intent), refund: at(paid) };
+      }
+      case 'findCustomerReferences': {
+        if (refused) return { payee: NO_SUCH.account };
+        await customer(); // a record of another call, next to the ones looked for
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return base;
+        const found = await make('createCustomerReference', operationId);
+        if (outcome === 'SEVERAL') await make('createCustomerReference', operationId);
+        return { ...base, customer: found };
+      }
+      case 'onboardPayee':
+        return {};
+      case 'createOnboardingAddress':
+        return { payee: refused ? NO_SUCH.account : await newCompany() };
+      case 'getPayeeStatus':
+        if (refused) return { payee: NO_SUCH.account };
+        if (outcome === 'PENDING') return { payee: await newCompany() };
+        if (outcome === 'AUTOMATIC_PAYOUTS') {
+          const every = (interval: 'daily' | 'manual') =>
+            stripe.balanceSettings.update(
+              { payments: { payouts: { schedule: { interval } } } },
+              on,
+            );
+          undo = () => every('manual').then(() => undefined);
+          await every('daily');
+        }
+        return base;
+      case 'createPayout':
+        if (refused) return { payee: NO_SUCH.account };
+        if (outcome === 'DECLINED') {
+          const left = await available();
+          if (left >= PAID_OUT) await stripe.payouts.create({ amount: left, currency: 'usd' }, on);
+        } else await fund(PAID_OUT);
+        return base;
+      case 'getPayoutStatus':
+        if (refused) return { payout: composite(NO_SUCH.account, NO_SUCH.payout) };
+        if (outcome === 'NOT_FOUND') return { payout: at(NO_SUCH.payout) };
+        if (outcome === 'SUCCEEDED') return { payout: at(await paidPayout(PAID_OUT)) };
+        if (outcome === 'OTHER_AMOUNT') return { payout: at(await paidPayout(OTHER)) };
+        if (outcome === 'DECLINED') {
+          const payout = await payOut(PAID_OUT);
+          await stripe.payouts.cancel(payout, {}, on);
+          return { payout: at(payout) };
+        }
+        return { payout: at(await payOut(PAID_OUT)) };
+      case 'findPayees': {
+        if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return {};
+        const found = await make('onboardPayee', operationId);
+        const wanted = [found];
+        if (outcome === 'SEVERAL') wanted.push(await make('onboardPayee', operationId));
+        await until(
+          async () => {
+            const { data } = await stripe.accounts.list({ limit: 100 });
+            return wanted.every((one) => data.some(({ id }) => id === one)) ? true : undefined;
+          },
+          60,
+          'Stripe did not list the new test companies in time',
+        );
+        return { payee: found };
+      }
+    }
+  }
+
+  function stageOf(method: PortMethod, outcome: PortOutcome): Stage {
+    if (outcome === 'PROVIDER_UNAVAILABLE') return { kind: 'NOT_SENT' };
+    if (outcome === 'PROVIDER_OUTCOME_UNKNOWN') {
+      return LOST_ANSWER_ONLY.has(method) ? { kind: 'LOST' } : { kind: 'NONE' };
+    }
+    // an answer that is not the object the call is about: an empty list in its place
+    if (outcome === 'PROVIDER_INVALID_RESPONSE') return { kind: 'ALTERED', change: () => [] };
+    const change = ALTERED[`${method}: ${outcome}`];
+    return change === undefined ? { kind: 'NONE' } : { kind: 'ALTERED', change };
+  }
+
+  async function prepare(method: PortMethod, outcome: PortOutcome): Promise<PortUnderTest> {
+    current = undefined;
+    const why = LASTING[`${method}: ${outcome}`];
+    if (why !== undefined) throw new NotReached(why, true);
+    const operationId = randomUUID();
+    let named: References;
+    try {
+      named = await arrange(method, outcome, operationId);
+      if (outcome === 'PROVIDER_OUTCOME_UNKNOWN' && !LOST_ANSWER_ONLY.has(method)) {
+        // another request has used the key: Stripe says so and does not say what became of this one
+        await stripe.customers.create(
+          { description: 'fixora port suite: a used key' },
+          { ...on, idempotencyKey: idempotencyKey(method as MutatingOperation, operationId) },
+        );
+      }
+    } catch (error) {
+      if (error instanceof NotReached) throw error;
+      const said = isObj(error) ? error : {};
+      throw new NotReached(
+        `could not be prepared: ${[said.statusCode, said.rawType, said.code]
+          .map((one) => (typeof one === 'number' ? String(one) : safeWord(one)))
+          .join(' ')}`,
+      );
+    }
+    const line = wire(options, stageOf(method, outcome));
+    current = line;
+    const rejected = outcome === 'PROVIDER_REJECTED';
+    const ports = portsOver(
+      method,
+      line,
+      method === 'onboardPayee' && rejected ? 'ZZ' : undefined,
+      // a list of the platform's own companies names nothing that could be wrong but the key
+      method === 'findPayees' && rejected ? 'sk_test_FixoraNoSuchKey' : undefined,
+    );
+    const makes = MAKES[method];
+    return {
+      ...ports,
+      operationId,
+      sentOperationIds: () =>
+        line.keys.flatMap((key) => key.split(`fixora.v1.${method}.`).slice(1)),
+      references: () => {
+        const made = line.made();
+        return makes === undefined || made === undefined ? named : { ...named, [makes]: at(made) };
+      },
+    };
+  }
+
+  return {
+    // every case names its own; these stand where a case has none, and name nothing
+    references: {
+      payee: account,
+      customer: at(NO_SUCH.customer),
+      paymentMethod: 'pm_FixoraNoSuchCard',
+      authorization: at(NO_SUCH.payment),
+      capture: at(NO_SUCH.payment),
+      refund: at('re_FixoraNoSuchRefund'),
+      payout: at(NO_SUCH.payout),
+      dispute: at('dp_FixoraNoSuchDispute'),
+    },
+    prepare,
+    madeBy,
+    answers: () => current?.labels ?? [],
+    settle: async () => {
+      const back = undo;
+      undo = undefined;
+      await back?.();
+    },
+  };
+}
