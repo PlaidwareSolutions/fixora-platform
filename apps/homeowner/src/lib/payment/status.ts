@@ -112,10 +112,10 @@ export const CHECKING_ALONE_TEXT =
 export const UNFINISHED_COPY = Object.freeze({
   title: 'Charge for work that was not completed',
   text: 'The work ended after it was started and before it was completed. Fixora decided to charge only the amount below. The rest of the amount held on your card is not charged.',
-  /** Nobody decided it: the hold was to be freed, and the card provider had charged it. */
+  /** Nobody decided it: the card provider had charged the hold, while it was to be freed or before anybody decided. */
   undecidedTitle: 'Your card was charged for a job that ended',
   undecidedText:
-    'Fixora asked the card provider to free the amount held on your card, and nobody at Fixora decided this charge. The card provider charged the amount below all the same.',
+    'Nobody at Fixora decided this charge. The card provider charged the amount below.',
   undecidedAmount: 'Charged',
   undecidedAt: 'Charged on',
   undecidedObject:

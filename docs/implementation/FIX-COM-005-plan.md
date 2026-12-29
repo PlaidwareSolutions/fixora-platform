@@ -1043,6 +1043,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | The provider answers a release with "it was charged" | The payment stayed `VOID_PENDING` for good | `READ`, then `CONFIRM`: the charge is recorded and can be refunded |
 | A release never reached the provider, and the work was completed | The same | A `READ` takes the release back, and the work is charged at the agreed price |
 | A false report that the hold of an ended payment was charged | No card could be held for the job again | `READ` by one person, `CONFIRM` by another. Never after a dispute |
+| The kept hold of an ended job was reported as charged or disputed: before staff decided, or when that stopped a decided charge | Nobody could free it, charge it or record the charge | `READ` by one person, `CONFIRM` by another. A real charge is recorded as it is; a false report is set aside, and staff decide as usual. Never set aside after a dispute |
 | A charge was held back because the job was taken back, and the completion of the work was saved a moment later (G-COM-002-27, the opposite order) | Finished work that no command could charge | `RetryDeclinedCapture` charges it at the agreed price, once |
 
 | # | Decision | Rejected |
@@ -1058,6 +1059,9 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | W-9 | The homeowner sees the charge also when nobody is on the request any more, or a new job took its place. The payment page asks each ended work order for it | Showing it only while a technician is assigned: the person charged would not be told |
 | W-11 | The decision ends with the ordinary charge, also when that charge follows a declined decided one. What the homeowner and the company are told is read from the real charge first, and from the decision only while there is none (review of `8e287d54a`) | Ending the decision to free the hold when a charge is found: the record of what staff decided would say something that did not happen |
 | W-12 | A decided charge is not sent once anything says that the hold was charged, or it is disputed. The last look is under the lock of the payment, which a report about the hold takes too | Asking the other domains only: they do not know what the provider reported |
+| W-13 | A charge that only a report tells of is recorded with the amount the provider shows, also when it is less than the hold, without a fee and without a payout | Only exactly the held amount: a smaller charge would stay without a way out |
+| W-14 | Two different people settle such a report, also when it is true. The database holds that, and one recorded charge for each payment | A check in the code only; one person alone, as for a release the provider refused |
+| W-15 | A report since the read refuses the confirmation, an older one does not: the provider's own record is newer, and two people looked at it | Every report ever counts: one wrong amount would close the way out for good |
 | W-10 | A charge that was closed before it was ever sent counts as "took nothing", as an answer "declined" does. So the existing retry is the way out, with all its checks | A command of its own for a very rare case |
 
 **A visit that staff ended after "on the way"** (#980) is the first case too, also when the job was only taken back and somebody else was sent. The new work order has its own payment, and the homeowner's page shows the earlier charge.
@@ -1119,6 +1123,22 @@ Two things were found this way and corrected: a report that named only the hold,
 - `kept-holds.integration`: the payer's own look at the options no longer answers a proposal with a refusal; it answers none. "read, confirmed, recorded once ..." also expects that the homeowner is told of that charge.
 - `UnfinishedWorkCharge.charged_for` can be null, and the company's list has one more outcome, `BEING_CHECKED`. Both are new in this change, so no client is older.
 
-**Two gaps found by the review, not part of this change.** (1) The last look before the send of an ordinary first charge does not cover every kind of late news about the hold. (2) When late news stops a decided charge, or comes before staff decided, a person looks at the provider, but Fixora has no command yet that records the outcome. Each needs a task of its own.
+**One gap found by the review, not part of this change.** The last look before the send of an ordinary first charge does not cover every kind of late news about the hold. It needs a task of its own. (The second one, a kept hold that was reported as charged, is built: W-13 to W-15.)
+
+The kept hold that was reported as charged, each rule broken by hand once (`kept-holds.integration`, "the kept hold of an ended job was reported as charged"):
+
+| Rule removed | Test that failed |
+| --- | --- |
+| The same person may confirm a real charge | "never one person alone, nor the homeowner, nor a member of the paid company: neither reads nor confirms" |
+| A report since the read counts | "a report since the read of ...: read once more first" (two) |
+| The open decision ends | "reported after the second person confirmed ..."; "a proposal that waits is over ..." |
+| Only while the hold is kept; only when something was reported | "nobody asks this way while the job goes on, or without a report" |
+| Not while a charge, or a raise of the hold, is unclear | "a charge whose answer is lost ..."; "a raise of the hold whose answer was lost: nobody asks yet" |
+| Never more than the hold | "only the read the second person saw, and never one that shows nothing or more than the hold" |
+| A confirmed charge is no confirmed "not charged" | "the database itself: never the same person twice, and one recorded charge for each payment" |
+| Reports from before a confirmed read do not stop a new decision | "the same after a decided charge was held back: another one can be decided" |
+| The homeowner is told; the company is told | "...: one asks, another confirms, and it is recorded without a fee or a payout, then refunded" (two) |
+
+Expectations that changed with it: the table of state changes has 20 rows and 16 arrows (18 and 15 before); a read of a charge of a hold that still stands says so (`{ found: false, holdStands: true }`, only `found: false` before); `reported_charge` has two more fields; the retention list has one more class. The homeowner's words for a charge nobody decided lost the clause "Fixora asked the card provider to free the amount held on your card", because it is not true for a kept hold.
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.

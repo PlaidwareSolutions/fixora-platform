@@ -1,9 +1,10 @@
+import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
 import type { PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
-import { isSaidChargedAfterTheEnd, readStandingOf } from '../commands/false-charge.js';
+import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
@@ -32,17 +33,18 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
+    reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
   });
 }
 
-/** A charge that was reported after the payment had ended, and how staff can look into it. */
+/** A charge that only a report tells of, on an ended payment or a kept hold, and how staff can look into it. */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   { payment, intents }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
-  if (!(await isSaidChargedAfterTheEnd(runtime, tx, payment))) return null;
+  if (!(await isReportToCheck(runtime, tx, payment))) return null;
   let asked: string | null = null;
   for (const intent of intents) {
     if (intent.providerOperation !== 'authorize') continue;
@@ -51,7 +53,14 @@ async function reportedChargeOf(
   const read = asked === null ? undefined : reads.get(asked);
   const kept =
     read === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
-  return Object.freeze({ operation_id: asked, read_by_user_id: kept?.readByUserId ?? null });
+  const shown = kept === undefined ? null : (read?.ofHold ?? 'GONE');
+  const charged = shown === 'CHARGED' ? (read?.holdCharge?.amount ?? null) : null;
+  return Object.freeze({
+    operation_id: asked,
+    read_by_user_id: kept?.readByUserId ?? null,
+    shown,
+    charged_amount: charged === null ? null : toWire(charged),
+  });
 }
 
 /** An engineering bound on the payouts of one payment (it has one per payee share). */

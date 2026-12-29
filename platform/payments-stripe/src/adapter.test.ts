@@ -977,7 +977,8 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-    ).toEqual({ found: false });
+      // FIX-COM-005 box 4: and it says that this very hold is still on the card
+    ).toEqual({ found: false, holdStands: true });
   });
 
   test('a refund read by its reference names that refund', async () => {

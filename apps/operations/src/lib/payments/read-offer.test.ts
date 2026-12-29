@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OPERATION_ID, PERSON_ID, READ_ID, intent, payment, usd } from './fixtures';
 import type { PaymentIntent } from './offer';
-import { type ProviderRead, readInWords, readOffer } from './read-offer';
+import { type ProviderRead, readInWords, readOffer, reportedInWords } from './read-offer';
 
 /**
  * Which charge or hold the page offers to read and confirm (FIX-OPSW-008), as a table held against the
@@ -219,18 +219,40 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
         }),
       ],
     });
-  const seen = { operation_id: OPERATION_ID, read_by_user_id: PERSON_ID };
+  const seen = {
+    operation_id: OPERATION_ID,
+    read_by_user_id: PERSON_ID,
+    shown: 'GONE',
+    charged_amount: null,
+  } as const;
+  const unseen = { ...seen, read_by_user_id: null, shown: null };
   it.each([
     ['nothing reported', ended('DECLINED', null), 'nothing'],
-    ['not asked yet', ended(null, { ...seen, read_by_user_id: null }), 'reported check'],
-    ['nobody can ask', ended(null, { operation_id: null, read_by_user_id: null }), 'nothing'],
+    ['not asked yet', ended(null, unseen), 'reported check'],
+    ['nobody can ask', ended(null, { ...unseen, operation_id: null }), 'nothing'],
     // a read from before the report is not an answer to it
-    ['an older read', ended('DECLINED', { ...seen, read_by_user_id: null }), 'reported check'],
+    ['an older read', ended('DECLINED', unseen), 'reported check'],
     ['shown as gone', ended('DECLINED', seen), 'reported check confirm'],
-    ['shown as charged', ended('SUCCEEDED', seen), 'reported check'],
-    ['nothing shown', ended('NOTHING', seen), 'reported check'],
+    ['shown as charged', ended('SUCCEEDED', unseen), 'reported check'],
+    ['nothing shown', ended('NOTHING', unseen), 'reported check'],
   ])('%s', (_name, data, expected) => {
     expect(offered(data)).toBe(expected);
+  });
+
+  it('the kept hold of an ended job: still there, or charged, is confirmed too, before a charge is checked', () => {
+    for (const state of ['AUTHORIZED', 'CAPTURE_PENDING'] as const) {
+      const kept = (reported: Partial<typeof seen> | { readonly shown: 'HELD' | 'CHARGED' }) => ({
+        ...ended('NOTHING', { ...seen, ...reported }),
+        state,
+      });
+      expect(offered(kept({ shown: 'HELD' }))).toBe('reported check confirm');
+      const charged = kept({ shown: 'CHARGED', charged_amount: usd(700) } as never);
+      expect(offered(charged)).toBe('reported check confirm');
+      const [request] = charged.intents;
+      if (request === undefined) throw new Error('no request');
+      expect(reportedInWords(charged, request)).toContain('was charged: $7.00');
+      expect(reportedInWords(kept({ shown: 'HELD' }), request)).toContain('still on the card');
+    }
   });
 });
 

@@ -149,7 +149,7 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
     });
     const html = renderToStaticMarkup(<UnfinishedChargeSection payment={payment} standalone />);
     expect(html).toContain('$185.50');
-    expect(html).toContain('nobody at Fixora decided this charge');
+    expect(html).toContain('Nobody at Fixora decided this charge');
     expect(html).toContain('href="/support"');
     expect(html).toContain(STATUS_COPY.CAPTURED.title);
     expect(html).not.toContain('Fixora decided to charge');
