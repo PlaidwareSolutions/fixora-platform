@@ -36,7 +36,10 @@ async function doneForAnotherAmount(
   );
 }
 
-type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' | 'reconciliation'>;
+type Records = Pick<
+  CommerceRuntime,
+  'payments' | 'intents' | 'providerEvents' | 'reconciliation' | 'keptHolds'
+>;
 
 /** What closing an item about a charge by hand would leave. */
 export type ChargeItemClosing =
@@ -79,7 +82,8 @@ export async function closingOfChargeItem(
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about)) return 'STUCK';
   for (const attempt of attempts) {
-    // sent more than once, declined by a read or a report only, or never sent: no command tries it again
+    // sent more than once, or declined by a read or a report only: no command tries it again. Never sent:
+    // only the retry closes it
     if ((await tookNothing(tx, attempt)) === null) return 'STUCK';
   }
   const says =

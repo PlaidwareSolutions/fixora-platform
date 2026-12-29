@@ -37,6 +37,8 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endRefusedRelease',
   'withdrawReleaseToHold',
   'withdrawReleaseToCharge',
+  'confirmReportedCharge',
+  'withdrawKeptHoldCharge',
 ] as const);
 export type PaymentOperation = (typeof PAYMENT_OPERATIONS)[number];
 
@@ -88,6 +90,12 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // have been charged. The payment stands again where it stood before the ask
     row('VOID_PENDING', 'withdrawReleaseToHold', 'AUTHORIZED'),
     row('VOID_PENDING', 'withdrawReleaseToCharge', 'CAPTURE_PENDING'),
+    // FIX-COM-005 box 4: the provider answered the release with "it was charged", and a person confirms a
+    // read that shows exactly the held amount as charged. The money was taken, so it can be given back
+    row('VOID_PENDING', 'confirmReportedCharge', 'CAPTURED'),
+    // a decided charge of a kept hold that was never made: the work was completed first, or something came
+    // in its way. The payment stands again where it stood, so the completed work is charged as usual
+    row('CAPTURE_PENDING', 'withdrawKeptHoldCharge', 'AUTHORIZED'),
   ]);
 
 export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperation>[] =
@@ -119,12 +127,12 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   ]),
   failAuthorization: Object.freeze(['RecordProviderEvent', 'AuthorizePayment', 'ReconcilePayment']),
   endUntakenAuthorization: Object.freeze(['AuthorizePayment', 'ReconcilePayment']),
-  requestCapture: Object.freeze(['CapturePayment']),
+  requestCapture: Object.freeze(['CapturePayment', 'ConfirmKeptHoldCharge']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
   endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
-  requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization']),
+  requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization', 'FreeKeptHold']),
   confirmAuthorizationRelease: Object.freeze([
     'RecordProviderEvent',
     'ReleaseAuthorization',
@@ -133,6 +141,8 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endRefusedRelease: Object.freeze(['ReconcilePayment']),
   withdrawReleaseToHold: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
   withdrawReleaseToCharge: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
+  confirmReportedCharge: Object.freeze(['ReconcilePayment']),
+  withdrawKeptHoldCharge: Object.freeze(['ConfirmKeptHoldCharge', 'ReconcilePayment']),
 } satisfies Readonly<Record<PaymentOperation, readonly string[]>>);
 
 export const PAYOUT_ENTRY_POINTS = Object.freeze({
@@ -199,7 +209,8 @@ export function isLegalMove<State extends string, Operation extends string>(
  * more dispute of the same payment (G-COM-005-5), only on a disputed payment (D-10); a second try of
  * a declined charge only while the capture is pending, and a declined refund sent again where a refund
  * may be asked (owner's answers of 2026-12-24, OD-COM-003-03); a refund that was never sent withdrawn
- * in every state a refund can be left waiting in (G-COM-005-13).
+ * in every state a refund can be left waiting in (G-COM-005-13); the decided charge of a kept hold after an
+ * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
@@ -208,6 +219,7 @@ export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   openFurtherDispute: Object.freeze(['DISPUTED'] as const),
   resolveDispute: Object.freeze(['DISPUTED'] as const),
   retryDeclinedCapture: Object.freeze(['CAPTURE_PENDING'] as const),
+  requestKeptHoldCharge: Object.freeze(['CAPTURE_PENDING'] as const),
   retryDeclinedRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
   withdrawUnsentRefund: Object.freeze([
     'CAPTURED',

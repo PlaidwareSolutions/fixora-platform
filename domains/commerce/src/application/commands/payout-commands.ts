@@ -34,12 +34,7 @@ import {
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
-import type {
-  CommercePolicyDecision,
-  CommercePolicyPort,
-  PayoutRiskPort,
-  WorkOrderClaimsPort,
-} from '../ports/ports.js';
+import type { CommercePolicyDecision, CommercePolicyPort, PayoutRiskPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { answerDisagrees } from './payout-advance.js';
 import { mayRepeat } from './payout-repeat.js';
@@ -88,7 +83,6 @@ export interface PayoutRuntime extends CommerceRuntime {
   /** Trust & Risk's eligibility-block read; absent: the risk hold is unknown (never eligible). */
   readonly riskHolds: PayoutRiskPort | undefined;
   /** Trust & Risk's open-claim read; absent: the claim status is unknown (never eligible). */
-  readonly workOrderClaims: WorkOrderClaimsPort | undefined;
 }
 
 // the staff view ---------------------------------------------------------------------------------

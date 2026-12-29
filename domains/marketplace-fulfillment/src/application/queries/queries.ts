@@ -34,6 +34,7 @@ import {
   type VisitAction,
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
+import { isTimeZone } from '../../domain/state-machines/booking-blocks.js';
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
@@ -616,21 +617,23 @@ export async function technicianAppointmentView(
   standing: AssigneeStanding,
   zones?: RegionTimeZonePort,
 ): Promise<TechnicianAppointmentDto> {
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
+  const { request } = gathered.visit;
+  const byRegion = await timeZonesByRegion(zones, [request.serviceRegionId]);
+  const zone =
+    request.serviceRegionId === null ? null : (byRegion.get(request.serviceRegionId) ?? null);
   const allowed = await visitAllowance(
     runtime,
     gathered.visit,
     { side: 'TECHNICIAN', isParty: true, permitted, standing },
     gathered.reschedule,
+    isTimeZone(zone) ? zone : null,
   );
-  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
-  // stated here (review m1): no screen reads it from this read, and asking it would need a second
-  // preview beside the allowance's
-  const { request } = gathered.visit;
-  const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
   return Object.freeze({
     ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
-    time_zone:
-      request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
+    time_zone: zone,
   });
 }
 

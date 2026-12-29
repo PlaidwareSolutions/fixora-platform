@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { WORKER_ACTOR } from '../diagnosis-actors.js';
 import { ADDRESS } from '../home-api.js';
+import { visitDayHasCome } from '../visit-day.js';
 import type { LoadRecorder } from './measure.js';
 import { type LoadWorld, REPORTS_JOURNEY } from './world.js';
 
@@ -240,7 +241,9 @@ async function bookAndMatch(
       ends_at: new Date(Date.parse(window.starts_at) + 2 * HOUR).toISOString(),
     },
   );
-  const visit = `/technician/appointments/${(scheduled.data.appointment as { id: string }).id}`;
+  const appointmentId = (scheduled.data.appointment as { id: string }).id;
+  const visit = `/technician/appointments/${appointmentId}`;
+  await visitDayHasCome(w.sql, appointmentId);
   await w.step(j, 'markTechnicianEnRoute', 'POST', `${visit}/en-route`, t);
   await w.step(j, 'markTechnicianArrived', 'POST', `${visit}/arrived`, t);
   const order = await w.until(j, 'the work order of the assignment', async () => {

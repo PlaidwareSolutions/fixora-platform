@@ -435,6 +435,7 @@ export type { AiRolloutStaffGrants };
 export {
   LABEL_PURPOSES,
   type LabelCallUsage,
+  type LabelDayAllowance,
   type LabelPurpose,
   type LabelReaderPort,
 } from '../application/ports/label-reader.js';
@@ -705,6 +706,8 @@ export function createDiagnosisApplication(
       !isRecord(labelReading) ||
       !isRecord(labelReading.reader) ||
       typeof labelReading.reader.readLabel !== 'function' ||
+      !isRecord(labelReading.dayAllowance) ||
+      typeof labelReading.dayAllowance.take !== 'function' ||
       !isRecord(labelReading.runsAs) ||
       [
         labelReading.maxPhotoBytes,
@@ -714,6 +717,8 @@ export function createDiagnosisApplication(
         labelReading.maxReadsAtOnce,
         labelReading.callCostCeilingMicroUsd,
         labelReading.monthlySpendLimitMicroUsd,
+        labelReading.dailySpendLimitMicroUsd,
+        labelReading.dailyReadLimit,
       ].some((limit) => !isWholeAmount(limit) || limit === 0) ||
       options.environment === undefined
     ) {

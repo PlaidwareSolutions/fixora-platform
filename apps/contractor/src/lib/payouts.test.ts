@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CSV_HEADER,
   PAYOUT_STATUS_WORDS,
+  UNFINISHED_JOB_WORDS,
   UNKNOWN_STATUS_WORDS,
   type PayoutReport,
   amountText,
@@ -120,6 +121,49 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(readPayouts(body({ payouts: [payout({ payout_id: '=1+1' })] }), ORG)).toBeUndefined();
     expect(readPayouts(body({ has_more: 'no' }), ORG)).toBeUndefined();
     expect(readPayouts(null, ORG)).toBeUndefined();
+  });
+
+  it('FIX-COM-005 box 4: a decision about an unfinished job is read whole; an older answer has none', () => {
+    const job = (over: Record<string, unknown> = {}) => ({
+      work_order_id: W1,
+      outcome: 'CHARGED',
+      amount: { amount_minor: 4_000, currency: 'USD' },
+      decided_at: '2026-11-30T10:00:00.000Z',
+      ...over,
+    });
+    const jobs = (...list: unknown[]) =>
+      readPayouts(body({ unfinished_jobs: list }), ORG)?.unfinishedJobs;
+    expect(readPayouts(body(), ORG)?.unfinishedJobs).toEqual([]);
+    expect(
+      jobs(
+        job(),
+        job({ outcome: 'NOTHING_CHARGED', amount: null }),
+        job({ outcome: 'BEING_CHECKED', amount: null }),
+      )?.map((row) => [row.outcome, row.amount, row.decidedText]),
+    ).toEqual([
+      ['CHARGED', '40.00', 'Nov 30, 2026, 10:00 AM UTC'],
+      ['NOTHING_CHARGED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
+      ['BEING_CHECKED', undefined, 'Nov 30, 2026, 10:00 AM UTC'],
+    ]);
+    for (const over of [
+      { outcome: 'LATER' },
+      { outcome: 'toString' },
+      { amount: null },
+      { outcome: 'NOTHING_CHARGED' },
+      { outcome: 'BEING_CHECKED' },
+      { amount: { amount_minor: 4_000, currency: 'EUR' } },
+      { decided_at: 'yesterday' },
+      { work_order_id: '=1+1' },
+    ]) {
+      expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
+    }
+    // the words are the contract's outcomes, and the export stays a list of payouts
+    const outcomes =
+      CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.unfinished_jobs?.items
+        ?.properties?.outcome?.enum ?? [];
+    expect(Object.keys(UNFINISHED_JOB_WORDS).sort()).toEqual([...outcomes].sort());
+    const report = readPayouts(body({ unfinished_jobs: [job()] }), ORG);
+    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
   });
 
   it('a state this app does not know keeps its row: "Status not known", the code and the amount', () => {

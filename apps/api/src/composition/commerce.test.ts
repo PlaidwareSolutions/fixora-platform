@@ -7,6 +7,7 @@ import {
   createApprovedScopeAdapter,
   createPaymentPartiesAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
 } from './commerce.js';
 
 /**
@@ -154,6 +155,49 @@ describe('createWorkOrderClaimsAdapter', () => {
     expect(await adapter.openClaimState('w')).toBe(state);
     expect(asked).toEqual(['w']);
   });
+});
+
+/** FIX-COM-005 box 4: a job's records reach Commerce with their kind and id; a failed read is never "none". */
+describe('createWorkRecordsAdapter', () => {
+  const at = new Date('2026-12-28T10:00:00.000Z');
+  const photo = { kind: 'PHOTO', id: 'p', recordedAt: at, label: 'BEFORE' } as const;
+
+  test('asks each owner about its own id and passes the records on', async () => {
+    const asked: string[] = [];
+    const adapter = createWorkRecordsAdapter({
+      jobRecords: {
+        recordsOfWorkOrder: (id) => {
+          asked.push(id);
+          return Promise.resolve([photo]);
+        },
+      },
+      arrivedVisits: (id) => {
+        asked.push(id);
+        return Promise.resolve([{ appointmentId: 'v', arrivedAt: at }]);
+      },
+    });
+    expect(await adapter.recordsOf({ workOrderId: 'job', assignmentId: 'crew' })).toEqual([
+      photo,
+      { kind: 'VISIT', id: 'v', recordedAt: at, label: null },
+    ]);
+    expect(asked).toEqual(['job', 'crew']);
+  });
+
+  test.each(['jobRecords', 'arrivedVisits'] as const)(
+    'a failed %s read rejects',
+    async (failing) => {
+      const fail = () => Promise.reject(new Error('pool exhausted'));
+      const adapter = createWorkRecordsAdapter({
+        jobRecords: {
+          recordsOfWorkOrder: failing === 'jobRecords' ? fail : () => Promise.resolve([photo]),
+        },
+        arrivedVisits: failing === 'arrivedVisits' ? fail : () => Promise.resolve([]),
+      });
+      await expect(adapter.recordsOf({ workOrderId: 'w', assignmentId: 'a' })).rejects.toThrow(
+        'pool exhausted',
+      );
+    },
+  );
 });
 
 /**

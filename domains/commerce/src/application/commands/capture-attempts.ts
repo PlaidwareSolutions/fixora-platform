@@ -1,6 +1,8 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   closedCallLastShown,
+  latestClosedCallRead,
+  listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
@@ -22,8 +24,22 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type { CaptureStanding };
 
+/** One that was taken back is none: the provider never made it and never will (FIX-COM-005 box 4). */
 export const isCaptureAttempt = (intent: ProviderCallIntent): boolean =>
-  intent.providerOperation === 'capture';
+  intent.providerOperation === 'capture' && intent.withdrawnAt === null;
+
+/**
+ * Whether the provider certainly never did what was asked: the call was never made, or the provider itself
+ * answered every attempt with "not done". The caller holds the request's lock, so none is made meanwhile.
+ */
+export async function neverTaken(tx: Transaction, operationId: string): Promise<boolean> {
+  const call = await readPaymentCallStanding(tx, operationId);
+  if (call === undefined) return true;
+  if (call.ownAnswer !== 'NOT_APPLIED') return false;
+  if (call.attempts === 1) return true;
+  const own = await listOwnAnswers(tx, operationId);
+  return own.length === call.attempts && own.every((answer) => answer.state === 'NOT_APPLIED');
+}
 
 /**
  * What the call's own answer proves about the money: `DECLINED` or `REJECTED` when this charge or
@@ -75,10 +91,15 @@ export async function isChargeReported(
   authorizations: readonly PaymentAuthorization[],
   attempts: readonly ProviderCallIntent[],
   about: readonly ReconciliationItem[],
+  /** Two people found every earlier word about a charge to be false (FIX-COM-005 box 4). */
+  since: Date | null = null,
 ): Promise<boolean> {
   // G-COM-005-12: the provider's own record showed the hold charged when a person asked
   for (const attempt of attempts) {
-    if ((await closedCallLastShown(tx, attempt.operationId)) === 'SUCCEEDED') return true;
+    if ((await closedCallLastShown(tx, attempt.operationId)) !== 'SUCCEEDED') continue;
+    if (since === null) return true;
+    const read = await latestClosedCallRead(tx, attempt.operationId);
+    if (read !== undefined && read.readAt >= since) return true;
   }
   return (
     (await runtime.providerEvents.hasReportedCharge(tx, {
@@ -88,11 +109,20 @@ export async function isChargeReported(
       holdReferences: authorizations.flatMap((a) =>
         a.providerReference === null ? [] : [a.providerReference],
       ),
+      since,
     })) ||
     // an answer of an attempt disagreed with its record, now or before (PC-9)
-    about.some((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT')
+    about.some(
+      (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && (since === null || i.createdAt >= since),
+    )
   );
 }
+
+/** The items that say that a charge was never sent. */
+const NOT_SENT_KINDS: ReadonlySet<string> = new Set([
+  'PROVIDER_CALL_NOT_SENT',
+  'WORK_ORDER_NOT_CHARGEABLE',
+]);
 
 /** The standing of `attempts`, the payment's capture asks without the one being sent. */
 export async function readCaptureStanding(
@@ -103,12 +133,24 @@ export async function readCaptureStanding(
   attempts: readonly ProviderCallIntent[],
   /** The person who asks; none when the claim checks again. */
   userId?: string,
+  /**
+   * The decided charge of a kept hold (FIX-COM-005 box 4): an earlier request that the provider took at none
+   * of several attempts took nothing either.
+   */
+  forKeptHold = false,
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
   /** The items that only say what is proven: the charge took nothing. */
   const settled = new Set<string>();
   for (const attempt of attempts) {
-    const proven = await tookNothing(tx, attempt);
+    let proven = await tookNothing(tx, attempt);
+    if (proven === null && attempt.resolution === 'RECONCILIATION') {
+      // closed for good before anything was sent, so it took nothing and never will
+      const neverSent = (await readPaymentCallStanding(tx, attempt.operationId)) === undefined;
+      if (neverSent || (forKeptHold && (await neverTaken(tx, attempt.operationId)))) {
+        proven = 'REJECTED';
+      }
+    }
     if (proven === null) everyDeclineProven = false;
     if (proven !== 'REJECTED') continue;
     for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
@@ -122,7 +164,7 @@ export async function readCaptureStanding(
     // and it can only be closed once the payment was charged or the hold was freed (G-COM-004-1)
     i.kind === 'HOLD_NOT_RELEASED' ||
     i.kind === 'PROVIDER_DECLINED' ||
-    (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
+    (settled.has(i.id) && (i.kind === 'PROVIDER_NOT_APPLIED' || NOT_SENT_KINDS.has(i.kind)));
   const chargeReported = await isChargeReported(
     runtime,
     tx,
