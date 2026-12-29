@@ -381,7 +381,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-24 | G-SEC-005-4: no limit on staff email codes | Engineering; owner | blocking | An answer is due before rule R-1 lifts |
 | Z-25 | OD-ID-009-03: how often staff accounts are reviewed | Owner | blocking | Open; the review itself is built |
 | Z-26 | OD-W12-10: how accurate the AI must be for real users | Owner | blocking | Open |
-| Z-27 | OUT-01: approved policy versions in the Production database | Owner; engineering | not checked | Nineteen policies are declared in the code; their values live in a database that does not exist yet. The gate check lists them |
+| Z-27 | OUT-01: approved policy versions in the Production database | Owner; engineering | not checked | Twenty-one policies are declared in the code; their values live in a database that does not exist yet. The gate check lists them |
 | Z-28 | Open "/security-review" boxes | Engineering | not checked | Fifteen requirement files hold an unticked box; each was not read against its pull request |
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
 | Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Not on `main`; pull request #744 is a draft |
@@ -454,7 +454,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
+The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 and PR-12 are of the same kind (a value marked as a sample is refused in Production) and were registered on 2026-12-28 with the code that added them. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |
@@ -470,3 +470,5 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-08 | Outside Production, email goes to the provider simulator only | Protection |
 | PR-09 | Plain local addresses are accepted in Development only | Protection |
 | PR-10 | A technician's label photo is read as synthetic test data in Development only; reading real photos elsewhere is not decided and needs its own approval | Protection |
+| PR-11 | A sample minimum job price sets no minimum in Production | Protection |
+| PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
