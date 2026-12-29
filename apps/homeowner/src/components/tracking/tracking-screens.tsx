@@ -81,12 +81,6 @@ function AppointmentPanel({
   } = useAppointmentAction(appointmentId);
   /** The visit whose refusal the person left: only its own card takes the focus, never that of a new visit. */
   const [backTo, setBackTo] = useState<string | undefined>(undefined);
-  const [yielding, setYielding] = useState(yields);
-  // once the person opens the form of the request, no card takes the focus from it
-  if (yields !== yielding) {
-    setYielding(yields);
-    if (yields) setBackTo(undefined);
-  }
   const [mode, setMode] = useState<Mode>('view');
   // a change that is being sent finishes first
   if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
