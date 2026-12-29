@@ -16,6 +16,8 @@ import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
   CLOSED_CALL_DOUBTS_SQL,
   CLOSED_CALL_LAST_SHOWN_SQL,
+  CLOSED_CALL_READ_REPLACED_SQL,
+  CLOSED_CALL_SHOWED_CHARGE_SQL,
   INSERT_CLOSED_CALL_CHARGE_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
@@ -394,6 +396,47 @@ export async function closedCallLastShown(
     [operationId],
   );
   return rows[0]?.finding ?? null;
+}
+
+/**
+ * Whether the provider's record showed the hold of this request as charged, for exactly what was asked or for
+ * another amount, and no newer read of the request showed that hold gone. A read that failed or found nothing
+ * takes nothing back. `since`: only reads that began then or later. For a charge, a hold, or a request to free
+ * one, never for a refund. A plain `SELECT`, so the claim of another call may ask it too.
+ */
+export async function closedCallShowedCharge(
+  tx: Transaction,
+  operationId: string,
+  since: Date | null = null,
+): Promise<boolean> {
+  const where = 'closedCallShowedCharge';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly charged: boolean }>(CLOSED_CALL_SHOWED_CHARGE_SQL, [
+    operationId,
+    since,
+  ]);
+  return rows[0]?.charged === true;
+}
+
+/**
+ * Whether one of these requests was read again after this read began, whatever that one found. Requests about
+ * the same hold are read one by one, and only the newest answer about it may be confirmed.
+ */
+export async function isClosedCallReadReplaced(
+  tx: Transaction,
+  readId: string,
+  operationIds: readonly string[],
+): Promise<boolean> {
+  const where = 'isClosedCallReadReplaced';
+  assertTransaction(tx, where);
+  assertOperationId(readId, where);
+  for (const id of operationIds) assertOperationId(id, where);
+  const { rows } = await tx.query<{ readonly replaced: boolean }>(CLOSED_CALL_READ_REPLACED_SQL, [
+    readId,
+    [...operationIds],
+  ]);
+  return rows[0]?.replaced === true;
 }
 
 /** `UNKNOWN`: the read is older than the column that says what it showed (migration 0166). */

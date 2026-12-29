@@ -6,6 +6,7 @@ import {
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
 import type { Money } from '@fixora/money';
+import { AppError } from '@fixora/platform-errors';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -55,6 +56,8 @@ import {
  * aside by two people. Real PostgreSQL, scripted provider.
  */
 const AT = new Date('2026-11-27T09:59:58.000Z');
+/** Neither asked for a charge nor read the provider's record: every other reason for a refusal is ruled out. */
+const THIRD_STAFF = randomUUID();
 
 interface Kept {
   readonly job: Job;
@@ -73,6 +76,8 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
   let world: World;
   let fake: ScriptedPaymentProvider;
   let app: CommerceApplication;
+  /** Every scripted provider of the running test, so that no call goes uncounted. */
+  let providers: ScriptedPaymentProvider[];
   let appended: CommerceOutboxEventInput[];
   const outbox: CommerceOutbox = {
     async append(tx, input) {
@@ -81,13 +86,21 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       return input;
     },
   };
+  const newProvider = () => {
+    fake = createScriptedPaymentProvider();
+    providers.push(fake);
+  };
+  const callsOf = (
+    operation: 'capture' | 'releaseAuthorization' | 'refund' | 'adjustAuthorization',
+  ) => providers.reduce((sum, each) => sum + each.scripts[operation].callCount, 0);
   const fresh = async () => {
     world = newWorld();
     world.policies.set('commerce.platform-fee', {
       version: 1,
       values: { feeRateBps: TEST_FEE_BPS },
     });
-    fake = createScriptedPaymentProvider();
+    providers = [];
+    newProvider();
     appended = [];
     app = composeFor(db(), world, fake.providers, { outbox });
     // the regular check reads every payment that holds money, so each test starts with none; the guards that
@@ -2045,6 +2058,111 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(fake.scripts.capture.callCount).toBe(0);
     });
 
+    /** A decided charge that the provider rejected, then a report: the hold's request and the charge's can both be read. */
+    const twoRequests = async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const ask = followUpOf(await confirm(of));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+      await app.providerCalls.advance(ask);
+      await chargeReported(of, usd(700n));
+      return { of, hold: await holdRequestOf(of.paymentId), charge: ask.operationId };
+    };
+    const readAs = async (of: Kept, operationId: string, shown: Shown) => {
+      fake.scripts.getPaymentStatus.script(
+        shown === 'HELD'
+          ? succeed({ found: false as const, holdStands: true as const })
+          : shown === 'NOTHING'
+            ? succeed({ found: false as const })
+            : shown === 'GONE'
+              ? holdReads(of, 'DECLINED')
+              : holdReads(of, 'SUCCEEDED', shown),
+      );
+      await look(of.paymentId, operationId);
+      return latestRead(operationId);
+    };
+    const ASKED = usd(1_000n);
+    test.each([
+      ['held', 'HELD', usd(700n)],
+      ['gone', 'GONE', usd(700n)],
+      ['charged', usd(700n), usd(900n)],
+      ['charged', usd(700n), 'HELD'],
+      ['charged', usd(700n), 'GONE'],
+      ['held', 'HELD', ASKED],
+      ['charged', usd(700n), 'NOTHING'],
+    ] as const)(
+      'two requests about one hold (%s, then something else): only the newest answer is confirmed, whichever request it was asked for',
+      async (_name, older, newer) => {
+        for (const olderOnHold of [true, false]) {
+          const { of, hold, charge } = await twoRequests();
+          const [first, second] = olderOnHold ? [hold, charge] : [charge, hold];
+          const old = await readAs(of, first, older);
+          const now = await readAs(of, second, newer);
+          const refusal = await refused(of.paymentId, () =>
+            reconcile(of.paymentId, first, 'CONFIRM', OTHER_STAFF, old),
+          );
+          expect(refusal).toMatchObject({ reason: 'READ_REPLACED' });
+          // so nothing is set aside, and nothing is charged or freed
+          expect(await refused(of.paymentId, () => propose(of, 2_000n))).toMatchObject({
+            precondition: 'CHARGE_REPORTED',
+          });
+          expect((await refused(of.paymentId, () => free(of.paymentId))).code).toBe(
+            'COMMERCE_PRECONDITION_NOT_MET',
+          );
+          expect(fake.scripts.capture.callCount).toBe(1);
+          expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+          if (typeof newer === 'object' && newer !== ASKED) {
+            // the page names the request to confirm, and that one is recorded as it is
+            expect(await reported(of)).toMatchObject({
+              operation_id: second,
+              shown: 'CHARGED',
+              charged_amount: wire(newer),
+            });
+            await reconcile(of.paymentId, second, 'CONFIRM', OTHER_STAFF, now);
+            const after = await view(of.paymentId);
+            expect([after.state, after.capture?.amount, after.fee_splits]).toEqual([
+              'CAPTURED',
+              wire(newer),
+              [],
+            ]);
+          }
+          await fresh();
+        }
+      },
+    );
+
+    test('the ordinary confirmation by one person is refused too, once the hold was read again', async () => {
+      const { of, hold, charge } = await twoRequests();
+      const old = await readAs(of, charge, ASKED);
+      await readAs(of, hold, 'NOTHING');
+      expect(
+        await refused(of.paymentId, () =>
+          reconcile(of.paymentId, charge, 'CONFIRM', OTHER_STAFF, old),
+        ),
+      ).toMatchObject({ reason: 'READ_REPLACED' });
+    });
+
+    test('a charge of another hold than the payment’s own was reported: neither "false" nor another charge is confirmed', async () => {
+      for (const shown of ['GONE', usd(700n)] as const) {
+        const { of, hold, charge } = await twoRequests();
+        await report({
+          subject: 'CAPTURE',
+          outcome: 'CONFIRMED',
+          operationId: charge,
+          providerReference: `pi_${randomUUID().slice(0, 12)}`,
+          amount: usd(700n),
+          occurredAt: AT,
+        });
+        const read = await readAs(of, hold, shown);
+        expect(
+          await refused(of.paymentId, () =>
+            reconcile(of.paymentId, hold, 'CONFIRM', OTHER_STAFF, read),
+          ),
+        ).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        await fresh();
+      }
+    });
+
     test('a proposal that waits is over once the reported charge is recorded', async () => {
       const of = await kept();
       await propose(of, 1_000n);
@@ -2381,13 +2499,14 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
             amount: shown === 'GONE' ? of.job.price : null,
             occurredAt: AT,
           });
+    const refusals: string[] = [];
     /** One person asks about every request that can be asked about, and another confirms what it showed. */
     async function settleAs(of: Kept, shown: Shown, asked_ = of.job.price) {
       const { intents, hold_release_request } = await view(of.paymentId);
       const asked = [...intents, ...(hold_release_request ? [hold_release_request] : [])];
       for (const { operation_id, resolution } of asked) {
         // a request that cannot be asked about leaves no answer behind for the next one
-        fake = createScriptedPaymentProvider();
+        newProvider();
         app = composeFor(db(), world, fake.providers, { outbox });
         try {
           if (operation_id === hold_release_request?.operation_id && resolution === null) {
@@ -2407,8 +2526,10 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
             OTHER_STAFF,
             await latestRead(operation_id),
           );
-        } catch {
-          // refused: this request has nothing to ask or to confirm
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          const { reason, rule } = error.details as { reason?: string; rule?: string };
+          refusals.push(reason ?? rule ?? error.code);
         }
       }
     }
@@ -2440,7 +2561,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     }
     /**
      * In the order of `SHOWN`: still held (and later lapsed), gone, charged as asked, for less, for more, and
-     * nothing at all. `WAITS` is a payment that nobody can settle, and it always has an open item. A dispute is
+     * nothing at all. `WAITS` is a payment that nobody can settle, and it always has an open item; nothing can be
+     * charged, held or freed on it either. `OPEN TO`: the provider declined the charge and nothing says otherwise,
+     * so staff may try it once more. A dispute is
      * never set aside. Nobody has decided what the company is paid for a charge of another amount while the job
      * goes on or was completed.
      */
@@ -2456,6 +2579,41 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       readonly said: Row;
       readonly dispute: Row;
     }
+    /** The charge as it is on record: its amount, whether a fee was split off, and the payout that follows. */
+    async function expectRecorded(
+      of: Kept,
+      cell: {
+        readonly ends: string;
+        readonly shown: Shown;
+        readonly asked: Money;
+        /** Whether Fixora had asked to charge the hold: exactly that charge carries its fee. */
+        readonly charged: boolean;
+      },
+    ) {
+      const { ends, shown, asked, charged } = cell;
+      const { capture, fee_splits } = await view(of.paymentId);
+      const taken = asked.amountMinor + (shown === 'LESS' ? -700n : shown === 'MORE' ? 700n : 0n);
+      expect(capture?.amount.amount_minor ?? null).toBe(ends === 'CAPTURED' ? Number(taken) : null);
+      const withFee = ends === 'CAPTURED' && shown === 'EXACT' && charged;
+      expect(fee_splits).toHaveLength(withFee ? 1 : 0);
+      newProvider();
+      app = composeFor(db(), world, fake.providers, { outbox });
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.hold,
+          amount: usd(taken),
+          occurredAt: AT,
+          processingFee: usd(3n),
+        }),
+      );
+      await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+      expect(
+        await rows('SELECT 1 FROM commerce.payouts WHERE payment_id = $1', [of.paymentId]),
+      ).toHaveLength(withFee ? 1 : 0);
+    }
     const ALL = (value: string): Row => [value, value, value, value, value, value];
     const FREED: Row = ['VOIDED', 'VOIDED', 'CAPTURED', 'CAPTURED', 'WAITS', 'WAITS'];
     const ORDINARY: Row = ['AUTH_FAILED', 'AUTH_FAILED', 'CAPTURED', 'WAITS', 'WAITS', 'WAITS'];
@@ -2464,6 +2622,15 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     const NO_CHARGE: Row = ['AUTH_FAILED', 'AUTH_FAILED', 'WAITS', 'WAITS', 'WAITS', 'WAITS'];
     /** The same with a dispute: only a charge that the provider shows settles it. */
     const disputed = (row: Row): Row => ['WAITS', 'WAITS', row[2], row[3], row[4], row[5]];
+    /** The provider shows nothing, and nothing ever said that the card was charged. */
+    const openTo = (row: Row, command: string): Row => [
+      row[0],
+      row[1],
+      row[2],
+      row[3],
+      row[4],
+      `OPEN TO: ${command}`,
+    ];
     const CASES: readonly Case[] = [
       {
         name: 'a hold of another amount than asked',
@@ -2490,7 +2657,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         {
           name: `a charge for completed work, ${result}`,
           make: async () => charging(await held(), result),
-          none: ORDINARY,
+          none: result === 'DECLINED' ? openTo(ORDINARY, 'charge again') : ORDINARY,
           said: ORDINARY,
           dispute: disputed(ORDINARY),
         },
@@ -2498,7 +2665,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
           name: `a charge that staff decided, ${result}`,
           make: () => decided(result),
           asked: usd(1_000n),
-          none: DECIDED,
+          none: result === 'DECLINED' ? openTo(DECIDED, 'decide') : DECIDED,
           said: DECIDED,
           dispute: disputed(DECIDED),
         },
@@ -2529,13 +2696,33 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
           const outcomes: string[] = [];
           for (const shown of SHOWN) {
             await fresh();
+            refusals.length = 0;
             const of = await make(news);
             const asked = asks ?? of.job.price;
             if (none !== undefined) await say(of, news, asked);
             // one round for each answer that an earlier one can change
             const lapsed = shown === 'HELD' ? (['GONE', 'GONE'] as const) : [];
             for (const now of [shown, shown, ...lapsed]) await settleAs(of, now, asked);
-            outcomes.push(String(await outcome(of)));
+            const sent = [callsOf('capture'), callsOf('releaseAuthorization')];
+            const ends = String(await outcome(of));
+            await expectRecorded(of, { ends, shown, asked, charged: name.startsWith('a charge') });
+            // what waits is tried once more: with a charge in question nothing is charged, held or freed
+            const more = ends === 'WAITS' ? await moneyCommands(of) : [];
+            outcomes.push(more.length > 0 ? `OPEN TO: ${more.join(', ')}` : ends);
+            expect([callsOf('capture'), callsOf('releaseAuthorization')], name).toEqual(sent);
+            expect(callsOf('refund') + callsOf('adjustAuthorization'), name).toBe(0);
+            // the only reasons for which a read or its confirmation may be refused here
+            const reasons = [
+              'RESOLVED',
+              'NOTHING_TO_CONFIRM',
+              ...(news === 'dispute' ? ['CHARGE_REPORTED'] : []),
+              ...(shown === 'MORE' ? ['CHARGE_ABOVE_LIMIT'] : []),
+              // the request to free the hold is still open, so a read alone cannot settle it
+              ...(name === 'a hold that Fixora asked to free, LOST' ? ['OPEN'] : []),
+            ];
+            expect(reasons, `${name}, ${news}, ${shown}`).toEqual(
+              expect.arrayContaining([...new Set(refusals)]),
+            );
           }
           found[news] = outcomes;
         }
@@ -2547,6 +2734,80 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         });
       },
       120_000,
+    );
+
+    /** Everything that would charge the card, hold more, or free the hold. Answers which were accepted. */
+    async function moneyCommands(of: Kept) {
+      const accepted: string[] = [];
+      const attempt = async (name: string, act: () => Promise<unknown>) => {
+        try {
+          await act();
+          accepted.push(name);
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+        }
+      };
+      const { version } = await view(of.paymentId);
+      const input = {
+        paymentId: of.paymentId,
+        expectedVersion: version,
+        reason: 'once more',
+      };
+      await attempt('charge', () =>
+        inTx((tx) => app.commands.capturePayment(tx, { ...input, actor: person(THIRD_STAFF) })),
+      );
+      await attempt('charge again', () =>
+        inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, { ...input, actor: person(THIRD_STAFF) }),
+        ),
+      );
+      await attempt('raise', () =>
+        inTx((tx) =>
+          app.commands.adjustAuthorization(tx, { ...input, actor: person(of.job.payerUserId) }),
+        ),
+      );
+      await attempt('decide', () => propose(of, 500n));
+      await attempt('another card', () => newPayment(of.job));
+      await attempt('free', () => free(of.paymentId, THIRD_STAFF));
+      return accepted;
+    }
+
+    test.each([
+      ['declined', 'DECLINED'],
+      ['rejected', 'REJECTED'],
+    ] as const)(
+      'no report at all, but the provider’s record shows a charge of another amount after the charge was %s: nothing is charged or freed',
+      async (_name, result) => {
+        for (const amount of [usd(700n), usd(9_900n)]) {
+          for (const make of [() => held(), () => kept()]) {
+            const of = await make();
+            const wasKept = (await itemsOf(of.paymentId)).includes('HOLD_NOT_RELEASED');
+            if (wasKept) await propose(of, 1_000n);
+            const ask = followUpOf(await (wasKept ? confirm(of) : captureAsk(of.paymentId)));
+            fake.scripts.capture.script(
+              result === 'DECLINED'
+                ? answer('DECLINED', of.hold, null)
+                : scriptedFailure(PROVIDER_REJECTED, 'capture'),
+            );
+            await app.providerCalls.advance(ask);
+            fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED', amount));
+            await look(of.paymentId, ask.operationId);
+            expect(await moneyCommands(of)).toEqual([]);
+            // a read that shows nothing takes nothing back
+            fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+            const { reported_charge } = await view(of.paymentId);
+            await look(of.paymentId, reported_charge?.operation_id ?? ask.operationId);
+            expect(await moneyCommands(of)).toEqual([]);
+            // the regular check frees nothing either
+            scope(of.job, { workOrderState: 'CANCELLED' });
+            await check();
+            expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+            expect(fake.scripts.capture.callCount).toBe(1);
+            expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+            await fresh();
+          }
+        }
+      },
     );
 
     test('a charge that staff decided is never recorded for more than the hold', async () => {

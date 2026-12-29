@@ -342,11 +342,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 1. **No time limit (G-COM-005-25).** A raise, a charge or a refund that the provider said it did not take can be sent again by a staff `READ` without a time limit (**G-COM-005-25**, reproduced in the review of #863). It goes out under the same id, but the provider treats an id as the same request for 24 hours only. If the first one did arrive, a second refund can be paid. A payout, a customer record and an account already have a limit of 23 hours for this very reason. **Built 2026-12-28** (part "Four gaps of box 2 and box 4" below): the same limit for these three requests, checked in the claim.
 2. ~~A dispute is not read as a charge (G-COM-005-27).~~ Built with H-10, below: a dispute that names the wrong hold counts as a report that it was charged, so the payment cannot end and no new card is held.
 
-**Read as written (2026-12-29).** An earlier version called these "known, and not this box". The box says "no retry, replay or concurrent request", without an exception, so it stays open until they are closed or the owner says otherwise:
-
-- **Point 5 of G-COM-005-13, built 2026-12-29 for test money:** a refund that was refused and is sent again, while the first one was paid and its report names nothing that Fixora knows. See "A second refund only after a check at the provider", last part of this file. Whether the provider can pay a declined refund after the check needs the sandbox run and still blocks live keys (Z-63).
-- **The third case of G-COM-002-29, the send built 2026-12-29:** a `READ` never sends a refund any more. Sending it again is `SEND_AGAIN`, refused while an item of the dispute is open and to whoever closed one. Giving such a refund up is still not possible (Z-88).
-- **Not a second one by Fixora:** a bank that gives the money back after Fixora's refund was sent (G-COM-002-26). Nothing on Fixora's side can stop it once it is sent. It blocks live keys.
+**Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception, so it stays open until every point is closed or the owner says otherwise. Refunds: point 5 of G-COM-005-13 and the send of the third case of G-COM-002-29 are built for test money (last part of this file); the sandbox run (Z-63) and the end of such a refund (Z-88) are still needed and block live keys. Raises and charges that wait: G-COM-002-16. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
 
 ## Box 4: the endings of each kind of exception
 
@@ -1073,6 +1069,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | W-18 | A release found done after a lost answer, while something said that the hold was charged, is closed with a person, and the hold itself is read | One person's confirmation: it set the report, and a dispute, aside |
 | W-19 | Another hold than the payment's own that was said to be charged stops every confirmation | Letting two people set it aside: they read this hold, not that one |
 | W-20 | The homeowner's page keeps the payment of an ended or earlier job in every outcome once a card was held: charged, asked, held, freed, ended, or checked by a person | Showing it only for unfinished work: it left the page as soon as staff recorded an outcome |
+| W-21 | The hold has one record at the provider, so its requests share one answer: only the newest read of any of them is confirmed, and a charge that a read showed counts for whatever amount until a newer read or two people settle it | Each request on its own: two reads could say two things about one hold |
 | W-10 | A charge that was closed before it was ever sent counts as "took nothing", as an answer "declined" does. So the existing retry is the way out, with all its checks | A command of its own for a very rare case |
 
 **A visit that staff ended after "on the way"** (#980) is the first case too, also when the job was only taken back and somebody else was sent. The new work order has its own payment, and the homeowner's page shows the earlier charge.
@@ -1134,7 +1131,7 @@ Two things were found this way and corrected: a report that named only the hold,
 - `kept-holds.integration`: the payer's own look at the options no longer answers a proposal with a refusal; it answers none. "read, confirmed, recorded once ..." also expects that the homeowner is told of that charge.
 - `UnfinishedWorkCharge.charged_for` can be null, and the company's list has one more outcome, `BEING_CHECKED`. Both are new in this change, so no client is older.
 
-**One gap found by the review, not part of this change.** The last look before the send of an ordinary first charge does not cover every kind of late news about the hold. It needs a task of its own. (The second one, a kept hold that was reported as charged, is built: W-13 to W-15.)
+**Not part of this change:** the checks before an ordinary first charge (G-COM-005-24) get a change of their own, which blocks live keys. A kept hold that was reported as charged is built: W-13 to W-15.
 
 The kept hold that was reported as charged, each rule broken by hand once (`kept-holds.integration`, "the kept hold of an ended job was reported as charged"):
 
@@ -1154,7 +1151,7 @@ Expectations that changed with it: the table of state changes has 20 rows and 16
 
 ## Every payment that waits (2026-12-28)
 
-What becomes of a payment that no answer settled, for everything the provider can show and everything that was said before. `kept-holds.integration`, "every payment that waits", runs each cell on real PostgreSQL: one person reads, another one confirms, staff close what they may close. "Waits" always means: with an open item that nobody can close away.
+What becomes of a payment that no answer settled, for everything the provider can show and everything that was said before. `kept-holds.integration`, "every payment that waits", runs each cell on real PostgreSQL: one person reads, another one confirms, staff close what they may close. It checks the amount, the fee, the payout and the number of calls to the provider as well. "Waits" always means: with an open item that nobody can close away.
 
 | The payment | Hold still there, later lapsed | Gone | Charged as asked | Charged, less | Charged, more | Shows nothing |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1170,16 +1167,16 @@ The table is the same when nothing was said before, when a charge of that amount
 
 Why a cell waits:
 
-- **(A) Nobody has decided it.** The money may have moved, and recording it settles what the company is paid, or undoes a payment that had ended. It needs a rule of the owner (G-COM-005-16, blocks live keys). Nothing is charged again meanwhile.
+- **(A) Nobody has decided it.** The money may have moved, and recording it settles what the company is paid, or undoes a payment that had ended. It needs a rule of the owner (G-COM-005-16, blocks live keys). Nothing is charged, raised or freed again meanwhile: the test tries every one of those commands on every payment that waits.
 - **(B) More than the hold.** The provider cannot charge more than it holds. A record that says so is not trusted, and no limit is lifted for it.
-- **(C) The provider shows nothing.** Nobody can know, so nobody records anything. A later read can show it.
+- **(C) The provider shows nothing.** Nobody can know, so nobody records anything. A later read can show it. One exception, open to staff on purpose: the provider declined the charge and nothing says that the card was charged, so the same charge may be tried once more.
 - **(D) A dispute is never set aside,** because only a charge can be disputed. Once the provider shows the charge, it is recorded and the dispute is joined to it.
 
 **Box 4 is not ticked with this.** The box says: "Each exception kind is resolved by the fallback through commands only." In the cells (A) the provider's record is clear and no command resolves it. The reading of 2026-12-25 above allows such a case to stay blocked, in sight, until a rule is agreed; that is an engineering reading, so it is not used here to close the box. It closes with the owner's rule for (A) and its command, or with the owner's own word that (A) may stay blocked until live keys.
 
 **A first hold whose answer was lost** is not in the table, because Fixora does not know the hold yet. Shown as held as asked, or as not held, one person confirms it. When the provider shows nothing, for example because the request never arrived, it waits (C): no command ends it, and the homeowner cannot enter another card for that job (G-COM-002-16, the same for a raise and a refund). The homeowner reads "Waiting for the card provider" and is offered nothing. The way out is a change of its own.
 
-Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees (G-COM-005-21). A report that arrives while a hold is healthy and the job goes on is given to a person by the regular check of unmatched reports; the last look before an ordinary first charge does not cover all of it yet (a task of its own, blocks live keys).
+Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
 
@@ -1187,7 +1184,7 @@ Beside the table: a report or an answer that names **another** hold as charged s
 
 **Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** Closes point 5 of G-COM-005-13, the open part of G-COM-002-23 and the send of the third case of G-COM-002-29.
 
-**The gap.** The provider's "no" to a refund was taken as proof that no money left. A provider can refuse a refund, pay it all the same, and keep a refund that names no request of Fixora. Staff then asked for a second one and the homeowner was paid twice.
+**The rule in one line.** The provider's answer to a refund is no proof of what it paid; what a person saw in its own list is.
 
 | # | Decision | Why |
 | --- | --- | --- |

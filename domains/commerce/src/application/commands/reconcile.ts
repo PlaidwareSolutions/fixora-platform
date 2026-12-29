@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import {
   type ClosedCallRead,
   type PaymentProviderFact,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
@@ -35,7 +36,7 @@ import {
   openReconciliation,
   openUnlinkedItem,
 } from './advance.js';
-import { isCaptureAttempt } from './capture-attempts.js';
+import { isAboutHold, isCaptureAttempt } from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
@@ -671,6 +672,14 @@ async function confirmRead(
   // the person confirms the read they saw, never one made since, whatever that one found
   if (input.providerReadId === null) throw requestInvalid(['provider_read_id']);
   if (input.providerReadId !== read.id) throw notApplicable('READ_REPLACED');
+  if (isAboutHold(intent)) {
+    // every request about the hold is answered by the same record of the provider: only the newest one counts
+    const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+    const aboutHold = intents.filter(isAboutHold).map((i) => i.operationId);
+    if (await isClosedCallReadReplaced(tx, read.id, aboutHold)) {
+      throw notApplicable('READ_REPLACED');
+    }
+  }
   if (intent.providerOperation === 'authorize') {
     if (payment.state === 'AUTH_FAILED') return confirmFalseCharge(runtime, tx, input, read);
     if (await isKeptHoldSaidCharged(runtime, tx, payment)) {
