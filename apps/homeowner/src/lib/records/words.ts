@@ -59,7 +59,6 @@ export const RECORD_WORDS = Object.freeze({
   showOlder: 'Show older entries',
   unreadable: 'Fixora sent these records in a form this app could not read, so none are shown.',
   stale: 'Fixora could not be reached just now, so these records may be out of date.',
-  tryAgain: 'Try again',
 
   addMaintenance: 'Add maintenance',
   addWarranty: 'Add a warranty entry',

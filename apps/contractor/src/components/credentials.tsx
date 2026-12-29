@@ -340,7 +340,7 @@ function RenewCredential({
           const body = toSubmission(form);
           onSending(true);
           void command
-            .submit((intent) => submitCredential(api, scope, body, intent))
+            .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
             .then((outcome) => {
               onSending(false);
               if (!outcome.ok) return;
@@ -685,7 +685,7 @@ export function CredentialsPanel({
             const body = toSubmission(form);
             setSaved(undefined);
             void command
-              .submit((intent) => submitCredential(api, scope, body, intent))
+              .submit({ scope, body }, (intent) => submitCredential(api, scope, body, intent))
               .then((outcome) => {
                 if (!outcome.ok) return;
                 reporter.report({

@@ -394,7 +394,9 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   const stub = await install(page, { decision: { status: 403, code: 'AUTH_FORBIDDEN' } });
   await openChange(page);
   await answerWith(page, 'reject');
-  await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You cannot make this change' })).toBeVisible();
+  // the answer is a screen above the button: the focus goes to it
+  await expect(page.getByTestId('change-answer')).toBeFocused();
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
   // the Decline answer sent the reject path, once
   expect(stub.sent.map((p) => p.path)).toEqual([
@@ -425,6 +427,21 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   expect(declines).toHaveLength(1);
   expect(declines.map((p) => p.key)).not.toContain(approvals[0]?.key);
   await expect(page.getByTestId('change-none')).toBeVisible();
+});
+
+test('an answer refused after a try without an answer: the page asks to check first', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { decision: { status: 500, code: 'INTERNAL_UNEXPECTED' } });
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Something went wrong');
+  stub.decision = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-answer')).toContainText('Check before you try again');
+  await expect(page.getByTestId('change-answer')).not.toContainText('You cannot make this change');
 });
 
 test('review note-7: a first tap sends nothing; go back sends nothing and returns focus; a re-read naming another change closes the confirm state and says so', async ({
@@ -615,4 +632,17 @@ test('neither answer is put forward: the two controls look the same and have the
   await page.getByTestId('change-approve').click();
   await expect(page.getByTestId('change-confirm')).toBeVisible();
   expect.soft(await largeTextProblems(page), 'the confirm step').toEqual([]);
+});
+
+test('on a phone the answer to a change is said on the screen, not above it', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  await install(page);
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-outcome')).toBeInViewport();
+  await expect(page.getByTestId('change-answer')).toBeFocused();
 });

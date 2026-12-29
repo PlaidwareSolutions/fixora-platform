@@ -36,7 +36,6 @@ export const PREFERENCE_WORDS = Object.freeze({
   none: 'Fixora offers you no notification choices now.',
   unreadable: 'Fixora sent your choices in a form this app could not read, so none are shown.',
   stale: 'Fixora could not be reached just now, so these choices may be out of date.',
-  tryAgain: 'Try again',
   inbox: 'Your notifications',
   privacy: 'Privacy and consents',
 });

@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import type { PendingChangeView } from './read';
 
 /**
@@ -60,7 +61,7 @@ export function settleDecision(outcome: CommandOutcome<unknown>, answer: Answer)
   if (outcome.ok) return { kind: 'recorded', answer };
   if (outcome.state === 'conflict') return { kind: 'conflict' };
   if (outcome.state === 'session_expired') return { kind: 'step_up' };
-  return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+  return { kind: 'failed', state: stateToSay(outcome), reference: outcome.failure.correlationId };
 }
 
 /** The words of each result (presentation; the approval wording is marked not for release). */

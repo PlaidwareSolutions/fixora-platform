@@ -7,6 +7,7 @@ import {
 } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 
 /**
@@ -147,7 +148,7 @@ export type FeedbackResult =
   | { readonly kind: 'conflict' }
   /** The session ended: sign in, then send again. */
   | { readonly kind: 'step_up' }
-  /** 403: refused, with no reason (the server states none). */
+  /** 403: refused, with no reason (the server states none), and no earlier try is left open. */
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the answers. */
   | { readonly kind: 'invalid' }
@@ -159,7 +160,8 @@ export type FeedbackResult =
 
 export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult {
   if (outcome.ok) return { kind: 'sent', correlationId: outcome.intent.correlationId };
-  switch (outcome.state) {
+  const state = stateToSay(outcome);
+  switch (state) {
     case 'session_expired':
       return { kind: 'step_up' };
     case 'conflict':
@@ -171,7 +173,7 @@ export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult
     case 'offline':
       return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      return { kind: 'failed', state, reference: outcome.failure.correlationId };
   }
 }
 

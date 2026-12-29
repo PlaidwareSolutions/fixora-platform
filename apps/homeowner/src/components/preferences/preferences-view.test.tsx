@@ -127,7 +127,9 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
 
   it('nothing offered, stale and per-choice failures are shown as such', () => {
     expect(byTestId(PreferenceList(props({ choices: [] })), 'preferences-none')).toHaveLength(1);
-    expect(byTestId(PreferenceList(props({ stale: true })), 'preferences-stale')).toHaveLength(1);
+    expect(renderToStaticMarkup(<PreferenceList {...props({ stale: true })} />)).toContain(
+      'data-testid="preferences-stale"',
+    );
     const html = renderToStaticMarkup(
       <PreferenceList
         {...props({ failures: new Map([['in_app:marketing', { state: 'offline' as const }]]) })}

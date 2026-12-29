@@ -208,8 +208,12 @@ describe('FIX-HO-014 Part 4 (P4-9): the private feedback module', () => {
     expect(settleFeedback(failed(apiFailure(409, 'VERSION_CONFLICT'), 'conflict'))).toEqual({
       kind: 'conflict',
     });
-    expect(settleFeedback(failed(apiFailure(403, 'AUTH_FORBIDDEN'), 'forbidden'))).toEqual({
-      kind: 'refused',
+    const refused = failed(apiFailure(403, 'AUTH_FORBIDDEN'), 'forbidden');
+    expect(settleFeedback(refused)).toEqual({ kind: 'refused' });
+    // refused after a try without an answer: nobody can say that nothing was recorded
+    expect(settleFeedback({ ...refused, unclear: true } as never)).toMatchObject({
+      kind: 'failed',
+      state: 'key_reused',
     });
     expect(
       settleFeedback(failed(apiFailure(400, 'ENGAGEMENT_REQUEST_INVALID'), 'validation')),

@@ -354,3 +354,36 @@ test('no choice stated: the page says so and offers nothing', async ({ page, sig
   await expect(page.getByTestId('preferences-none')).toBeVisible();
   await expect(page.getByTestId('preference-toggle')).toHaveCount(0);
 });
+
+test('choices that cannot be read again: every press of Try again is answered, also when nothing newer comes', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await expect(page.getByTestId('preference-choice')).toHaveCount(3);
+  stub.readFailure = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('preferences-stale');
+  await expect(note).toBeVisible();
+  // no answer of a change came before: the note itself says what the press does
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/me/communication-preferences`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const again = note.getByRole('button', { name: 'Try again' });
+  const said = note.getByTestId('try-again-said');
+  await again.click();
+  await expect(said).toHaveText('Reading the newest details.');
+  await expect(again).toHaveAttribute('aria-disabled', 'true');
+  release();
+  await expect(said).toHaveText('Nothing new yet. Try again in a moment.');
+  stub.readFailure = undefined;
+  await again.click();
+  await expect(note).toHaveCount(0);
+});

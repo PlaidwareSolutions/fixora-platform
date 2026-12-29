@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { type InboxItem, type ReadAnswer, parseReadAnswer } from './read';
 
 /**
@@ -45,7 +46,7 @@ export function settleMarkRead(outcome: CommandOutcome<unknown>, item: InboxItem
     return answer === undefined ? { kind: 'unreadable' } : { kind: 'read', answer };
   }
   if (outcome.state === 'conflict') return { kind: 'conflict' };
-  return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+  return { kind: 'failed', state: stateToSay(outcome), reference: outcome.failure.correlationId };
 }
 
 export const MARK_READ_COPY = Object.freeze({

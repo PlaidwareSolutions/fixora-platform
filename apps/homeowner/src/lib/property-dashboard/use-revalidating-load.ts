@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
+import type { ReadStarted } from './read-started';
 import {
   type DataEvent,
   type DataState,
@@ -34,7 +35,8 @@ export function useRevalidatingLoad<T>(
   key: string,
 ): {
   readonly state: DataState<T>;
-  readonly retry: () => void;
+  /** Reads again. `answered` settles once that read, or a newer one in its place, has ended. */
+  readonly retry: () => ReadStarted;
   /** `retry`, with a promise that is settled once that read has answered, whatever it answered. */
   readonly reread: () => Promise<void>;
   /** A read is in flight. */
@@ -64,6 +66,7 @@ export function useRevalidatingLoad<T>(
     loader.current = load;
   });
   const expiredLoad = useRef(false);
+  const retry = useCallback((): ReadStarted => ({ answered: reread() }), [reread]);
 
   useEffect(
     () =>
@@ -133,5 +136,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry: run, reread, reading: answered !== turn, revision: view.loads, fail };
+  return { state, retry, reread, reading: answered !== turn, revision: view.loads, fail };
 }

@@ -119,6 +119,7 @@ export function FeedbackView({
             type="button"
             onClick={onReadAgain}
             data-testid="completion-feedback-read-again"
+            aria-describedby={FEEDBACK_IDS.notice}
           >
             {FEEDBACK_WORDS.readAgain}
           </button>
@@ -305,6 +306,7 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
       {result?.kind === 'failed' ? (
         <StateView
           state={result.state}
+          change
           {...(result.reference === undefined ? {} : { reference: result.reference })}
         />
       ) : null}

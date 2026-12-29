@@ -177,6 +177,7 @@ function InboxScreen() {
           } else {
             setFailure(target.id, {
               state: result.state,
+              change: true,
               ...(result.reference === undefined ? {} : { reference: result.reference }),
             });
           }
@@ -285,6 +286,11 @@ function InboxScreen() {
         }}
         onOlder={() => {
           void showOlder();
+        }}
+        onReadAgain={() => {
+          // the note goes once the read answers, and the button with it
+          document.getElementById(INBOX_HEADING_ID)?.focus();
+          return retry();
         }}
         onCheckNew={() => {
           focus.current = { kind: 'heading' };

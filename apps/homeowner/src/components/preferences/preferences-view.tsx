@@ -15,6 +15,7 @@ import {
 import { ROUTES } from '../../lib/routes';
 import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { StateView, type ViewState } from '../state-view';
+import { TryAgain } from '../try-again';
 
 /**
  * The preference screen's presentation (FIX-HO-017 Part 2, plan D-19, D-20, D-23, D-25). It renders
@@ -79,9 +80,7 @@ export function PreferencesUnreadable({ onRetry }: { readonly onRetry: () => voi
   return (
     <section data-testid="preferences-unreadable">
       <p>{PREFERENCE_WORDS.unreadable}</p>
-      <button className="secondary" type="button" onClick={onRetry}>
-        {PREFERENCE_WORDS.tryAgain}
-      </button>
+      <TryAgain onRetry={onRetry} />
     </section>
   );
 }
@@ -98,7 +97,7 @@ export interface PreferenceListProps {
   readonly onConfirm: () => void;
   readonly onBack: () => void;
   /** Reads the choices again, from the note that they may be out of date. */
-  readonly onReadAgain: () => void;
+  readonly onReadAgain: () => unknown;
 }
 
 function ConfirmState({
@@ -222,6 +221,7 @@ export function ChoiceView({
       {failure === undefined ? null : (
         <StateView
           state={failure.state}
+          change
           {...(failure.reference === undefined ? {} : { reference: failure.reference })}
         />
       )}
@@ -232,10 +232,7 @@ export function ChoiceView({
 export function PreferenceList(props: PreferenceListProps) {
   const stale = props.stale ? (
     <p className="notice stale" data-testid="preferences-stale">
-      {PREFERENCE_WORDS.stale}{' '}
-      <button className="secondary" type="button" onClick={props.onReadAgain}>
-        {PREFERENCE_WORDS.tryAgain}
-      </button>
+      {PREFERENCE_WORDS.stale} <TryAgain onRetry={props.onReadAgain} />
     </p>
   ) : null;
   if (props.choices.length === 0) {
