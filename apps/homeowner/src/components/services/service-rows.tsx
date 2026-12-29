@@ -18,6 +18,10 @@ export function whenText(row: ServiceRow): string {
 
 const KNOWN_CASE_STATUS = new Set(['DRAFT', 'SUBMITTED']);
 
+/** What a problem with no request yet is called; one that was never sent waits for the person. */
+const caseTitle = (status: string): string =>
+  status === 'DRAFT' ? 'Problem you started to describe' : 'Problem you reported';
+
 /** What a row says of a case with no request yet: that it is open, and the server's status. */
 const caseWords = (status: string): string =>
   KNOWN_CASE_STATUS.has(status) ? caseStatusLabel(status) : 'See progress';
@@ -48,7 +52,9 @@ export function ServiceRows({
             data-kind={row.kind}
           >
             <span className="row-text">
-              <strong>{row.kind === 'case' ? 'Open case' : tradeName(row.tradeCode)}</strong>
+              <strong>
+                {row.kind === 'case' ? caseTitle(row.status) : tradeName(row.tradeCode)}
+              </strong>
               <span
                 className={
                   row.kind === 'request' && row.standing === 'ended'
@@ -78,7 +84,7 @@ export function OpenCaseText({
 }) {
   return (
     <span className="row-text">
-      <strong>Open case</strong>
+      <strong>{caseTitle(item.status)}</strong>
       <span className="row-status">{caseWords(item.status)}</span>
       <span className="row-when">Started {formatInstant(item.created_at, zone)}</span>
     </span>

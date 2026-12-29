@@ -100,3 +100,26 @@ describe('the number beside Services', () => {
     ).toEqual([true, true, false, false]);
   });
 });
+
+describe('a problem with no request yet', () => {
+  const row = (status: string) => ({
+    kind: 'case' as const,
+    key: 'c',
+    home: HOME,
+    caseId: 'c',
+    at: ROW.at,
+    status,
+  });
+
+  it('says that one the person never sent waits for them, and calls any other one reported', () => {
+    const draft = show({ open: [row('DRAFT')] });
+    expect(draft).toContain('Problem you started to describe');
+    expect(draft).toContain('Not sent yet');
+    const sent = show({ open: [row('SUBMITTED'), row('NEW_STATE')] });
+    expect(sent).toContain('Problem you reported');
+    expect(sent).not.toContain('Not sent yet');
+    // a state this app has no words for is left to the progress page, never shown raw
+    expect(sent).not.toContain('NEW_STATE');
+    expect(sent).toContain('See progress');
+  });
+});

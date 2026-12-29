@@ -70,7 +70,7 @@ describe('the submit outcome view (AC-04): only the server decides', () => {
 
 describe('case status labels', () => {
   it('names the two states the requirement names and invents none for the rest', () => {
-    expect(caseStatusLabel('DRAFT')).toBe('In progress');
+    expect(caseStatusLabel('DRAFT')).toBe('Not sent yet');
     expect(caseStatusLabel('SUBMITTED')).toBe('Sent');
     expect(caseStatusLabel('REVIEWING')).toBe('Other status');
     expect(caseStatusLabel('constructor')).toBe('Other status');

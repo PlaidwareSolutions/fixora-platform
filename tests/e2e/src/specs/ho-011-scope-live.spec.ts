@@ -151,7 +151,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     await expect(page).toHaveURL(scopePage(v));
     expect(await homeownerScope(v)).toMatchObject({ work_order_state: 'CREATED', current: null });
     await expect(page.getByTestId('scope-none')).toHaveText(
-      'No scope of work is confirmed for this visit.',
+      'The work is shown here once your technician confirms it.',
     );
     await checkAccessibility();
 

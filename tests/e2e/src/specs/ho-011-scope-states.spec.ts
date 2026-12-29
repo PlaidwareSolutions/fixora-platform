@@ -334,7 +334,7 @@ test('no work order yet: the honest empty state; the request page is the Wave 4 
   await openScope(page);
   await expect(page.getByTestId('scope-no-work-order')).toBeVisible();
   await expect(page.getByTestId('scope-none')).toHaveText(
-    'No scope of work is confirmed for this visit.',
+    'Your technician has not confirmed the work for this visit yet.',
   );
   expect(stub.scopeReads).toEqual([]);
   await checkAccessibility();

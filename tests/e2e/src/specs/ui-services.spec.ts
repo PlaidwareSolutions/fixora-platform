@@ -119,7 +119,7 @@ test.describe.serial('the Services page', () => {
     await expect(menu.getByRole('link', { name: 'Services', exact: true })).toBeVisible();
     await menu.getByRole('link', { name: 'Services' }).click();
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText('Open case');
+    await expect(rows.nth(0)).toContainText('Problem you started to describe');
     await expect(rows.nth(1)).toContainText('Plumbing');
     await expect(rows.nth(1)).toContainText('Looking for a technician');
     await expect(rows.nth(1)).toContainText('Fixtureville');

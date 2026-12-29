@@ -39,7 +39,7 @@ export function ResumeCases({
   if (cases.length === 0) return null;
   return (
     <section className="plain" data-testid="resume-cases" aria-labelledby="resume-title">
-      <h2 id="resume-title">Open cases</h2>
+      <h2 id="resume-title">Problems you already started</h2>
       <ul className="service-rows">
         {cases.map((item) => (
           <li key={item.diagnostic_case_id}>
