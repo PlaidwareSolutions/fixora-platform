@@ -769,6 +769,31 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           candidates: await queries.getMatchCandidates(pathId(request, 'requestId', 'request_id')),
         }),
     }),
+    // the technicians staff can choose from while the request waits for a person; each page is audited
+    route({
+      method: 'GET',
+      path: '/manage/service-requests/:requestId/technicians',
+      operationId: 'listTechniciansForRequest',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND,
+        error('FULFILLMENT_ELIGIBILITY_UNDETERMINED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(
+          await queries.listTechniciansForRequest({
+            userId: actingUser(request).userId,
+            requestId: pathId(request, 'requestId', 'request_id'),
+            after,
+          }),
+        );
+      },
+    }),
     route({
       method: 'POST',
       path: '/manage/service-requests/:requestId/start-matching',
