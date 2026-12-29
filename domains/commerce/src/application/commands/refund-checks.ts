@@ -19,7 +19,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { tookNothing } from './capture-attempts.js';
-import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import { type RefundsNow, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -212,6 +212,16 @@ export async function isRefundListAsked(
   return (await refundListToCheck(runtime, tx, payment)) !== undefined;
 }
 
+/**
+ * Whether refunds that are recorded as paid gave this money back since it is owed: the newest try of the same
+ * refund, or others by the one rule (`isRefundCovered`).
+ */
+function isPaidSince(owed: Refund, now: RefundsNow): boolean {
+  const next = now.refunds.find((r) => r.replacesRefundId === owed.id);
+  if (next !== undefined) return next.status === 'COMPLETED' || isPaidSince(next, now);
+  return isRefundCovered(owed, now, { paidOnly: true });
+}
+
 type InTheWay = Extract<Precondition, 'EARLIER_REFUND_NOT_CHECKED' | 'SECOND_PERSON_NEEDED'>;
 
 /** `askedBy` is `null` when nobody is known, and then no other person can be told apart. */
@@ -256,7 +266,7 @@ async function refundCheckInTheWay(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
   refund: Refund,
-  /** Refunds that are recorded as paid gave this money back since it is owed (`isRefundCovered`). */
+  /** Refunds that are recorded as paid gave this money back since it is owed (`isPaidSince`). */
   isPaidInstead: boolean,
   intent: ProviderCallIntent,
   ofPayment: readonly RefundCheck[],
@@ -318,7 +328,7 @@ export async function uncheckedRefundInTheWay(
       runtime,
       tx,
       refund,
-      isRefundCovered(refund, { refunds, notPaid }, { paidOnly: true }),
+      isPaidSince(refund, { refunds, notPaid }),
       intent,
       checks,
       reported,
