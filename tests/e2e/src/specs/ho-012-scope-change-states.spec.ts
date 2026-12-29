@@ -236,6 +236,29 @@ test('invariant 4: a stale proposal (SERVICE_SCOPE_VERSION_STALE) re-reads, show
   await checkAccessibility();
 });
 
+test('a stale proposal while the change cannot be read again: the page never says that it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { decision: { status: 409, code: 'SERVICE_SCOPE_VERSION_STALE' } });
+  await openChange(page);
+  await page.getByTestId('change-approve').click();
+  // from here on the change cannot be read
+  let down = true;
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, (route) =>
+    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
+  );
+  await page.getByTestId('change-confirm-send').click();
+  const said = page.getByTestId('change-conflict');
+  await expect(said).toContainText('Nothing was recorded from this answer');
+  await expect(said).toContainText('The newest details could not be read just now');
+  await expect(said).not.toContainText('now shows');
+  down = false;
+  await reread(page);
+  await expect(said).toContainText('This page now shows what Fixora holds');
+});
+
 test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and the change between them, and the change again before an approval is sent', async ({
   page,
   signInAs,

@@ -471,6 +471,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }
           reasons={state.data.cancelReasons}
           underWay={underWay}
+          stale={state.stale}
           yields={form === 'visit'}
           onForm={(open) => {
             onForm('request', open);
