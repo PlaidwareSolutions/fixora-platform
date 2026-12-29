@@ -76,6 +76,50 @@ describe('startApi', () => {
     expect(text).not.toContain('fixture-secret');
   });
 
+  test.each([
+    ['answering', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['down', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['on', 'staging', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['answering', 'staging', false, 'INTEGRATION_SECRET_TEST_RECEIVER'],
+  ])(
+    'FIX-VS-012 Part 2b: the scripted partner %s in %s (secret set: %s) is refused before anything opens',
+    async (mode, environment, secret, key) => {
+      let created = 0;
+      const base = {
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-api',
+        SERVICE_VERSION: 'test',
+        DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@localhost:5432/fixture_db'].join(
+          ':',
+        ), // assembled so no credential URL is in the source
+        PORT: '0',
+        API_BODY_LIMIT_BYTES: '65536',
+        API_REQUEST_TIMEOUT_MS: '5000',
+        API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+        API_CORS_ALLOWED_ORIGINS: 'none',
+      };
+      const error = await startApi({
+        source: {
+          ...base,
+          APP_ENV: environment,
+          INTEGRATION_SCRIPTED_PARTNER: mode,
+          ...(secret
+            ? { INTEGRATION_SECRET_TEST_RECEIVER: 'vs012-receiver-secret-0123456789abcdef-0123' }
+            : {}),
+        },
+        signal: new AbortController().signal,
+        createDatabase: () => {
+          created += 1;
+          throw new Error('not reached');
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([key]);
+      expect(JSON.stringify((error as ConfigError).findings)).not.toContain('vs012-receiver');
+      expect(created).toBe(0);
+    },
+  );
+
   test('FIX-HO-001 D5: an AUTH_PROVIDER outside the closed set is refused before opening anything', async () => {
     let created = 0;
     const error = await startApi({

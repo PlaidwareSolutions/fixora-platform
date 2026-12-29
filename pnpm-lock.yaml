@@ -815,6 +815,9 @@ importers:
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
+      '@fixora/platform-integrations':
+        specifier: workspace:*
+        version: link:../../platform/integrations
       '@fixora/platform-notifications':
         specifier: workspace:*
         version: link:../../platform/notifications
@@ -855,9 +858,6 @@ importers:
       '@fixora/platform-adapters':
         specifier: workspace:*
         version: link:../../platform/adapters
-      '@fixora/platform-integrations':
-        specifier: workspace:*
-        version: link:../../platform/integrations
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

@@ -94,6 +94,8 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 | `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`)       |
 | `fixora-ai-worker` | `R2_ACCESS_KEY`, `R2_SECRET_KEY`                   | `DIAGNOSIS_PROCESSING` (`on`; FIX-DIAG-009) |
 | `fixora-api`       | `LABEL_READING_PROVIDER_API_KEY`                   | `LABEL_READING_PROVIDER` (`anthropic`)      |
+| `fixora-api`       | `INTEGRATION_SECRET_TEST_RECEIVER`                 | `INTEGRATION_SCRIPTED_PARTNER` (not `off`)  |
+| `fixora-worker`    | `INTEGRATION_SECRET_TEST_RECEIVER`                 | `INTEGRATION_SCRIPTED_PARTNER` (not `off`)  |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -176,6 +178,15 @@ Even then no label is read before an approved rollout of label reading is active
 `PUBLIC_LABEL_PHOTO` of `homeowner-web` (FIX-HO-023) is **`off` in all three manifests**. It shows the
 photo of a label on the equipment pages, and is the last switch: the rules refuse `on` while the API's
 provider is `none`, and Production refuses it.
+
+### The scripted partner (FIX-VS-012 Part 2b)
+
+`INTEGRATION_SCRIPTED_PARTNER` is **`off` in all three manifests** (the code default too) on
+`fixora-api` and `fixora-worker`: no partner is composed and `fixora-api` has no test receiver. It
+exists for the partner run on Staging (`docs/runbooks/partner-staging-run.md`), where the owner sets
+one secret, `INTEGRATION_SECRET_TEST_RECEIVER`, to the same value on both services, and then the
+switch to `answering` or `down`. Both programs refuse to start on an unknown value, or without the
+secret while it is on. Production refuses every value but `off`, in the programs and in the rules.
 
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 

@@ -7,6 +7,7 @@ import {
 } from '@fixora/domain-ecosystem/application';
 import {
   type DestinationResolver,
+  type PartnerPort,
   type ResolvedAddress,
   type SecretEnvironment,
   isIntegrationSecretVariable,
@@ -16,9 +17,10 @@ import {
  * The composition of the Ecosystem staff application in `fixora-api` (FIX-ECO-002 plan D-9, D-10,
  * D-17; ADR-0011 S2). It reaches Ecosystem's application entry only.
  *
- * - **No partner adapter** (D-17; OD-W10-03 A): no partner is chosen, so none is composed on `main`;
+ * - **No partner adapter** (D-17; OD-W10-03 A): no partner is chosen, so none is composed;
  *   `TestIntegration` and `SyncExternalCatalog` answer `INTEGRATION_ADAPTER_NOT_COMPOSED` and write
- *   nothing. A later reviewed change passes `adapters` here.
+ *   nothing. Only with `INTEGRATION_SCRIPTED_PARTNER` switched on (FIX-VS-012 Part 2b; off in every
+ *   environment, refused in production) does the bootstrap pass the scripted partner here.
  * - **Secrets by name only** (D-9): the commands see only the variables whose NAME has the
  *   `INTEGRATION_SECRET_` format, so no other variable of the process can be resolved through them;
  *   a value never leaves the resolver (`resolveIntegrationSecret`).
@@ -50,6 +52,7 @@ export function composeEcosystem(
   deps: Required<Pick<EcosystemApplicationDeps, 'database' | 'outbox'>> &
     Pick<EcosystemApplicationDeps, 'logger' | 'telemetry'> & {
       readonly source: SecretEnvironment;
+      readonly adapters?: readonly PartnerPort[];
     },
 ): EcosystemApplication {
   return composeEcosystemApplication({
@@ -59,5 +62,6 @@ export function composeEcosystem(
     ...(deps.telemetry === undefined ? {} : { telemetry: deps.telemetry }),
     secrets: integrationSecrets(deps.source),
     resolveDestination: dnsDestinationResolver,
+    ...(deps.adapters === undefined ? {} : { adapters: deps.adapters }),
   });
 }
