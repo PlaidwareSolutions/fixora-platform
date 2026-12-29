@@ -1377,11 +1377,13 @@ Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge
 
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 
-Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
+Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Since 2026-12-29 this is every job with approved extra work that costs more**, because raises are switched off (G-HO-013-H5-2): the page says that nothing confirms the new total, and shows support; staff get an item that the provider did not take the request, one for every press, because the page still offers a button that cannot work now; nobody can charge the old or the new total. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 
 Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
+
+**Sandbox run of 2026-12-29 (platform account, test money):** the account does not have it, and Stripe then refuses the hold itself when the hold asks for raises, also `if_available`. So no hold asks for them any more, and every raise is refused before any send (`DEPLOYED_HOLD_RAISES`, withheld). It is switched on by reviewed code once Stripe has switched the feature on for the accounts that charge; until then see G-HO-013-H5-1.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
@@ -1409,6 +1411,8 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 **Built 2026-12-24 (its own pull request; test money only):** the remedy above, for a charge the hold shows as made. A staff member asks for the provider's record of the hold, and one staff member confirms it by name (ADR-0019 PC-5, third amendment; ADR-0021 SC-7). It covers all four cases when the money was taken. **Still open before live keys:** the sandbox proof (G-COM-005-11), and a hold shown as cancelled (G-COM-005-14).
 
 **Changed 2026-12-25 (FIX-COM-005 box 4).** Case (c) is solved for test money: a charge that the provider rejected at its only send may be tried again by staff. Cases (a) and (d) stay, and the last item about them can no longer be closed (`REQUEST_STUCK`).
+
+**Changed 2026-12-29 (FIX-COM-005 box 4).** Case (d) is solved for test money when the provider shows the hold still on the card and not charged: one staff member asks, another one confirms it, and the charge can be tried again by a person who did not confirm it (amendment of that day in `docs/04-domains/07-commerce.md`). Still needed before live keys: the sandbox proof (G-COM-005-11).
 
 ### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
 
@@ -1525,6 +1529,10 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 **Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **The same order for a request sent once (reproduced 2026-12-27):** the retry works there, but when that retry is refused or withheld, "start again" refuses for good, because the answer that came second is only kept beside the request. **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
 
 **Built 2026-12-28 (test money).** The strict rule holds only when the last kept answer is a "no". After a last "pending" or "succeeded" the request is judged as any other: every attempt answered, and every payout that was made failed. The same for a request sent once, when staff start the payout again.
+
+### G-COM-005-37 What a refund recorded as paid becomes when it fails at the provider later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
+
+**Now:** the report reaches a person, nothing moves, and no further refund of the payment is asked for while that item is open. **Remedy, being built as its own pull request:** a person records it, the homeowner reads what is true, and the refund can be made again under the existing checks. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
