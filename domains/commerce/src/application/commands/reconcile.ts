@@ -732,12 +732,15 @@ async function confirmRefundFailed(
   refund: Refund,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  if (!showsRecordedFailed(read, refund)) throw notApplicable('NOTHING_TO_CONFIRM');
+  const { providerReference } = refund;
+  if (!showsRecordedFailed(read, refund) || providerReference === null) {
+    throw notApplicable('NOTHING_TO_CONFIRM');
+  }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
     subject: 'REFUND',
     operationIds: [intent.operationId],
-    providerReference: refund.providerReference,
+    providerReference,
   });
   if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedAt >= read.readAt)) {
     throw notApplicable('REPORT_DISAGREES');
@@ -764,7 +767,23 @@ async function confirmRefundFailed(
     readAt: read.readAt,
   });
   await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));
-  const open = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  // what else was reported under this request, or shown in the provider's list, is not settled by this
+  const others = await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+    operationId: intent.operationId,
+    providerReference,
+  });
+  const answeredOther = (await listOwnAnswers(tx, intent.operationId)).some(
+    (answer) =>
+      answer.state !== 'DECLINED' &&
+      answer.providerReference !== null &&
+      answer.providerReference !== providerReference,
+  );
+  const open =
+    answeredOther || (await isRefundListInDoubt(runtime, tx, payment))
+      ? []
+      : (await itemsAboutRequest(runtime, tx, intent)).filter(
+          (i) => i.status === 'OPEN' && !others.has(i.id),
+        );
   for (const item of open) await closeItem(runtime, tx, item.id, actor.userId);
   // it is still owed, and nothing else would show it
   const owed = await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
@@ -900,9 +919,18 @@ async function confirmRead(
     personActor(actor),
     applied.facts,
   );
-  // what the provider shows answers every open question about this refund, or about this charge
-  for (const id of open) await closeItem(runtime, tx, id, actor.userId);
-  // but not one about the other refunds of the payment
+  // what the provider shows answers every open question about this refund, or about this charge, but not one
+  // about another refund at the provider that names the same request
+  const aboutOthers =
+    intent.providerOperation === 'refund' && fact.providerReference !== null
+      ? await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+          operationId,
+          providerReference: fact.providerReference,
+        })
+      : new Set<string>();
+  const settledItems = open.filter((id) => !aboutOthers.has(id));
+  for (const id of settledItems) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
   if (intent.providerOperation === 'refund' && (await isRefundListInDoubt(runtime, tx, payment))) {
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: personActor(actor),
@@ -920,7 +948,7 @@ async function confirmRead(
       operation_id: operationId,
       refund_id: intent.refundId,
       reconciliation_item_id: itemId,
-      closed_reconciliation_item_ids: open.join(','),
+      closed_reconciliation_item_ids: settledItems.join(','),
       ...(readBy === null ? {} : { read_by_user_id: readBy }),
       confirmed_by_user_id: actor.userId,
       provider_read: read.finding,

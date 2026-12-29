@@ -342,6 +342,22 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
       expect(html).not.toContain(STATUS_COPY.PARTIALLY_REFUNDED.title);
     },
   );
+  it('a refund that was taken back and is said to be paid after all: a person checks it, nobody waits', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({
+          state: 'CAPTURED',
+          holds: [18550],
+          capture: 18550,
+          refunds: [{ minor: 6000, completed: false, inQuestion: true }],
+        })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain('$60.00 refund: a person at Fixora is checking whether it went through');
+    expect(html).not.toContain('waiting for the card provider');
+  });
   it('a refund that did not go through, once another one gave back a part: only the rest is owed', () => {
     const html = renderToStaticMarkup(
       <StatusSection

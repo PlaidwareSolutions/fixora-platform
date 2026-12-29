@@ -42930,7 +42930,7 @@ components:
           type: string
           enum: [OWED, CLOSED]
         in_question:
-          description: 'G-COM-005-37: present only when true: the refund is recorded as paid (COMPLETED), and the card provider said since that it failed. Staff check it. A page then says that the refund is being checked, never that the money went back. An older server leaves it out.'
+          description: 'G-COM-005-37: present only when true: the refund is recorded as paid (COMPLETED), and the card provider said since that it failed. Staff check it. A page then says that the refund is being checked, never that the money went back. The payer also reads it, beside REQUESTED, while a refund whose record two people took back is said to be paid after all, or something else about it is still open. An older server leaves it out.'
           type: boolean
         covered:
           description: 'Staff only, and present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, so nothing is owed for this one any more. It cannot be sent again (REFUND_COVERED), and its item can be closed.'

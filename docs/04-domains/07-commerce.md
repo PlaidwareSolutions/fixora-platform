@@ -1254,8 +1254,8 @@ AUTHORIZED -> AUTH_FAILED
 
 **The case.** The provider answers a refund as paid, and says later that it failed. Until now the payment went on reading as refunded, and the amount could never be given back again.
 
-- **A report alone changes nothing.** It opens a `PROVIDER_ANSWER_CONFLICT` item, as before. While that is not settled, no other refund of the payment is sent.
-- **Section 8.** Until it is settled, the payer and staff read `in_question` on the refund. The payer's page says that Fixora is checking the refund, never that the money went back. Staff also see when the last read shows the refund as failed, and who asked for it (`refund_failed`).
+- **A report alone changes nothing.** It opens a `PROVIDER_ANSWER_CONFLICT` item, as before. While that is not settled, no other refund of the payment is sent, also when the alert about it was closed before (`EARLIER_REFUND_NOT_CHECKED`): staff check the refund with the provider first.
+- **Section 8.** Until it is settled, the payer and staff read `in_question` on the refund. The payer's page says that Fixora is checking the refund, never that the money went back. The payer reads the same while a refund that was taken back is said to be paid after all. Staff also see when the last read shows the refund as failed, and who asked for it (`refund_failed`).
 - **Section 7: `READ` asks for the provider's record of exactly that refund. `CONFIRM` of that read takes the recorded refund back.** It is refused:
   - to the person who asked for the read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
   - when the read does not show this very refund as failed (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
@@ -1268,6 +1268,7 @@ REFUNDED -> PARTIALLY_REFUNDED
 PARTIALLY_REFUNDED -> CAPTURED
 ```
 
+- **Only what was said about that very refund is set aside.** A report, an answer of the call or the provider's list may tell of another refund at the provider that names the same request. That still counts against the limit, and its item stays open for a person. While the provider's list does not agree with Fixora's records, no item is closed by the confirmation.
 - **A report that it was paid after all** never records it by itself. It opens a `PROVIDER_ANSWER_CONFLICT` item, which stops every other refund of the payment. A new read and its confirmation settle it, never by the person who took the record back, and never above what was charged.
 - **`ResolveReconciliationItem`** does not close the last item about such a refund while the provider's last word is that it failed (`CONFIRMATION_WAITING`): the way out is the read and its confirmation.
 - **Other domains** are not told with an event that a published `REFUND_COMPLETED` no longer holds. None of them keeps an amount from it today; one that does must read the payment.

@@ -1015,6 +1015,14 @@ export interface ProviderEventRepository {
     },
   ): Promise<boolean>;
   /**
+   * G-COM-005-37: the items that tell of a report, not declined, about another refund at the provider than
+   * `providerReference`, although it names this request. Taking this refund back does not settle them.
+   */
+  itemsAboutOtherRefunds(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly providerReference: string },
+  ): Promise<ReadonlySet<string>>;
+  /**
    * G-COM-005-13 point 6: the provider's names of the other refunds of the payment recorded as paid, once two
    * people confirmed that this request took nothing; before that none.
    */

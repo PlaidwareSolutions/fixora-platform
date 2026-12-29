@@ -66,7 +66,8 @@ export interface RefundDto {
   readonly not_paid?: NotPaid;
   /**
    * G-COM-005-37: it is recorded as paid, and the provider said since that it failed. Nobody settled that yet, so
-   * a page says that the refund is being checked, never that the money went back.
+   * a page says that the refund is being checked, never that the money went back. The payer also reads it while a
+   * refund whose record was taken back is said to be paid after all.
    */
   readonly in_question?: true;
   /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
@@ -347,18 +348,18 @@ export interface StaffPaymentFacts extends PaymentFacts {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value === null ? null : iso(value));
 
-/**
- * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
- * built before it reads a third status as a broken answer. `amount` is what was given back, so an older client
- * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
- * One that was not paid says so beside it.
- */
 interface RefundWords {
   readonly notPaid?: NotPaid | undefined;
   readonly stillOwed?: Money | undefined;
   readonly inQuestion?: boolean;
 }
 
+/**
+ * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
+ * built before it reads a third status as a broken answer. `amount` is what was given back, so an older client
+ * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
+ * One that was not paid says so beside it.
+ */
 export const toRefundDto = (
   refund: Refund,
   { notPaid, stillOwed, inQuestion = false }: RefundWords,
@@ -382,12 +383,23 @@ export const toRefundDto = (
             : { still_owed_amount: toWire(stillOwed) }),
         }
       : {}),
-    ...(inQuestion && refund.status === 'COMPLETED' ? { in_question: true as const } : {}),
+    ...(inQuestion ? { in_question: true as const } : {}),
   });
+
+/**
+ * One whose record two people took back, and that nobody can call owed now: it was said to be paid after all, or
+ * something else about it is open. A person has it; the card provider is not waited for.
+ */
+const isCheckedAgain = (refund: Refund, { notPaid }: RefundWords): boolean =>
+  refund.status === 'REQUESTED' && refund.takenBackAt !== undefined && notPaid === undefined;
 
 /** The payer reads what is left only while it is owed: nothing is promised for one that is closed. */
 export const toPayerRefundDto = (refund: Refund, words: RefundWords): RefundDto =>
-  toRefundDto(refund, words.notPaid === 'OWED' ? words : { ...words, stillOwed: undefined });
+  toRefundDto(refund, {
+    ...words,
+    stillOwed: words.notPaid === 'OWED' ? words.stillOwed : undefined,
+    inQuestion: words.inQuestion === true || isCheckedAgain(refund, words),
+  });
 
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {

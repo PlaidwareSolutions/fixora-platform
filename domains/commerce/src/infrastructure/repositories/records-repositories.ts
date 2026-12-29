@@ -852,9 +852,12 @@ const REPORTS_OF_REFUND = `FROM commerce.provider_event_facts f
              LEFT JOIN commerce.provider_event_fact_sweeps s
                ON s.provider_event_id = f.provider_event_id
             WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
-              -- G-COM-005-37: two people took the record back that this report spoke of
+              -- G-COM-005-37: two people took the record back that this report spoke of. A report about
+              -- another refund at the provider still counts: that money may have gone out as well
               AND NOT EXISTS (SELECT 1 FROM commerce.refund_take_backs t
-                               WHERE t.operation_id = $1 AND f.created_at < t.read_at)
+                                JOIN commerce.refunds tr ON tr.id = t.refund_id
+                               WHERE t.operation_id = $1 AND f.created_at < t.read_at
+                                 AND e.provider_object_reference = tr.provider_reference)
               AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
                 OR s.restored_operation_id = $1
                 OR ((e.provider_object_reference = ANY($2::text[])
@@ -1022,6 +1025,26 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.operationId, [...input.references], [...(input.except ?? [])]],
       );
       return rows[0]?.found === true;
+    },
+
+    async itemsAboutOtherRefunds(tx: Transaction, input) {
+      const operation = 'itemsAboutOtherRefunds';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<{ item_id: string | null } & QueryRow>(
+        `SELECT DISTINCT coalesce(s.reconciliation_item_id, f.reconciliation_item_id) AS item_id
+           ${REPORTS_OF_REFUND}
+              AND e.provider_object_reference <> $3`,
+        [input.operationId, [input.providerReference], input.providerReference],
+      );
+      return new Set(rows.flatMap((row) => (row.item_id === null ? [] : [row.item_id])));
     },
 
     async refundsSetAside(tx: Transaction, operationId) {

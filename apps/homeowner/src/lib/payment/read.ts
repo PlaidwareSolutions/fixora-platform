@@ -122,7 +122,7 @@ export interface RefundView {
   readonly completedAt: string | null;
   /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
   readonly notPaid: 'OWED' | 'CLOSED' | null;
-  /** Recorded as paid, and the card provider said since that it failed: a person checks it (G-COM-005-37). */
+  /** What the card provider said about it disagrees with Fixora's record: a person checks it (G-COM-005-37). */
   readonly inQuestion: boolean;
   /** Only while it is owed, once another refund gave back a part of it: what is left. */
   readonly stillOwed: Money | null;
@@ -210,7 +210,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completedAt: completedAt,
         // absent: paid, on its way, or an API older than this page
         notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
-        inQuestion: status === 'COMPLETED' && own(item, 'in_question') === true,
+        inQuestion: own(item, 'in_question') === true,
         stillOwed,
       }),
     );

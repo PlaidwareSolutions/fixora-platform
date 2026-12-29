@@ -15,6 +15,7 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
@@ -28,7 +29,7 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type EarlierRequestInTheWay = Extract<
   Precondition,
-  'EARLIER_ANSWER_IN_CONFLICT' | 'EARLIER_REQUEST_UNDECIDED'
+  'EARLIER_ANSWER_IN_CONFLICT' | 'EARLIER_REQUEST_UNDECIDED' | 'EARLIER_REFUND_NOT_CHECKED'
 >;
 
 /** The requests this check covers. A capture (FIX-COM-005) and a release have rules of their own. */
@@ -154,14 +155,28 @@ export async function earlierRequestInTheWay(
         : [of.id];
   for (const paymentId of paymentIds) {
     const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
+    const payment =
+      refunds.length === 0 ? undefined : await runtime.payments.loadPayment(tx, paymentId);
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
       if (intent.providerOperation !== operation || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      const refund = refunds.find((r) => r.id === intent.refundId);
+      // G-COM-005-37: recorded as paid, and the last word is that it failed, whatever became of the alert:
+      // staff check it with the provider beside that refund
+      if (
+        payment !== undefined &&
+        refund !== undefined &&
+        (await isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent))
+      ) {
+        return 'EARLIER_REFUND_NOT_CHECKED';
+      }
       // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
       // which joined no call says was paid: the money may be gone, so nothing more is refunded
-      const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
-      if (failed && (await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
+      if (
+        refund?.status === 'FAILED' &&
+        (await wasRefundSaidPaid(runtime, tx, intent.operationId))
+      ) {
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
