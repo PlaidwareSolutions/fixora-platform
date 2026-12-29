@@ -21,12 +21,18 @@ type Obj = Record<string, unknown>;
  * What the provider does with a request.
  * - `answers`: takes it and answers.
  * - `busy`: 429, does not take it.
+ * - `busy-after-taking`: 429 as well, but it took a request that changes something; every read fails with 503.
  * - `gateway-error`: something in front of the provider answers with a 503 page; the request was not taken.
  * - `cuts-after-taking`: takes a request that changes something, then the connection breaks; every read fails with 503.
  * - `silent-after-taking`: the same, but it never answers at all.
  */
 export type ProviderMode =
-  'answers' | 'busy' | 'gateway-error' | 'cuts-after-taking' | 'silent-after-taking';
+  | 'answers'
+  | 'busy'
+  | 'busy-after-taking'
+  | 'gateway-error'
+  | 'cuts-after-taking'
+  | 'silent-after-taking';
 
 /** Money (or a hold on a card) that moved at the provider: once per key, however often it was asked. */
 export interface Movement {
@@ -220,8 +226,11 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
       response.end(JSON.stringify(body));
     };
     if (changes && url.pathname !== '/v1/setup_intents') asked.push(key);
-    if (now === 'busy') {
+    const tooBusy = (): void => {
       json(429, { error: { type: 'invalid_request_error', code: 'rate_limit', message: 'busy' } });
+    };
+    if (now === 'busy') {
+      tooBusy();
       return;
     }
     if (now === 'gateway-error' || (now !== 'answers' && !changes)) {
@@ -256,6 +265,10 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
       return;
     }
     if (now === 'silent-after-taking') return;
+    if (now === 'busy-after-taking') {
+      tooBusy();
+      return;
+    }
     json('error' in body ? 400 : 200, body);
   }
 

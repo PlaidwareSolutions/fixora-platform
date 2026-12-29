@@ -653,4 +653,25 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     await nothingMore();
     expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
   }, 120_000);
+
+  test('20. the provider says it is too busy but charged the card: sending the charge again carries the same number, and the card is charged once', async () => {
+    const moves = provider.moved.length;
+    const asks = provider.asked.length;
+    const job = await pricedJob();
+    await newPayment(job);
+    ok(await hold(job), 202);
+    await inState(job, 'AUTHORIZED');
+    provider.mode = 'busy-after-taking';
+    ok(await charge(job), 202);
+    await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
+    provider.mode = 'answers';
+    ok(await read(job), 202);
+    await inState(job, 'CAPTURED');
+    const [, first, second] = provider.asked.slice(asks);
+    expect(second).toBe(first);
+    expect(movedSince(moves)).toEqual([
+      ['HOLD', PRICE],
+      ['CHARGE', PRICE],
+    ]);
+  }, 120_000);
 });
