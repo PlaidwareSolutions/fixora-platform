@@ -178,7 +178,7 @@ describe('outcomes and refusals', () => {
       );
     for (const [closed, why] of [
       ['HOMEOWNER_NOT_REACHED', 'We tried to reach you and could not'],
-      ['HOMEOWNER_ASKED', 'You asked us to close it'],
+      ['HOMEOWNER_ASKED', 'Someone in your household asked us to close it'],
       [null, 'A person at Fixora closed it. Contact support'],
     ] as const) {
       expect(text(closed)).toContain('Fixora closed this request');

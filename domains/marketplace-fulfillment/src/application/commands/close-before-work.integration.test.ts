@@ -29,7 +29,8 @@ const PRECONDITION = 'FULFILLMENT_PRECONDITION_NOT_MET';
 const FORBIDDEN = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 const UNREADABLE = 'FULFILLMENT_PORT_UNAVAILABLE';
 const CLOSED_EVENT = 'fixora.marketplace_fulfillment.request_closed_before_work';
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 
 describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
@@ -257,6 +258,22 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
     await refused(requestId, {}, PRECONDITION, 'CONTACT_ATTEMPTS_TOO_FEW');
     await contact(requestId);
     expect((await close(requestId)).outcome).toBe('changed');
+  });
+
+  test('the time between two tries is counted in real minutes: 10 are not 30', async () => {
+    const { requestId } = await waiting();
+    await contact(requestId);
+    world.setNow(new Date(NOW.getTime() + 10 * MINUTE));
+    await contact(requestId);
+    world.setNow(new Date(NOW.getTime() + 48 * HOUR));
+    await refused(requestId, {}, PRECONDITION, 'CONTACT_ATTEMPTS_TOO_FEW');
+
+    const { requestId: apart } = await waiting();
+    await contact(apart);
+    world.setNow(new Date(NOW.getTime() + 48 * HOUR + 30 * MINUTE));
+    await contact(apart);
+    world.setNow(new Date(NOW.getTime() + 96 * HOUR));
+    expect((await close(apart)).outcome).toBe('changed');
   });
 
   test('tries made before a technician was found do not count for the round after', async () => {

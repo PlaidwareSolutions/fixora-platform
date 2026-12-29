@@ -353,7 +353,7 @@ const CLOSED_BY_FIXORA = {
   title: 'Fixora closed this request',
   reasons: {
     HOMEOWNER_NOT_REACHED: 'We tried to reach you and could not, so a person at Fixora closed it.',
-    HOMEOWNER_ASKED: 'You asked us to close it, and a person at Fixora did.',
+    HOMEOWNER_ASKED: 'Someone in your household asked us to close it, and a person at Fixora did.',
   },
   other: 'A person at Fixora closed it. Contact support if you want to know more.',
   after: 'Nothing further will happen on it. If you still need help, you can send a new request.',

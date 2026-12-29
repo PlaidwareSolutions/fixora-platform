@@ -449,6 +449,24 @@ describe(
       });
     });
 
+    test('a homeowner who cancels their own request is never told that Fixora closed it', async () => {
+      const j = await visitEnded(await job());
+      done(
+        await call(
+          'cancelServiceRequest',
+          'POST',
+          `/service-requests/${j.requestId}/cancel`,
+          owner.principal,
+          { reason_code: 'NO_LONGER_NEEDED' },
+        ),
+      );
+      const read = done(
+        await call('getServiceRequest', 'GET', `/service-requests/${j.requestId}`, owner.principal),
+      );
+      expect(read.data).toMatchObject({ state: 'CANCELLED' });
+      expect(read.data).not.toHaveProperty('closed_by_staff');
+    });
+
     test('the old work order is closed first: a job whose work never started still closes, one whose work started does not', async () => {
       const j = await visitEnded(await job());
       await closeOldWork(j);
