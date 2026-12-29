@@ -34,6 +34,12 @@ import { type CommerceRuntime, type UserActor, handOver, requireDatabase } from 
  */
 export const PAYEE_READING_MAX_AGE_MS = 15 * 60 * 1000;
 
+/**
+ * How long somebody who waits for a reply is kept waiting for this one answer (an engineering setting). The
+ * provider's own limit is 30 seconds, which is longer than a request to the API may take.
+ */
+export const PAYEE_QUESTION_WAIT_MS = 3_000;
+
 type Cancellation = ProviderCallContext['cancellation'];
 
 /** Whose payment is about to be held (`askBeforeFirstHold`). */
@@ -131,6 +137,37 @@ export async function askPayeeStatus(
 }
 
 /**
+ * The same where somebody waits: after `PAYEE_QUESTION_WAIT_MS` it counts as not answered. An answer that
+ * comes later is still stored, with the time it was asked for, and serves the next decision.
+ */
+export async function askPayeeStatusInTime(
+  runtime: CommerceRuntime,
+  payee: PayeeAt,
+  cancellation: Cancellation = NEVER_CANCELLED,
+): Promise<AskedPayee> {
+  let late = false;
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<'UNANSWERED'>((resolve) => {
+    timer = setTimeout(() => {
+      late = true;
+      resolve('UNANSWERED');
+    }, PAYEE_QUESTION_WAIT_MS);
+  });
+  const asking = askPayeeStatus(runtime, payee, {
+    // a question that has not left yet when the time is over is not sent any more
+    get aborted() {
+      return late || cancellation.aborted;
+    },
+  });
+  try {
+    // the race also takes a failure that comes after the limit, so it is never unhandled
+    return await Promise.race([asking, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Whether the company may be charged for and paid out now, from the stored answers: `null` when no
  * recent answer says. Reads only, in the caller's transaction.
  */
@@ -149,13 +186,13 @@ export async function isPayeeActive(
   return status === undefined ? null : status === 'ACTIVE';
 }
 
-/** Asks, then says what the stored answers allow: a short outage is bridged by a recent answer. */
+/** Asks, then says what the stored answers allow: a recent one bridges a short outage or a slow provider. */
 export async function askWhetherActive(
   runtime: CommerceRuntime,
   payee: PayeeAt,
   cancellation?: Cancellation,
 ): Promise<boolean | null> {
-  await askPayeeStatus(runtime, payee, cancellation);
+  await askPayeeStatusInTime(runtime, payee, cancellation);
   return requireDatabase(runtime).transaction((tx) => isPayeeActive(runtime, tx, payee));
 }
 
@@ -234,7 +271,7 @@ export async function askBeforePayout(
   const payout = await requireDatabase(runtime).transaction((tx) =>
     runtime.payoutRecords.loadPayout(tx, input.payoutId),
   );
-  if (payout !== undefined) await askPayeeStatus(runtime, payout, input.cancellation);
+  if (payout !== undefined) await askPayeeStatusInTime(runtime, payout, input.cancellation);
 }
 
 /**

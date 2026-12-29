@@ -442,7 +442,7 @@ export function createCommerceWorker(deps: {
         ...payouts.outcomes,
       });
       // G-COM-002-7: then, within the same bound, the provider is asked about the companies whose waiting
-      // payouts lack only that answer; the next evaluation reads it
+      // payouts lack only that answer; a payout that lacked only that is then held for a person
       try {
         const statuses = await commerce.jobs.readPayeeStatuses({
           shouldStop: () =>
