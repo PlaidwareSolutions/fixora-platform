@@ -24,7 +24,7 @@ import {
 } from './trade-forms';
 
 /**
- * `/manage/trades` (FIX-MGMT-003): every trade in code order with its skills, retired ones included
+ * `/manage/trades` (FIX-MGMT-003): every trade in code order with its skills, retired ones last and
  * with the date they were retired (FIX-SUP-007 history), as `listTradesWithSkills` answers, and the
  * four governed commands on them. Every route here needs `trade.manage`, so the page gate is the
  * whole permission check on the client; the server decides each command.
@@ -105,7 +105,7 @@ function TradeView({
         <p className="help">No skills.</p>
       ) : (
         <ul className="rows" aria-label={`Skills of ${plainName(trade.trade_code)}`}>
-          {trade.skills.map((skill) => (
+          {activeFirst(trade.skills).map((skill) => (
             <SkillRow key={skill.id} context={context} trade={trade} skill={skill} />
           ))}
         </ul>
@@ -128,6 +128,14 @@ function TradeView({
     </section>
   );
 }
+
+/** Those still in use first, each part in the server's order. */
+export const activeFirst = <T extends { readonly retired_at: string | null }>(
+  items: readonly T[],
+): readonly T[] => [
+  ...items.filter((item) => item.retired_at === null),
+  ...items.filter((item) => item.retired_at !== null),
+];
 
 export function TradesScreen() {
   const deps = useCommandDeps();
@@ -215,7 +223,7 @@ export function TradesScreen() {
         <Empty icon="tools" title="No trades yet." />
       ) : null}
       {state.phase === 'ready'
-        ? state.data.trades.map((trade) => (
+        ? activeFirst(state.data.trades).map((trade) => (
             <TradeView key={trade.id} context={context} trade={trade} />
           ))
         : null}

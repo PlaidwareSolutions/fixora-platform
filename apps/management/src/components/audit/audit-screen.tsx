@@ -151,7 +151,12 @@ function RevealForm({
   return (
     <>
       {refusal === undefined ? null : (
-        <RefusalNotice id={refusal.id} copy={auditCopy(refusal.id)} reference={refusal.reference} />
+        <RefusalNotice
+          id={refusal.id}
+          copy={auditCopy(refusal.id)}
+          reference={refusal.reference}
+          sent
+        />
       )}
       <Command<RevealedAuditEventResponse, AuditRefusal>
         context={rowContext}
@@ -353,7 +358,9 @@ function AuditList({
       {next === undefined && refusal === undefined ? <Reading>Reading the history.</Reading> : null}
       {next === undefined ? null : events.length === 0 ? (
         <div data-testid="no-entries">
-          <Empty icon="history" title="No entry matches." />
+          <Empty icon="history" title="No entry matches.">
+            {filter === NO_FILTER ? undefined : 'Change or clear the filter above.'}
+          </Empty>
         </div>
       ) : (
         <div role="group" aria-label="Audit entries, newest first">
@@ -505,6 +512,7 @@ export function AuditScreen() {
   const { reporter } = useServices();
   const [filter, setFilter] = useState<AuditFilter>(NO_FILTER);
   const [blocked, setBlocked] = useState<AuditRefusal | undefined>(undefined);
+  const entries = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'audit_history_viewed', route: LIST_ROUTE });
@@ -549,9 +557,18 @@ export function AuditScreen() {
           </p>
         }
       />
-      <FilterForm onApply={setFilter} />
+      <FilterForm
+        onApply={(next) => {
+          setFilter(next);
+          // the answer is below the filter, on a phone out of sight
+          entries.current?.focus({ preventScroll: true });
+          entries.current?.scrollIntoView({ block: 'start' });
+        }}
+      />
       <section aria-labelledby="entries-heading">
-        <h2 id="entries-heading">Entries</h2>
+        <h2 id="entries-heading" ref={entries} tabIndex={-1}>
+          Entries
+        </h2>
         <AuditList
           key={`${filter.area}|${filter.actorId}|${filter.from}|${filter.before}`}
           filter={filter}

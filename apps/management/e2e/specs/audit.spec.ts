@@ -80,6 +80,26 @@ async function storedText(page: Page): Promise<string> {
 }
 
 test.describe('the audit history (FIX-MGMT-013)', () => {
+  test('on a phone, the history asked for is on the screen, and an empty one says what to do', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const as = new AuditStub();
+    await enter(page, as);
+    await expect(entries(page).first()).toBeVisible();
+    await page.getByLabel('Area').selectOption({ label: 'Markets' });
+    await page.getByRole('button', { name: 'Show the history' }).click();
+    await expect(entries(page)).toHaveCount(1);
+    await expect(entries(page).first()).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Entries' })).toBeFocused();
+    as.rows.splice(0);
+    await page.getByLabel('Area').selectOption({ label: 'Trades' });
+    await page.getByRole('button', { name: 'Show the history' }).click();
+    await expect(page.getByTestId('no-entries')).toContainText('Change or clear the filter above.');
+    await expect(page.getByTestId('no-entries')).toBeInViewport();
+    await axe(page);
+  });
+
   test('every keyboard stop inside a date and time field shows the focus, the calendar button included', async ({
     page,
   }) => {

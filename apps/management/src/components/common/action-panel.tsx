@@ -150,6 +150,11 @@ export function ActionPanel({
               >
                 Review and confirm
               </button>
+              {valid ? null : (
+                <p className="help" data-testid={`${id}-incomplete`}>
+                  To go on, fill in or change what is asked above.
+                </p>
+              )}
             </div>
           )}
           {action.busy ? <p role="status">Sending.</p> : null}

@@ -69,6 +69,8 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await enter(page, ts);
     await ready(page);
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText('Active');
+    // what is in use comes before what is retired
+    await expect(page.locator('[data-trade]').first()).toHaveAttribute('data-trade', 'PLUMBING');
     await expect(trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]')).toBeVisible();
     // the codes themselves are one line lower, for who needs them
     await expect(trade(page, 'PLUMBING').locator('[data-codes] code')).toContainText([
@@ -137,6 +139,10 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(
       panel(page, 'create-trade').getByRole('button', { name: 'Review and confirm' }),
     ).toBeDisabled();
+    // why the button is off is said beside it, until it is on
+    await expect(page.getByTestId('create-trade-incomplete')).toBeVisible();
+    await page.getByLabel('New trade code').fill('HVAC');
+    await expect(page.getByTestId('create-trade-incomplete')).toHaveCount(0);
     expect(posts(ts)).toEqual([]);
   });
 
