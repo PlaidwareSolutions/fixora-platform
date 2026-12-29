@@ -100,11 +100,15 @@ export function InboxNoticeRegion({
   readonly rereading: boolean;
   readonly reads: { readonly failed: boolean; readonly running: boolean };
 }) {
-  const words = noticeWords(notice, useReadSince(notice, reads));
+  const since = useReadSince(notice, reads);
+  const words = noticeWords(notice, since);
+  // the outcome of another notice may say already that the newest is being read: said once
+  const said =
+    since === 'running' && (notice?.kind === 'conflict' || notice?.kind === 'unreadable_answer');
   return (
     <div aria-live="polite" data-testid="inbox-outcome">
       {words === '' ? null : <p>{words}</p>}
-      {rereading ? <p>{MARK_READ_COPY.rereading}</p> : null}
+      {rereading && !said ? <p>{MARK_READ_COPY.rereading}</p> : null}
     </div>
   );
 }

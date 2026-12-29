@@ -18,6 +18,7 @@ import {
   InboxItemView,
   InboxList,
   type InboxListProps,
+  InboxNoticeRegion,
   noticeWords,
 } from './inbox-view';
 import { NotificationsLinkView } from './notifications-link';
@@ -224,6 +225,17 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
       expect(noticeWords({ kind }, 'failed')).toMatch(/could not be read just now/);
       expect(noticeWords({ kind }, 'failed')).not.toContain('now shows');
     }
+  });
+
+  it('that the list is being read is said once, also when a second notice is refused meanwhile', () => {
+    const region = (notice: Parameters<typeof noticeWords>[0]) =>
+      renderToStaticMarkup(
+        <InboxNoticeRegion notice={notice} rereading reads={{ failed: false, running: true }} />,
+      );
+    expect(region({ kind: 'conflict' })).toContain('Reading the newest details.');
+    expect(region({ kind: 'conflict' })).not.toContain('Reading your list again.');
+    for (const notice of [undefined, { kind: 'read', id: N1 }] as const)
+      expect(region(notice)).toContain('Reading your list again.');
   });
 });
 
