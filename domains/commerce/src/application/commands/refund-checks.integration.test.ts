@@ -72,6 +72,7 @@ describe('a second refund of a payment', () => {
   let world: World;
   let fake: ScriptedPaymentProvider;
   let app: CommerceApplication;
+  let lastCharge = '';
 
   beforeEach(() => {
     world = newWorld();
@@ -116,6 +117,7 @@ describe('a second refund of a payment', () => {
   async function captured(): Promise<string> {
     const job = seedJob(world);
     const charge = `pi_${randomUUID().slice(0, 12)}`;
+    lastCharge = charge;
     await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const { payment } = (
       await inTx((tx) =>
@@ -319,19 +321,29 @@ describe('a second refund of a payment', () => {
   });
 
   /** The provider reports a paid refund that names no request, as the one it keeps after a refusal does. */
-  async function reportNameless(): Promise<void> {
+  const reportNameless = () =>
+    report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${randomUUID().slice(0, 12)}`,
+      amount: FIFTY,
+      occurredAt: AT,
+      operationId: null,
+    });
+  /** The provider reports a dispute of the last charge. */
+  const reportDispute = () =>
+    report({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: `dp_${randomUUID().slice(0, 12)}`,
+      amount: usd(12_000n),
+      occurredAt: AT,
+      operationId: null,
+      dispute: { stage: 'OPENED', disputedReference: lastCharge },
+    });
+  async function report(data: Parameters<typeof paymentWebhookData>[0]): Promise<void> {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
-    const verified = await verifiedPaymentWebhook(
-      eventId,
-      paymentWebhookData({
-        subject: 'REFUND',
-        outcome: 'CONFIRMED',
-        providerReference: `re_${randomUUID().slice(0, 12)}`,
-        amount: FIFTY,
-        occurredAt: AT,
-        operationId: null,
-      }),
-    );
+    const verified = await verifiedPaymentWebhook(eventId, paymentWebhookData(data));
     const delivery = await inTx((tx) => readPaymentWebhook(tx, verified, fake.providers.provider));
     await inTx(async (tx) => {
       await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
@@ -408,6 +420,106 @@ describe('a second refund of a payment', () => {
     expect((await appRejection(again(OTHER_STAFF))).details).toEqual(NOT_CHECKED);
     await check(of, 'declined', [shown(of.reference, 'DECLINED')]);
     expect((await again(STAFF)).outcome).toBe('changed');
+  });
+
+  describe('G-COM-002-29: a refund that did not reach the provider', () => {
+    async function notTaken(): Promise<Asked> {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      return of;
+    }
+    async function sendAgain(of: Asked, actor = STAFF) {
+      const { version } = await paymentOf(of.paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(actor),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'SEND_AGAIN',
+          reason: 'the provider works again',
+          expectedVersion: version,
+        }),
+      );
+      return app.providerCalls.advance(followUpOf(asked), { resolverUserId: actor });
+    }
+    const NOTHING_TO_SEND = {
+      code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+      details: { reason: 'NOTHING_TO_SEND' },
+    };
+
+    test('a READ never sends it, however often; SEND_AGAIN sends the same request once', async () => {
+      const of = await notTaken();
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        await ask(of, actor);
+        expect(sent()).toBe(1);
+      }
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      fake.scripts.refund.script(answer('SUCCEEDED', of.reference, FIFTY));
+      expect(await sendAgain(of)).toMatchObject({ kind: 'APPLIED' });
+      const asks = fake.sentInputs('refund') as { readonly operationId: string }[];
+      expect(asks.map((one) => one.operationId)).toEqual([of.ask.operationId, of.ask.operationId]);
+      expect(await appRejection(sendAgain(of))).toMatchObject({
+        details: { reason: 'RESOLVED' },
+      });
+      expect(sent()).toBe(2);
+    });
+
+    test('never sent at all: a READ only tells a person, SEND_AGAIN sends it', async () => {
+      const of = await askRefund(await captured());
+      await ask(of, STAFF);
+      expect(sent()).toBe(0);
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      fake.scripts.refund.script(answer('SUCCEEDED', of.reference, FIFTY));
+      expect(await sendAgain(of)).toMatchObject({ kind: 'APPLIED' });
+      expect(sent()).toBe(1);
+    });
+
+    test('unclear, declined or paid: there is nothing to send again', async () => {
+      const unclear = await askRefund(await captured());
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance(unclear.ask);
+      expect(await appRejection(sendAgain(unclear))).toMatchObject(NOTHING_TO_SEND);
+      const declined = await plainNo('declined');
+      expect(await appRejection(sendAgain(declined))).toMatchObject(NOTHING_TO_SEND);
+      expect(sent()).toBe(2);
+    });
+
+    test('a dispute was reported and its item closed: a READ sends nothing, and the person who closed it cannot send', async () => {
+      const paymentId = await captured();
+      const paid = await askRefund(paymentId, STAFF, 500);
+      fake.scripts.refund.script(answer('SUCCEEDED', paid.reference, usd(500n)));
+      await app.providerCalls.advance(paid.ask);
+      const of = await askRefund(paymentId, STAFF, 600);
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(of.ask);
+      await reportDispute();
+      expect((await appRejection(sendAgain(of))).details).toEqual({
+        precondition: 'DISPUTE_REPORTED',
+      });
+      const disputed = (await paymentOf(paymentId)).reconciliation_items.filter(
+        (item) => item.status === 'OPEN' && item.kind !== 'PROVIDER_NOT_APPLIED',
+      );
+      expect(disputed).toHaveLength(1);
+      for (const item of disputed) {
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item.id,
+            reason: 'there is no dispute at the provider',
+            expectedVersion: item.version,
+          }),
+        );
+      }
+      for (const actor of [STAFF, OTHER_STAFF]) await ask(of, actor);
+      expect(sent()).toBe(2);
+      expect((await appRejection(sendAgain(of, STAFF))).details).toEqual(SECOND_PERSON);
+      fake.scripts.refund.script(answer('SUCCEEDED', of.reference, usd(600n)));
+      expect(await sendAgain(of, OTHER_STAFF)).toMatchObject({ kind: 'APPLIED' });
+      expect(sent()).toBe(3);
+    });
   });
 
   test('a check is kept as it was made', async () => {

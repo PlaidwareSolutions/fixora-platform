@@ -178,6 +178,14 @@ test('an open refund the provider did not take, beside another one: sending it a
     'This payment already lists a refund of $20.00: confirm only if you mean another one.',
   );
   expect(posts(ps)).toEqual([]);
+  // sending is an order of its own: a question about a refund never sends it
+  await ask.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  expect(
+    ps.requests
+      .filter((r) => r.method === 'POST')
+      .map((r) => (r.body as { action: string }).action),
+  ).toEqual(['SEND_AGAIN']);
   expect(ps.violations).toEqual([]);
 });
 
@@ -210,6 +218,26 @@ test('sending again refused because the refund was reported paid: the words, and
   await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
     'The provider reported that this refund was paid',
   );
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  expect(ps.violations).toEqual([]);
+});
+
+test('sending again before the first refund was checked: refused with the next step, and nothing is sent', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('DECLINED');
+  ps.refundNotChecked = true;
+  await open(page, ps);
+  await expect(await review(page, 'send-again')).toContainText(
+    'Check the first one with the provider before this',
+  );
+  await confirm(page, 'send-again');
+  const refusal = page.locator('[data-section="actions"] [data-refusal]');
+  await expect(refusal).toContainText('Check the earlier refund first');
+  await expect(refusal).toContainText('“Check with the provider”');
+  await expect(panel(page, 'check')).toBeVisible();
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   expect(ps.payment(1).refunds).toHaveLength(1);
   expect(ps.violations).toEqual([]);

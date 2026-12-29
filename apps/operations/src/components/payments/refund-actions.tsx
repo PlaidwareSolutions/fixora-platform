@@ -56,7 +56,7 @@ function SendAgainForm({
           ? `Send the declined refund again: ${shown}`
           : `Send the refund that the provider did not take again: ${shown}`
       }
-      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
+      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. Check the first one with the provider before this: the server refuses a new refund until that check shows that nothing was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && readAmount(refund.amount) !== undefined}
       send={() =>
         sendRefundAgain(context.deps, payment.id, refund.id, payment.version, reason.toSend)

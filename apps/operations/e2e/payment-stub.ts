@@ -302,6 +302,8 @@ export class PaymentStub {
   holdCharged = false;
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
+  /** Nobody checked the earlier refund with the provider yet: no new one goes out. */
+  refundNotChecked = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
@@ -822,6 +824,15 @@ export class PaymentStub {
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
+    if (fields.action === 'SEND_AGAIN') {
+      if (refund === undefined || intent.provider_answer.status !== 'NOT_APPLIED') {
+        return refused('NOTHING_TO_SEND');
+      }
+      replace({
+        provider_answer: { status: 'IN_PROGRESS', amount: null, needs_confirmation: false },
+      });
+      return this.waiting({ payment });
+    }
     if (fields.action === 'READ') {
       // the first question found nothing, so the hold itself is read
       if (intent.provider_read !== null) {
@@ -1006,6 +1017,9 @@ export class PaymentStub {
     const sent = request?.provider_answer.status !== 'NOT_ASKED';
     if (name === 'refund-withdraw' && sent) return refused('REFUND_SENT');
     if (name === 'refund-retry' && this.refundReportedPaid) return refused('REFUND_REPORTED_PAID');
+    if (name === 'refund-retry' && this.refundNotChecked) {
+      return refused('EARLIER_REFUND_NOT_CHECKED');
+    }
     payment.version += 1;
     payment.refunds = payment.refunds.map((r) => (r === refund ? { ...r, failed_at: AT } : r));
     this.closeItems(payment, request?.reconciliation_item_id);

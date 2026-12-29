@@ -1793,6 +1793,8 @@ async function resolutionOf(
 
 export interface AdvanceOptions {
   readonly read?: boolean;
+  /** `FollowUp.sendAgain`: without it, a `read` never sends a refund. */
+  readonly sendAgain?: boolean;
   /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
   readonly resolverUserId?: string;
   /** `AuthorizePayment`'s method reference, in memory only (never stored, FIX-COM-001 D-15). */
@@ -2219,6 +2221,13 @@ async function advanceInContext(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
+  // FIX-COM-005 box 2 (G-COM-002-29): a question about a refund never sends it. One that was not taken goes
+  // out again only when a person asks for exactly that
+  const onlyReads =
+    prepared.kind === 'CALL' &&
+    prepared.request.operation === 'refund' &&
+    options.read === true &&
+    options.sendAgain !== true;
   let outcome: CallOutcome;
   const held =
     prepared.kind === 'CALL' && options.noResend === true
@@ -2228,7 +2237,7 @@ async function advanceInContext(
     // the replay path never re-sends: the record answers, and the intent stays open for a person's
     // READ, which may send again (canResend keeps describing what a person may do)
     outcome = held;
-  } else if (prepared.kind === 'CALL' && providers !== undefined) {
+  } else if (prepared.kind === 'CALL' && providers !== undefined && !onlyReads) {
     // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
     const { operation } = prepared.request;
     const withheld =

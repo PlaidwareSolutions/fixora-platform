@@ -6,6 +6,7 @@ import {
   latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
+  readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
@@ -24,6 +25,7 @@ import {
   endUnchargedPayment,
   endUntakenAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
+import { precondition } from '../../domain/state-machines/common.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import {
@@ -59,6 +61,7 @@ import {
 } from './false-charge.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { reasonText } from './reason-text.js';
+import { isDisputeOnlyReported } from './refund-attempts.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -784,6 +787,35 @@ async function recordedEventOf(
   return Object.freeze({ id: event.id, providerEventId: event.providerEventId });
 }
 
+/**
+ * `SEND_AGAIN` (FIX-COM-005 box 2; G-COM-002-29): only a refund whose request is still open and which the
+ * provider did not take, or was never asked for. Never while a dispute of the payment waits for a person,
+ * and never by the person who dealt with one: a real dispute gives the same money back at the bank, so two
+ * people must have looked. The claim asks again before it sends (`noDisputeOfRefund`).
+ */
+async function requireRefundToSend(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  userId: string,
+): Promise<void> {
+  const call = await readPaymentCallStanding(tx, intent.operationId);
+  if (
+    intent.providerOperation !== 'refund' ||
+    intent.resolution !== null ||
+    (call !== undefined && call.ownAnswer !== 'NOT_APPLIED')
+  ) {
+    throw notApplicable('NOTHING_TO_SEND');
+  }
+  if (payment.state === 'DISPUTED' || (await isDisputeOnlyReported(runtime, tx, payment))) {
+    throw precondition('DISPUTE_REPORTED');
+  }
+  if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
+    throw precondition('SECOND_PERSON_NEEDED');
+  }
+}
+
 export async function reconcilePaymentCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -795,12 +827,16 @@ export async function reconcilePaymentCommand(
   return observed(runtime, name, paymentId, async () => {
     const operationId = readId(input.operationId, 'operation_id');
     const action = input.action;
-    if (action !== 'READ' && action !== 'CONFIRM') throw requestInvalid(['action']);
+    if (action !== 'READ' && action !== 'CONFIRM' && action !== 'SEND_AGAIN') {
+      throw requestInvalid(['action']);
+    }
     const reason = reasonText(input.reason);
     const providerReadId =
       input.providerReadId === undefined ? null : readId(input.providerReadId, 'provider_read_id');
     // only a confirmation names a read
-    if (action === 'READ' && providerReadId !== null) throw requestInvalid(['provider_read_id']);
+    if (action !== 'CONFIRM' && providerReadId !== null) {
+      throw requestInvalid(['provider_read_id']);
+    }
     requireProviders(runtime);
     const payment = await runtime.payments.loadPayment(tx, paymentId);
     if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
@@ -813,15 +849,17 @@ export async function reconcilePaymentCommand(
       providerReadId !== null,
     );
 
-    if (action === 'READ') {
-      // as for the confirmation: a READ may send the request again, and what it shows holds back refunds
+    if (action !== 'CONFIRM') {
+      // as for the confirmation: both may send a request again, and what a READ shows holds back refunds
       if (actor.userId === payment.payerUserId) throw notParticipant();
       if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
         throw notParticipant();
       }
+      const sendAgain = action === 'SEND_AGAIN';
+      if (sendAgain) await requireRefundToSend(runtime, tx, payment, intent, actor.userId);
       await auditPayment(runtime, tx, {
         actor,
-        action: 'payment.reconcile.read',
+        action: sendAgain ? 'payment.refund.send-again' : 'payment.reconcile.read',
         before: payment,
         after: payment,
         reason,
@@ -835,7 +873,11 @@ export async function reconcilePaymentCommand(
           payment: toPaymentDto(facts),
           request: Object.freeze({ operation_id: operationId, status: 'WAITING' as const }),
         }),
-        followUp: Object.freeze({ operationId, read: true }),
+        followUp: Object.freeze({
+          operationId,
+          read: true,
+          ...(sendAgain ? { sendAgain: true as const } : {}),
+        }),
       });
     }
 
