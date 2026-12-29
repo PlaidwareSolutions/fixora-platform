@@ -26,6 +26,7 @@ import {
   searchOf,
   takeable,
 } from '../../lib/queues/filters';
+import { knownQueueLabel } from '../../lib/queues/known-queues';
 import { type QueueDeps, queueScope, takeCase } from '../../lib/queues/queues-api';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
@@ -348,15 +349,16 @@ function QueuePageForFilters({
       if (refusal.effect === 'refetch') refresh();
     },
   });
+  // known at the move where it can be: that is when a screen reader is told the page's name
+  const name =
+    state.phase === 'ready' ? queueLabel(state.data.queue.queue_key) : knownQueueLabel(queueId);
   // actions wait for a failed re-read, a lost connection and a read in flight (D-6, amendment A-43)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
 
   return (
     <>
       <PageHead
-        title={
-          state.phase === 'ready' ? `${queueLabel(state.data.queue.queue_key)} queue` : 'Queue'
-        }
+        title={name === undefined ? 'Queue' : `${name} queue`}
         lead="The cases of one queue that are not closed. Open a case to work on it, or take it from here."
         back={{ href: '/ops', label: 'Back to the Operations home' }}
       >

@@ -10,8 +10,8 @@ import '@fixora/design-system/theme.css';
 import '@fixora/design-system/workspace.css';
 import './screens.css';
 
+// no title here: each screen names itself (`PageTitle`)
 export const metadata: Metadata = {
-  title: 'Fixora management',
   description: 'Fixora management client (highly restricted access).',
   robots: { index: false, follow: false },
 };
