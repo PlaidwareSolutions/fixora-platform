@@ -47,6 +47,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
+  'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
   'payouts.payee_share_minor': 'non-negative',
   'payouts.processing_fee_minor': 'non-negative',
@@ -117,6 +118,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_fact_sweep_failures',
         // G-COM-005-5 (migration 0161): what a staff check of a payment's disputes found
         'dispute_checks',
+        // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+        'dispute_check_returns',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
@@ -411,7 +414,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
-    expect(comments).toHaveLength(37);
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
+    expect(comments).toHaveLength(38);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -507,6 +511,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // migration 0175: charged after it had ended, beside the job's one live payment
+        'beside_live',
       ],
       payment_authorizations: [
         'id',
@@ -783,6 +789,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'known_reports',
         'created_at',
       ],
+      dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
         'provider_event_id',
         'attempt',
@@ -935,6 +942,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         // migration 0171: whether the provider showed a charge
         'result',
+        // migration 0175: what the charge is for
+        'job',
       ],
     };
     const byTable = new Map<string, string[]>();

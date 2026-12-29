@@ -20,6 +20,7 @@ import type {
   OnboardPayeeInput,
   OnboardingAddress,
   PayeeOnboardingAnswer,
+  PayeeStatus,
   PayeeStatusAnswer,
   PaymentDisputeStanding,
   PaymentEntry,
@@ -49,6 +50,7 @@ import {
 } from './references.js';
 import {
   STRIPE_ACCOUNT_CREATION_API_VERSION,
+  STRIPE_FOLLOW_UP_TIMEOUT_MS,
   STRIPE_PROVIDER_NAME,
   type StripeApi,
   type StripeClient,
@@ -382,6 +384,26 @@ function processingFeeOf(intent: Obj): Money | null {
   return fromStripeAmount(fees[0].amount, fees[0].currency);
 }
 
+/**
+ * The platform fee on a captured charge (`application_fee_amount`; G-COM-005-21), or `null` when the charge
+ * does not say, or its balance transaction lists its fees and does not name exactly this one.
+ */
+function platformFeeOf(intent: Obj): Money | null {
+  const charge = intent.latest_charge;
+  if (!isRecord(charge) || !Number.isSafeInteger(charge.application_fee_amount)) return null;
+  const transaction = charge.balance_transaction;
+  if (isRecord(transaction) && Array.isArray(transaction.fee_details)) {
+    const taken = transaction.fee_details.filter(
+      (detail): detail is Obj => isRecord(detail) && detail.type === 'application_fee',
+    );
+    const named = taken.length > 0 || charge.application_fee_amount === 0;
+    if (!named || taken.some((detail) => detail.amount !== charge.application_fee_amount)) {
+      return null;
+    }
+  }
+  return fromStripeAmount(charge.application_fee_amount, charge.currency);
+}
+
 function metadataOf(operationId: string): Record<string, string> {
   return { [OPERATION_METADATA_KEY]: operationId };
 }
@@ -392,6 +414,37 @@ function hasOperation(value: unknown, operationId: string): value is Obj {
     isRecord(value.metadata) &&
     value.metadata[OPERATION_METADATA_KEY] === operationId
   );
+}
+
+/** True only when Stripe says that it pays out by hand (`manual`), never by its own schedule. */
+function paidOutByHand(payouts: unknown): boolean {
+  return isRecord(payouts) && isRecord(payouts.schedule) && payouts.schedule.interval === 'manual';
+}
+
+/**
+ * SC-7 (amendment of 2026-12-29). A new account is switched off with `requirements.past_due` before
+ * anybody has typed anything: while the company has not sent its details, that reason means "not
+ * finished", not a restriction. After the sign-up Stripe checks what the company sent, for seconds or
+ * longer: `requirements.pending_verification` is not finished either (sandbox, 2026-12-29; every new
+ * company goes through it). Every other reason is Stripe's own and stays one.
+ */
+function payeeStatus(account: Obj): PayeeStatus {
+  const requirements = isRecord(account.requirements) ? account.requirements : {};
+  const { currently_due: due, disabled_reason: disabled } = requirements;
+  if (typeof disabled === 'string' && disabled !== '') {
+    return disabled === 'requirements.pending_verification' ||
+      (disabled === 'requirements.past_due' && account.details_submitted === false)
+      ? 'PENDING'
+      : 'RESTRICTED';
+  }
+  const ready =
+    account.charges_enabled === true &&
+    account.payouts_enabled === true &&
+    Array.isArray(due) &&
+    due.length === 0;
+  if (!ready) return 'PENDING';
+  const { settings } = account;
+  return isRecord(settings) && paidOutByHand(settings.payouts) ? 'ACTIVE' : 'AUTOMATIC_PAYOUTS';
 }
 
 /** Builds both ports over one client. Registered by the composing deployable only. */
@@ -1044,6 +1097,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         (dispute): DisputeListItem => ({
           providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
           standing: disputeStanding(dispute.status),
+          amount: positive(fromStripeAmount(dispute.amount, dispute.currency), operation),
         }),
       );
       return disputes === null
@@ -1193,6 +1247,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
               positive(fromStripeAmount(intent.amount_received, currency), operation),
             ),
             processingFee: processingFeeOf(intent),
+            platformFee: platformFeeOf(intent),
           });
         case 'processing':
           return read('PENDING', null);
@@ -1268,20 +1323,51 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     });
   }
 
-  /** Stripe's hosted onboarding page of one account (an Account Link); it makes nothing that lasts. */
+  /**
+   * Stops Stripe from paying a company out by itself, which a new account does every day (SC-2; OD-W6-07
+   * A: a person releases each payout). Only Stripe's own answer that the schedule is manual counts; any
+   * other end is a failure. It sets a value and makes nothing, so it may be sent again and carries no
+   * Fixora key: under one, Stripe would repeat an old failure for a day.
+   */
+  async function holdPayouts(
+    account: string,
+    operation: string,
+    context: ProviderCallContext,
+  ): Promise<void> {
+    const settings = await send(operation, context, () =>
+      stripe.balanceSettings.update(
+        { payments: { payouts: { schedule: { interval: 'manual' } } } },
+        { stripeAccount: account, timeout: STRIPE_FOLLOW_UP_TIMEOUT_MS },
+      ),
+    );
+    const { payments } = settings;
+    if (!isRecord(payments) || !paidOutByHand(payments.payouts)) {
+      throw failure('PROVIDER_INVALID_RESPONSE', operation);
+    }
+  }
+
+  /**
+   * Stripe's hosted onboarding page of one account (an Account Link); it makes nothing that lasts. A
+   * company can take no charge before it has signed up there, so no page is given before its payouts are
+   * held: Stripe never pays out money that Fixora thinks it decides about.
+   */
   async function onboardingLink(
     account: string,
     { refreshUrl, returnUrl }: StripePayeeOnboarding,
     operation: string,
     context: ProviderCallContext,
   ): Promise<OnboardingAddress> {
+    await holdPayouts(account, operation, context);
     const link = await send(operation, context, () =>
-      stripe.accountLinks.create({
-        account,
-        type: 'account_onboarding',
-        refresh_url: refreshUrl,
-        return_url: returnUrl,
-      }),
+      stripe.accountLinks.create(
+        {
+          account,
+          type: 'account_onboarding',
+          refresh_url: refreshUrl,
+          return_url: returnUrl,
+        },
+        { timeout: STRIPE_FOLLOW_UP_TIMEOUT_MS },
+      ),
     );
     const { url, expires_at: expires } = link;
     if (typeof url !== 'string' || typeof expires !== 'number' || !Number.isSafeInteger(expires)) {
@@ -1329,8 +1415,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (!isAccountId(payeeReference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
       const occurredAt = createdAtV2(account, operation);
       // the hosted onboarding page a person opens (OD-W6-21 A); short-lived and CONFIDENTIAL, never
-      // stored by the call record (PC-8). A link that could not be made is asked for again later
-      // (`createOnboardingAddress`).
+      // stored by the call record (PC-8). When the payouts could not be held or the link could not be
+      // made there is none; asking again later (`createOnboardingAddress`) does both anew.
       let link: OnboardingAddress | null;
       try {
         link = await onboardingLink(payeeReference, onboarding, operation, context);
@@ -1360,19 +1446,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = await send(operation, context, () =>
         stripe.accounts.retrieve(input.payeeReference),
       );
-      const requirements = isRecord(account.requirements) ? account.requirements : {};
-      const due = requirements.currently_due;
-      const disabled = requirements.disabled_reason;
-      const status =
-        typeof disabled === 'string' && disabled !== ''
-          ? 'RESTRICTED'
-          : account.charges_enabled === true &&
-              account.payouts_enabled === true &&
-              Array.isArray(due) &&
-              due.length === 0
-            ? 'ACTIVE'
-            : 'PENDING';
-      return Object.freeze({ status, occurredAt: answeredAt(account, clock) });
+      return Object.freeze({
+        status: payeeStatus(account),
+        occurredAt: answeredAt(account, clock),
+      });
     },
 
     async createPayout(

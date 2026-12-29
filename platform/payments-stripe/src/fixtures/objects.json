@@ -76,6 +76,7 @@
       "object": "charge",
       "amount": 15000,
       "amount_captured": 14000,
+      "application_fee_amount": 2100,
       "currency": "usd",
       "balance_transaction": {
         "id": "txn_Fx0000000001",
@@ -117,7 +118,9 @@
     "created": 1764583200,
     "charges_enabled": true,
     "payouts_enabled": true,
+    "details_submitted": true,
     "requirements": { "currently_due": [], "disabled_reason": null },
+    "settings": { "payouts": { "schedule": { "delay_days": 2, "interval": "manual" } } },
     "metadata": {}
   },
   "account_new_v2_read_by_v1": {
@@ -126,6 +129,8 @@
     "created": 1764583200,
     "charges_enabled": false,
     "payouts_enabled": false,
+    "details_submitted": false,
+    "settings": { "payouts": { "schedule": { "delay_days": 2, "interval": "manual" } } },
     "requirements": {
       "currently_due": ["business_type", "external_account", "tos_acceptance.date"],
       "disabled_reason": "requirements.past_due"
@@ -145,6 +150,14 @@
     "livemode": false,
     "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-00000000000a" },
     "requirements": null
+  },
+  "balance_settings_manual": {
+    "object": "balance_settings",
+    "payments": {
+      "debit_negative_balances": true,
+      "payouts": { "schedule": { "interval": "manual" }, "status": "disabled" },
+      "settlement_timing": { "delay_days": 2 }
+    }
   },
   "account_link": {
     "object": "account_link",

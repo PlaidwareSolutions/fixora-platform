@@ -71,7 +71,8 @@ export async function getPaymentAsStaff(
 }
 
 /**
- * `GetPaymentStatus` of a work order: its newest payment's id, state and version, or none. Only the
+ * `GetPaymentStatus` of a work order: the id, state and version of the job's own payment, or none. That is its
+ * live one, else the newest that failed; never one that was charged beside it (G-COM-005-16). Only the
  * request's creator may read it (the parties port), so a household member learns nothing.
  */
 export async function getPaymentStatus(
@@ -88,27 +89,29 @@ export async function getPaymentStatus(
     const payments = (await runtime.payments.listPaymentsForWorkOrder(tx, id)).filter(
       (p) => p.payerUserId === viewer.userId,
     );
-    const newest = [...payments].sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
-    )[0];
+    const own = payments
+      .filter((p) => !p.besideLive)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    const main = own.find((p) => p.state !== 'AUTH_FAILED') ?? own[0];
     const offer =
-      newest === undefined
+      main === undefined
         ? null
         : await holdOfferOf(runtime, tx, {
-            payment: newest,
+            payment: main,
             actor: { type: 'user', userId: viewer.userId },
           });
     const newHold = offer?.replacement ?? null;
     return Object.freeze({
       work_order_id: id,
+      charged_beside: Object.freeze(payments.filter((p) => p.besideLive).map((p) => p.id)),
       payment:
-        newest === undefined
+        main === undefined
           ? null
           : Object.freeze({
-              id: newest.id,
-              ...publishedStateOf(newest.state),
-              version: newest.version,
-              state_changed_at: newest.stateChangedAt.toISOString(),
+              id: main.id,
+              ...publishedStateOf(main.state),
+              version: main.version,
+              state_changed_at: main.stateChangedAt.toISOString(),
               // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement
               hold_raise: offer?.raise ?? null,
               hold_replacement:

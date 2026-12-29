@@ -253,7 +253,8 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
   test('G-COM-005-5: a list of disputes is taken only whole, well formed and with each dispute once', async () => {
     const fake = createScriptedPaymentProvider();
     const query = { disputedReference: 'acct_1/pi_1' };
-    const won = { providerReference: 'acct_1/dp_1', standing: 'WON' };
+    const amount = money(700n, 'USD');
+    const won = { providerReference: 'acct_1/dp_1', standing: 'WON', amount };
     fake.scripts.listDisputes.script(
       succeed({ complete: true, disputes: [{ ...won, extra: 'dropped' }] }),
       succeed({ complete: false, disputes: [won] }),
@@ -270,7 +271,11 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
       { complete: 'yes', disputes: [won] },
       { complete: true, disputes: [won, won] },
       { complete: true, disputes: [{ ...won, standing: 'won' }] },
-      { complete: true, disputes: [{ standing: 'WON' }] },
+      { complete: true, disputes: [{ standing: 'WON', amount }] },
+      // how much is disputed is part of the answer: it says what the bank gave back
+      { complete: true, disputes: [{ ...won, amount: undefined }] },
+      { complete: true, disputes: [{ ...won, amount: 700 }] },
+      { complete: true, disputes: [{ ...won, amount: money(0n, 'USD') }] },
     ]) {
       fake.scripts.listDisputes.script(succeed(answer));
       await expect(readChargeDisputes(fake.providers, query, CONTEXT)).rejects.toMatchObject({

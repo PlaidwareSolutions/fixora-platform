@@ -41,6 +41,7 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
         disputes: listed(references.dispute).map(({ reference }, n) => ({
           providerReference: reference,
           standing: n === 0 ? 'WON' : 'OPEN',
+          amount: PORT_SUITE_AMOUNTS.refund,
         })),
       };
     case 'listRefunds':
@@ -278,7 +279,11 @@ describe('the suite finds what it is for', () => {
   });
 
   test('a list of disputes that leaves an open one out, or shows it as won', async () => {
-    const won = { providerReference: references.dispute, standing: 'WON' };
+    const won = {
+      providerReference: references.dispute,
+      standing: 'WON',
+      amount: PORT_SUITE_AMOUNTS.refund,
+    };
     const answers = (...disputes: unknown[]) =>
       gatewayWith({ listDisputes: () => Promise.resolve({ complete: true, disputes }) });
     expect(await failing(answers(won))).toContain('listDisputes: SEVERAL');

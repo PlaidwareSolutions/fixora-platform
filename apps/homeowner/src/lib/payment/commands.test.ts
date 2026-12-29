@@ -256,6 +256,7 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     payment,
     raise: null,
     earlier: [],
+    beside: [],
   });
 
   it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
@@ -424,6 +425,7 @@ describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
       payment: { ...answer.view, version },
       raise: null,
       earlier: [],
+      beside: [],
     });
     expect(stillUnsettled(at(2), { step: 'raise', target })).toBe(true);
     expect(stillUnsettled(at(3), { step: 'raise', target })).toBe(false);

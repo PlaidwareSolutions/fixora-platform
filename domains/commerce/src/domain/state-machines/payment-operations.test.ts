@@ -695,19 +695,65 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
     });
   });
 
-  test('a dispute on a partially refunded payment has no arrow', () => {
-    expect(
-      refusal(() =>
-        openDispute(payment('PARTIALLY_REFUNDED'), {
-          appliedAt: APPLIED_AT,
-          disputes: [],
-          captures: [capture()],
-          amount: usd(1_000n),
-          providerReference: 'dp_TEST_1',
-          fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
-        }),
-      ).code,
-    ).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+  test('a dispute on a partially refunded payment: only for a charge that two people took into the record', () => {
+    const open = (recordedCharge?: boolean) =>
+      openDispute(payment('PARTIALLY_REFUNDED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [],
+        captures: [capture()],
+        amount: usd(1_000n),
+        providerReference: 'dp_TEST_1',
+        fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
+        ...(recordedCharge === undefined ? {} : { recordedCharge }),
+      });
+    for (const ordinary of [undefined, false]) {
+      expect(refusal(() => open(ordinary)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    }
+    expect(applied(open(true)).change).toMatchObject({
+      from: 'PARTIALLY_REFUNDED',
+      state: 'DISPUTED',
+    });
+  });
+
+  test('G-COM-005-16: a refund leaves a disputed payment only with what its ended disputes gave back, and never more than is left', () => {
+    const ask = (
+      amount: bigint,
+      returned?: bigint,
+      asked: readonly ReturnType<typeof refund>[] = [],
+    ) =>
+      prepareRefund(payment('DISPUTED'), {
+        actor: STAFF,
+        captures: [capture()],
+        refunds: asked,
+        amount: usd(amount),
+        requestedAt: NOW,
+        ...(returned === undefined ? {} : { returned: usd(returned) }),
+      });
+    expect(refusal(() => ask(1n)).code).toBe('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+    expect(ask(10_000n, 0n).refund.amount).toEqual(usd(10_000n));
+    expect(ask(4_000n, 6_000n).refund.amount).toEqual(usd(4_000n));
+    const tooMuch = {
+      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+      details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' },
+    };
+    expect(refusal(() => ask(4_001n, 6_000n))).toEqual(tooMuch);
+    expect(refusal(() => ask(1_001n, 6_000n, [refund(usd(3_000n))]))).toEqual(tooMuch);
+  });
+
+  test('G-COM-005-16: the refund of a recorded charge leaves the payment DISPUTED; of another one it does not go through', () => {
+    const asked = refund(usd(10_000n));
+    const complete = (recordedCharge: boolean) =>
+      completeRefund(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        askedUnder: OPERATION_ID,
+        captures: [capture()],
+        refunds: [asked],
+        refundId: asked.id,
+        fact: confirmed({ subject: 'REFUND', amount: usd(10_000n) }),
+        recordedCharge,
+      });
+    expect(refusal(() => complete(false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    expect(applied(complete(true)).change).toMatchObject({ state: 'DISPUTED' });
   });
 
   test('the resolution of an open dispute leaves the payment DISPUTED; a repeated resolution is already applied', () => {
