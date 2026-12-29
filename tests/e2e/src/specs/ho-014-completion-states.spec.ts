@@ -632,6 +632,29 @@ test('H-8: report a problem: the labelled field with its counter; Review opens t
   await expect(page.locator('main')).not.toContainText(MONEY);
 });
 
+test('a report refused after a try without an answer: the page asks to check first, and does not say that nothing was recorded', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canReport: true,
+    concern: { status: 500, code: 'INTERNAL_UNEXPECTED' },
+  });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('The cabinet floor is wet again.');
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  stub.concern = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="key_reused"]')).toContainText(
+    'Check before you try again',
+  );
+  await expect(page.locator('main')).not.toContainText('Nothing was recorded');
+});
+
 test('H-8 bounded text: an empty statement and one over 4000 characters are stopped by Review with an error summary and nothing is sent; exactly 4000 characters reach the confirm state', async ({
   page,
   signInAs,

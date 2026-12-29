@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { INTERIM_LABEL } from '../records/words';
 import type { ClientSettings } from '../settings';
 import { codePoints } from '../text-bound';
@@ -105,7 +106,7 @@ export type ActionResult =
   | { readonly kind: 'step_up' }
   /** 422 `SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED` (OD-W7-13): this composition serves no statement. */
   | { readonly kind: 'not_approved' }
-  /** 403: refused, with no reason (the server states none). */
+  /** 403: refused, with no reason (the server states none), and no earlier try is left open. */
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the body (a statement outside its bound). */
   | { readonly kind: 'invalid' }
@@ -120,7 +121,8 @@ export function settleAction(
   if (outcome.ok) return { kind: 'recorded', action, correlationId: outcome.intent.correlationId };
   const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
   if (code === 'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED') return { kind: 'not_approved' };
-  switch (outcome.state) {
+  const state = stateToSay(outcome);
+  switch (state) {
     case 'session_expired':
       return { kind: 'step_up' };
     case 'conflict':
@@ -132,7 +134,7 @@ export function settleAction(
     case 'offline':
       return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      return { kind: 'failed', state, reference: outcome.failure.correlationId };
   }
 }
 
