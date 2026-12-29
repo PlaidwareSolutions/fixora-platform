@@ -389,6 +389,7 @@ export function RequestOutcomeView({
   outcome,
   closedByFixora,
   tradeCode,
+  home,
   noVisit = false,
   visitStage = 'planned',
   stale,
@@ -401,6 +402,8 @@ export function RequestOutcomeView({
   readonly closedByFixora?: ClosedByFixora | undefined;
   /** What the request is about, as the server's code. */
   readonly tradeCode?: string | undefined;
+  /** The address of the home it is for, once that was read. */
+  readonly home?: string | undefined;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
   /** What became of the visit, as its own card and the card of the work were last read. */
@@ -426,6 +429,8 @@ export function RequestOutcomeView({
       <h1 id="request-heading" ref={heading} tabIndex={-1}>
         Your request
       </h1>
+      {/* outside the live region: it is read later and must not repeat the state */}
+      {home === undefined ? null : <p data-testid="request-home">Home: {home}</p>}
       <div role="status" aria-live="polite" className="card">
         <span aria-hidden="true" className="icon-chip" data-icon="route" />
         {tradeCode === undefined ? null : (
