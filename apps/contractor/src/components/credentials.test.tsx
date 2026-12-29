@@ -122,11 +122,11 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).not.toMatch(/refused|failed|went wrong/i);
   });
 
-  it('asks for the licence detail for a licence, names no credential and lists no required code', () => {
+  it('asks for the license detail for a license, names no credential and lists no required code', () => {
     const markup = renderToStaticMarkup(
       <AddCredentialForm pending={false} onSubmit={() => undefined} />,
     );
-    expect(markup).toContain('Licence number');
+    expect(markup).toContain('License number');
     expect(markup).toContain('Issued by');
     expect(markup).toContain('The list of required credentials has not been published yet');
     // FIX-CON-005 D-5: no code is suggested
@@ -144,13 +144,13 @@ describe('the credential views (FIX-CON-005)', () => {
         onCancel={() => undefined}
       />,
     );
-    expect(markup).toContain('<h2>Renew Trade licence</h2>');
+    expect(markup).toContain('<h2>Renew Trade license</h2>');
     expect(markup).not.toMatch(/name="(code|kind)"/);
     expect(markup).toContain('The list of required credentials has not been published yet');
     expect(markup).toContain('Cancel');
   });
 
-  it('offers a renewal of a licence or another credential, not of insurance or an unknown kind', () => {
+  it('offers a renewal of a license or another credential, not of insurance or an unknown kind', () => {
     const offered = (kind: string) =>
       renderToStaticMarkup(
         <CredentialRows

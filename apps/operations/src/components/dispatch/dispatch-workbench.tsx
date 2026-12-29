@@ -14,13 +14,18 @@ import {
   useDispatchWorkbench,
 } from '../../lib/dispatch/use-dispatch-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { readableCode } from '../../lib/words';
+import { readableCode, readableStatus } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { DispatchCaseLinkSection } from './dispatch-case-link';
-import { type DispatchContext, DispatchDecision } from './dispatch-forms';
+import {
+  type DispatchContext,
+  DispatchDecision,
+  NOTHING_TOLD,
+  type ToldHere,
+} from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
-import { Cell, Coded, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
+import { Cell, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -30,6 +35,33 @@ import { useSecondFactor } from '../use-second-factor';
  * listed as an exception or not, its candidates, its work orders, and the commands its state allows. The
  * offers are a presentation of Fulfillment's state rules; the server decides each command.
  */
+
+/** Who has the request, as far as this screen knows: only the answer to an assign made here tells. */
+function WhoHasIt({
+  assigned,
+  version,
+}: {
+  readonly assigned: ToldHere['assigned'];
+  readonly version: number;
+}) {
+  if (assigned === undefined) {
+    return (
+      <>
+        This screen cannot show which technician has this request, or whether they are already on
+        the way.
+      </>
+    );
+  }
+  const technician = `Technician ${shortRef(assigned.technicianId)}`;
+  return assigned.version === version ? (
+    <>{technician} has this request. This screen cannot show whether they are already on the way.</>
+  ) : (
+    <>
+      {technician} was assigned here, and the request has changed since. This screen cannot show
+      whether they still have it, or whether they are already on the way.
+    </>
+  );
+}
 
 export function DispatchWorkbenchBody({
   data,
@@ -42,6 +74,7 @@ export function DispatchWorkbenchBody({
 }) {
   const { request, candidates, workOrders } = data;
   const stateOffers = dispatchOffer(request.state);
+  const { told = NOTHING_TOLD } = context;
   // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
   // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
   const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
@@ -59,29 +92,45 @@ export function DispatchWorkbenchBody({
               <Fact label="In this state since">
                 <When iso={request.state_changed_at} />
               </Fact>
-              <Fact label="Trade">
-                <Coded code={request.trade_code} />
-              </Fact>
+              <Fact label="Trade">{readableCode(request.trade_code)}</Fact>
               <Fact label="ZIP">{request.postal_code ?? 'Not recorded'}</Fact>
               <Fact label="Recorded reason" testId="request-reason">
-                {request.reason === null ? (
-                  'None recorded'
-                ) : (
-                  <Coded code={request.reason} words={dispatchReason(request.reason)} />
-                )}
-              </Fact>
-              <Fact label="Version" testId="request-version">
-                {request.version}
+                {request.reason === null ? 'None recorded' : dispatchReason(request.reason)}
               </Fact>
             </dl>
             {/* G-OPSW-006-3: no staff read tells these, so the person is told before a takeover */}
             {request.state === 'ASSIGNED' || request.state === 'SCHEDULED' ? (
               <p className="hint" data-testid="assignment-not-shown">
-                This screen cannot show which technician has this request, or whether they are
-                already on the way. The recorded reason is the last one saved and can be older than
-                the assignment.
+                <WhoHasIt assigned={told.assigned} version={request.version} /> The recorded reason
+                is the last one saved and can be older than the assignment.
               </p>
             ) : null}
+            <details className="support" data-testid="request-support">
+              <summary>Details for support</summary>
+              <dl className="facts">
+                <Fact label="Version" testId="request-version">
+                  {request.version}
+                </Fact>
+                <Fact label="State code">
+                  <code>{request.state}</code>
+                </Fact>
+                <Fact label="Trade code">
+                  <code>{request.trade_code}</code>
+                </Fact>
+                {request.reason === null ? null : (
+                  <Fact label="Reason code">
+                    <code>{request.reason}</code>
+                  </Fact>
+                )}
+                {workOrders === 'not_permitted'
+                  ? null
+                  : workOrders.map((w) => (
+                      <Fact key={w.id} label={`Work order ${shortRef(w.id)}`}>
+                        <code>{w.state}</code>, version {w.version}
+                      </Fact>
+                    ))}
+              </dl>
+            </details>
           </section>
         </div>
         <div className="bench-main">
@@ -99,7 +148,12 @@ export function DispatchWorkbenchBody({
               >
                 {candidates.map((c) => (
                   <tr role="row" key={c.id} data-candidate={c.technician_id}>
-                    <RowHead>{shortRef(c.technician_id)}</RowHead>
+                    <RowHead>
+                      {shortRef(c.technician_id)}
+                      {request.state === 'MANUAL_DISPATCH' && told.takenOff.includes(c.id) ? (
+                        <span className="row-note"> Taken off this request</span>
+                      ) : null}
+                    </RowHead>
                     <Cell label="Rank">{c.rank ?? 'Not ranked'}</Cell>
                     <Cell label="Eligibility when listed">
                       {readableCode(c.eligibility_result)}
@@ -109,6 +163,12 @@ export function DispatchWorkbenchBody({
                 ))}
               </Records>
             )}
+            {candidates.some((c) => c.rank === null) ? (
+              <p className="hint" data-testid="not-ranked">
+                Not ranked: a person assigned this technician by hand, so they have no place in the
+                order of offers.
+              </p>
+            ) : null}
           </section>
           <section className="card" aria-labelledby="work-orders-title" data-section="work-orders">
             <h2 id="work-orders-title">Work orders</h2>
@@ -125,8 +185,8 @@ export function DispatchWorkbenchBody({
               <ul className="plain-rows" data-testid="work-orders">
                 {workOrders.map((w) => (
                   <li key={w.id}>
-                    Work order {shortRef(w.id)}: <Coded code={w.state} /> since{' '}
-                    <When iso={w.state_changed_at} />, version {w.version}.
+                    Work order {shortRef(w.id)}: {readableStatus(w.state)} since{' '}
+                    <When iso={w.state_changed_at} />.
                   </li>
                 ))}
               </ul>
@@ -177,6 +237,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [done, setDone] = useState<string | undefined>(undefined);
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
+  const [told, setTold] = useState(NOTHING_TOLD);
   const scope = dispatchScope(requestId);
   const code = useSecondFactor(refresh, setNotice);
 
@@ -208,6 +269,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           },
           caseLink,
           onCaseLink: setCaseLink,
+          told,
+          onTold: setTold,
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;

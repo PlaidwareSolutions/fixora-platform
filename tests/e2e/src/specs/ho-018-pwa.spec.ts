@@ -305,6 +305,9 @@ test.describe('manifest and build identity (AC-1)', () => {
   test('the support page shows the build identity', async ({ page, checkAccessibility }) => {
     await page.goto('/support');
     await expect(page.getByRole('heading', { name: 'About this app' })).toBeVisible();
+    await expect(page.getByText('>=1.0.0 <2.0.0')).toBeHidden();
+    await checkAccessibility();
+    await page.getByText('Details for support').click();
     await expect(page.getByText('>=1.0.0 <2.0.0')).toBeVisible();
     await checkAccessibility();
   });

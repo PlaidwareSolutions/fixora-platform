@@ -105,6 +105,7 @@ Nothing here blocks the start of label reading (FIX-DIAG-013).
 - **Kind.** Must ask, before a real provider is switched on (raised by FIX-DIAG-013 step 3, 2026-12-25).
 - **Background.** Each read costs money. The month's limit (OD-W12-08) stops the total; a limit per person stops one account from using it all. The two values are configuration without a default.
 - **Added 2026-12-28 (FIX-DIAG-013 step 5).** Reads are also counted for a day, for one person and for one home. Until somebody decides, tests use 5 for a person and 10 for a home (Placeholder), and Production does not start without decided values.
+- **How the limits work together (2026-12-28).** The placeholder of one US dollar a day covers only about 14 reads at the highest cost of one. Three accounts with 5 reads each could then use up the day for everybody. The day's money and the reads per person are decided together. The API does not start when one person may have as many reads as everybody together.
 - **Options.** (A) A number of reads and a window, set by the owner after the first trial. (B) The same, set before it.
 - **Engineering recommendation.** B: a number is needed before the first real read, and it can be changed later.
 - **Placeholder (fails closed).** With a provider named and no number, `fixora-api` does not start.
