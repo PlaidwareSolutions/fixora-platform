@@ -21,4 +21,15 @@ describe('the refusals that say that a record was read again', () => {
       }
     },
   );
+
+  it('payments: one sentence says it, and it can say that the read is running or did not answer', () => {
+    const said = read('payments').match(/'[^'\n]*(was|were) read again[^'\n]*'/g) ?? [];
+    expect(said).toHaveLength(1);
+    const sentence = (said[0] ?? '').slice(1, -1);
+    expect(withReadAgain(sentence, 'landed')).toBe(sentence);
+    expect(withReadAgain(sentence, 'running')).toBe('The record is being read again.');
+    expect(withReadAgain(sentence, 'failed')).toBe(
+      'The record could not be read again just now. Refresh before you act.',
+    );
+  });
 });
