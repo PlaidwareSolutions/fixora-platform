@@ -32,6 +32,8 @@ export interface SubmitOptions<T> {
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
+  /** The outcome of that attempt: what was unclear then stays so (`mayBeCarriedOut`). */
+  readonly earlier?: CommandOutcome<unknown> | undefined;
   /** Reloads what the screen shows; called once on a version conflict, before the conflict state. */
   readonly refetch?: () => void;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -59,6 +61,7 @@ export async function submitCommand<T>(options: SubmitOptions<T>): Promise<Comma
     (intent) => bound.withRenewal(() => options.send(intent), isExpiredAnswer),
     {
       ...(options.intent === undefined ? {} : { intent: options.intent }),
+      earlier: options.earlier,
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       stillCurrent: bound.current,
     },
