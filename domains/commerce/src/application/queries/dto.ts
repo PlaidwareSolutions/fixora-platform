@@ -269,6 +269,8 @@ export interface ReportedChargeDto {
 
 export interface StaffPaymentDto extends PaymentDto {
   readonly reported_charge: ReportedChargeDto | null;
+  /** Whether two staff members took the charge into the record from the provider's: no payout follows from it. */
+  readonly recorded_charge: boolean;
   readonly hold_release_request: HoldReleaseRequestDto | null;
   /** Each hold that a new one took the place of, and what became of freeing it (ADR-0023 RH-12). */
   readonly replaced_hold_releases: readonly (HoldReleaseRequestDto & {
@@ -332,7 +334,9 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
-  /** What the disputes of such a charge gave back; `null` while nobody can tell. */
+  /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
+  readonly disputesCounted: boolean;
+  /** What those disputes gave back; `null` while nobody can tell. Zero when they are not counted. */
   readonly disputeReturn: Money | null;
   /** Whether another payment of the job was charged. */
   readonly otherPaymentCharged: boolean;
@@ -387,7 +391,11 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid): RefundDto =>
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
  * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
  */
-function refundsForPayer({ refunds, refundsNotPaid }: PaymentFacts): readonly RefundDto[] {
+function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
+  const { refunds, refundsNotPaid, disputeReturn: byBank } = facts;
+  // the payer of an ordinary charge is not told what the bank gave back, so nothing is promised (G-COM-005-34)
+  const nothingPromised =
+    facts.recordedChargeJob === null && (byBank === null || byBank.amountMinor > 0n);
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
   const shown = refunds.filter((r) => r.status !== 'FAILED');
   const isCovered = (owed: Refund): boolean => {
@@ -404,7 +412,9 @@ function refundsForPayer({ refunds, refundsNotPaid }: PaymentFacts): readonly Re
   return Object.freeze(
     shown
       .filter((r) => !notPaid(r) || !isCovered(r))
-      .map((r) => toRefundDto(r, refundsNotPaid.get(r.id))),
+      .map((r) =>
+        toRefundDto(r, notPaid(r) && nothingPromised ? 'CLOSED' : refundsNotPaid.get(r.id)),
+      ),
   );
 }
 
@@ -507,6 +517,12 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
   });
 }
 
+const disputeReturn = (facts: PaymentFacts): PaymentDto['dispute_return'] =>
+  Object.freeze({
+    undecided: facts.disputeReturn === null,
+    amount: toWire(facts.disputeReturn ?? zero(facts.payment.currency)),
+  });
+
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
   const capture = facts.captures[0];
@@ -530,13 +546,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
-    dispute_return:
-      facts.recordedChargeJob === null
-        ? null
-        : Object.freeze({
-            undecided: facts.disputeReturn === null,
-            amount: toWire(facts.disputeReturn ?? zero(payment.currency)),
-          }),
+    dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
     refunds: refundsForPayer(facts),
     requests: Object.freeze(
       facts.intents.filter(askedByPerson).map((intent) =>
@@ -601,6 +611,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
       facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
     ),
     reported_charge: facts.reportedCharge,
+    recorded_charge: facts.recordedChargeJob !== null,
+    dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,

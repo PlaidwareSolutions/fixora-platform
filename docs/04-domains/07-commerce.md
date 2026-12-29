@@ -1307,3 +1307,17 @@ FAILED -> PAID
 - **`PreparePaymentEntry`** also serves a payment that waits for a new hold, not only one without any hold.
 - **Section 8: `GetPaymentStatus`** says besides `hold_raise` why a new hold is needed and that two holds may show for a short time (`hold_replacement`).
 - **Not decided, so not built: OD-COM-001-01.** Whether staff may charge the old total when no card holds the new one, and who then carries the difference.
+
+# Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** It extends the rule of the amendment for G-COM-005-16 to every charged payment that does not read `DISPUTED`. No state, arrow, event, permission or table changes.
+
+- **When.** A dispute of the charge was reported, the provider confirmed the report, and the rules refused it or Fixora could not record it. That is always so after a part was refunded.
+- **Section 7.** `RefundPayment`, `RetryDeclinedRefund`, `SEND_AGAIN` and the claim just before a send refuse with `DISPUTE_REPORTED` until a staff check at the provider (`CheckPaymentDisputes`) says how every dispute ended. Closing the item alone no longer opens the refund. The check is now taken for such a payment too.
+- **What counts.** What the check shows as given back by the bank leaves no second time: refunds and that amount together never exceed the charge. Won, or an inquiry that ended, gives nothing back.
+- **The provider shows no dispute at all,** in a list read to its end, and none is recorded on the payment: nothing was given back. This counts only when no report said that the bank took the money (`CLOSED_LOST`, `FUNDS_WITHDRAWN`) and no other check of the payment may have shown a loss (it found a loss, an open or an unknown dispute, or a known one missing); otherwise nothing is settled and the commerce lead is told. A person still closes the item, and another one asks for the refund. Of a charge that two people recorded this answer still settles nothing.
+- **Two people.** Whoever asked for the check, or closed an item about the dispute, neither asks for the refund nor repeats it (`SECOND_PERSON_NEEDED`).
+- **Any report after the check** leaves it open again.
+- **What does not change.** An ordinary payment that reads `DISPUTED` has no refund, and its payout rule is the same. Who bears a lost dispute is not decided (G-COM-005-6).
+- **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
+- **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.

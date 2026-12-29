@@ -122,6 +122,14 @@ const DISPUTE_JOINED = `(e.payment_id IS NOT NULL OR ${CAPTURE_RECORDED}
     WHERE d.provider = e.provider AND d.provider_reference = e.provider_object_reference))`;
 const ITEM_VERSION_SQL = 'SELECT version FROM commerce.reconciliation_items WHERE id = $1';
 
+/** Whether a check of payment `$1`, whichever, listed a loss or found something that does not rule one out. */
+const POSSIBLE_LOSS = `EXISTS (
+             SELECT 1 FROM commerce.dispute_checks l
+               LEFT JOIN commerce.dispute_check_returns lr ON lr.check_id = l.id
+              WHERE l.payment_id = $1
+                AND (l.finding IN ('LOST', 'OPEN', 'UNKNOWN_DISPUTE')
+                  OR (l.finding = 'MISSING_DISPUTE' AND lr.check_id IS NULL)))`;
+
 export function createReconciliationRepository(): ReconciliationRepository {
   const loadById = async (tx: Transaction, id: string): Promise<ReconciliationItem | undefined> => {
     const row = (await tx.query<ItemRow>(SELECT_ITEM_SQL, [id])).rows[0];
@@ -1594,6 +1602,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly provider_reference: string | null;
           readonly occurred_at: Date;
           readonly recorded: boolean;
+          readonly confirmed: boolean;
           readonly item_open: boolean;
           readonly received_at: Date;
         } & QueryRow
@@ -1606,6 +1615,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
                   WHEN s.outcome IS NULL THEN e.payment_id IS NOT NULL
                   ELSE s.outcome IN ('APPLIED', 'ALREADY_APPLIED')
                 END AS recorded,
+                f.outcome <> 'DECLINED' AS confirmed,
                 EXISTS (SELECT 1 FROM commerce.reconciliation_items i
                   WHERE i.status = 'OPEN' AND (i.provider_event_id = e.id
                     OR i.id IN (f.reconciliation_item_id, s.reconciliation_item_id))) AS item_open
@@ -1627,6 +1637,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
             providerReference: row.provider_reference,
             occurredAt: row.occurred_at,
             recorded: row.recorded,
+            confirmed: row.confirmed,
             itemOpen: row.item_open,
             receivedAt: row.received_at,
           }),
@@ -1687,9 +1698,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly amount_minor: string | null;
         } & QueryRow
       >(
+        // an empty list gives nothing back only while no other check may have shown a loss: also one that was
+        // saved after it, because the two overlapped (G-COM-005-34)
         `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
            FROM commerce.dispute_checks k
            LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
+                AND NOT (k.finding = 'MISSING_DISPUTE' AND ${POSSIBLE_LOSS})
           WHERE k.payment_id = $1
           ORDER BY k.started_at DESC, k.id DESC LIMIT 1`,
         [paymentId],
@@ -1706,6 +1720,17 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 ? null
                 : amountOf(row.amount_minor, row.currency),
           });
+    },
+
+    async hasCheckOfPossibleLoss(tx: Transaction, paymentId) {
+      const operation = 'hasCheckOfPossibleLoss';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT ${POSSIBLE_LOSS} AS found`,
+        [paymentId],
+      );
+      return rows[0]?.found === true;
     },
 
     async recordSweepFailure(tx: Transaction, input) {

@@ -6,9 +6,8 @@ import { askInWords } from '../../lib/payments/ask-words';
 import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
-  DISPUTE_CLOSE_EFFECT,
   OWED_REFUND_ITEM,
-  RECORDED_CLOSE_EFFECT,
+  disputeCloseEffect,
   beforeClosing,
   itemText,
 } from '../../lib/payments/labels';
@@ -284,7 +283,7 @@ export function CloseItemForm({
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
-      statement={`${before} ${text.dispute ? `${payment.dispute_return === null ? DISPUTE_CLOSE_EFFECT : RECORDED_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      statement={`${before} ${text.dispute ? `${disputeCloseEffect(payment)} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
       onOk={() => {

@@ -29,6 +29,13 @@ export interface DeclaredPolicyEntry {
    * nobody asks for would look active and never apply.
    */
   readonly tradeScopes?: true;
+  /**
+   * The declared parameters whose value no version may hold, although its kind is right (a minimum of
+   * zero); empty when every value is allowed. Validating, approving and activating each refuse such a
+   * version (ADR-0010 PE-15 as amended 2026-12-29); retiring it stays possible. A value that waits
+   * for a decision is not a wrong one. Absent: only the kinds are checked.
+   */
+  readonly wrongValues?: (values: Readonly<Record<string, unknown>>) => readonly string[];
 }
 
 /** A declared policy after intake: its definition and its read context schema. */
@@ -36,6 +43,7 @@ export interface DeclaredPolicyRecord {
   readonly definition: PolicyDefinition;
   readonly contextSchema: PolicyContextSchema;
   readonly tradeScopes: boolean;
+  readonly wrongValues?: DeclaredPolicyEntry['wrongValues'];
 }
 
 /** The frozen set of declared policies. */
@@ -54,7 +62,7 @@ const intakes = new WeakSet<object>();
 /**
  * Checks the declared entries and returns them frozen, or throws a `TypeError` naming the entry by
  * position and the rule: the list must be an array; each entry `{ definition, contextSchema }`;
- * each definition one `definePolicy` returned (`isPolicyDefinition`); the names distinct; each
+ * `wrongValues`, when given, a function; each definition one `definePolicy` returned (`isPolicyDefinition`); the names distinct; each
  * context schema of the allowed PE-25 shape (`readPolicyContextSchema`, whose faults are listed).
  */
 export function createDeclaredPolicies(entries: readonly DeclaredPolicyEntry[]): DeclaredPolicies {
@@ -73,6 +81,10 @@ export function createDeclaredPolicies(entries: readonly DeclaredPolicyEntry[]):
     if (byName.has(definition.name)) {
       throw new TypeError(`${owner}: ${position} declares the policy "${definition.name}" again`);
     }
+    const { wrongValues } = entry;
+    if (wrongValues !== undefined && typeof wrongValues !== 'function') {
+      throw new TypeError(`${owner}: ${position} wrongValues must be a function`);
+    }
     let contextSchema: PolicyContextSchema;
     try {
       contextSchema = readPolicyContextSchema(entry.contextSchema);
@@ -84,7 +96,14 @@ export function createDeclaredPolicies(entries: readonly DeclaredPolicyEntry[]):
     }
     byName.set(
       definition.name,
-      Object.freeze({ definition, contextSchema, tradeScopes: entry.tradeScopes === true }),
+      Object.freeze({
+        definition,
+        contextSchema,
+        tradeScopes: entry.tradeScopes === true,
+        ...(wrongValues === undefined
+          ? {}
+          : { wrongValues: wrongValues as NonNullable<DeclaredPolicyEntry['wrongValues']> }),
+      }),
     );
   });
   const records = [...byName.values()];
