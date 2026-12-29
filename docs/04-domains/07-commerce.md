@@ -1218,7 +1218,11 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
 
 - **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
-- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside and the payment stays as it is.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside, and:
+  - **the hold still stands:** the payment stays as it is. When its charge was already asked for, that charge is still owed, so an open item goes on saying it (`PROVIDER_CALL_NOT_SENT`, or `PROVIDER_NOT_APPLIED` when it was sent), until the charge is tried again (`RetryDeclinedCapture`). Once the hold is older than the provider keeps one, closing that item ends the payment, as for every charge that was never sent.
+  - **the hold is gone:** the payment ends at once (`AUTHORIZED` or `CAPTURE_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again. Not when the job has ended: what is owed then is a staff decision, as before.
+- **No raise either.** `AdjustAuthorization` refuses with `CHARGE_REPORTED` once something said that the hold was charged, and the claim of the call asks again: the raise is not sent, and its request is closed with a person.
+- **A dispute of the hold waits for the payment** while the hold can be charged, as a report does: a charge sees it, or was sent before it came.
 - **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
 
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
