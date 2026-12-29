@@ -288,7 +288,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
   const reconcile = async (
     paymentId: string,
     operationId: string,
-    action: 'READ' | 'CONFIRM',
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
     actor = STAFF,
     providerReadId?: string,
   ) => {
@@ -305,8 +305,13 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       }),
     );
   };
-  const look = async (paymentId: string, operationId: string, actor = STAFF) =>
-    app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ', actor)), {
+  const look = async (
+    paymentId: string,
+    operationId: string,
+    actor = STAFF,
+    action: 'READ' | 'SEND_AGAIN' = 'READ',
+  ) =>
+    app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, action, actor)), {
       resolverUserId: actor,
     });
   const latestRead = async (operationId: string) =>
@@ -1043,7 +1048,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await statuses(of.paymentId)).toEqual(['CHARGE:DECIDED']);
       world.failScope = false;
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(1_000n)));
-      await app.providerCalls.advance({ ...asked, read: true });
+      await app.providerCalls.advance({ ...asked, read: true, sendAgain: true });
       expect(await stateOf(of.paymentId)).toBe('CAPTURED');
     });
 
@@ -1759,7 +1764,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       if (operationId === undefined) throw new Error('no release');
       for (let n = 1; n < times; n += 1) {
         fake.scripts.releaseAuthorization.script(scriptedFailure(failure, 'releaseAuthorization'));
-        await look(of.paymentId, operationId);
+        await look(of.paymentId, operationId, STAFF, 'SEND_AGAIN');
       }
       expect(fake.scripts.releaseAuthorization.callCount - earlier).toBe(times);
       expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');

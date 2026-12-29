@@ -42,13 +42,17 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
     ReleaseAuthorization: 'releaseAuthorization',
   });
 
-const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
+/** `table`: what the query calls `commerce.provider_call_intents`, when that is a short name. */
+const columns = (
+  table = 'provider_call_intents',
+): string => `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
   split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
   kept_hold_decision_id, withdrawn_at,
   (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
-    WHERE n.operation_id = provider_call_intents.operation_id) AS not_taken_at,
+    WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
   asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {
   readonly operation_id: string;
@@ -268,7 +272,7 @@ export function createIntentRepository(): IntentRepository {
         'an integer from 1 to 1000',
       );
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+        `SELECT ${columns('i')} FROM commerce.provider_call_intents i
           WHERE i.resolution IS NOT NULL AND i.resolved_at >= $1 AND i.resolved_at < $2
             AND i.command IN ('AuthorizePayment', 'AdjustAuthorization', 'RefundPayment')
             AND ($4::timestamptz IS NULL OR (i.resolved_at, i.operation_id) > ($4, $5::uuid))
@@ -355,7 +359,7 @@ export function createIntentRepository(): IntentRepository {
       // FIX-COM-004 Part 3 (P3-D6): unresolved, already with a person, asked before the margin; not
       // concluded by an examination, under the attempt limit and past the spacing; oldest first
       const { rows } = await tx.query<IntentRow>(
-        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+        `SELECT ${columns('i')} FROM commerce.provider_call_intents i
            WHERE i.resolution IS NULL AND i.reconciliation_item_id IS NOT NULL AND i.asked_at < $1
              AND NOT EXISTS (
                SELECT 1 FROM commerce.provider_call_read_attempts r
