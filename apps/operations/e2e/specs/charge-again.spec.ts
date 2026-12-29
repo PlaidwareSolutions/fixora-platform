@@ -91,6 +91,26 @@ test('the amount and effect first, a reason, one request; then nothing is offere
   expect(ps.violations).toEqual([]);
 });
 
+test('the latest check showed a charge: it is said before anybody asks for another one', async ({
+  page,
+}) => {
+  const ps = await enter(page);
+  await expect(review(page)).toBeVisible();
+  await expect(page.getByTestId('charge-again-shown')).toHaveCount(0);
+  const [intent] = ps.payment(1).intents;
+  if (intent === undefined) throw new Error('no request');
+  ps.payment(1).reported_charge = {
+    operation_id: intent.operation_id,
+    read_by_user_id: null,
+    shown: 'CHARGED',
+    charged_amount: null,
+  };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('charge-again-shown')).toContainText('the server refuses');
+  await axe(page);
+  expect(posts(ps)).toHaveLength(0);
+});
+
 for (const [precondition, title] of [
   ['DECLINE_NOT_PROVEN', 'It is not certain that the earlier charge or refund took no money'],
   ['CHARGE_REPORTED', 'The provider reported that this charge was made'],

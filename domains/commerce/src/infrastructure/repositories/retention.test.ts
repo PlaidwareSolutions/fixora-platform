@@ -47,6 +47,8 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-not-taken-reads.sql') ||
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
     name.endsWith('_commerce-payout-outcome-reviews.sql') ||
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (migration 0175)
+    name.endsWith('_commerce-charge-of-another-amount.sql') ||
     // G-COM-002-7: what the provider said about a company's account
     name.endsWith('_commerce-payee-status-readings.sql'),
 );
@@ -55,9 +57,9 @@ const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one retention class per commerce table', () => {
-  test('the seventeen commerce migrations create the thirty-nine tables', () => {
-    expect(files).toHaveLength(17);
-    expect(tables).toHaveLength(39);
+  test('the eighteen commerce migrations create the forty tables', () => {
+    expect(files).toHaveLength(18);
+    expect(tables).toHaveLength(40);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

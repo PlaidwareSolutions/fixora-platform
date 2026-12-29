@@ -155,6 +155,11 @@ export class ReviewStub {
       not_ready_count: 0,
       newest_submitted_at: null,
     };
+  /**
+   * The case leaves the review at the moment its evidence is asked for. Emptying `reviews` in a test
+   * before the press instead races the page's own reads: a late one takes the button away.
+   */
+  leavesAtEvidence = false;
   /** How long an evidence link lives. */
   evidenceLifeMs = 120_000;
   readonly requests: Recorded[] = [];
@@ -317,6 +322,7 @@ export class ReviewStub {
   }
 
   private readEvidence(id: string): ApiAnswer {
+    if (this.leavesAtEvidence) this.reviews = [];
     const open = this.reviews.some((r) => r.diagnostic_case_id === id);
     if (!open) return err(409, 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW');
     const items = this.evidence.get(id) ?? [];

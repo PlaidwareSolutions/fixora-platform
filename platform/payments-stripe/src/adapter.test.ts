@@ -1038,6 +1038,34 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       amount: USD(14_000n),
       occurredAt: new Date(Date.parse(DATE)),
       processingFee: USD(436n),
+      platformFee: USD(2_100n),
+    });
+  });
+
+  test('G-COM-005-21: a charge that names no platform fee, or two different ones, reads as none', async () => {
+    const captured = object('payment_intent_captured');
+    const charge = captured.latest_charge as Record<string, unknown>;
+    const transaction = charge.balance_transaction as Record<string, unknown>;
+    const read = async (over: Record<string, unknown>) => {
+      const p = ports([ok({ ...captured, latest_charge: { ...charge, ...over } })]);
+      return p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      );
+    };
+    expect(await read({ application_fee_amount: null })).toMatchObject({ platformFee: null });
+    expect(await read({ application_fee_amount: 2_000 })).toMatchObject({ platformFee: null });
+    expect(await read({ balance_transaction: 'txn_Fx0000000001' })).toMatchObject({
+      platformFee: USD(2_100n),
+    });
+    // the list of fees is there and names no platform fee: only "none" fits it
+    const unnamed = { balance_transaction: { ...transaction, fee_details: [] } };
+    expect(await read(unnamed)).toMatchObject({ platformFee: null });
+    expect(await read({ ...unnamed, application_fee_amount: 0 })).toMatchObject({
+      platformFee: USD(0n),
+    });
+    expect(await read({ application_fee_amount: 0, balance_transaction: null })).toMatchObject({
+      platformFee: USD(0n),
     });
   });
 
@@ -1941,12 +1969,15 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
     id: `dp_Fx${String(n).padStart(10, '0')}`,
     object: 'dispute',
     status,
+    amount: 700 + n,
+    currency: 'usd',
   });
   const page = (hasMore: unknown, ...data: unknown[]) =>
     ok({ object: 'list', data, has_more: hasMore });
   const item = (n: number, standing = 'WON') => ({
     providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
     standing,
+    amount: money(BigInt(700 + n), 'USD'),
   });
   const read = (replies: Reply[], query = QUERY) => {
     const p = ports(replies);

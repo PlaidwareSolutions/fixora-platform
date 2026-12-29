@@ -19,6 +19,7 @@ import {
   CLOSED_CALL_READ_REPLACED_SQL,
   CLOSED_CALL_SHOWED_CHARGE_SQL,
   INSERT_CLOSED_CALL_CHARGE_SQL,
+  INSERT_CLOSED_CALL_FEE_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
   READ_CALL_SQL,
@@ -175,6 +176,10 @@ function shownOfHold(answer: StatusAnswer, readBy: string | null): 'CHARGED' | '
     : null;
 }
 
+/** The platform fee of that very charge, when the answer names it (G-COM-005-21). */
+const feeOfHold = (answer: StatusAnswer, readBy: string | null): Money | null =>
+  answer.found && shownOfHold(answer, readBy) === 'CHARGED' ? (answer.platformFee ?? null) : null;
+
 /** The provider's reference in an answer that does not count, when it has the form of one. */
 const referenceShown = (answer: StatusAnswer): string | null =>
   answer.found && isProviderReference(answer.providerReference) ? answer.providerReference : null;
@@ -277,6 +282,10 @@ export async function readClosedCall(
         answer.occurredAt,
       ]);
     }
+    const fee = feeOfHold(answer, readBy);
+    if (fee !== null) {
+      await tx.query(INSERT_CLOSED_CALL_FEE_SQL, [readId, fee.currency, fee.amountMinor]);
+    }
     const read = Object.freeze({
       kind: 'READ' as const,
       readId,
@@ -305,6 +314,11 @@ export interface ClosedCallRead {
   readonly ofHold: 'CHARGED' | 'HELD' | null;
   /** The charge of that hold, with the amount the provider showed, for a person to confirm. */
   readonly holdCharge: PaymentProviderFact | null;
+  /**
+   * G-COM-005-21: the platform fee that the provider's record names on that charge; `null` when it named none.
+   * Evidence of which request charged, for the owning domain to compare with what each one asked.
+   */
+  readonly platformFee: Money | null;
 }
 
 interface ReadRow {
@@ -318,6 +332,8 @@ interface ReadRow {
   readonly charge_currency: string | null;
   readonly charge_minor: string | null;
   readonly charge_occurred_at: Date | null;
+  readonly fee_currency: string | null;
+  readonly fee_minor: string | null;
   readonly [column: string]: unknown;
 }
 
@@ -374,6 +390,10 @@ export async function latestClosedCallRead(
             origin: { kind: 'PROVIDER_READ', operationId },
             needsConfirmation: true,
           }),
+    platformFee:
+      read.fee_minor === null || read.fee_currency === null
+        ? null
+        : moneyFromMinorText(read.fee_minor, read.fee_currency),
   });
 }
 

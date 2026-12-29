@@ -135,6 +135,8 @@ describe('payment refusals (D-8)', () => {
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
+    // recording a reported charge names this one itself (G-COM-005-16)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'JOB_UNKNOWN'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -168,6 +170,11 @@ describe('payment refusals (D-8)', () => {
     expect(body).toContain('If there is no such button');
     expect(body).toContain('tell the commerce lead');
   });
+  it('a decline that is not proven: the way on is the check, and another person who confirms it', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'DECLINE_NOT_PROVEN' });
+    expect(body).toMatch(/Check with the provider.*another staff member confirms.*tried again/);
+    expect(body).not.toContain('cannot be tried again');
+  });
   it('a wrong hold that was charged: no asking again, and why the item stays', () => {
     const body = bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'CHARGE_REPORTED' });
     expect(body).toContain('The customer may have paid');
@@ -196,12 +203,12 @@ describe('payment refusals (D-8)', () => {
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
     expect(paymentCopy(refusal.id).body).toMatch(
-      /payout, charge the card again, or send the refund again/,
+      /payout, charge the card again, or ask for or send a refund/,
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
     );
   });
 

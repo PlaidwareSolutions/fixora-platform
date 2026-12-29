@@ -7,7 +7,7 @@ import { assertThat, isDate, isProvider, isUuid } from '../../domain/value-objec
 import { assertTransaction, insertOne } from './sql.js';
 
 /**
- * G-COM-002-7 (migration `0175`): the provider's answers about a company's account, and the item a
+ * G-COM-002-7 (migration `0177`): the provider's answers about a company's account, and the item a
  * person has about one. Both tables are append only. Nothing here is logged.
  */
 

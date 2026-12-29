@@ -14,7 +14,7 @@ import { submitCommand } from '../commands';
 import { createGuard } from '../diagnose/guard';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import { settleIntent } from '../booking/refusal';
-import { type ActedOn, isUnclear } from './after-action';
+import { type ActedOn, isUnclearOutcome } from './after-action';
 import type { ArrivalWindow } from './appointment-view';
 
 export type ActionState =
@@ -37,6 +37,8 @@ export const cancelSignature = (appointmentId: string, reason: string): string =
 export function useAppointmentAction(appointmentId: string) {
   const { api, session, reporter } = useServices();
   const book = useRef(createIntentBook());
+  // the last try of each step: what was unclear then stays so when the very same one is sent again
+  const last = useRef(new Map<string, CommandOutcome<unknown>>());
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -59,9 +61,11 @@ export function useAppointmentAction(appointmentId: string) {
         const outcome = await submitCommand({
           session: owner,
           ...(known === undefined ? {} : { intent: known }),
+          earlier: last.current.get(step),
           send,
         });
-        const unclear = !outcome.ok && isUnclear(outcome.failure);
+        last.current.set(step, outcome);
+        const unclear = !outcome.ok && isUnclearOutcome(outcome);
         // the same send still running is no refusal: its key stays with it
         if (unclear) book.current.record(step, signature, outcome);
         else settleIntent(book.current, step, signature, outcome);

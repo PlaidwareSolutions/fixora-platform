@@ -220,3 +220,28 @@ One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice 
 - The suite: 7 of 7, about 65 seconds, on the restored code and again after joining the latest `main`.
 - `@fixora/api` unit tests 1836 of 1836; its types and lint clean.
 - Not run: the full API integration suite (CI runs it), the browser suites (no file of theirs changed), Staging.
+
+## 12. Design: the audited failure script for Staging (2026-12-29; not built, not approved)
+
+**Why.** Section 8 item 4 needs one notice that fails for good on Staging. An in-app notice never fails by itself, and no route or script can make one fail today. This is a proposal for the lead and the owner. It is a deployable change and its own HIGH row.
+
+**What it does.** A named engineer makes **one** notice of **one** synthetic homeowner fail. Everything after that is the product as deployed: the worker's `RetryDelivery` ends the notice `FAILED_FINAL`, `NOTIFICATION_FAILED` is published, the Operations case opens, and an `ops_agent` resolves it.
+
+| Part | Proposal |
+| --- | --- |
+| Entry | One staff route, called with `scripts/staff/staff-call.mjs`: `failNotificationForDrill`, body `recipient_user_id`, `notification_type`, `related_record_id`, `reason`. No database access from a laptop |
+| Effect | In one transaction, through Engagement's own commands only: `SendMessage` on the `QUEUED` notice, then `RecordDeliveryStatus` with `FAILED_PERMANENT`. No table edit, no new state |
+| Audit | The two commands write their usual rows under a new registered system actor. A third row in the same transaction names the staff user, the reason and the notice. The script's own audit file has its two lines |
+| Who | A new permission held by `platform_admin`; two factors and a sign-in from the last 15 minutes |
+| Where | Off by default. A setting switches it on and holds the allowed recipients' ids. The API **refuses to start** when it is set with `APP_ENV=production`. While it is off the route answers 404 |
+| Limits | One notice for each call. In-app only. The recipient must be on the allowed list. Never a promotional notice |
+
+**The race.** The worker sends every `QUEUED` notice within a minute. So the engineer starts the script **before** the technician acts. Until the notice exists the route answers "not there yet" and changes nothing; the script asks again every second, for two minutes at most. If the worker sends the notice first, the state machine or the version check refuses the call, nothing changes, and the next notice is used.
+
+**What it does not prove.** A real channel that fails: the answer is a stand-in, as D-7 in CI. The run record says so.
+
+**Proof when built.** The setting refused in Production; off means 404; a recipient not on the list, an `ops_agent`, a homeowner and an old sign-in refused; the worker winning the race changes nothing; both commands or neither; one audit row that names the person; the business record unchanged. Each rule is broken by hand once.
+
+**Considered and not chosen.** A failure switch inside the send job: it puts a test path into the worker's normal delivery. A program that holds the database credentials: no staff authorization and more access than needed.
+
+**Open owner approvals.** (1) A route that makes a notice fail, on Staging only. (2) The new permission (ADR-0012 amendment). Until both are given nothing is built, and the Staging half of criterion 3 stays open.

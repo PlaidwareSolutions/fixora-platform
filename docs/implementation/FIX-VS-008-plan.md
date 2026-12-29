@@ -224,3 +224,32 @@ An outcome has no `source_type` (review m-4): its source is its event and its st
 ### 12.4 Evidence
 
 Private PostgreSQL 16 and Redis 7: 7 of 7 passed in about 85 seconds (52 before), 150 recorded steps.
+
+## 13. Rehearsal: can a table lock make one projection fail? (2026-12-29, local database only)
+
+**Question.** Section 9 item 3 needs an audited, reversible way to make one projection fail on Staging. The CI fixture (a trigger, D-7) is not a Staging tool. The idea: while a job completes, one database session holds a lock on `home.service_history_entries` that blocks writes and allows reads (`LOCK TABLE ... IN SHARE MODE`).
+
+**Answer: it works on a local database. It is not approved, and it was not tried on Staging.**
+
+How it was rehearsed: test 4 of `apps/api/src/vs-008-twin-learning.integration.test.ts`, with the lock in place of the trigger, the real built worker, private PostgreSQL 16 and Redis 7, and the event consumer values of `deploy/railway/staging.json` (8 attempts, 1 second doubling to 60, 30 seconds for each attempt). One run, passed. The changed test was not kept in the repository.
+
+| Time from the lock | What happened |
+| --- | --- |
+| before | a control job of the same home was completed and learned |
+| 0 s | the lock is held by a separate `psql` session, in an open transaction |
+| 0.6 s | the technician completes the job; the work order is `COMPLETED` |
+| to 364 s | `home-intelligence.work-completed` fails eight times: seven times `HOME_WRITE_REJECTED` (the lock wait ran out), the last time `EVENT_CONSUMER_TIMEOUT` |
+| 364 s | one open failure record, 8 attempts, visible to the platform administrator only |
+| while locked | the work order did not change; the other consumers of the same event finished; the homeowner could still read the service history, without the new entry |
+| 364.5 s | the lock is released |
+| 386 s | the administrator's redelivery is `DELIVERED`, the failure record is resolved, the entry appears for the homeowner |
+
+**What to know before anyone uses it on Staging:**
+
+- **It needs more than read access.** PostgreSQL refused this lock to a role that may only read the table, and gave it to a role that may write to it (tried on a separate table). The run sheets give the lead engineer read access only, so this would be extra access to grant.
+- **It blocks every home, not one.** No service history entry of any home is written for about six and a half minutes. Another job completed in that time fails too and needs its own redelivery. So no other run may be going on.
+- **No deploy during it.** A migration that changes this table would wait for the lock.
+- **It ends by itself.** Closing the session releases the lock, and no row or table definition is changed. If the session drops early, the next attempt succeeds and there is no failure to show: start again with another job.
+- **The database keeps no audit row of the lock.** The run record would have to name who took it, when, and when it was released.
+
+**Open owner approvals:** the lock method itself, and the write access it needs for the session. Until both are given, the Staging half of the forced failure stays open. The alternative is that the owner accepts tests 4 and 5 as the proof of this leg, as was decided for one leg of FIX-VS-005 (G-VS-005-2b-1).
