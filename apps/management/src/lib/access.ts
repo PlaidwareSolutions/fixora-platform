@@ -156,6 +156,12 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     path: '/manage/trades',
     permission: TRADE_MANAGE_PERMISSION,
   }),
+  // FIX-MGMT-008: a price is one version of a policy (the shell's entry key reads it) for one trade
+  Object.freeze({
+    label: 'Lowest job prices',
+    path: '/manage/pricing',
+    permission: TRADE_MANAGE_PERMISSION,
+  }),
   Object.freeze({
     label: 'Partners and integrations',
     path: '/manage/partners',

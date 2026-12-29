@@ -43,6 +43,13 @@ const GROUPS = [
         icon: 'tools',
         note: 'The kinds of work on offer',
       },
+      {
+        permission: TRADE_MANAGE_PERMISSION,
+        href: '/manage/pricing',
+        title: 'Lowest job prices',
+        icon: 'wallet',
+        note: 'The least a job may cost, by trade',
+      },
     ],
   },
   {

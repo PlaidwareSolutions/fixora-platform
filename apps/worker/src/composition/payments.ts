@@ -17,7 +17,8 @@ export { paymentsSection };
  * Stripe ports the Commerce sweep and reconciliation read and call, only with
  * `PAYMENT_PROVIDER=stripe`. The worker needs the server key only (it receives no webhook and opens
  * no payment entry); with `unselected`, the default on every manifest, nothing is composed. A
- * missing, malformed or live key throws before anything opens, naming the key, never its value.
+ * missing, malformed or live key throws before anything opens, naming the key, never its value; so does
+ * `stripe` in Production, with a test key too.
  */
 export function composeWorkerPayments(
   config: PaymentsConfig,
@@ -25,5 +26,5 @@ export function composeWorkerPayments(
 ): RegisteredPaymentProviders | undefined {
   const settings = paymentWorkerSettingsFrom(config, appEnv);
   if (settings.provider === 'unselected') return undefined;
-  return registerPaymentProviders(composeStripePaymentPorts(settings.secretKey));
+  return registerPaymentProviders(composeStripePaymentPorts(settings.secretKey, appEnv));
 }

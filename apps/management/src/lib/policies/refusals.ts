@@ -113,6 +113,7 @@ const BECAUSE: Readonly<Record<string, Readonly<Record<string, string>>>> = Obje
     'extra-parameter': 'The version holds a parameter the policy does not declare.',
     'wrong-kind': 'A value is not of the kind the policy declares.',
     'other-policy': 'The values belong to another policy.',
+    'value-not-allowed': 'The policy does not allow one of the values.',
   },
   window_invalid: {
     'back-dated': 'Its start is in the past, and a version is never back-dated.',

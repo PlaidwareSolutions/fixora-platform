@@ -199,6 +199,7 @@ export async function applyDisputeFact(
         id: context.providerEventId,
         providerReference: reference,
         recorded: true,
+        confirmed: true,
         itemOpen: false,
         receivedAt: context.receivedAt,
       };

@@ -30,6 +30,7 @@ describe('AC-03 (PE-15): values are validated against the code definition', () =
       'extra-parameter',
       'wrong-kind',
       'other-policy',
+      'value-not-allowed',
     ]);
   });
 

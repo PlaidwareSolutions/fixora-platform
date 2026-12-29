@@ -22,6 +22,8 @@ export type SendState =
  * Sends one `createServiceRequest` (FIX-HO-008 D5). One `Idempotency-Key` per submission, kept across
  * retries of the same case and windows (the intent book); one call at a time (the guard); nothing
  * is reported as created until the server answers. Trade and urgency are the offer's, unchanged.
+ * `known`: the open requests the person was shown and wants another one beside; the server refuses a
+ * booking while an open one is not named.
  */
 export function useSend(caseId: string, offer: BookingOffer) {
   const { api, session, reporter } = useServices();
@@ -38,14 +40,15 @@ export function useSend(caseId: string, offer: BookingOffer) {
   const send = useCallback(
     async (
       windows: readonly AllowedWindow[],
+      known: readonly string[] = [],
     ): Promise<ServiceRequestCommandResponse | undefined> => {
       const ran = await guard.current.run(async () => {
         setState({ phase: 'sending' });
-        const signature = signatureOf(caseId, offer, windows);
-        const known = book.current.intentFor('create', signature);
+        const signature = `${signatureOf(caseId, offer, windows)}|${known.join()}`;
+        const kept = book.current.intentFor('create', signature);
         const outcome = await submitCommand({
           session: owner,
-          ...(known === undefined ? {} : { intent: known }),
+          ...(kept === undefined ? {} : { intent: kept }),
           earlier: last.current,
           send: (intent) =>
             api.call('createServiceRequest', {
@@ -58,6 +61,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
                   starts_at: w.startsAt,
                   ends_at: w.endsAt,
                 })),
+                ...(known.length === 0 ? {} : { known_request_ids: [...known] }),
               },
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,

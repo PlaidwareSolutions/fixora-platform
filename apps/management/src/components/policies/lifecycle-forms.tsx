@@ -45,7 +45,7 @@ const DONE_TITLE: Readonly<Record<LifecycleStep, string>> = Object.freeze({
   abandon: 'The version was abandoned',
 });
 
-function ReasonField({
+export function ReasonField({
   id,
   label,
   value,
