@@ -317,6 +317,13 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
     });
 
+    test('the entered card was lost before the send: nothing is sent, and never on the earlier card', async () => {
+      const { operationId } = followUpOf(await ask('pm_other'));
+      await app.providerCalls.advance({ operationId, read: false });
+      expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      expect(await amounts()).toHaveLength(1);
+    });
+
     test('two requests at once: one is recorded, and one hold is made', async () => {
       const results = await Promise.allSettled([ask(), ask('pm_other')]);
       expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
@@ -567,6 +574,12 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     const lapse = () => {
       world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
     };
+
+    test('not for a changed work order of the same total either', async () => {
+      approveChange(world, job, job.price);
+      expect((await status()).hold_replacement).toBeNull();
+      expect(await refusal(ask('pm_other'))).toMatchObject({ rule: 'HOLD_NOT_RAISED' });
+    });
 
     test('not before its time', async () => {
       expect((await status()).hold_replacement).toBeNull();
