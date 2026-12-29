@@ -21,7 +21,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
   CommerceApplication,
@@ -1365,21 +1365,20 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     }
     type Listed = readonly [string, 'OPEN' | 'WON' | 'LOST' | 'OTHER', bigint];
     /** Another person asks the provider for its list; `null`: it was not read to its end. */
-    async function checkList(paymentId: string, disputes: readonly Listed[] | null) {
-      fake.scripts.listDisputes.script(
-        succeed(
-          disputes === null
-            ? { complete: false as const }
-            : {
-                complete: true as const,
-                disputes: disputes.map(([providerReference, standing, minor]) => ({
-                  providerReference,
-                  standing,
-                  amount: usd(minor),
-                })),
-              },
-        ),
+    const listOf = (disputes: readonly Listed[] | null) =>
+      succeed(
+        disputes === null
+          ? { complete: false as const }
+          : {
+              complete: true as const,
+              disputes: disputes.map(([providerReference, standing, minor]) => ({
+                providerReference,
+                standing,
+                amount: usd(minor),
+              })),
+            },
       );
+    const askCheck = async (paymentId: string) => {
       const { version } = await app.queries.getPaymentAsStaff(paymentId);
       const { checkFollowUp } = await inTx((tx) =>
         app.commands.checkPaymentDisputes(tx, {
@@ -1389,7 +1388,50 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           reason: 'the report was refused',
         }),
       );
-      return app.disputeChecks.run(checkFollowUp);
+      return checkFollowUp;
+    };
+    async function checkList(paymentId: string, disputes: readonly Listed[] | null) {
+      fake.scripts.listDisputes.script(listOf(disputes));
+      return app.disputeChecks.run(await askCheck(paymentId));
+    }
+    /** Two checks that overlap: `first` starts first, and is saved before or after the empty list of the other. */
+    async function overlapping(paymentId: string, first: readonly Listed[], savedFirst: boolean) {
+      const slowCheck = (disputes: readonly Listed[]) => {
+        const slow = createScriptedPaymentProvider({ provider: fake.providers.provider });
+        slow.scripts.listDisputes.script(listOf(disputes));
+        let answer_: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (answer_ = resolve));
+        let reads: () => void = () => undefined;
+        const reading = new Promise<void>((resolve) => (reads = resolve));
+        const gateway = Object.freeze({
+          ...slow.gateway,
+          listDisputes: async (...args: Parameters<typeof slow.gateway.listDisputes>) => {
+            reads();
+            await held;
+            return slow.gateway.listDisputes(...args);
+          },
+        });
+        const providers = registerPaymentProviders({ gateway, payouts: slow.payouts });
+        const { disputeChecks } = composeFor(db(), world, providers, { outbox });
+        return {
+          reading,
+          answer: () => {
+            answer_();
+          },
+          run: disputeChecks.run,
+        };
+      };
+      const checks = [];
+      for (const list of [first, []]) {
+        const one = slowCheck(list);
+        const ended = one.run(await askCheck(paymentId));
+        await one.reading;
+        checks.push({ answer: one.answer, ended });
+      }
+      for (const one of savedFirst ? checks : [...checks].reverse()) {
+        one.answer();
+        await one.ended;
+      }
     }
     const waitsForCheck = async (paymentId: string) => {
       for (const userId of [STAFF, CLOSER, CHECKER]) {
@@ -1535,6 +1577,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             await checkList(paymentId, list === null ? null : [[reference, 'WON', rest]]);
           }
           expect(await checkList(paymentId, [])).toBe('MISSING_DISPUTE');
+          await waitsForCheck(paymentId);
+          expect(fake.scripts.refund.callCount).toBe(1);
+        },
+      );
+
+      test.each([true, false])(
+        'a loss and an empty list from two checks that overlap: nothing is settled (the loss saved first: %s)',
+        async (savedFirst) => {
+          const { paymentId, reference, rest } = await closedReports('OPENED');
+          await overlapping(paymentId, [[reference, 'LOST', rest]], savedFirst);
           await waitsForCheck(paymentId);
           expect(fake.scripts.refund.callCount).toBe(1);
         },
@@ -1711,6 +1763,41 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           expect(await about()).toEqual([]);
           await release();
           expect(await stateNow()).toBe('RELEASE_PENDING');
+        });
+
+        test.each([true, false])(
+          'a loss and an empty list from two checks that overlap: refused, and told of (the loss saved first: %s)',
+          async (savedFirst) => {
+            const { reference, paymentId, release, about } = await heldPayout();
+            await closeDisputes(paymentId);
+            await overlapping(paymentId, [[reference, 'LOST', 1n]], savedFirst);
+            await refusedRelease(release);
+            expect((await about()).map((i) => i.status)).toEqual(['OPEN']);
+          },
+        );
+
+        test('closing an item takes the payment before the item, as the commands that close it under the payment', async () => {
+          const { paymentId } = await heldPayout();
+          const [item] = await itemsOf(paymentId);
+          let closing: Promise<unknown> = Promise.resolve();
+          await inTx(async (tx) => {
+            await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [paymentId]);
+            closing = closeOf(paymentId, item);
+            await vi.waitFor(async () => {
+              await tx.query('SELECT pg_stat_clear_snapshot()');
+              const { rows: waits } = await tx.query(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+              );
+              expect(waits).toHaveLength(1);
+            }, 20_000);
+            // free: whoever holds the payment can close the item
+            await tx.query(
+              'SELECT 1 FROM commerce.reconciliation_items WHERE id = $1 FOR UPDATE NOWAIT',
+              [item?.id ?? ''],
+            );
+          });
+          await closing;
+          expect((await itemsOf(paymentId))[0]?.status).toBe('RESOLVED');
         });
 
         test('a report after a good check, and its item closed: refused again, and told of', async () => {

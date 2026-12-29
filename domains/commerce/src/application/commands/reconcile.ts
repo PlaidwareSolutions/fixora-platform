@@ -1333,6 +1333,9 @@ export async function resolveReconciliationItemCommand(
       request === undefined || ended !== undefined
         ? 'FREE'
         : await closingOfChargeItem(runtime, tx, payment, request, item);
+    // the payment before the item, as every command that closes items under the payment's lock
+    const locked = await runtime.payments.lockPayment(tx, paymentId);
+    if (locked === undefined) throw new Error(`${name}: the payment vanished`);
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,
       version: item.version,
@@ -1370,10 +1373,7 @@ export async function resolveReconciliationItemCommand(
       },
     });
     // the last item about a dispute is closed: a payout that the check holds back is told of by its own item
-    const locked = await runtime.payments.lockPayment(tx, paymentId);
-    if (locked !== undefined) {
-      await tellOfHeldPayouts(runtime, tx, locked, name, personActor(actor));
-    }
+    await tellOfHeldPayouts(runtime, tx, locked, name, personActor(actor));
     const facts = await readPaymentFacts(runtime, tx, paymentId);
     return Object.freeze({
       outcome: 'changed' as const,
