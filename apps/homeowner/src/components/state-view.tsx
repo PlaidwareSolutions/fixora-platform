@@ -59,13 +59,19 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
   timeout: {
     title: 'This is taking too long',
-    body: 'Try again; your request will not be duplicated.',
+    body: 'Try again in a moment.',
   },
   aborted: { title: 'Cancelled', body: 'The request was cancelled.' },
   unexpected: {
     title: 'Something went wrong',
     body: 'Try again. If it keeps happening, contact support.',
   },
+};
+
+/** A change may have gone through: only the very same one, sent again, is known to the server. */
+const CHANGE_TIMEOUT = {
+  title: 'This is taking too long',
+  body: 'It may already have gone through. Try again: if you change nothing first, it counts only once.',
 };
 
 /** A change that is not allowed: the page itself is open, so it does not say that it cannot be. */
@@ -141,7 +147,9 @@ export function StateView({
     ? SIGN_IN_ABOVE
     : change && state === 'forbidden'
       ? CHANGE_NOT_ALLOWED
-      : COPY[state];
+      : change && state === 'timeout'
+        ? CHANGE_TIMEOUT
+        : COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   const view = (
     <section
