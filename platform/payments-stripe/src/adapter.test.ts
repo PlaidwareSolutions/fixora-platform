@@ -884,7 +884,7 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
     const zero = object('payment_intent_captured', {
       latest_charge: { id: 'ch_Fx0000000001', object: 'charge', application_fee_amount: 0 },
     });
-    for (const charged of [object('payment_intent_captured_without_fee'), zero]) {
+    for (const charged of [object('payment_intent_read_before_refund'), zero]) {
       const p = ports([ok(charged), ok(object('refund_succeeded'))]);
       expect(await p.gateway.refund(REFUND, CONTEXT)).toMatchObject({ status: 'SUCCEEDED' });
       expect(p.sent[1]?.form).toEqual({
@@ -970,6 +970,8 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['403 a company Stripe does not know', error('account_invalid'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['400 resource_missing', error('resource_missing'), 'PROVIDER_REJECTED'],
     ['400 without a code', error('no_fee_to_give_back'), 'PROVIDER_REJECTED'],
+    ['400 parameter_unknown', error('parameter_unknown'), 'PROVIDER_REJECTED'],
+    ['400 url_invalid', error('url_invalid'), 'PROVIDER_REJECTED'],
     ['409 a concurrent request under the key', error('conflict'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],

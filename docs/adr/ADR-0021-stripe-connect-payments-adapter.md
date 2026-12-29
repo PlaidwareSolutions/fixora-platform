@@ -431,7 +431,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 **A charge without a fee**
 
-- **What the run showed.** Five refunds of charges that had no application fee were refused: HTTP 400, `invalid_request_error`, without a code. Each asked for the fee back. Refunds of the same kind of charge that did not ask for it were taken, and so was the smoke run's refund of a charge with a fee. Stripe's documentation does not state the rule. The next run asks for it directly.
+- **What the run showed.** Five refunds of charges that had no application fee were refused: HTTP 400, `invalid_request_error`, without a code. Each asked for the fee back. Refunds of the same kind of charge that did not ask for it were taken, and so was the smoke run's refund of a charge with a fee. Stripe's documentation does not state the rule. The second run of the same day asked for it directly and was refused the same way; refunds of a charge without a fee and of one taken with a fee of zero succeeded.
 - **Why it matters.** `commerce.platform-fee` allows a rate of 0, and a small amount can round down to a fee of 0. Every refund of such a charge would have been refused.
 - **The rule.** A capture sends no `application_fee_amount` when the fee is 0. Before a refund the adapter reads the charge once, and sets `refund_application_fee` only when the charge has a fee. The owner's decision is unchanged: where there is a fee, every refund returns it in proportion.
 - **When that read fails.** The refund has not been sent, so an unclear read is `PROVIDER_UNAVAILABLE`, not `PROVIDER_OUTCOME_UNKNOWN`. A charge that does not say whether it has a fee is `PROVIDER_INVALID_RESPONSE`. A refused read keeps its own row of SC-8. The fee of a charge does not change, so a repeat under the same key sends the same request.
@@ -439,6 +439,6 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 **Refusals without a request id**
 
-- **What the run showed.** A company Stripe does not know (`403`, `account_invalid`) and a wrong key (`401`) were kept as `PROVIDER_OUTCOME_UNKNOWN`. Both have a status and an error type of SC-8, so by its rule the request id was missing. The next run records that directly.
+- **What the run showed.** A company Stripe does not know (`403`, `account_invalid`) and a wrong key (`401`) were kept as `PROVIDER_OUTCOME_UNKNOWN`. Both came without a request id, as the second run recorded.
 - **The mapping does not change.** Without the id Fixora cannot prove that Stripe itself answered. For a call that changes something, "unclear" is then the safe answer (amendment of 2026-12-24).
 - **What follows.** A withdrawn or wrong key does not show as `PROVIDER_REJECTED`. Whatever watches for a refused key must look at unclear answers too.

@@ -522,7 +522,7 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 
 ## P2-10. The port suite in Stripe's test mode (2026-12-29; tier HIGH)
 
-**For acceptance item 4:** "the adapter passes the same port suite as the fake in test mode". P2-9 runs the suite over fixtures. This part runs the same suite against Stripe itself. **The box stays open until the owner's run is recorded here.** The first run found a fault in the adapter, which is corrected here (below). Every deployable still withholds payouts and raises.
+**For acceptance item 4:** "the adapter passes the same port suite as the fake in test mode". P2-9 runs the suite over fixtures. This part runs the same suite against Stripe itself. **The box stays open** (see the second run below). The first run found a fault in the adapter, which is corrected here (below). Every deployable still withholds payouts and raises.
 
 | # | Decision | Rejected |
 | --- | --- | --- |
@@ -571,6 +571,21 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 | `getPayoutStatus: PENDING`; `DECLINED` was not reached | Had already paid the payout, so it was not waiting and could not be cancelled | Stripe's own answer when it is still on its way, otherwise `ALTERED` |
 | Fixture `payment_intent_captured` | `application_fee_amount` was null for a charge without a fee | A second fixture for that charge, and fixtures for the error shapes seen |
 
-**Second run:** none yet.
+**Second run (2026-12-29, ended 23:35 UTC, head `f3d5a998e`; the whole suite, no filter): no case failed.** The run ends as `INCOMPLETE`, because six cases cannot be reached.
+
+| Result | Cases | What it shows |
+| --- | ---: | --- |
+| Passed, `STRIPE` | 53 | Stripe's own answer |
+| Passed, `SPOILED` | 9 | Stripe's own refusal of a request to which the run added a field it does not know |
+| Passed, `LINE` | 26 | The connection failed on our side, on purpose |
+| Passed, `ALTERED` | 28 | A real Stripe answer changed on our side. **Stripe did not send these outcomes.** Stripe had already paid the two test payouts, so `getPayoutStatus: PENDING` and `DECLINED` are here |
+| Passed, the suite's own table | 1 | Nothing about Stripe |
+| Failed | 0 | |
+| Not reached | 6 | The six cases of the table "Not reachable" above, for the reasons given there. No other case |
+
+- **Beyond the suite, all five as expected.** An unknown company (403 `account_invalid`) and a wrong key (401) were refused **without a request id**, and stay unclear. Stripe refused (400) to give back a fee that a charge did not have, which confirms the cause found after the first run. The refund of a charge without a fee and of a charge taken with a fee of zero both succeeded.
+- **Fixtures.** Every object seen agreed with its fixture in all fields but one. In a captured payment `latest_charge.balance_transaction` was sometimes an id: the read before a refund does not ask for that object. That read now has a fixture of its own. Two error shapes seen for the first time (`parameter_unknown`, `url_invalid`) have one as well. These corrections, in fixtures and test support only, came after the run and were not run against Stripe; the adapter is the one that ran, and how a case is run did not change. Since then the record also names its commit, and the check that Stripe refuses to give back a fee accepts only Stripe's 400 without a code, which is what this run recorded.
+- **Never seen from Stripe:** the fixtures `payment_intent_requires_action` and `payment_intent_incremented`.
+- **What the run does not show.** That Stripe raises a hold or refuses a charge after the hold (not reached), or that Stripe itself gives any `ALTERED` outcome. **The box stays open.** The independent review approved the change and ruled that item 4 as worded is not met without the six cases. Closing it needs those cases, or a dated owner decision that amends the criterion.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.

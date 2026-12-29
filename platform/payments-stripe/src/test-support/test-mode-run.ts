@@ -1,4 +1,5 @@
 import { AssertionError } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -72,8 +73,11 @@ function fixtureOf(body: Obj): string | undefined {
       return body.object;
     case 'payment_intent':
       if (body.status === 'requires_capture') return 'payment_intent_requires_capture';
-      // the fixture is the answer to a charge, where the adapter asks for the fees as well
       if (body.status !== 'succeeded' || !isObj(body.latest_charge)) return undefined;
+      // read before a refund: only a charge that is taken, or read as one, asks for Stripe's fees as well
+      if (typeof body.latest_charge.balance_transaction === 'string') {
+        return 'payment_intent_read_before_refund';
+      }
       if (body.latest_charge.application_fee_amount === null) {
         return 'payment_intent_captured_without_fee';
       }
@@ -157,18 +161,35 @@ export interface RunOptions {
   readonly fetch: StripeFetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly write: (text: string) => void;
+  /** The commit the run is made on, for the record. */
+  readonly commit: () => string;
+}
+
+/** The checked-out commit, marked when tracked files differ from it. `unknown` outside a clone. */
+function checkedOut(): string {
+  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  try {
+    const head = git('rev-parse', 'HEAD');
+    if (!/^[0-9a-f]{40}$/.test(head)) return 'unknown';
+    return git('status', '--porcelain', '--untracked-files=no') === ''
+      ? head
+      : `${head} with local changes`;
+  } catch {
+    return 'unknown';
+  }
 }
 
 const REAL: RunOptions = {
   fetch: (url, init) => fetch(url, init),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   write: (text) => void process.stdout.write(text),
+  commit: checkedOut,
 };
 
 export async function main(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
-  { fetch: send, sleep, write }: RunOptions = REAL,
+  { fetch: send, sleep, write, commit }: RunOptions = REAL,
 ): Promise<number> {
   const key = env[SECRET_VAR] ?? '';
   const account = env[ACCOUNT_VAR] ?? '';
@@ -187,6 +208,7 @@ export async function main(
     .find((one) => one.startsWith('--only='))
     ?.slice('--only='.length)
     .split(',');
+  const ranOn = commit(); // before the run: a checkout during it changes nothing
   const fixtures = fixtureCheck();
   const host = createTestModeHost({
     secretKey: key,
@@ -258,6 +280,7 @@ export async function main(
     `${JSON.stringify(
       {
         run: 'stripe-test-mode-port-suite',
+        commit: ranOn,
         apiVersion: STRIPE_API_VERSION,
         ...(only === undefined ? {} : { only }),
         status,

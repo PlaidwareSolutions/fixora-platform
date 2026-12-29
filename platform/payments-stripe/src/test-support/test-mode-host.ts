@@ -735,7 +735,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     {
       method: 'refund',
       name: 'Stripe refuses to give back a fee that a charge does not have',
-      expected: 'REFUSED',
+      expected: '400 invalid_request_error -',
       run: async () => {
         const intent = await charge();
         current = wire(options, { kind: 'NONE' });
@@ -744,7 +744,8 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           .create({ payment_intent: intent, amount: REFUNDED, refund_application_fee: true }, on)
           .then(
             () => 'TAKEN',
-            () => 'REFUSED',
+            // Stripe's own 400, and not any other failure of the request
+            () => current?.labels.at(-1) ?? 'NO_ANSWER',
           );
       },
     },

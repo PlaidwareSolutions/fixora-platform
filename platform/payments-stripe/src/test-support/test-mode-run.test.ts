@@ -15,6 +15,7 @@ const ENV = {
 };
 
 interface Printed {
+  commit: string;
   status: string;
   cases: number;
   passed: Record<string, number>;
@@ -28,13 +29,19 @@ interface Printed {
   };
 }
 
+const COMMIT = 'a'.repeat(40);
+
 async function run(
   standIn = stripeStandIn(),
   argv: string[] = [],
   env: NodeJS.ProcessEnv = ENV,
 ): Promise<{ code: number; text: string; record: Printed }> {
   const out: string[] = [];
-  const code = await main(argv, env, { ...standIn, write: (text) => out.push(text) });
+  const code = await main(argv, env, {
+    ...standIn,
+    write: (text) => out.push(text),
+    commit: () => COMMIT,
+  });
   const text = out.join('');
   return { code, text, record: (text.startsWith('{') ? JSON.parse(text) : {}) as Printed };
 }
@@ -230,6 +237,41 @@ describe('the comparison with the fixtures', () => {
     ]);
   });
 
+  test('the record names the commit it was made on', async () => {
+    const { record } = await run(stripeStandIn(), ['--only=getPayeeStatus']);
+    expect(record.commit).toBe(COMMIT);
+  });
+
+  test('a broken line is not taken for Stripe refusing to give back a fee', async () => {
+    const standIn = stripeStandIn();
+    for (const broken of [
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => Promise.resolve(new Response('{"error":{"type":"api_error"}}', { status: 500 })),
+    ]) {
+      const { record, code } = await run(
+        {
+          ...standIn,
+          // only the direct request of that check asks for the fee without an idempotency key
+          fetch: (url, init) =>
+            typeof init.body === 'string' && init.body.includes('refund_application_fee') &&
+            new Headers(init.headers).get('idempotency-key')?.startsWith('fixora.') !== true
+              ? broken()
+              : standIn.fetch(url, init),
+        },
+        ['--only=refund'],
+      );
+      expect(record.beyond[0]?.outcome).toMatch(/^failed: /);
+      expect(code).toBe(1);
+    }
+  });
+
+  test('compares the charge read before a refund with the fixture of that read', async () => {
+    const { record } = await run(stripeStandIn(), ['--only=refund']);
+    expect(record.fixtures.objects).toContainEqual(
+      expect.objectContaining({ fixture: 'payment_intent_read_before_refund', differs: [] }),
+    );
+  });
+
   test('lists the errors Stripe gave and whether a fixture has them', async () => {
     const { record } = await run(stripeStandIn(), ['--only=createPayout,getPayoutStatus']);
     expect(record.fixtures.errors).toContainEqual(
@@ -241,7 +283,7 @@ describe('the comparison with the fixtures', () => {
     expect(record.fixtures.errors).toContainEqual(
       expect.objectContaining({
         error: '400 invalid_request_error parameter_unknown',
-        fixture: false,
+        fixture: true,
       }),
     );
   });

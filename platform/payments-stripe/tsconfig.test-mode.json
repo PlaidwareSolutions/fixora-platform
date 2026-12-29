@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "outDir": "${configDir}/dist/test-mode",
+    "outDir": "${configDir}/build/test-mode",
     "declaration": false,
     "declarationMap": false
   },

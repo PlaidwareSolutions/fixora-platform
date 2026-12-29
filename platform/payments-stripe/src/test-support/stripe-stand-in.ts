@@ -210,9 +210,14 @@ export function stripeStandIn(
             fee: Number(form.get('application_fee_amount') ?? 0) || null,
           });
         }
-        return action === 'capture' || (form.has('expand[0]') && intent.status === 'succeeded')
-          ? { ...intent, latest_charge: chargeOf(intent) }
-          : intent;
+        if (action !== 'capture' && (!form.has('expand[0]') || intent.status !== 'succeeded')) {
+          return intent;
+        }
+        const taken = chargeOf(intent);
+        // Stripe gives an id where the request did not ask for the object
+        return form.get('expand[0]') === 'latest_charge'
+          ? { ...intent, latest_charge: { ...taken, balance_transaction: make('txn') } }
+          : { ...intent, latest_charge: taken };
       }
       case 'refunds': {
         if (method === 'GET') {
