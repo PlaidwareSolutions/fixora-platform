@@ -1091,7 +1091,8 @@ export interface ProviderEventRepository {
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
-   * declined is none, and a report whose item a person closed no longer counts.
+   * declined is none, and a report whose item a person closed no longer counts, but for one that was kept
+   * before its charge was recorded: that counts until the regular check joined it (G-COM-005-16).
    */
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
@@ -1598,6 +1599,9 @@ export type RecordedChargeJob = 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT';
 
 /** A job of the company whose pay waits, and since when. Never why in detail, and no amount. */
 export interface PayeeWaitingPay {
+  readonly paymentId: string;
+  /** The charge stands beside another payment of the job, which waits until it was given back. */
+  readonly besideLive: boolean;
   readonly workOrderId: string;
   readonly since: Date;
 }
@@ -1673,6 +1677,17 @@ export interface KeptHoldRepository {
   falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
   /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
+  /** The payments with such a charge that is for the job itself, by id, for the regular check. */
+  listRecordedCharges(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly { readonly paymentId: string; readonly workOrderId: string }[]>;
+  /** The job turned out otherwise after the charge was recorded. False when that is what the record says. */
+  correctChargeJob(
+    tx: Transaction,
+    paymentId: string,
+    job: Exclude<RecordedChargeJob, 'OTHER_PAYMENT'>,
+  ): Promise<boolean>;
   /** Such charges on payments to this company, newest first, at most `limit`. */
   listReportedChargesOfPayee(
     tx: Transaction,

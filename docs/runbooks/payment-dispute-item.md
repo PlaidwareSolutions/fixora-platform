@@ -35,6 +35,16 @@ If there is no dispute, close the item about it. What comes next depends on the 
 
 Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
 
+## A dispute of a charge that two people recorded (G-COM-005-16)
+
+Such a payment shows what the customer authorized and what is still to be given back. It has no payout, so the dispute stops none. While the outcome is not clear, no refund is taken.
+
+1. Handle the dispute at the provider, and wait until it has ended.
+2. Check that the provider shows the same outcome as Fixora, and close the items about the dispute.
+3. Read "Still to be given back" on the payment. **`LOST`:** the bank gave the disputed amount back, so it no longer counts; refund only the rest, if there is any. **`WON`, or an inquiry that ended:** nothing was given back, so refund the whole amount shown.
+
+Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. If the page still says that the outcome is not clear, use "Check the disputes at the provider"; if that does not help, tell the commerce lead.
+
 ## A dispute that waits more than 30 days
 
 A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.

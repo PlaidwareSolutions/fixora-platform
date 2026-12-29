@@ -79,6 +79,8 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
+    // G-COM-005-16: only a charge that two people took into the record (`openDispute`, `recordedCharge`)
+    row('PARTIALLY_REFUNDED', 'openDispute', 'DISPUTED'),
     // G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole hold is freed. A charge
     // that was held back before it was sent leaves the payment in CAPTURE_PENDING with its hold
     row('AUTHORIZED', 'requestAuthorizationRelease', 'VOID_PENDING'),
@@ -220,6 +222,9 @@ export function isLegalMove<State extends string, Operation extends string>(
  * may be asked (owner's answers of 2026-12-24, OD-COM-003-03); a refund that was never sent withdrawn
  * in every state a refund can be left waiting in (G-COM-005-13); the decided charge of a kept hold after an
  * earlier charge that took nothing (FIX-COM-005 box 4; before one it is the arrow `requestCapture`).
+ *
+ * Not in this list, because it is no rule of the state alone: a refund of a `DISPUTED` payment whose charge two
+ * people took into the record, once every dispute of it has ended (`PrepareRefundInput.returned`; G-COM-005-16).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),

@@ -71,7 +71,7 @@ import {
   isLastSignOfStuckRequest,
   isUndecidedHold,
 } from './stuck-requests.js';
-import { readReleaseStanding } from './hold-release.js';
+import { type JobEnd, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -178,6 +178,8 @@ interface ConfirmReadInput {
   readonly intent: ProviderCallIntent;
   readonly reason: string;
   readonly providerReadId: string | null;
+  /** What became of the job, asked before any lock, when the read that is named showed a charge; else `null`. */
+  readonly jobEnd: JobEnd | null;
 }
 
 /**
@@ -479,7 +481,8 @@ async function confirmHoldChargedByTwo(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  const job = await recordedChargeFor(runtime, tx, payment, intent);
+  if (input.jobEnd === null) throw notApplicable('READ_REPLACED');
+  const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
   const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read, job);
   if (intent.resolution === null) {
     // the charge's own answer was lost: the request is closed with a person, never as applied
@@ -827,6 +830,13 @@ export async function reconcilePaymentCommand(
     const payment = await runtime.payments.loadPayment(tx, paymentId);
     if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    // another domain is asked outside every lock (as `FreeKeptHold` does)
+    const named =
+      providerReadId === null
+        ? undefined
+        : await runtime.keptHolds.loadFalseChargeRead(tx, providerReadId);
+    const jobEnd =
+      named?.result === 'CHARGED' ? await jobEndOf(runtime, payment.workOrderId) : null;
     const { intent, byRead } = await intentOf(
       runtime,
       tx,
@@ -875,6 +885,7 @@ export async function reconcilePaymentCommand(
         intent,
         reason,
         providerReadId,
+        jobEnd,
       });
     }
     // a read was named and there is none to confirm any more

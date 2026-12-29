@@ -178,6 +178,8 @@ describe('FIX-HO-013 D-3: the payment allowlist', () => {
       reason: 'APPROVED_PRICE',
       authorized: expect.objectContaining({ currency: 'USD' }) as unknown,
       owedBack: expect.objectContaining({ currency: 'USD' }) as unknown,
+      undecided: false,
+      otherCharged: false,
     });
     // everything was given back
     expect(of({ ...body, charge_difference: { ...wire, owed_back: usd(0) } })).toMatchObject({
@@ -187,6 +189,8 @@ describe('FIX-HO-013 D-3: the payment allowlist', () => {
     expect(of(older)).toBeNull();
     for (const bad of [
       { ...wire, reason: 'TIP' },
+      { ...wire, dispute_undecided: undefined },
+      { ...wire, other_payment_charged: 'no' },
       { ...wire, authorized: usd(0) },
       { ...wire, authorized: undefined },
       { ...wire, owed_back: usd(-1) },

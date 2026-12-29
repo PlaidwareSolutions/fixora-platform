@@ -7,7 +7,8 @@
 -- 1. commerce.false_charge_reviews.job: what the charge is for. ENDED: a job that ended, as every row of
 --    before. APPROVED_PRICE: a job that goes on or was completed, so the approved price is the measure.
 --    OTHER_PAYMENT: another payment of the job stands, so nothing of this charge is owed and all of it is
---    given back. It is written once, with the confirmation.
+--    given back. It is written with the confirmation. ENDED and APPROVED_PRICE say what became of the job, so
+--    the regular check corrects one into the other when the job turns out otherwise; nothing else changes.
 -- 2. commerce.payments.beside_live: this payment had ended (AUTH_FAILED), was found charged, and stands beside
 --    the job's one live payment. Only money that was already taken can stand there: such a payment can be
 --    refunded or disputed, never held or charged again. Every other payment stays one for each job
@@ -26,6 +27,10 @@ CREATE OR REPLACE FUNCTION commerce.false_charge_reviews_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  IF OLD.confirmed_at IS NOT NULL AND OLD.job <> 'OTHER_PAYMENT' AND NEW.job <> 'OTHER_PAYMENT'
+    AND (to_jsonb(NEW) - 'job') = (to_jsonb(OLD) - 'job') THEN
+    RETURN NEW;
+  END IF;
   IF OLD.confirmed_at IS NOT NULL
     OR (to_jsonb(NEW) - ARRAY['confirmed_by_user_id', 'confirmed_at', 'job'])
       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['confirmed_by_user_id', 'confirmed_at', 'job']) THEN

@@ -23,6 +23,7 @@ import {
   canClose,
   isAboutPayout,
   paymentOffer,
+  refundsAfterDispute,
   requestsOf,
   stateOf,
 } from '../../lib/payments/offer';
@@ -142,6 +143,9 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNoAmount(payment.charge_difference.owed_back)
                 ? 'Nothing'
                 : amountText(payment.charge_difference.owed_back)}
+              {payment.charge_difference.dispute_undecided
+                ? '. The customer disputed this charge, and the outcome is not clear yet. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                : ''}
             </dd>
           </>
         )}
@@ -208,7 +212,14 @@ export function payWaitsText(payment: StaffPaymentResponse): string | undefined 
   if (payment.charge_difference.reason === 'APPROVED_PRICE') {
     return 'The company’s pay for this job waits for a decision of the commerce lead: two staff members recorded this charge, and no payout follows from it.';
   }
-  return payment.state === 'REFUNDED'
+  const { dispute_undecided, other_payment_charged, owed_back } = payment.charge_difference;
+  const givenBack = isNoAmount(owed_back) && !dispute_undecided;
+  if (other_payment_charged) {
+    return `No payout follows from this charge. The other payment of this job was charged as well, and the company is paid for that one as usual. ${
+      givenBack ? 'This charge was given back.' : 'All of this charge is owed back to the customer.'
+    }`;
+  }
+  return givenBack
     ? 'No payout follows from this charge. It was given back, so the other payment of this job can be charged.'
     : 'No payout follows from this charge. The job has another payment, and that one is not charged before all of this charge was given back.';
 }
@@ -257,7 +268,8 @@ export function PaymentBody({
   const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
-  const moneyAction = held === undefined ? paymentOffer(stateOf(payment)) : 'refund';
+  const moneyAction =
+    held !== undefined || refundsAfterDispute(payment) ? 'refund' : paymentOffer(stateOf(payment));
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
   // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it

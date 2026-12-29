@@ -4,6 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
+import { isGivenBack } from '../commands/given-back.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
 
 /**
@@ -116,6 +117,31 @@ async function unfinishedJobsOf(
   );
 }
 
+/** One row for each job. A charge beside another payment that a lost dispute gave back holds nothing up. */
+async function payWaitingOf(
+  runtime: ContractorPayoutsRuntime,
+  tx: Transaction,
+  contractor: string,
+): Promise<readonly PayWaitingDto[]> {
+  const waiting = new Map<string, PayWaitingDto>();
+  for (const row of await runtime.keptHolds.listWaitingPayOfPayee(
+    tx,
+    contractor,
+    PAYOUT_REPORT_LIMIT,
+  )) {
+    if (waiting.has(row.workOrderId)) continue;
+    if (row.besideLive) {
+      const beside = await runtime.payments.loadPayment(tx, row.paymentId);
+      if (beside !== undefined && (await isGivenBack(runtime, tx, beside))) continue;
+    }
+    waiting.set(
+      row.workOrderId,
+      Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
+    );
+  }
+  return Object.freeze([...waiting.values()]);
+}
+
 export async function getContractorPayouts(
   runtime: ContractorPayoutsRuntime,
   contractorId: unknown,
@@ -133,12 +159,7 @@ export async function getContractorPayouts(
       as_of: asOf.toISOString(),
       has_more: rows.length > PAYOUT_REPORT_LIMIT,
       unfinished_jobs: await unfinishedJobsOf(runtime, tx, contractor),
-      pay_waiting: Object.freeze(
-        (await runtime.keptHolds.listWaitingPayOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT)).map(
-          (row) =>
-            Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
-        ),
-      ),
+      pay_waiting: await payWaitingOf(runtime, tx, contractor),
       payouts: Object.freeze(
         rows.slice(0, PAYOUT_REPORT_LIMIT).map((row) =>
           Object.freeze({

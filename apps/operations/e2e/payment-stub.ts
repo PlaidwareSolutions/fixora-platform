@@ -1049,6 +1049,8 @@ export class PaymentStub {
       reason: this.chargeIsFor,
       authorized: { ...authorized },
       owed_back: { amount_minor: owed, currency },
+      dispute_undecided: false,
+      other_payment_charged: false,
     };
   }
 

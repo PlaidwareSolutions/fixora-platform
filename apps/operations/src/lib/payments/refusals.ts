@@ -540,6 +540,11 @@ const BY_DETAIL: Readonly<
         'Fixora cannot tell which fee was taken',
         `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
       ),
+      JOB_UNKNOWN: entry(
+        'keep',
+        'Fixora cannot tell what became of the job',
+        `What this charge is for depends on whether the job ended, goes on or was completed, and the server got no clear answer. Try again in a few minutes. If it stays so, tell the commerce lead. ${NOTHING}`,
+      ),
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',

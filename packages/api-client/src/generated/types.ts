@@ -3152,11 +3152,13 @@ export type UnfinishedWorkCharge = {
   readonly decided_at: string;
 } | null;
 
-/** G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund. It leaves only as a refund; nothing is charged again by itself. Null when there is no such charge. */
+/** G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge. */
 export type ChargeDifference = {
   readonly reason: "APPROVED_PRICE" | "OTHER_PAYMENT";
   readonly authorized: PositiveMoney;
   readonly owed_back: Money;
+  readonly dispute_undecided: boolean;
+  readonly other_payment_charged: boolean;
 } | null;
 
 /** One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record. */
@@ -3451,7 +3453,7 @@ export type StaffPayoutResponse = {
   readonly unmatched_dispute_open: boolean;
 };
 
-/** The newest payment of a work order the caller's request created, or null. */
+/** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
   readonly charged_beside: readonly string[];

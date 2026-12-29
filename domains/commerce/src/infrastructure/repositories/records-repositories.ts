@@ -1483,7 +1483,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
            ) OR EXISTS (
              SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
                ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND ${DISPUTE_NOT_DEALT_WITH}
+              WHERE c.payment_id = $1 AND (${DISPUTE_NOT_DEALT_WITH}
+                -- kept before its charge was recorded and not joined yet: whoever closed its item then
+                -- looked at the charge, not at the dispute (G-COM-005-16)
+                OR (f.subject = 'DISPUTE' AND f.outcome <> 'DECLINED' AND f.disposition = 'KEPT'
+                  AND e.payment_id IS NULL AND s.provider_event_id IS NULL))
            ) AS found`,
         [paymentId],
       );

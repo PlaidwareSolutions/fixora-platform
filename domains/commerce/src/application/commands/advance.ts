@@ -651,6 +651,7 @@ export async function applyFact(
         fact: evidence,
         appliedAt,
         ...confirmation,
+        recordedCharge: (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) !== null,
       });
       if (completed.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       if (compare) return 'DIFFERS';

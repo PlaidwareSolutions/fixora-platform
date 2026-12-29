@@ -4196,7 +4196,7 @@
       "get": {
         "operationId": "getPaymentStatus",
         "summary": "Read the payment status of my job",
-        "description": "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read.",
+        "description": "GetPaymentStatus (Commerce section 8): the payment of the work order the caller's request created (the one that is held or was charged for the job, else the newest that failed), as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read.",
         "security": [
           {
             "bearerAuth": []
@@ -59872,7 +59872,7 @@
         }
       },
       "ChargeDifference": {
-        "description": "G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund. It leaves only as a refund; nothing is charged again by itself. Null when there is no such charge.",
+        "description": "G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge.",
         "type": [
           "object",
           "null"
@@ -59880,7 +59880,9 @@
         "required": [
           "reason",
           "authorized",
-          "owed_back"
+          "owed_back",
+          "dispute_undecided",
+          "other_payment_charged"
         ],
         "additionalProperties": false,
         "properties": {
@@ -59896,6 +59898,12 @@
           },
           "owed_back": {
             "$ref": "#/components/schemas/Money"
+          },
+          "dispute_undecided": {
+            "type": "boolean"
+          },
+          "other_payment_charged": {
+            "type": "boolean"
           }
         }
       },
@@ -61289,7 +61297,7 @@
         }
       },
       "PaymentStatusResponse": {
-        "description": "The newest payment of a work order the caller's request created, or null.",
+        "description": "The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed.",
         "type": "object",
         "required": [
           "work_order_id",
@@ -61303,7 +61311,7 @@
             "format": "uuid"
           },
           "charged_beside": {
-            "description": "G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment` is not charged before that was given back.",
+            "description": "G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment`, unless it was charged already, is not charged before that was given back.",
             "type": "array",
             "items": {
               "type": "string",
@@ -61517,7 +61525,7 @@
           "pay_waiting": {
             "type": "array",
             "maxItems": 100,
-            "description": "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was refunded in full.",
+            "description": "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way.",
             "items": {
               "type": "object",
               "required": [

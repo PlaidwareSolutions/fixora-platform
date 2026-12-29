@@ -82,7 +82,14 @@ interface PaymentState {
   unfinished?: number | undefined;
   /** The recorded charge is not the ordinary one (G-COM-005-16); absent: null. */
   difference?:
-    { reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT'; authorized: number; owed: number } | undefined;
+    | {
+        reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+        authorized: number;
+        owed: number;
+        undecided?: boolean;
+        otherCharged?: boolean;
+      }
+    | undefined;
 }
 
 type Answer = { status: number; code?: string } | 'abort';
@@ -158,6 +165,8 @@ function paymentBody(p: PaymentState) {
             reason: p.difference.reason,
             authorized: usd(p.difference.authorized),
             owed_back: usd(p.difference.owed),
+            dispute_undecided: p.difference.undecided ?? false,
+            other_payment_charged: p.difference.otherCharged ?? false,
           },
     authorizations: p.holds.map((minor, i) => ({
       id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${String(i)}`,
@@ -1011,7 +1020,9 @@ test('G-COM-005-16: charged more than authorized: the three amounts, and the pag
     difference: { reason: 'APPROVED_PRICE', authorized: 18550, owed: 0 },
   };
   await page.reload();
-  await expect(difference).toContainText('The amount above what you authorized was refunded.');
+  await expect(difference).toContainText(
+    'The amount above what you authorized was given back to you.',
+  );
   await expect(difference.getByTestId('payment-difference-owed')).toHaveCount(0);
   // less than authorized: said, and nothing more is asked for
   stub.payment = {
@@ -1068,6 +1079,23 @@ test('G-COM-005-16: an earlier payment of the same work was charged: told beside
     'once all of it was given back',
   );
   await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  // the homeowner disputed the earlier charge: nothing is promised while the bank decides
+  const disputed = { reason: 'OTHER_PAYMENT', authorized: 18550, owed: 18550 } as const;
+  stub.beside = [
+    { ...earlier, state: 'DISPUTED', version: 7, difference: { ...disputed, undecided: true } },
+  ];
+  await page.reload();
+  await expect(difference).toContainText('Until it is clear what your bank decided');
+  await expect(difference).not.toContainText('as a refund to your card');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  // the bank gave all of it back: a card can be entered again
+  stub.beside = [
+    { ...earlier, state: 'DISPUTED', version: 8, difference: { ...disputed, owed: 0 } },
+  ];
+  await page.reload();
+  await expect(difference).toContainText('All of it was given back to you.');
+  await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
   stub.beside = [
     {
       ...earlier,
@@ -1078,10 +1106,16 @@ test('G-COM-005-16: an earlier payment of the same work was charged: told beside
     },
   ];
   await page.reload();
-  await expect(difference).toContainText('All of it was refunded.');
+  await expect(difference).toContainText('All of it was given back to you.');
   await expect(difference.getByTestId('payment-refund')).toContainText('$185.50 refunded');
   await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  // the other payment was charged before the earlier charge was found: nothing says that it was not
+  stub.payment = { ...held, state: 'CAPTURED', version: 5, capture: 18550 };
+  stub.beside = [{ ...earlier, difference: { ...disputed, otherCharged: true } }];
+  await page.reload();
+  await expect(difference).toContainText('All of it is owed back to you');
+  await expect(difference).not.toContainText('does not charge your other payment');
 });
 
 test('while the card provider has not answered, the page names support beside it', async ({

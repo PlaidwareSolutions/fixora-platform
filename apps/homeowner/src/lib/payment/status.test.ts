@@ -89,8 +89,13 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
 });
 
 describe('G-COM-005-16: a charge that is not what the person authorized', () => {
-  const charged = (reason: string, capture: number, owed: number, state = 'CAPTURED') =>
-    view({ state, capture, difference: { reason, authorized: 18550, owed } });
+  const charged = (
+    reason: string,
+    capture: number,
+    owed: number,
+    state = 'CAPTURED',
+    more: { undecided?: boolean; otherCharged?: boolean } = {},
+  ) => view({ state, capture, difference: { reason, authorized: 18550, owed, ...more } });
 
   it('what was authorized is the measure: above it is owed back, below it nothing more is charged', () => {
     const above = differenceWords(charged('APPROVED_PRICE', 20000, 1450));
@@ -111,8 +116,32 @@ describe('G-COM-005-16: a charge that is not what the person authorized', () => 
     expect(owed?.text).toContain('All of it is owed back to you');
     expect(owed?.text).toContain('Fixora does not charge your other payment');
     const settled = differenceWords(charged('OTHER_PAYMENT', 18550, 0, 'REFUNDED'));
-    expect(settled?.text).toContain('All of it was refunded');
+    expect(settled?.text).toContain('All of it was given back to you');
     expect(settled?.text).not.toContain('owed');
+  });
+
+  it('a disputed charge: no refund is promised until the outcome is clear, and it is settled once the bank gave all of it back', () => {
+    for (const [reason, amount, owed] of [
+      ['APPROVED_PRICE', 20000, 1450],
+      ['OTHER_PAYMENT', 18550, 18550],
+    ] as const) {
+      const words = (left: number, undecided: boolean) =>
+        differenceWords(charged(reason, amount, left, 'DISPUTED', { undecided }))?.text;
+      expect(words(owed, true)).toContain('Until it is clear what your bank decided');
+      expect(words(owed, true)).not.toContain('as a refund to your card');
+      // the bank decided for the charge: what is owed is still owed, and Fixora gives it back
+      expect(words(owed, false)).toContain('as a refund to your card');
+      expect(words(0, false)).toContain('was given back to you');
+    }
+  });
+
+  it('the other payment was charged already: nothing says that Fixora does not charge it', () => {
+    for (const undecided of [false, true]) {
+      const more = { undecided, otherCharged: true };
+      const text = differenceWords(charged('OTHER_PAYMENT', 18550, 18550, 'CAPTURED', more))?.text;
+      expect(text).toContain('All of it is owed back to you');
+      expect(text).not.toContain('your other payment');
+    }
   });
 
   it('beside such a charge nothing says that nothing was charged, and no card is asked for until it is given back', () => {
@@ -128,6 +157,17 @@ describe('G-COM-005-16: a charge that is not what the person authorized', () => 
     }
     expect(besideOwed(beside(failed, 'REFUNDED'))).toBe(false);
     expect(offerOf(beside(failed, 'REFUNDED'))).toBe('retry');
+    // given back by the bank after a dispute: the same, but only once its outcome is clear
+    const disputed = (undecided: boolean): ServicePayment => {
+      const now = beside(failed);
+      if (now.kind !== 'payment') throw new Error(now.kind);
+      return {
+        ...now,
+        beside: [charged('OTHER_PAYMENT', 18550, 0, 'DISPUTED', { undecided })],
+      };
+    };
+    expect(offerOf(disputed(true))).toBe('none');
+    expect(offerOf(disputed(false))).toBe('retry');
     for (const payment of [
       view({ state: 'AUTHORIZED', holds: [18550] }),
       failed,

@@ -1,4 +1,4 @@
-import { type MoneyWire, compare, subtract, sum, toWire, zero } from '@fixora/money';
+import { type Money, type MoneyWire, compare, subtract, sum, toWire, zero } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -92,8 +92,15 @@ export interface ChargeDifferenceDto {
   readonly reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
   /** What the homeowner authorized on this card. */
   readonly authorized: MoneyWire;
-  /** What is still owed back once every confirmed refund is counted; zero when nothing is. */
+  /**
+   * What is still owed back once every confirmed refund is counted, and what the bank gave back when the
+   * homeowner disputed the charge; zero when nothing is.
+   */
   readonly owed_back: MoneyWire;
+  /** The homeowner disputed this charge, and it is not known yet what that gave back. Until then nothing leaves. */
+  readonly dispute_undecided: boolean;
+  /** Another payment of the job was charged already, so nothing about that one waits for this charge. */
+  readonly other_payment_charged: boolean;
 }
 
 /**
@@ -267,6 +274,10 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
+  /** What the disputes of such a charge gave back; `null` while nobody can tell. */
+  readonly disputeReturn: Money | null;
+  /** Whether another payment of the job was charged. */
+  readonly otherPaymentCharged: boolean;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -345,6 +356,8 @@ const standingRelease = (facts: PaymentFacts): ProviderCallIntent | undefined =>
 
 function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
   const capture = facts.captures[0];
+  // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
+  if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
@@ -385,6 +398,7 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
     facts.intents.find((i) => i.providerOperation === 'authorize')?.amount;
   if (authorized === undefined) throw new Error('toPaymentDto: a charge without its request');
   const given = facts.refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount);
+  if (facts.disputeReturn !== null) given.push(facts.disputeReturn);
   const kept = sum(
     capture.amount.currency,
     reason === 'OTHER_PAYMENT' ? given : [...given, authorized],
@@ -394,6 +408,8 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
     reason,
     authorized: toWire(authorized),
     owed_back: toWire(owed ?? zero(capture.amount.currency)),
+    dispute_undecided: facts.disputeReturn === null,
+    other_payment_charged: facts.otherPaymentCharged,
   });
 }
 
