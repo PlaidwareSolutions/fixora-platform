@@ -608,14 +608,19 @@ test('on a phone a refused assignment is on the screen, and goes when another re
   await page.setViewportSize({ width: 390, height: 844 });
   const ds = new DispatchStub();
   ds.serviceRequests = [serviceRequest(1)];
-  ds.ineligible.add(technicianId(3));
+  ds.areaTechnicians = Array.from({ length: 20 }, (_, i) => works(i + 1));
+  ds.ineligible.add(technicianId(30));
   await enter(page, ds, workbench(1));
-  const reference = panel(page, 'assign').getByLabel('Technician reference');
-  await reference.fill(technicianId(3));
+  const assign = panel(page, 'assign');
+  // the list is open, and someone who is not on it is assigned by their reference, far below its top
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(assign.locator('[data-technician]')).toHaveCount(20);
+  const reference = assign.getByLabel('Technician reference');
+  await reference.fill(technicianId(30));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
   await expect(refusal(page)).toBeInViewport();
-  await reference.fill(technicianId(4));
+  await reference.fill(technicianId(31));
   await expect(refusal(page)).toHaveCount(0);
   noViolations(ds);
 });
