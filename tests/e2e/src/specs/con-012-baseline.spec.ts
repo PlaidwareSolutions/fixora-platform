@@ -91,6 +91,17 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       ],
     });
   }
+  // FIX-MGMT-008 Part 2: the example support contact, so the support page is on screen with one
+  if (path === '/support-contact') {
+    return ok({
+      support_contact: {
+        phone: '+12025550142',
+        email: 'support@fixora.example',
+        hours: 'Monday to Friday, 8 am to 6 pm Central',
+        placeholder: true,
+      },
+    });
+  }
   if (path === `/contractors/${ORG}`) {
     return ok({ id: ORG, legal_name: 'Acme Plumbing & Heating Contractors LLC', version: 1 });
   }
