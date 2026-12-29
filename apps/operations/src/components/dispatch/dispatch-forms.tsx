@@ -50,6 +50,14 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
+/**
+ * What the server's last assign or takeover answer on this screen told, which no read tells again.
+ * `assigned` holds while the request is at the version of that answer.
+ */
+export type LastAnswer =
+  | { readonly did: 'assigned'; readonly technicianId: string; readonly version: number }
+  | { readonly did: 'taken_off'; readonly candidateId: string };
+
 export interface DispatchContext {
   readonly deps: DispatchDeps;
   /** The draft scope of this workbench (`dispatchScope`). */
@@ -65,6 +73,8 @@ export interface DispatchContext {
   readonly onNotice: (refusal: DispatchRefusal | undefined) => void;
   /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
   readonly caseLink?: DispatchCaseLink | undefined;
+  readonly lastAnswer?: LastAnswer | undefined;
+  readonly onAnswer?: ((answer: LastAnswer) => void) | undefined;
   /** The server answered the case command: keep the link. */
   readonly onCaseLink?: ((link: DispatchCaseLink) => void) | undefined;
 }
@@ -99,6 +109,7 @@ function Decision<T>({
   valid = true,
   send,
   done,
+  learned,
   readBack = false,
   children,
 }: {
@@ -111,6 +122,8 @@ function Decision<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<DispatchResult<T>>;
   readonly done: (data: T) => string;
+  /** Takes in a first answer; a replay tells what was so then, not now. */
+  readonly learned?: (data: T) => void;
   /**
    * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
    * done, and an answer that did not arrive reads the page again.
@@ -132,6 +145,7 @@ function Decision<T>({
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
             const said = done(data);
+            if (!replayed) learned?.(data);
             context.onDone(
               replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
             );
@@ -149,13 +163,20 @@ function Decision<T>({
   );
 }
 
+const count = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
 function matchingOutcome(data: MatchingResponse, what: string): string {
   if (data.routed_to === 'MANUAL_DISPATCH') {
-    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (${dispatchReason(data.reason)}, ${data.reason})`}.`;
+    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (${dispatchReason(data.reason)})`}.`;
   }
+  const listed =
+    data.admitted === 0
+      ? undefined
+      : `${count(data.admitted, 'technician')} can be offered the job.`;
   const offer =
-    data.offer === undefined ? '' : ` An offer was sent (offer ${shortRef(data.offer.id)}).`;
-  return `${what}: the request is offering; ${String(data.admitted)} admitted.${offer}`;
+    data.offer === undefined ? undefined : `An offer was sent (offer ${shortRef(data.offer.id)}).`;
+  const told = [listed, offer].filter((part) => part !== undefined);
+  return `${what}: ${told.length === 0 ? 'the job is being offered.' : told.join(' ')}`;
 }
 
 /** The candidate select's value for a technician typed by hand. */
@@ -174,7 +195,12 @@ function AssignDecision({
   const [typed, setTyped] = useDraft(`${scope}:assign-typed`);
   // what is sent is what the select shows: a kept choice that is no longer offered falls back
   const offered = picked === OTHER || open.some((c) => c.technician_id === picked);
-  const choice = offered ? picked : (open[0]?.technician_id ?? OTHER);
+  const { lastAnswer } = context;
+  const takenOff = (c: MatchCandidate): boolean =>
+    lastAnswer?.did === 'taken_off' && lastAnswer.candidateId === c.id;
+  // somebody just taken off is still offered, but never chosen for the person
+  const first = open.find((c) => !takenOff(c));
+  const choice = offered ? picked : (first?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
   return (
     <Decision
@@ -186,9 +212,14 @@ function AssignDecision({
       statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
-      done={(data) =>
-        `Technician ${shortRef(technicianId)} is assigned (the request is ${requestStateLabel(data.request.state).toLowerCase()}).`
-      }
+      done={() => `Technician ${shortRef(technicianId)} was assigned.`}
+      learned={(data) => {
+        context.onAnswer?.({
+          did: 'assigned',
+          technicianId,
+          version: data.request.version,
+        });
+      }}
     >
       <div className="field">
         <label htmlFor="assign-technician">Technician</label>
@@ -201,7 +232,7 @@ function AssignDecision({
         >
           {open.map((c) => (
             <option key={c.id} value={c.technician_id}>
-              {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${readableCode(c.eligibility_result)}`}
+              {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${takenOff(c) ? ', taken off this request' : ''}`}
             </option>
           ))}
           <option value={OTHER}>Another technician, by reference</option>
@@ -217,10 +248,15 @@ function AssignDecision({
               autoComplete="off"
               spellCheck={false}
               aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
+              aria-describedby="assign-technician-id-hint"
               onChange={(event) => {
                 setTyped(event.target.value);
               }}
             />
+            <p id="assign-technician-id-hint" className="hint">
+              The full reference. It is the last part of the address of the technician’s page, which
+              the page of their company links to.
+            </p>
           </div>
         </>
       ) : null}
@@ -324,8 +360,16 @@ export function DispatchDecision({
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>
-            `The request was taken over: assignment ${shortRef(data.ended_assignment.id)} ended and ${String(data.cancelled_appointment_ids.length)} visit(s) cancelled; the request is ${requestStateLabel(data.request.state).toLowerCase()}. Assign another technician below.`
+            `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. Assign another technician below.`
           }
+          learned={(data) => {
+            // an earlier choice of the technician just taken off is not kept as the next choice
+            deps.drafts.set(`${scope}:assign-pick`, '');
+            context.onAnswer?.({
+              did: 'taken_off',
+              candidateId: data.ended_assignment.match_candidate_id,
+            });
+          }}
         >
           <ReasonSelect
             id="take-over-reason"
