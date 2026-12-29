@@ -37,6 +37,17 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('the last steps of a job', () => {
+  it('waits for the homeowner only until they signed off: the review opens with the sign-off', () => {
+    expect(WORK_ORDER_STATE_LABEL.COMPLETED).toBe(
+      'Work finished, waiting for the homeowner to confirm',
+    );
+    expect(WORK_ORDER_STATE_LABEL.CUSTOMER_REVIEW).toBe(
+      'Confirmed by the homeowner, not closed yet',
+    );
+  });
+});
+
 describe('the job report labels are pinned to the contract (FIX-CON-009 Part 2, P2-D3)', () => {
   it('names every end reason and every work-order state of the contract, in its order, and nothing else', () => {
     expect(reasons.length).toBe(4);
@@ -83,7 +94,7 @@ describe('readJobReport (P2-D2, P2-D4, P2-D5)', () => {
     expect(report?.asOf).toBe('2026-11-27T14:05:09.123Z');
     expect(report?.ended).toEqual([
       { label: 'Request cancelled', count: 0, known: true },
-      { label: 'Taken back by Fixora staff', count: 1, known: true },
+      { label: 'Taken back by Fixora', count: 1, known: true },
       { label: 'Work completed', count: 5, known: true },
       { label: 'No reason recorded', count: 0, known: true },
     ]);

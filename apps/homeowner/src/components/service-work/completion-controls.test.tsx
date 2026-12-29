@@ -23,6 +23,7 @@ import { PLACEHOLDER } from '../placeholder';
 const noop = () => undefined;
 const signoff = (over: Partial<SignoffSectionProps> = {}): SignoffSectionProps => ({
   offered: true,
+  signed: false,
   confirming: false,
   busy: false,
   onChoose: noop,
@@ -74,6 +75,15 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     expect(on).toContain(SIGNOFF_INTERIM_LABEL);
     expect(on).toContain(SIGNOFF_WORDS.statement);
     expect(on).toContain('role="note"');
+  });
+
+  it('after the sign-off it says that they signed off, not that none is offered', () => {
+    const html = renderToStaticMarkup(
+      <SignoffSection {...signoff({ offered: false, signed: true })} />,
+    );
+    expect(html).toContain(SIGNOFF_WORDS.signed);
+    expect(html).not.toContain(SIGNOFF_WORDS.notOffered);
+    expect(html).not.toMatch(/<button|INTERIM/);
   });
 
   it('the first tap opens the in-place confirm state and sends nothing; the confirm sends; Go back sends nothing', () => {

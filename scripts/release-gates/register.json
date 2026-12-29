@@ -1344,6 +1344,20 @@
       ]
     },
     {
+      "id": "RG-37",
+      "class": "gate",
+      "title": "The assigned technician is not told the address of the job",
+      "who": "Counsel (OD-W4-09); then Engineering and the owner",
+      "stage": "unpaid beta and paid pilot",
+      "why": "OD-W4-09, checklist line Z-45. The recommended rule is built (the address from acceptance until completion) and off. It starts in Development and Staging only, on made-up homes. When counsel's answer is recorded, a reviewed change opens it for Production here and in the manifest check.",
+      "code": [
+        {
+          "file": "apps/api/src/config.ts",
+          "text": "const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
       "id": "PR-01",
       "class": "protection",
       "title": "A Production process refuses to start on a database ahead of its build",

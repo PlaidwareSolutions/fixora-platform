@@ -769,6 +769,7 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'getPropertyContextForTechnician',
       'getPropertyTwin',
       'getProvenanceHistory',
+      'getServiceAddressForTechnician', // OD-W4-09
       'getWaitlistDemand',
       'listEquipment',
       'listEquipmentForTechnician', // FIX-SVC-008 D-11
