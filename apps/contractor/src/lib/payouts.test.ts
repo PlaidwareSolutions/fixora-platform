@@ -157,6 +157,17 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     ]) {
       expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
     }
+    // what the homeowner has back of it; absent from an API older than this app
+    expect(
+      jobs(
+        job(),
+        job({ given_back: null }),
+        job({ given_back: { amount_minor: 1_250, currency: 'USD' } }),
+      )?.map((row) => row.givenBack),
+    ).toEqual([undefined, undefined, '12.50 USD']);
+    for (const given_back of [{ amount_minor: 1, currency: 'EUR' }, 'some', 0]) {
+      expect(jobs(job({ given_back })), JSON.stringify(given_back)).toBeUndefined();
+    }
     // the words are the contract's outcomes, and the export stays a list of payouts
     const outcomes =
       CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.unfinished_jobs?.items
@@ -164,6 +175,28 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(Object.keys(UNFINISHED_JOB_WORDS).sort()).toEqual([...outcomes].sort());
     const report = readPayouts(body({ unfinished_jobs: [job()] }), ORG);
     expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
+  });
+
+  it('G-COM-005-16: the jobs whose pay waits are read whole or not at all, and never exported', () => {
+    const job = (over: Record<string, unknown> = {}) => ({
+      work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
+      since: '2026-11-30T10:00:00.000Z',
+      ...over,
+    });
+    const report = readPayouts(body({ pay_waiting: [job()] }), ORG);
+    expect(report?.payWaiting.map((r) => r.sinceText)).toEqual(['Nov 30, 2026, 10:00 AM UTC']);
+    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
+    // an API older than this app sends no such list
+    expect(readPayouts(body(), ORG)?.payWaiting).toEqual([]);
+    for (const bad of [
+      [job({ work_order_id: 'x' })],
+      [job({ since: 'soon' })],
+      [null],
+      'x',
+      null,
+    ]) {
+      expect(readPayouts(body({ pay_waiting: bad }), ORG)).toBeUndefined();
+    }
   });
 
   it('a state this app does not know keeps its row: "Status not known", the code and the amount', () => {

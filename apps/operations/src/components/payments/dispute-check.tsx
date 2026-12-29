@@ -22,9 +22,19 @@ export const DISPUTES_ASKED =
 export const ASKER_CANNOT_SEND =
   'Whoever asks cannot send this payment’s payout afterwards: another staff member must. If you already asked to send it, do not ask for this check: a payout that has not gone out yet then stops. Another staff member can often start it again, but not always: if the provider was too busy or could not be reached, it may be that nobody can send it. Let someone else ask for this check.';
 
+/** The same for a charge that two staff members recorded: a refund can follow, and no payout (G-COM-005-16). */
+export const ASKER_CANNOT_REFUND =
+  'Whoever asks cannot ask for a refund of this charge afterwards: another staff member must. The refund is possible only once this check shows how every dispute ended and no item about one is open.';
+
 /** The latest check, whatever the payment reads now. */
-export function DisputeCheckResult({ check }: { readonly check: DisputeCheck }) {
-  const { found, next } = disputeCheckText(check);
+export function DisputeCheckResult({
+  check,
+  byBank = null,
+}: {
+  readonly check: DisputeCheck;
+  readonly byBank?: StaffPaymentResponse['dispute_return'];
+}) {
+  const { found, next } = disputeCheckText(check, byBank);
   return (
     <p data-testid="dispute-check">
       Checked at the provider {when(check.checked_at)}. {found} <strong>{next}</strong>
@@ -47,7 +57,7 @@ export function CheckDisputesForm({
       id="payment-check-disputes"
       reportAs="check_disputes"
       title="Check the disputes at the provider"
-      statement={`This reads what the provider shows now for every dispute of this charge. It answers no dispute and closes no item. ${ASKER_CANNOT_SEND} ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      statement={`This reads what the provider shows now for every dispute of this charge. It answers no dispute and closes no item. ${payment.dispute_return === null ? ASKER_CANNOT_SEND : ASKER_CANNOT_REFUND} ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => checkPaymentDisputes(context.deps, payment.id, payment.version, reason.toSend)}
       onOk={() => {
