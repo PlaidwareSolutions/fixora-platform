@@ -95,8 +95,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     if (payment === null) throw new Error('the work order has a payment');
     return payment;
   };
-  const amounts = async () =>
-    (await staffView()).authorizations.map((a) => a.amount.amount_minor);
+  const amounts = async () => (await staffView()).authorizations.map((a) => a.amount.amount_minor);
 
   /** The payer asks for the hold, at the version the page shows. */
   const ask = async (card?: string, by = app) => {
