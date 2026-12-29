@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ECOSYSTEM_JOBS,
   type EcosystemApplication,
+  assertPartnerBody,
   composeEcosystemApplication,
   createEcosystemWorker,
 } from '@fixora/domain-ecosystem/application';
@@ -15,7 +16,11 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
-import { createKeyring } from '@fixora/platform-integrations';
+import {
+  createKeyring,
+  createOutboundTransport,
+  verifySignature,
+} from '@fixora/platform-integrations';
 import {
   type ScriptedPartner,
   answer,
@@ -45,6 +50,8 @@ import { startWorker } from './bootstrap.js';
  *    sent once although both lanes look for it; with the partner down it is retried and fails for
  *    good, and one item each for the delivery and for the health check is raised for a person; on the
  *    stop signal both lanes end and hold no lease.
+ * 3. (Part 2b) The deployed worker with its scripted partner switched on: answering, a delivery leaves
+ *    once and the receiver's own verifier accepts it; down, nothing leaves and it is tried again.
  */
 function required(name: string): string {
   const value = process.env[name];
@@ -81,7 +88,7 @@ const SOURCE = (): Record<string, string> => ({
   ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
 });
 
-const VARIABLE = 'INTEGRATION_SECRET_VS012_SCHEDULE';
+const VARIABLE = 'INTEGRATION_SECRET_TEST_RECEIVER';
 const SECRETS = { [VARIABLE]: 'vs012-schedule-secret-0123456789abcdef-0123456789' };
 const LANE = { intervalMs: 100, runBoundMs: 20_000, pageSize: 50 };
 const RETRY = { maxAttempts: 3, backoffMs: [100, 100] };
@@ -243,18 +250,20 @@ describe('FIX-VS-012 part 2a: the integration lane on its own schedule', () => {
       "SELECT job_name FROM platform.scheduled_jobs WHERE job_name LIKE 'ecosystem-%' AND lease_token IS NOT NULL",
     );
 
-  test('1. the deployed worker runs all six jobs, comes round again after its real interval and leaves a waiting delivery untouched', async () => {
+  test('1. the deployed worker (switch off) runs all six jobs, comes round again after its real interval and leaves a waiting delivery untouched', async () => {
     const waiting = await sendTest();
     const controller = new AbortController();
     const runs = new Map<string, { readonly outcome: unknown; readonly at: number }[]>();
     const deliver = ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name;
     const finished = (name: string) => runs.get(name) ?? [];
     const calls = partner.calls.deliver;
+    const messages: string[] = [];
     const running = startWorker({
       source: SOURCE(),
       signal: controller.signal,
       sink: {
         write(record) {
+          messages.push(JSON.stringify(record));
           const name = record.job;
           if (record.message !== 'scheduled job finished' || typeof name !== 'string') return;
           runs.set(name, [...finished(name), { outcome: record.outcome, at: Date.now() }]);
@@ -280,6 +289,7 @@ describe('FIX-VS-012 part 2a: the integration lane on its own schedule', () => {
         'succeeded',
       ]);
     }
+    expect(messages.join('\n')).not.toMatch(/scripted.partner/i);
     const [first, second] = finished(deliver);
     // 15 seconds of ECOSYSTEM_JOB_SETTINGS, less the few milliseconds between a run and its line
     expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThan(14_000);
@@ -369,4 +379,62 @@ describe('FIX-VS-012 part 2a: the integration lane on its own schedule', () => {
     }
     expect(await leases()).toEqual([]);
   }, 60_000);
+
+  test('3. the deployed worker with the switch on: answering, sent once and accepted by the receiver; down, nothing is sent and it is tried again', async () => {
+    const accepted: string[] = [];
+    let posts = 0;
+    const keyring = createKeyring([
+      { secret: new SecretValue(SECRETS[VARIABLE]), activeFrom: new Date(0) },
+    ]);
+    // only the network is replaced: the guard, the signature and the outcome are the real transport's
+    const integrationTransport = createOutboundTransport({
+      resolver: () => Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+      requester: ({ headers, body }) => {
+        posts += 1;
+        // the test receiver's two checks, in its order (apps/api routes/integrations-webhook.ts): the
+        // signature, then the partner contract. This test found that the receiver read another body
+        const id = verifySignature({
+          header: (name) => headers[name],
+          body,
+          keyring,
+          now: new Date(),
+        });
+        const sentBody: unknown = JSON.parse(Buffer.from(body).toString('utf8'));
+        assertPartnerBody(sentBody);
+        if (id !== undefined) accepted.push(id);
+        return Promise.resolve({ status: id === undefined ? 401 : 202, bodyExceeded: false });
+      },
+    });
+    const withPartner = async (mode: string, id: string, state: string) => {
+      const sink = createMemorySink();
+      const controller = new AbortController();
+      const running = startWorker({
+        source: { ...SOURCE(), ...SECRETS, INTEGRATION_SCRIPTED_PARTNER: mode },
+        signal: controller.signal,
+        sink,
+        integrationTransport,
+      });
+      try {
+        await until(`${mode}: ${state}`, async () => (await delivery(id))?.state === state, 45_000);
+      } finally {
+        controller.abort();
+        await running;
+      }
+      expect(sink.records.filter((r) => r.message.includes('SCRIPTED PARTNER'))).toMatchObject([
+        { level: 'warn', scripted_partner: mode },
+      ]);
+      expect(JSON.stringify(sink.records)).not.toContain(SECRETS[VARIABLE]);
+    };
+
+    const sent = await sendTest();
+    await withPartner('answering', sent, 'ACKNOWLEDGED');
+    expect(await delivery(sent)).toEqual({ state: 'ACKNOWLEDGED', attempts_made: 1 });
+    expect([posts, accepted]).toEqual([1, [sent]]);
+
+    const held = await sendTest();
+    await withPartner('down', held, 'RETRYING');
+    expect(await delivery(held)).toEqual({ state: 'RETRYING', attempts_made: 1 });
+    expect(posts).toBe(1);
+    expect(await leases()).toEqual([]);
+  }, 120_000);
 });

@@ -2858,6 +2858,59 @@ describe('verify', () => {
       assert.deepEqual(checkLabelPhoto(manifest), []);
     });
 
+    test('the scripted partner ships merged and off: off everywhere, its secret by name only and never in Production, and needed live in either mode (FIX-VS-012 Part 2b)', () => {
+      const SWITCH = 'INTEGRATION_SCRIPTED_PARTNER';
+      const KEY = 'INTEGRATION_SECRET_TEST_RECEIVER';
+      const BOTH = ['fixora-api', 'fixora-worker'];
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        for (const service of shipped.services) {
+          const wanted = BOTH.includes(service.name);
+          const label = `${file} ${service.name}`;
+          assert.equal(service.variables?.[SWITCH], wanted ? 'off' : undefined, label);
+          assert.equal(Object.hasOwn(service.variables ?? {}, KEY), false, label);
+          assert.equal(
+            (service.sealedVariables ?? []).includes(KEY),
+            wanted && file !== 'production.json',
+            label,
+          );
+        }
+      }
+      for (const name of BOTH) {
+        const manifest = copy(IDS);
+        const service = byName(manifest, name);
+        service.sealedVariables ??= [];
+        if (!service.sealedVariables.includes(KEY)) service.sealedVariables.push(KEY);
+        service.variables[SWITCH] = 'off';
+        const offState = appliedState(manifest);
+        unseal(offState, name, [KEY]);
+        const off = run('verify', manifest, fakeRailway(offState));
+        assert.equal(off.code, 0, off.output);
+        for (const value of ['answering', 'down']) {
+          service.variables[SWITCH] = value;
+          const state = appliedState(manifest);
+          const on = run('verify', manifest, fakeRailway(state));
+          assert.equal(on.code, 0, on.output);
+          unseal(state, name, [KEY]);
+          const unsealed = run('verify', manifest, fakeRailway(state));
+          assert.equal(unsealed.code, 1);
+          assert.ok(
+            unsealed.output.includes(
+              `RAILWAY_DRIFT ${name}: sealed variable ${KEY} is not set while ${SWITCH} is ${value}`,
+            ),
+            unsealed.output,
+          );
+        }
+        service.variables[SWITCH] = 'on';
+        const unknown = run('verify', manifest, fakeRailway(appliedState(manifest)));
+        assert.notEqual(unknown.code, 0);
+        assert.ok(
+          unknown.output.includes(`${SWITCH} must be off, answering or down`),
+          unknown.output,
+        );
+      }
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
@@ -3981,6 +4034,13 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       (m) => (byName(m, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic'),
       'RAILWAY_PRODUCTION fixora-api',
     ],
+    ...['answering', 'down'].flatMap((value) =>
+      ['fixora-api', 'fixora-worker'].map((service) => [
+        `the scripted partner ${value} on ${service} (FIX-VS-012 Part 2b)`,
+        (m) => (byName(m, service).variables.INTEGRATION_SCRIPTED_PARTNER = value),
+        `RAILWAY_PRODUCTION ${service}`,
+      ]),
+    ),
     [
       'the label photo offered (FIX-HO-023)',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
@@ -4021,6 +4081,10 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-api', 'LABEL_READING_PROVIDER'],
       ['fixora-api', 'LABEL_READING_PROVIDER_API_KEY'],
       ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
+      ['fixora-api', 'INTEGRATION_SCRIPTED_PARTNER'],
+      ['fixora-api', 'INTEGRATION_SECRET_TEST_RECEIVER'],
+      ['fixora-worker', 'INTEGRATION_SCRIPTED_PARTNER'],
+      ['fixora-worker', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
       ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],
       ['fixora-ai-worker', 'DIAGNOSIS_AI_PROVIDER'],

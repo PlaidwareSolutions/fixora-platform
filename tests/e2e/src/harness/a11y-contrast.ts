@@ -7,6 +7,9 @@ import type { CDPSession, Page } from '@playwright/test';
  * against what is painted behind them (WCAG 1.4.3: 4.5 to 1, or 3 to 1 for large words), and the focus
  * ring against the same place without the ring (WCAG 1.4.11: 3 to 1). A browser cannot prove how a
  * phone's own screen shows it; that stays with the person's pass (plan G-HO-020-1).
+ *
+ * Used at phone width on the homeowner screens only. Wide screens and the technician, contractor and
+ * staff apps are not measured (`docs/implementation/FIX-HO-020-plan.md` section 8.3).
  */
 const CONTROLS =
   'a[href]:not(.skip), button:not([disabled]), summary, input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])';
