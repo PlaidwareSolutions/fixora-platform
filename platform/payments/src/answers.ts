@@ -18,6 +18,8 @@ import {
   type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
+  type RefundListAnswer,
+  type RefundListItem,
   type ReleaseAuthorizationAnswer,
   type StatusAnswer,
 } from './ports.js';
@@ -273,6 +275,26 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   });
   if (new Set(disputes.map((d) => d.providerReference)).size !== disputes.length) return invalid();
   return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
+}
+
+/** A refund list; one that names a refund twice, or one without an amount, is unusable. */
+export function readRefundListAnswer(value: unknown): RefundListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.refunds)) return invalid();
+  const refunds = answer.refunds.map((item: unknown): RefundListItem => {
+    const { providerReference, status, amount } = record(item);
+    if (!(MONEY_STATUSES as readonly unknown[]).includes(status) || !isMoney(amount)) {
+      return invalid();
+    }
+    return Object.freeze({
+      providerReference: reference(providerReference),
+      status: status as MoneyCallStatus,
+      amount,
+    });
+  });
+  if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
+  return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

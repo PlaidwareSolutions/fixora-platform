@@ -193,6 +193,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
             ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
             : noticeFor(notice, pendingId)
         }
+        stale={state.stale}
       />
       {failure === undefined ? null : (
         <StateView

@@ -4,7 +4,12 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, readAmount } from '../../lib/payments/money';
 import type { PaymentIntent } from '../../lib/payments/offer';
-import { paymentScope, sendRefundAgain, withdrawRefund } from '../../lib/payments/payment-api';
+import {
+  paymentScope,
+  reconcilePayment,
+  sendRefundAgain,
+  withdrawRefund,
+} from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
 import { type Refund, type RefundOffer, alreadyListed } from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
@@ -18,7 +23,7 @@ import {
   useExceptionReport,
   useReason,
 } from './payment-forms';
-import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
+import { CheckAtProviderForm, ConfirmReadForm, READ_ASKED } from './provider-read-forms';
 
 /**
  * The commands of a refund that did not go through (FIX-OPSW-008, the refund buttons): send it again,
@@ -56,7 +61,7 @@ function SendAgainForm({
           ? `Send the declined refund again: ${shown}`
           : `Send the refund that the provider did not take again: ${shown}`
       }
-      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
+      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. Check the first one with the provider before this: the server refuses a new refund until that check shows that nothing was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
       valid={reason.valid && readAmount(refund.amount) !== undefined}
       send={() =>
         sendRefundAgain(context.deps, payment.id, refund.id, payment.version, reason.toSend)
@@ -156,6 +161,47 @@ function ConfirmPaidForm({
   );
 }
 
+/** The refund itself is recorded as paid. What is asked is whether the provider keeps the same refunds as Fixora. */
+function RefundListForm({
+  context,
+  payment,
+  refund,
+  request,
+}: RefundProps & { readonly request: PaymentIntent }) {
+  const id = `refund-list-${refund.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="check_refund_list"
+      title="Check all refunds of this payment with the provider"
+      statement={`The provider’s list of refunds of this payment once did not match the refunds shown here. This asks the provider for the list again. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the list matches now, another staff member than you can ask for a further refund. If it still does not match, an item is opened: tell the commerce lead. ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() =>
+        reconcilePayment(
+          context.deps,
+          payment.id,
+          payment.version,
+          request.operation_id,
+          'READ',
+          reason.toSend,
+        )
+      }
+      onOk={() => {
+        reason.set('');
+        return READ_ASKED;
+      }}
+    >
+      <p data-testid={`refund-list-found-${refund.id}`}>
+        A further refund of this payment can be made once the list matches and another staff member
+        than the one who asks for it has seen that. This stays here until two people have seen it.
+      </p>
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
 /** What one refund offers to this person; a permission that is missing takes its buttons away. */
 export function RefundActions({
   offer,
@@ -168,13 +214,14 @@ export function RefundActions({
   readonly mayReconcile: boolean;
 }) {
   if (offer.request === undefined) return null;
-  const { request, again, withdraw, check, confirm } = offer;
+  const { request, again, withdraw, check, list, confirm } = offer;
   return (
     <>
       {mayReconcile && confirm !== undefined ? (
         <ConfirmPaidForm key={confirm.id} {...props} request={request} read={confirm} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
+      {mayReconcile && list ? <RefundListForm {...props} request={request} /> : null}
       {mayRefund && again ? <SendAgainForm {...props} request={request} /> : null}
       {mayRefund && withdraw ? <WithdrawForm {...props} /> : null}
     </>

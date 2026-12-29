@@ -57,6 +57,7 @@ import {
   seedProfile,
   sweepLater,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 
 /**
@@ -164,6 +165,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     );
     expect(await app.providerCalls.advance(followUpOf(charged))).toMatchObject({ kind: 'APPLIED' });
     const chargedVersion = await versionOf(payment.id);
+    await inTx((tx) => seenUnpaid(tx, payment.id));
     const refund = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -506,6 +508,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   describe('shown as paid and not recorded yet', () => {
     const more = async (of: Asked, amount = 5_000) => {
       const expectedVersion = await versionOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.refundPayment(tx, {
           actor: person(OTHER_STAFF),
@@ -555,6 +558,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       };
       const ask = async (of: Asked, minor: number) => {
         const version = await versionOf(of.paymentId);
+        await inTx((tx) => seenUnpaid(tx, of.paymentId));
         return inTx((tx) =>
           app.commands.refundPayment(tx, {
             actor: person(STAFF),
@@ -1181,6 +1185,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   describe('a declined refund that may be sent again', () => {
     const again = async (of: Asked) => {
       const version = await versionOf(of.paymentId);
+      await inTx((tx) => seenUnpaid(tx, of.paymentId));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),

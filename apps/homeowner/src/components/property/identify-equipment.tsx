@@ -7,6 +7,7 @@ import { useServices } from '../../lib/app-context';
 import { identifierError, identifierPayload } from '../../lib/onboarding-property/equipment';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
+import { ReadingAgain } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
 import { LabelPhoto } from '../label-photo/label-photo';
 
@@ -30,18 +31,18 @@ export function IdentifyEquipment({
   propertyId,
   equipment,
   version,
-  onSaved,
+  onReread,
 }: {
   readonly propertyId: string;
   readonly equipment: EquipmentResponse;
   /** The property's version, as read with the item. */
   readonly version: number;
-  /** Reads the item again. */
-  readonly onSaved: () => void;
+  /** Reads the item again; settled once that read has answered. */
+  readonly onReread: () => Promise<void>;
 }) {
   const { api } = useServices();
   const alive = useAlive();
-  const commands = useCommandBook(onSaved);
+  const commands = useCommandBook(onReread);
   const [values, setValues] = useState({ model: '', serial: '' });
   const [saves, setSaves] = useState(0);
   // the item is read again after a save; until that arrives, `version` is the old one
@@ -89,7 +90,7 @@ export function IdentifyEquipment({
           retryAfterMs: outcome.retryAfterMs,
         });
         // what was saved before this one is shown as saved; the rest stays in its field
-        if (expected !== start && outcome.state !== 'conflict') onSaved();
+        if (expected !== start && outcome.state !== 'conflict') void onReread();
         return;
       }
       expected = outcome.data.version;
@@ -98,7 +99,7 @@ export function IdentifyEquipment({
       setValues((current) => ({ ...current, [type]: '' }));
     }
     setAsked(false);
-    onSaved();
+    void onReread();
   };
 
   const names = missing.map(({ label }) => label.toLowerCase()).join(' and ');
@@ -162,6 +163,7 @@ export function IdentifyEquipment({
           Type a number first, or leave this for later.
         </p>
       ) : null}
+      <ReadingAgain on={commands.rereading !== undefined} />
       {notice === undefined ? null : (
         <StateView
           state={notice.state}

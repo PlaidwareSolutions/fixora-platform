@@ -234,7 +234,7 @@ export function CallForm({
           payment.id,
           payment.version,
           intent.operation_id,
-          confirm ? 'CONFIRM' : 'READ',
+          confirm ? 'CONFIRM' : ask.action,
           reason.toSend,
         )
       }
