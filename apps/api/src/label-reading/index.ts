@@ -2,16 +2,26 @@ import type {
   LabelDayAllowance,
   LabelReadingComposition,
 } from '@fixora/domain-diagnosis-ai/application';
-import { type AppEnvironment, type ConfigSource, loadServerConfig } from '@fixora/platform-config';
+import {
+  type AppEnvironment,
+  ConfigError,
+  type ConfigSource,
+  loadServerConfig,
+} from '@fixora/platform-config';
 import type { Logger } from '@fixora/platform-observability';
 import { type RedisConfig, createRedisStore, redisSection } from '@fixora/platform-queues/redis';
-import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
+import {
+  type PeekingRateLimiter,
+  type RateLimiter,
+  createRateLimiter,
+} from '@fixora/platform-security';
 
 import { LABEL_PROVIDER_KEY, createAnthropicLabelReader } from './anthropic.js';
 import {
   type LabelReadingConfig,
   type LabelReadingSettings,
   labelReadingSettingsFrom,
+  spendLimitsBelow,
 } from './config.js';
 import { labelCostMicroUsd, labelPriceOf } from './prices.js';
 import { LABEL_PROMPT_CHECKSUM } from './prompt.js';
@@ -42,16 +52,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PERSON_DAY_BUCKET = 'equipment-label-read-person-day';
 const HOME_DAY_BUCKET = 'equipment-label-read-home-day';
 
-/** Counts one read for the person and then for the home; a count that cannot be had rejects. */
-export function labelDayAllowance(limiter: RateLimiter): LabelDayAllowance {
-  const full = async (bucket: string, provider: string, subject: string): Promise<boolean> =>
-    (await limiter.hit(bucket, { provider, subject })).outcome !== 'allowed';
+/**
+ * Counts one read for the person and for the home; a count that cannot be had rejects. Both are looked at
+ * before either is counted, so a home whose day is over takes no place of the person's day. Only the counts
+ * let a read through: when the home's last place goes to somebody else between the look and the count, the
+ * read is refused and the person's place is used (plan D-44).
+ */
+export function labelDayAllowance(limiter: PeekingRateLimiter): LabelDayAllowance {
   return Object.freeze({
     async take({ userId, propertyId }: Parameters<LabelDayAllowance['take']>[0]) {
-      if (await full(PERSON_DAY_BUCKET, 'fixora-user', userId)) return 'LIMIT_PERSON';
-      return (await full(HOME_DAY_BUCKET, 'fixora-property', propertyId))
-        ? 'LIMIT_HOME'
-        : 'ALLOWED';
+      const person = { provider: 'fixora-user', subject: userId };
+      const home = { provider: 'fixora-property', subject: propertyId };
+      if ((await limiter.remaining(PERSON_DAY_BUCKET, person)) === 0) return 'LIMIT_PERSON';
+      if ((await limiter.remaining(HOME_DAY_BUCKET, home)) === 0) return 'LIMIT_HOME';
+      if ((await limiter.hit(PERSON_DAY_BUCKET, person)).outcome !== 'allowed') {
+        return 'LIMIT_PERSON';
+      }
+      return (await limiter.hit(HOME_DAY_BUCKET, home)).outcome === 'allowed'
+        ? 'ALLOWED'
+        : 'LIMIT_HOME';
     },
   });
 }
@@ -124,13 +143,16 @@ export function labelReadingFrom(input: {
   const { environment } = input;
   const settings = labelReadingSettingsFrom(input.config, environment);
   if (settings === undefined) return undefined;
+  const composition = composeLabelReader(
+    settings,
+    input.fetch === undefined ? {} : { fetch: input.fetch },
+  );
+  const tooLow = spendLimitsBelow(settings, composition.callCostCeilingMicroUsd);
+  if (tooLow.length > 0) throw new ConfigError(tooLow);
   const redis: RedisConfig = loadServerConfig({ source: input.source, sections: [redisSection] })
     .config.redis;
   return Object.freeze({
-    composition: composeLabelReader(
-      settings,
-      input.fetch === undefined ? {} : { fetch: input.fetch },
-    ),
+    composition,
     placeholderLimits: settings.day.placeholder,
     openRateLimiter(bucket: string, logger: Logger) {
       const store = createRedisStore({

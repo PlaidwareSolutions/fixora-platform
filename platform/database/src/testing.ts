@@ -524,6 +524,18 @@ const SCHEMA_STATE_SQL = `
   SELECT n.nspname AS name, obj_description(n.oid, 'pg_namespace') AS comment
   FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($1::text[]) ORDER BY n.nspname`;
 
+const EXISTING_TABLES_SQL =
+  'SELECT name FROM unnest($1::text[]) AS t (name) WHERE to_regclass(name) IS NOT NULL';
+const EXISTING_FUNCTIONS_SQL =
+  'SELECT name FROM unnest($1::text[]) AS f (name) WHERE to_regprocedure(name) IS NOT NULL';
+
+/**
+ * How many objects `tearDown` drops in one transaction. One each took most of the time of a suite's
+ * reset (about 500 objects, four round trips and a commit for each); all in one would hold a lock on
+ * every table and index at once, beside the other packages' suites on the same server.
+ */
+const DROPS_PER_TRANSACTION = 40;
+
 function schemaOf(qualified: string, kind: string, pattern: RegExp): string {
   const schema = pattern.exec(qualified)?.[1];
   if (schema === undefined || !isApprovedSchema(schema)) {
@@ -629,14 +641,23 @@ export function createDatabaseTestAdmin(
     return new Map(result.rows.map((row) => [row.name, row.comment]));
   };
 
-  const present = async (sql: string, name: string): Promise<boolean> => {
-    const result = await database.transaction((tx) => tx.query<{ present: boolean }>(sql, [name]));
-    return result.rows[0]?.present === true;
+  /** The `names` that exist, in the order given: one read for all of them. */
+  const existing = async (sql: string, names: readonly string[]): Promise<string[]> => {
+    if (names.length === 0) return [];
+    const result = await database.transaction((tx) => tx.query<{ name: string }>(sql, [names]));
+    const found = new Set(result.rows.map((row) => row.name));
+    return names.filter((name) => found.has(name));
   };
-  const tableExists = (name: string) =>
-    present('SELECT to_regclass($1) IS NOT NULL AS present', name);
-  const functionExists = (signature: string) =>
-    present('SELECT to_regprocedure($1) IS NOT NULL AS present', signature);
+  const existingTables = (names: readonly string[]) => existing(EXISTING_TABLES_SQL, names);
+  const existingFunctions = (names: readonly string[]) => existing(EXISTING_FUNCTIONS_SQL, names);
+  /** Drops one object per statement, in order, `DROPS_PER_TRANSACTION` statements to a transaction. */
+  const dropAll = async (statements: readonly string[]): Promise<void> => {
+    for (let from = 0; from < statements.length; from += DROPS_PER_TRANSACTION) {
+      await database.transaction(async (tx) => {
+        for (const sql of statements.slice(from, from + DROPS_PER_TRANSACTION)) await tx.query(sql);
+      });
+    }
+  };
 
   /** The one guard: an approved schema without the marker means this is not the test database. */
   const refuseUnlessDedicated = async (purpose: string): Promise<void> => {
@@ -672,30 +693,19 @@ export function createDatabaseTestAdmin(
     async tearDown() {
       await refuseUnlessDedicated('tear down'); // before any drop
       const state = await approvedSchemaState();
-      for (const probe of [...probeTables].reverse()) {
-        if (await tableExists(probe.name)) {
-          await run(`DROP TABLE ${probe.name}`);
-        }
-      }
+      const dropTable = (name: string) => `DROP TABLE ${name}`; // its triggers go with it
+      const probes = await existingTables([...probeTables].reverse().map((probe) => probe.name));
+      await dropAll(probes.map(dropTable));
       const references = await database.transaction((tx) =>
         tx.query<{ child: string; parent: string }>(FOREIGN_KEYS_SQL),
       );
-      for (const table of dropOrder(tables, references.rows)) {
-        if (await tableExists(table)) {
-          await run(`DROP TABLE ${table}`); // its triggers go with it
-        }
-      }
-      for (const fn of functions) {
-        if (await functionExists(fn)) {
-          await run(`DROP FUNCTION ${fn}`);
-        }
-      }
-      if (await tableExists('platform.schema_versions')) {
-        await run('DROP TABLE platform.schema_versions');
-      }
-      for (const name of [...state.keys()].filter(isApprovedSchema).sort()) {
-        await run(`DROP SCHEMA "${name}"`); // never CASCADE; every schema was checked first
-      }
+      const declared = await existingTables(tables);
+      await dropAll(dropOrder(declared, references.rows).map(dropTable));
+      await dropAll((await existingFunctions(functions)).map((fn) => `DROP FUNCTION ${fn}`));
+      await dropAll((await existingTables(['platform.schema_versions'])).map(dropTable));
+      // never CASCADE; every schema was checked first
+      const schemas = [...state.keys()].filter(isApprovedSchema).sort();
+      await dropAll(schemas.map((name) => `DROP SCHEMA "${name}"`));
     },
     async rows<Row extends QueryRow>(sql: string, params: readonly QueryParam[] = []) {
       const result = await database.transaction((tx) => tx.query<Row>(sql, params));

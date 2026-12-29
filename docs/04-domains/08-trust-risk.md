@@ -481,6 +481,7 @@ This amendment records the second deleting domain under ADR-0017, under the dele
 This amendment records the third deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
 
 - **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED`: consumed by `trust-risk.identity-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `customer-identity`). The sweep, the decision table and the three decision events are unchanged.
+- **Section 16, the sweep as a job (added 2026-12-29, FIX-PROD-005).** `fixora-worker` can compose this consumer and the scheduled sweep `trust-risk-deletion-sweep` behind `ACCOUNT_ERASURE_DECISIONS_ENABLED`: off by default, refused in Production while no erasure pass is scheduled. The rules above are unchanged.
 
 # Amendment 2026-11-24: FIX-FUL-007 (the policy preview on the facade)
 
