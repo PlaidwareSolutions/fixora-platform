@@ -1296,5 +1296,5 @@ FAILED -> PAID
 
 Plan: `docs/implementation/G-COM-002-5-plan.md`. Test money only; no permission and no table is added.
 
-- **Section 8, `GetReconciliationStatus`.** Each open item carries `provider_record`: the provider's reference, the reported amount and its time, or null when no report of the provider opened the item. It is the only answer that holds a provider reference; the route needs `payment.staff-read`. No answer to a homeowner or a company, no log line and no audit row holds it.
+- **Section 8 (`GetReconciliationStatus`, already listed; its answer).** Each open item also carries `provider_record`: the provider's reference, the reported amount and its time, or null when no report of the provider opened the item. It is the only answer that holds a provider reference; the route needs `payment.staff-read`. No answer to a homeowner or a company, no log line and no audit row holds it.
 - **Section 14.** A read of the provider that the API makes and that fails is counted by the read and its stable error code (`payment_provider.read_failures`). `PROVIDER_REJECTED` and `PROVIDER_INVALID_RESPONSE` open one record under Job failures, `commerce-staff-provider-reads`; the next read the provider answers closes it. It changes no payment, payout or request.
