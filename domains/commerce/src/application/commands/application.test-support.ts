@@ -684,8 +684,16 @@ export async function twoPeople(
  * Another staff member saw at the provider that no earlier refund of this payment paid anything: the check
  * a further refund needs (`refund-checks.ts`), as a test of another rule takes it for granted. How a check
  * is made, and when it does not count, is in `refund-checks.integration.test.ts`.
+ *
+ * The requests are locked before the payment, the order of every command (`keepRefundCheck`): the
+ * insert alone locks the payment first, and deadlocks with a command that a test runs beside it.
  */
 export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<void> {
+  await tx.query(
+    `SELECT operation_id FROM commerce.provider_call_intents
+      WHERE payment_id = $1 ORDER BY operation_id FOR KEY SHARE`,
+    [paymentId],
+  );
   await tx.query(
     `INSERT INTO commerce.refund_checks
        (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)

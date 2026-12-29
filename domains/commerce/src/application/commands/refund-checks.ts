@@ -276,10 +276,14 @@ export async function uncheckedRefundInTheWay(
   payment: Pick<Payment, 'id' | 'provider'>,
   by: { readonly askedBy: string | null; readonly except?: string },
 ): Promise<InTheWay | undefined> {
+  // The requests first: `RefundPayment` asks this without a lock. A refund is kept together with its
+  // request, so one that is kept in between is missed here, and the version refuses the other caller.
+  // The other way round its request would be seen without it
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+  for (const intent of intents) {
     if (intent.providerOperation !== 'refund' || intent.operationId === by.except) continue;
     const refund = refunds.find((r) => r.id === intent.refundId);
     if (refund === undefined) throw new Error('uncheckedRefundInTheWay: a request with no refund');
