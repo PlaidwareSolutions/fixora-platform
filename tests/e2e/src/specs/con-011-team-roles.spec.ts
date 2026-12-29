@@ -243,6 +243,11 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await expect(rowOf(page, 'abcdef01')).toContainText('Administrator');
   await expect(rowOf(page, 'abcdef01')).not.toContainText('Technician');
   expect(world.listed).toBeGreaterThanOrEqual(2);
+  // and says what was done, where the focus lands
+  await expect(page.getByTestId('roles-changed')).toHaveText(
+    'Member abcdef01 now has: Administrator.',
+  );
+  await expect(page.getByTestId('roles-changed')).toBeFocused();
   await checkAccessibility();
 });
 

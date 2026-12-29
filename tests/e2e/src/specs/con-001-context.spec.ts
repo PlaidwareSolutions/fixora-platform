@@ -270,6 +270,13 @@ test('AC: a membership without a contractor role shows no organization, whatever
     page.getByRole('heading', { name: 'You are not part of a company yet' }),
   ).toBeVisible();
   expect(companyReads).toEqual([]);
+  // invited in the meantime: the page can be asked again, without a reload
+  await page.unroute(`${API_ORIGIN}/api/v1/me/organization-memberships`);
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'You are not part of a company yet' }),
+  ).toHaveCount(0);
 });
 
 test('AC: the server refusing the company (not a member of it) shows no organization data', async ({

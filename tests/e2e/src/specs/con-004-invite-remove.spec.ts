@@ -439,7 +439,7 @@ for (const [then, answers] of [
     const second = page.getByTestId('member-row').nth(1);
     const said = page.getByTestId('member-refusal');
     const unclear =
-      'We could not confirm whether this member was removed. Reload the page to check, or remove them again.';
+      'We could not confirm whether this member was removed. Go back to team and roles to check, or remove them again.';
     await second.getByRole('button', { name: /^Remove member/ }).click();
     await second.getByRole('button', { name: 'Yes, remove' }).click();
     await expect(said).toContainText(unclear);
@@ -464,11 +464,14 @@ test('a removal that worked while the list cannot be read: the page says that th
   await second.getByRole('button', { name: /^Remove member/ }).click();
   world.listDown = true;
   await second.getByRole('button', { name: 'Yes, remove' }).click();
-  await expect(page.getByTestId('member-removed')).toContainText('The member was removed.');
+  await expect(page.getByTestId('member-removed')).toContainText(
+    'was removed. The list could not be read again just now.',
+  );
   world.listDown = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('member-row')).toHaveCount(1);
-  await expect(page.getByTestId('member-removed')).toHaveCount(0);
+  await expect(page.getByTestId('member-removed')).toHaveText(/^Member [0-9a-f]{8} was removed\.$/);
+  await expect(page.getByTestId('member-removed')).toBeFocused();
 });
 
 test('AC: a technician-role member sees the forbidden state on both screens and nothing is requested', async ({
