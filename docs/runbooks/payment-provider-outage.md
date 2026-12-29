@@ -104,6 +104,10 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      person confirms it. That amount counts from then on. If the customer should get more, ask for a further
      refund afterwards. Nobody types the amount. Never confirm it only because it is close to what was asked:
      look at the payment at the provider first.
+     If the page shows no amount to confirm although the provider gave back the whole charge, Fixora cannot
+     record that yet: leave the item open and tell the commerce lead.
+   - **"Another refund gives this money back"** beside a refund that did not go through: nothing is owed for it.
+     Close its item. It cannot be sent again (`REFUND_COVERED`).
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 

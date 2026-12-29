@@ -64,6 +64,8 @@ export interface RefundDto {
   readonly asked_amount?: MoneyWire;
   /** G-COM-002-16: only a refund whose request ended while the provider paid nothing carries it. */
   readonly not_paid?: NotPaid;
+  /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
+  readonly covered?: true;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -294,6 +296,8 @@ export interface PaymentFacts {
   readonly reportedChargeConfirmed: boolean;
   /** The refunds whose requests ended while the provider paid nothing (`refundsNotPaidOf`). */
   readonly refundsNotPaid: ReadonlyMap<string, NotPaid>;
+  /** Those of them for which nothing is owed any more, because of other refunds (`isRefundCovered`). */
+  readonly refundsCovered: ReadonlySet<string>;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -342,28 +346,33 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid): RefundDto =>
     ...(notPaid !== undefined && refund.status === 'REQUESTED' ? { not_paid: notPaid } : {}),
   });
 
+/** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
+export function toStaffRefundDto(
+  refund: Refund,
+  { refundsNotPaid, refundsCovered }: Pick<PaymentFacts, 'refundsNotPaid' | 'refundsCovered'>,
+): RefundDto {
+  const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
+  return covered
+    ? Object.freeze({ ...toRefundDto(refund, 'CLOSED'), covered: true })
+    : toRefundDto(refund, refundsNotPaid.get(refund.id));
+}
+
 /**
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
  * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
  * While the bank decides a dispute nothing is promised.
  */
-function refundsForPayer({ payment, refunds, refundsNotPaid }: PaymentFacts): readonly RefundDto[] {
+function refundsForPayer({
+  payment,
+  refunds,
+  refundsNotPaid,
+  refundsCovered,
+}: PaymentFacts): readonly RefundDto[] {
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
   const shown = refunds.filter((r) => r.status !== 'FAILED');
-  const isCovered = (owed: Refund): boolean => {
-    const later = shown.filter((r) => r.id !== owed.id && r.requestedAt > owed.requestedAt);
-    const given = later
-      .filter((r) => !notPaid(r))
-      .reduce((sum, r) => sum + refundedAmount(r).amountMinor, 0n);
-    return (
-      given >= owed.amount.amountMinor ||
-      // asked for again, and that one is the one to tell of
-      later.some((r) => notPaid(r) && r.amount.amountMinor >= owed.amount.amountMinor)
-    );
-  };
   return Object.freeze(
     shown
-      .filter((r) => !notPaid(r) || !isCovered(r))
+      .filter((r) => !notPaid(r) || !refundsCovered.has(r.id))
       .map((r) =>
         toRefundDto(
           r,
@@ -516,9 +525,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             provider_read: toProviderRead(facts.reads.get(release.operationId)),
             provider_answer: answerTo(facts, release.operationId),
           }),
-    refunds: Object.freeze(
-      facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
-    ),
+    refunds: Object.freeze(facts.refunds.map((r) => toStaffRefundDto(r, facts))),
     reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),

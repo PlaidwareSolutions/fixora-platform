@@ -1,5 +1,6 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { COVERED_REFUND_ITEM, type ItemKindText, OWED_REFUND_ITEM } from './labels';
 import { amountText } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
@@ -83,7 +84,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && notPaid && !seemsPaid,
+    again: waiting && notPaid && !seemsPaid && refund.covered !== true,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     list: false,
@@ -100,8 +101,9 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): string {
   // a declined one can be sent again itself, so another one beside it could give the money back twice
   const ended = (r: Refund): boolean =>
-    r.not_paid !== undefined &&
-    payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED';
+    r.covered === true ||
+    (r.not_paid !== undefined &&
+      payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED');
   const { refunds } = payment;
   const others =
     again === undefined
@@ -112,14 +114,31 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
-/** The item of a refund that is still owed, not one of another refund that only waits. A request about a payout has a text of its own. */
-export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
+/**
+ * The words for the open item of a refund that was not paid: still owed, or given back by another one. Not for one
+ * of another refund that only waits. A request about a payout has a text of its own.
+ */
+export function refundItemText(
+  payment: StaffPaymentResponse,
+  item: PaymentItem,
+): ItemKindText | undefined {
+  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) return OWED_REFUND_ITEM;
+  return isItemOf(payment, item, (refund) => refund.covered === true)
+    ? COVERED_REFUND_ITEM
+    : undefined;
+}
+
+const isItemOf = (
+  payment: StaffPaymentResponse,
+  item: PaymentItem,
+  which: (refund: Refund) => boolean,
+): boolean =>
   item.status === 'OPEN' &&
   (item.kind === 'PROVIDER_NOT_APPLIED' || item.kind === 'PROVIDER_DECLINED') &&
   !isAboutPayout(payment, item) &&
   payment.refunds.some(
     (refund) =>
-      refund.not_paid === 'OWED' &&
+      which(refund) &&
       // an older server does not say which refund the item is about
       (item.refund_id === undefined || item.refund_id === refund.id),
   );
@@ -135,6 +154,9 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
   }
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  if (refund.covered === true) {
+    return 'did not go through, and another refund gives this money back';
   }
   if (refund.not_paid !== undefined) {
     return refund.not_paid === 'OWED'

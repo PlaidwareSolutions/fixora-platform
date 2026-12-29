@@ -187,6 +187,25 @@ describe('the buttons on the page', () => {
     expect(owed('OWED', 'PROVIDER_DECLINED')).toContain(said);
   });
 
+  it('another refund gave the money back: nothing is owed, nothing to send again, and the item says to close it', () => {
+    const covered = (more: object) =>
+      page({
+        ...closed('DECLINED'),
+        refunds: [refund({ not_paid: 'CLOSED', ...more })],
+        reconciliation_items: [
+          item({ kind: 'PROVIDER_DECLINED', about: 'PAYMENT', refund_id: REFUND_ID }),
+        ],
+      });
+    const markup = covered({ covered: true });
+    expect(markup).toContain('another refund gives this money back');
+    expect(markup).toContain('Nothing is owed for this refund any more. Close the item.');
+    expect(markup).not.toContain('is still owed to the customer');
+    expect(actions(markup)).toContain(`refund-check-${REFUND_ID}`);
+    expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    // an item that a person closed is no reason not to send it again
+    expect(actions(covered({}))).toContain(`refund-send-again-${REFUND_ID}`);
+  });
+
   it('the item of another refund, which only waits, does not say that money is owed', () => {
     const about = (refundId: string | null) =>
       page({

@@ -194,6 +194,8 @@ export const PRECONDITIONS = Object.freeze([
   // FIX-COM-005 (a declined charge may be tried again, a declined refund sent again): why it is refused
   'CHARGE_REPORTED',
   'REFUND_REPORTED_PAID',
+  // FIX-COM-005 RS-12: later refunds give this money back already
+  'REFUND_COVERED',
   'DECLINE_NOT_PROVEN',
   // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
   'REFUND_SENT',

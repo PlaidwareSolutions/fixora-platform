@@ -323,6 +323,11 @@ const BY_DETAIL: Readonly<
         'The provider reported that this refund was paid',
         `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If it shows another amount, tell the commerce lead. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
       ),
+      REFUND_COVERED: entry(
+        'refetch',
+        'Another refund already gives this money back',
+        `Nothing is owed for this refund any more, so it is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+      ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
         'It is not certain that the earlier charge or refund took no money',

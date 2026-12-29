@@ -852,6 +852,27 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
+/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+export const isWholeRefundOfCaptured = (
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+  },
+): boolean =>
+  payment.state === 'CAPTURED' &&
+  equals(
+    add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      input.amount,
+    ),
+    capturedAmount(payment, input.captures),
+  );
+
 export interface PrepareRefundInput {
   readonly actor: unknown;
   readonly captures: readonly PaymentCapture[];
@@ -928,6 +949,8 @@ export function retryDeclinedRefund(
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
+    /** Later refunds give this money back already (`isRefundCovered`). */
+    readonly isCovered: boolean;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
@@ -942,6 +965,7 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (input.isCovered) throw precondition('REFUND_COVERED');
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');

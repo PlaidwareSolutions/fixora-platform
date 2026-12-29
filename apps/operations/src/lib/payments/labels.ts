@@ -200,6 +200,12 @@ export const OWED_REFUND_ITEM: ItemKindText = kind(
   'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
 );
 
+/** The same, once another refund gives the money back: nothing is left to send. */
+export const COVERED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and another refund gives the money back',
+  'Nothing is owed for this refund any more. Close the item.',
+);
+
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
 export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
   (aboutPayout && code === 'SWEEP_ADVANCE_FAILED' ? PAYOUT_STEP_FAILED : undefined) ??

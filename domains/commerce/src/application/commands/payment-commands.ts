@@ -22,7 +22,6 @@ import {
   retryDeclinedCapture,
   preparePayment,
   prepareRefund,
-  refundedAmount,
   requestAuthorization,
   requestCapture,
 } from '../../domain/state-machines/payment-operations.js';
@@ -39,6 +38,7 @@ import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
+import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -613,19 +613,13 @@ export async function refundPaymentCommand(
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
+    const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
     const covered = await closeOwedRefundItems(
       runtime,
       tx,
       paymentId,
-      // by itself, or together with later refunds that are paid or on their way
-      (owed) =>
-        refunds
-          .filter(
-            (r) =>
-              r.requestedAt > owed.requestedAt && r.status !== 'FAILED' && !tookNothing.has(r.id),
-          )
-          .reduce((sum, r) => sum + refundedAmount(r).amountMinor, amount.amountMinor) >=
-        owed.amount.amountMinor,
+      (owed) => isRefundCovered(owed, { refunds, notPaid }, amount.amountMinor),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);

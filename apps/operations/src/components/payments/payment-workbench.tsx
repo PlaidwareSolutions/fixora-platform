@@ -13,7 +13,6 @@ import {
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  OWED_REFUND_ITEM,
   itemKind,
   requestInWords,
 } from '../../lib/payments/labels';
@@ -37,7 +36,7 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { readOffer } from '../../lib/payments/read-offer';
-import { isOwedRefundItem, refundInWords, refundOffer } from '../../lib/payments/refund-offer';
+import { refundInWords, refundItemText, refundOffer } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -80,9 +79,8 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : isOwedRefundItem(payment, item)
-              ? OWED_REFUND_ITEM.label
-              : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
+            : (refundItemText(payment, item) ?? itemKind(item.kind, isAboutPayout(payment, item)))
+                .label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (

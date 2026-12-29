@@ -18,14 +18,10 @@ import {
   publishedStateOf,
   toPaymentDto,
   toRefundDto,
+  toStaffRefundDto,
   toStaffPaymentDto,
 } from './dto.js';
-import {
-  type StaffPaymentRuntime,
-  readPaymentFacts,
-  readStaffPaymentFacts,
-  refundsNotPaidOf,
-} from './facts.js';
+import { type StaffPaymentRuntime, readPaymentFacts, readStaffPaymentFacts } from './facts.js';
 
 /**
  * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
@@ -127,10 +123,12 @@ export async function getRefund(
     if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
     const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
-    const intents = await runtime.intents.listIntentsForPayment(tx, id);
-    const notPaid = (await refundsNotPaidOf(runtime, tx, intents)).get(found.id);
+    const facts = await readPaymentFacts(runtime, tx, id);
+    if (viewer.kind === 'staff') return toStaffRefundDto(found, facts);
+    const isCovered = facts.refundsCovered.has(found.id);
+    const notPaid = facts.refundsNotPaid.get(found.id);
     // nothing is promised to the payer while the bank decides a dispute
-    const undecided = viewer.kind === 'payer' && payment.state === 'DISPUTED';
-    return toRefundDto(found, notPaid !== undefined && undecided ? 'CLOSED' : notPaid);
+    const isClosed = isCovered || payment.state === 'DISPUTED';
+    return toRefundDto(found, notPaid !== undefined && isClosed ? 'CLOSED' : notPaid);
   });
 }
