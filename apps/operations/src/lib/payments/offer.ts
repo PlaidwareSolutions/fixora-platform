@@ -1,5 +1,7 @@
 import type { ProviderAnswer, StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
 
+import { isNoAmount } from './money';
+
 /**
  * What the payment and payout screens offer (FIX-OPSW-008 D-4): a presentation copy of Commerce's
  * transition tables, held to them by `offer.test.ts`. Nothing here decides a command: the server does,
@@ -61,6 +63,21 @@ const PAYOUT_OFFER: Readonly<Partial<Record<PayoutState, PayoutAction>>> = Objec
 
 export const paymentOffer = (state: PaymentState): PaymentAction | undefined =>
   PAYMENT_OFFER[state];
+/**
+ * A disputed payment whose charge staff recorded (G-COM-005-16), once the outcome of its disputes is clear: what
+ * the bank left with Fixora can be refunded. Only the server decides; an ordinary disputed payment has no refund.
+ */
+export function refundsAfterDispute(payment: StaffPaymentResponse): boolean {
+  if (payment.state !== 'DISPUTED') return false;
+  const { charge_difference: difference, unfinished_work_charge: unfinished } = payment;
+  if (difference !== null)
+    return !difference.dispute_undecided && !isNoAmount(difference.owed_back);
+  // nobody decided this charge of an ended job: the provider made it, and staff recorded it
+  return (
+    unfinished?.charged_for === null &&
+    payment.disputes.every((dispute) => dispute.resolved_at !== null)
+  );
+}
 export const payoutOffer = (state: PayoutState): PayoutAction | undefined => PAYOUT_OFFER[state];
 
 /** The key each action's route states (presentation; `seed.contract.test.ts` ties them). */
@@ -103,6 +120,16 @@ export function callOffer(
   const settled = answer.status === 'CONFIRMED' || answer.status === 'DECLINED';
   return settled && answer.needs_confirmation ? 'confirm' : 'ask';
 }
+
+/**
+ * A refund that was not sent yet, and that a person has an item about: nobody can ask the
+ * provider about it, but staff can order it to be sent (`SEND_AGAIN`). The server says what must happen first.
+ */
+export const isUnsentRefund = (intent: ProviderRequest): boolean =>
+  intent.command === 'RefundPayment' &&
+  intent.resolution === null &&
+  intent.reconciliation_item_id !== null &&
+  intent.provider_answer.status === 'NOT_ASKED';
 
 export interface ReleaseOffer {
   readonly ask: boolean;

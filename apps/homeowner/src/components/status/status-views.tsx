@@ -121,7 +121,7 @@ export function NeutralView({ onRetry }: { readonly onRetry: () => void }) {
     <section className="card narrow" data-testid="status-neutral">
       <span className="icon-chip" data-icon="help" aria-hidden="true" />
       <h1>Progress</h1>
-      <p>We could not show where this case is.</p>
+      <p>We could not show your progress.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
           Try again

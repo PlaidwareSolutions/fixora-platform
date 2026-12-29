@@ -1,4 +1,4 @@
-import { toWire } from '@fixora/money';
+import { toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -8,8 +8,11 @@ import {
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
@@ -31,6 +34,8 @@ export async function readPaymentFacts(
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
+  const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
+  const recorded = recordedChargeJob !== null;
   return Object.freeze({
     payment,
     authorizations,
@@ -38,7 +43,16 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
-    recordedChargeJob: await runtime.keptHolds.recordedChargeJob(tx, paymentId),
+    recordedChargeJob,
+    disputeReturn: recorded ? await disputeReturnOf(runtime, tx, payment) : zero(payment.currency),
+    otherPaymentCharged:
+      recorded &&
+      (await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)).some(
+        (other) =>
+          other.id !== paymentId &&
+          !other.besideLive &&
+          PAYMENT_STATES_CHARGED.includes(other.state),
+      ),
   });
 }
 
@@ -145,8 +159,16 @@ export async function readStaffPaymentFacts(
       }),
     );
   }
+  // while its refund is not recorded as paid, the ordinary question about it reads the list too
+  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
+  const refundListToAsk =
+    aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
+      ? aboutList.operationId
+      : null;
   return Object.freeze({
     ...facts,
+    refundListToAsk,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

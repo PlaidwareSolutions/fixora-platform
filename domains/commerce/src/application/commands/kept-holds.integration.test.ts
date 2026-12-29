@@ -47,6 +47,7 @@ import {
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { RELEASE_HOLD_ACTOR } from './actors.js';
 
 /**
  * FIX-COM-005 box 4 (recommended option taken under the part-owner's standing instruction, 2026-12-28; test
@@ -2256,6 +2257,99 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
+    /** What the homeowner and the company are shown about a recorded charge. */
+    const shownTo = async (of: Kept) => {
+      const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+      const seen = await app.queries.getPayment(payer, of.paymentId);
+      const company = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
+      return {
+        unfinished: seen.unfinished_work_charge !== null,
+        owed: seen.charge_difference?.owed_back.amount_minor ?? null,
+        company: company.unfinished_jobs.length > 0 ? 'UNFINISHED' : 'NOTHING',
+        waits: company.pay_waiting.map((row) => row.work_order_id),
+      };
+    };
+    const asEnded = { unfinished: true, owed: null, company: 'UNFINISHED', waits: [] };
+    const asWork = (of: Kept, owed: number) => ({
+      unfinished: false,
+      owed,
+      company: 'NOTHING',
+      waits: [of.job.workOrderId],
+    });
+
+    test.each([
+      ['more', 700n, 700],
+      ['less', -700n, 0],
+    ] as const)(
+      'the work was completed after all, and then %s than the approved price is recorded: it is a charge for the work, not for an ended job',
+      async (_name, by, owed) => {
+        for (const before of ['KEPT', 'PROPOSED'] as const) {
+          const of = await kept();
+          if (before === 'PROPOSED') await propose(of, 1_000n);
+          const amount = usd(of.job.price.amountMinor + by);
+          await chargeReported(of, amount);
+          completed(of.job);
+          await settle(of, await shows(of, amount));
+          expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+          expect(await shownTo(of), before).toEqual(asWork(of, owed));
+          expect(await fees(of.paymentId)).toEqual([]);
+          await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+          expect(await rowsOf(of, 'payouts')).toEqual([]);
+        }
+      },
+    );
+
+    test('the job turns out otherwise after two people recorded the charge: the regular check corrects what it is for, and says when and why', async () => {
+      const of = await kept();
+      const amount = usd(of.job.price.amountMinor + 700n);
+      await chargeReported(of, amount);
+      await settle(of, await shows(of, amount));
+      expect(await shownTo(of)).toEqual(asEnded);
+      const corrections = async () =>
+        (await readAuditEvents(db(), { actorId: RELEASE_HOLD_ACTOR.id }))
+          .filter(
+            (row) =>
+              row.resource_id === of.paymentId && row.action === 'payment.recorded-charge.correct',
+          )
+          .map(({ before_summary, after_summary }) => ({ before_summary, after_summary }));
+      // nothing changed: nothing is corrected
+      await check();
+      expect(await corrections()).toEqual([]);
+      later(60_000);
+      completed(of.job);
+      await check();
+      await check();
+      expect(await shownTo(of)).toEqual(asWork(of, 700));
+      const first = {
+        before_summary: { charge_is_for: 'ENDED' },
+        after_summary: {
+          charge_is_for: 'APPROVED_PRICE',
+          job: 'RUNNING',
+          corrected_at: world.now.toISOString(),
+        },
+      };
+      expect(await corrections()).toEqual([first]);
+      // nobody can tell for a while: what is shown stays
+      const known = world.scopes.get(of.job.workOrderId);
+      if (known === undefined) throw new Error('no scope');
+      world.scopes.delete(of.job.workOrderId);
+      await check();
+      expect(await shownTo(of)).toEqual(asWork(of, 700));
+      world.scopes.set(of.job.workOrderId, { ...known, workOrderState: 'CANCELLED' });
+      await check();
+      expect(await shownTo(of)).toEqual(asEnded);
+      expect(await corrections()).toMatchObject([
+        first,
+        {
+          before_summary: { charge_is_for: 'APPROVED_PRICE' },
+          after_summary: { job: 'WORK_MAY_HAVE_STARTED' },
+        },
+      ]);
+      // no money moved for any of it
+      expect(fake.scripts.capture.callCount + fake.scripts.refund.callCount).toBe(0);
+      expect((await view(of.paymentId)).capture?.amount).toEqual(wire(amount));
+    });
+
     test('a proposal that waits is over once the reported charge is recorded', async () => {
       const of = await kept();
       await propose(of, 1_000n);
@@ -2389,6 +2483,26 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         [of.paymentId],
       );
       expect(changed).toBe('false_charge_reviews_fixed');
+      // what the charge is for may be corrected, and that alone: never to or from a charge beside another payment
+      const correct = (set: string) =>
+        refusedBy(
+          `UPDATE commerce.false_charge_reviews SET ${set} WHERE payment_id = $1 AND confirmed_at IS NOT NULL`,
+          [of.paymentId],
+        );
+      for (const refused_ of [
+        "job = 'OTHER_PAYMENT'",
+        "job = 'APPROVED_PRICE', confirmed_at = now()",
+        "job = 'APPROVED_PRICE', result = 'FALSE'",
+      ]) {
+        expect(await correct(refused_), refused_).toBe('false_charge_reviews_fixed');
+      }
+      expect(
+        await rows(
+          `SELECT 1 FROM commerce.false_charge_reviews
+          WHERE payment_id = $1 AND confirmed_at IS NOT NULL AND job = 'ENDED'`,
+          [of.paymentId],
+        ),
+      ).toHaveLength(1);
     });
 
     test.each([

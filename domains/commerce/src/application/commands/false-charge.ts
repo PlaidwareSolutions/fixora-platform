@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import {
   type ClosedCallRead,
   listOwnAnswers,
@@ -11,9 +12,10 @@ import type {
   ProviderCallIntent,
   RecordedChargeJob,
 } from '../../domain/aggregates/model.js';
+import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { isCaptureAttempt } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
+import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-release.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
@@ -135,15 +137,25 @@ export async function readNeedsTwo(
 }
 
 /**
- * What the charge is for that two people are about to record (G-COM-005-16). Commerce knows of a job that ended
- * by its own records, or asks. `besideLive`: the payment had ended, and another payment of the job stands.
- * Whenever it is not known that the job ended, the measure is what the homeowner authorized.
+ * What a recorded charge is for, by what became of the job. Never by Commerce's own items or decisions: the
+ * work can be completed after a hold was kept, or staff decided to free it. `undefined`: nobody can tell.
+ */
+export function chargeJobOf(end: JobEnd): Exclude<RecordedChargeJob, 'OTHER_PAYMENT'> | undefined {
+  if (end === 'UNKNOWN') return undefined;
+  return end === 'RUNNING' || end === 'COMPLETED_FIRST' ? 'APPROVED_PRICE' : 'ENDED';
+}
+
+/**
+ * What the charge is for that two people are about to record (G-COM-005-16). `OTHER_PAYMENT`: the payment had
+ * ended, and another payment of the job stands; else what became of the job, which the caller asked before any
+ * lock (`jobEndOf` reads another domain). The job may move on after that answer, or after the record: the
+ * regular check asks again and corrects it (`correctChargeJobs`). A job that nobody can tell of is refused.
  */
 export async function recordedChargeFor(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment,
-  intent: ProviderCallIntent,
+  end: JobEnd,
 ): Promise<RecordedChargeJob> {
   if (payment.state === 'AUTH_FAILED') {
     const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
@@ -152,13 +164,13 @@ export async function recordedChargeFor(
     );
     if (live) return 'OTHER_PAYMENT';
   }
-  if (payment.state === 'VOID_PENDING' || intent.keptHoldDecisionId !== null) return 'ENDED';
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
-  if (items.some((item) => item.kind === KEPT_HOLD_ITEM && item.status === 'OPEN')) return 'ENDED';
-  const end = await jobEndOf(runtime, payment.workOrderId);
-  return end === 'ENDED' || end === 'WORK_MAY_HAVE_STARTED' || end === 'JUST_TAKEN_BACK'
-    ? 'ENDED'
-    : 'APPROVED_PRICE';
+  const job = chargeJobOf(end);
+  if (job === undefined) {
+    throw new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, {
+      details: { reason: 'JOB_UNKNOWN' },
+    });
+  }
+  return job;
 }
 
 async function releaseReadNeedsTwo(

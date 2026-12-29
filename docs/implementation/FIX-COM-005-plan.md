@@ -319,6 +319,8 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | A second try of a refund, and a new refund | RF "a new refund for the freed amount and the retry never take more than was charged" |
 | A second try of a refund, and the first one paid after all | RF "a report that it was paid, committed after the retry was asked: the new refund is not sent"; CF "sent again already: the read of the first one stops the second before the send, and the first is recorded" |
 | A refund asked anew (G-COM-002-23), and the first one paid after all | CF "one of 100.00 that staff asked for before is not sent once the first is recorded" |
+| Any further refund beside an earlier one that is not recorded as paid (G-COM-005-13, 2026-12-29) | RC, all of `refund-checks.integration.test.ts`; over HTTP with a provider that counts the money: payment outage drills 17, 18 and 19 |
+| Reading a refund that waits, and its send (2026-12-29) | RC "a READ never sends it, however often; SEND_AGAIN sends the same request once" |
 | Recording a refund that was paid after all, and a new refund | **new:** CF "a confirmation and a new refund of everything that was free before: never more than was charged" |
 | Withdrawing a refund, and its send | RF "a withdraw racing the send that Fixora stops: either order ends with nothing sent and nothing counted twice"; RF "the send holds the request first: the withdraw waits and is refused, the refund is sent once" |
 | Withdrawing the second refund, and sending the first one again | **new:** RF "the second one withdrawn, or being withdrawn: the first, reported as paid, is not sent again either" |
@@ -340,7 +342,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 1. **No time limit (G-COM-005-25).** A raise, a charge or a refund that the provider said it did not take can be sent again by a staff `READ` without a time limit (**G-COM-005-25**, reproduced in the review of #863). It goes out under the same id, but the provider treats an id as the same request for 24 hours only. If the first one did arrive, a second refund can be paid. A payout, a customer record and an account already have a limit of 23 hours for this very reason. **Built 2026-12-28** (part "Four gaps of box 2 and box 4" below): the same limit for these three requests, checked in the claim.
 2. ~~A dispute is not read as a charge (G-COM-005-27).~~ Built with H-10, below: a dispute that names the wrong hold counts as a report that it was charged, so the payment cannot end and no new card is held.
 
-**Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception. Refunds still have open points (G-COM-005-13, G-COM-002-29), so the box stays open until they are closed or the owner says otherwise. They are being built as changes of their own and block live keys. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
+**Read as written (2026-12-29).** The box says "no retry, replay or concurrent request", without an exception, so it stays open until every point is closed or the owner says otherwise. Refunds: point 5 of G-COM-005-13 and the send of the third case of G-COM-002-29 are built for test money (last part of this file); the sandbox run (Z-63) and the end of such a refund (Z-88) are still needed and block live keys. **In plain words: the refund part of box 2 is not met by this change alone. It also needs Z-63 (the sandbox run), Z-88 and G-COM-002-16.** Raises and charges that wait: G-COM-002-16. G-COM-002-26 is not a second refund by Fixora; it blocks live keys too.
 
 ## Box 4: the endings of each kind of exception
 
@@ -486,7 +488,7 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 **Not needed for this requirement:** the payment screen and its buttons (FIX-OPSW-008), Staging, a Stripe account.
 
-**No question for an owner blocks this requirement** (corrected 2026-12-29). What was charged is recorded without a rule for the company's pay (G-COM-005-16). That pay waits for a named owner's decision and blocks live keys, not DONE.
+**One question for an owner is open, and it blocks live keys** (corrected 2026-12-29, twice; an earlier text said that none blocks this requirement). What the company is paid after a charge of another amount (G-COM-005-16) is a decision of a named owner. Until then the charge is recorded without a fee and without a payout, and that pay waits. The reviewer of the completing pull request judges whether the acceptance boxes can be ticked beside it.
 
 **For the lead to confirm:** OD-W6-08 names "a named engineer" with "the audited staff script". The script reaches every payment command under `/manage/` except `startPayeeOnboarding` (`scripts/staff/staff-call.test.mjs`); its runbook lists none of them yet. The staff commands of the customer record and the account carry no idempotency key, so the script refuses those too. Who holds the role is kept outside this public repository.
 
@@ -1199,14 +1201,18 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | O-4 | No fee and no company share is recorded, so no payout can follow, also after a refund. The company sees that its pay waits, and staff read that the commerce lead decides | A share from the wrong amount, or from the approved price: both are pay rules that nobody agreed |
 | O-5 | More than the hold is recorded too | Refusing it: the money that was taken could not be given back |
 | O-6 | A payment that had ended while a newer one of the job stands is recorded beside it (`beside_live`), owed back whole. It can be refunded or disputed there, never held or charged. The database keeps one payment for each job that can still be held or charged | Ending the newer payment: the homeowner agreed to that one |
-| O-7 | The newer payment is not charged until the provider confirmed that all of the earlier charge was given back. A refund that is unclear counts as not given back | Trusting a refund that was only asked for: the homeowner could pay twice |
+| O-7 | The newer payment is not charged until all of the earlier charge was given back for certain: by confirmed refunds, by a dispute that the bank decided for the homeowner (O-10), or both. A refund that is unclear counts as not given back | Trusting a refund that was only asked for: the homeowner could pay twice |
 | O-8 | When both could happen at once, a new payment and the recording as the job's own, the database lets one of them through; pressed again, the charge is recorded beside | A check in the code only |
+| O-9 | What the charge is for follows what became of the job, asked before any lock, never Commerce's own items or decisions. The regular check asks again and corrects `ENDED` and `APPROVED_PRICE` into each other, with an audit record. An unknown job refuses (`JOB_UNKNOWN`) | Taking an open item about a kept hold as "the job ended": the work can be completed after that, and a review is confirmed only once, so the wrong answer stayed for good |
+| O-10 | A dispute that ended `LOST` counts exactly the disputed amount as given back; `WON` or an inquiry leaves it owed and opens the ordinary refund again, with every rule. Until the outcome is clear, nothing moves | Only a refund releases the newer payment: after a dispute nothing could move any more, whatever the bank decided |
+| O-11 | When the newer payment was charged before the earlier charge was found, its payout is not held, and other words are shown | Holding it: the company did that work, and that charge was an ordinary one |
+| O-12 | A dispute report that came before its charge was recorded counts until the regular check joined it, also when its item was closed with the recording | Counting it as dealt with: a refund could leave beside money that the bank gives back |
 
-**What each one sees.** The homeowner: what they authorized, what was charged, what is still owed back (only a confirmed refund lowers it), and whom to ask; no date is promised, and no new card is offered while an earlier charge is owed back. The company: "Pay on hold" for that job, without the amounts. The technician: no payout yet, as before. Staff: the same amounts, the refund, and that the pay waits for the commerce lead.
+**What each one sees.** The homeowner: what they authorized, what was charged, what is still owed back (only a confirmed refund lowers it), and whom to ask; no date is promised, and no new card is offered while an earlier charge is owed back. While a dispute is undecided no refund is announced. The company: "Pay on hold" for that job, without the amounts. The technician: no payout yet, as before. Staff: the same amounts, the refund, and that the pay waits for the commerce lead.
 
-**Tests:** `ended-charge.integration` (the charge beside a newer payment, the refund that is unclear, the race), `kept-holds.integration` "every payment that waits", `other-amount-schema.integration` (the constraints themselves, two sessions at once), `contractor-payouts.integration`; in the browser Operations `kept-hold.spec`, `ho-013-payment-states.spec`, `con-010-payouts-states.spec`.
+**Tests:** `ended-charge.integration` (the charge beside a newer payment, the refund that is unclear, the race, every ending of a dispute, several earlier payments, a newer payment charged first), `dispute-result.test`, `kept-holds.integration` "every payment that waits", `other-amount-schema.integration` (the constraints themselves, two sessions at once), `contractor-payouts.integration`; in the browser Operations `kept-hold.spec`, `ho-013-payment-states.spec`, `con-010-payouts-states.spec`.
 
-**Open, blocks live keys:** what the company is paid after such a charge; a refund of another amount (its own change); the wording; the proof with the provider's sandbox.
+**Open, blocks live keys:** what the company is paid after such a charge; a refund of another amount (its own change); the wording; the proof with the provider's sandbox. Two reports of one dispute that contradict each other (for example lost and won) leave the charge undecided for good, unless a check at the provider shows every dispute as won; a check that shows a loss does not settle it yet.
 
 ## Which fee was taken, when a charge was tried with different fees (G-COM-005-21, 2026-12-29)
 
@@ -1214,9 +1220,44 @@ Tier HIGH, test money only; recommended option under the part-owner's standing i
 
 | # | Decision | Rejected |
 | --- | --- | --- |
-| F-1 | The read of a charge also keeps the platform fee that the provider's record names on it (`platform.payment_closed_call_fees`, migration 0173) | Asking again at the confirmation: a person confirms exactly the read they saw |
+| F-1 | The read of a charge also keeps the platform fee that the provider's record names on it (`platform.payment_closed_call_fees`, migration 0174) | Asking again at the confirmation: a person confirms exactly the read they saw |
 | F-2 | The try that was sent for the charged amount and asked for exactly that fee gives the rule of the split. A try for another amount says nothing, although another rate may have given the same fee | The newest try: it may have taken nothing |
 | F-3 | No fee in the record, or one that no try asked for: refused as before (`FEES_DIFFER`), also when all tries asked for the same fee | Recording the fee that was asked although the provider names another one |
 | F-4 | The adapter reads the fee from the charge itself, and reads none when the balance transaction lists its fees and does not name exactly this one | The fee on the payment intent: a later try that failed may have changed it |
 
 **Tests:** `closed-charge.integration` "two tries that carried different fees" (seven), `kept-holds.integration` "tries for different amounts asked for the same fee ...", `calls.integration` "the platform fee of the charge is kept with the read ...", `answers.test`, `adapter.test`. **Open, blocks live keys:** the sandbox proof that the provider names the fee this way (G-COM-005-11).
+
+## A second refund only after a check at the provider (2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** Closes point 5 of G-COM-005-13, the open part of G-COM-002-23 and the send of the third case of G-COM-002-29.
+
+**The rule in one line.** What a person saw at the provider counts, not the answer to a request.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| RC-1 | Before a further refund, every earlier one that was sent and is not recorded as paid needs a check: a staff `READ` of its request, together with the provider's whole list of refunds of the charge | A person looks, once per refund |
+| RC-2 | A check is clear only if the request shows nothing paid and the list agrees with the refunds Fixora recorded, with the same reference and amount | Both are needed |
+| RC-3 | It counts only if it began after the last moment the provider could still answer the request, and after the provider's newest report of a refund that nothing connects | No waiting time is invented; a later report asks for a new check |
+| RC-4 | If the outcome was ever in doubt, another person than the one who checked asks for the refund. Only a refund whose one request the provider itself declined or rejected, with nothing ever saying otherwise, needs no second person. **Code holds the rule of two people, not the database** | Two people where a judgement is needed; an ordinary decline works as the decision of 2026-12-24 says |
+| RC-5 | Asked again in the claim, just before the send. If it no longer holds, nothing is sent and the request stays open. The regular check tells a person with an item, and `SEND_AGAIN` sends it once the check is done; before that it is refused with the reason (`EARLIER_REFUND_NOT_CHECKED`) | News can arrive in between. The refund is still owed |
+| RC-6 | A list that does not agree opens `PROVIDER_ANSWER_CONFLICT` and stops every further refund of the payment, also when the read itself found something, and also when a recorded refund is not there as recorded | A person must look at the provider |
+| RC-7 | `READ` never sends a refund. `SEND_AGAIN` does, for an open request the provider did not take or that was never sent | A question must not move money |
+| RC-8 | The checks are kept in `commerce.refund_checks` (migration `0172`), append only, and kept like the other money records until their periods are decided (OD-W6-14) | The rule needs who checked and when |
+| RC-9 | A check replaces another one only if it began after the other was kept | Two people can ask at the same time |
+| RC-10 | RC-6 is about the payment, not about the refund that was asked about. It ends only when a later list agrees, and then another person than the one who looked asks for the refund. When that refund is recorded as paid by then, its `READ` reads the list again and nothing else (`refund_list_operation_id` for staff), until two different people have seen it agree: one of them may be the person who asked for the refund that waits | Closing an item or confirming one refund says nothing about the others |
+
+**The limit.** What may be refunded counts what Fixora recorded. That rests on RC-2, RC-6 and RC-10.
+
+**Broken by hand (18), each restored.** For RC-4, RC-5, RC-6, RC-9 and RC-10: a test fails for each.
+
+**Open, by area.**
+
+- G-COM-005-13, point 1: only the sandbox run can answer it (Z-63).
+- A refund made by hand in the provider's dashboard stops every further refund of the payment. No command records it yet (G-COM-005-17, G-COM-005-20).
+- A refund paid with another amount than asked: its item can be closed, but no command records the real amount, so the rest of the payment cannot be refunded in Fixora. Before this change it could (the same two points).
+- **A recorded refund that later fails at the provider, or is not in its list:** a person has an item, and no further refund of the payment goes out. No command takes the recorded refund back yet, so it ends only when the list agrees again.
+- A report of a refund that nothing connects asks for new checks on other payments too, because it cannot be told which payment it is about.
+- A read that failed counts as a doubt, so a second person is needed from then on.
+- `READ` still sends a raise or a charge again, under the same id and within 23 hours. Both are limited by the hold they name.
+
+Tests: RC = `refund-checks.integration.test.ts`.

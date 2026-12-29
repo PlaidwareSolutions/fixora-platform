@@ -394,7 +394,7 @@ const SCREENS: readonly Screen[] = [
       await heading(/./)(page);
       await expect(page.getByTestId('to-do')).not.toHaveAttribute('data-phase', 'loading');
     },
-    // the licence that was not accepted and the technician who is not active yet
+    // the license that was not accepted and the technician who is not active yet
     marker: { selector: '[data-testid="to-do-item"]', min: 2 },
   },
   { name: 'profile', path: '/profile', signedIn: true, ready: heading(/./) },

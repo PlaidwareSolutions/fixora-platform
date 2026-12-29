@@ -48,7 +48,8 @@ lost is sent again within about a minute, on the queue that lost it.
 ## Steps
 
 1. **A loop stopped:** restart `fixora-worker` in Railway. Its migration gate runs first; work
-   resumes from the outbox and the queues.
+   resumes from the outbox and the queues. It is a live write, recorded with its commit and UTC time. On
+   Production: **[owner]**.
 2. **One consumer fails on every event:** read the failure rows (`listJobFailures`, staff script on
    Development and Staging) and the logs for the error code; the fix is a code change through the
    usual review and release. Do not delete the failure rows. Once the cause is fixed, an event that

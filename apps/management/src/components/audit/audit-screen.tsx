@@ -217,7 +217,7 @@ function Entry({
   const parts = recordedParts(event);
   const area =
     event.resource_type === null
-      ? 'no record'
+      ? undefined
       : (AREA_LABEL[event.resource_type] ?? plainName(event.resource_type));
   return (
     <li data-audit={event.audit_id}>
@@ -235,7 +235,7 @@ function Entry({
               Account {shortId(event.actor_id)}
             </Link>
           )}
-          , on {area}
+          {area === undefined ? null : `, on ${area}`}
           {event.resource_id === null ? null : (
             <>
               {' '}
@@ -538,7 +538,7 @@ export function AuditScreen() {
     <>
       <ScreenHead
         title="Audit history"
-        lead="Administrative changes as the server recorded them, newest first."
+        lead="The changes and lookups the server recorded, newest first."
         guard="Reading this history is recorded, and so is every reveal."
         aboutTitle="What an entry shows"
         about={

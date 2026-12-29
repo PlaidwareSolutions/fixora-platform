@@ -77,7 +77,7 @@ describe('FIX-HO-011 D-5: the scope details', () => {
 
   it('labels the technician-confirmed scope apart from the diagnosis result (AC-1)', () => {
     const html = renderToStaticMarkup(<ScopeDetails view={view} stale={false} onRetry={noop} />);
-    expect(html).toContain('Technician-confirmed scope');
+    expect(html).toContain('The work your technician confirmed');
     expect(html).toContain('Version 1');
     expect(html).toContain('separate from the preliminary result of your diagnosis');
     expect(html).toContain(`dateTime="${AT}"`);
@@ -91,7 +91,7 @@ describe('FIX-HO-011 D-5: the scope details', () => {
       'data-label="other"',
     ]);
     expect(html).toContain('Proposed change, not approved');
-    expect(html).toContain('Not the current scope');
+    expect(html).toContain('Not the current version');
     // the server's words are text, never markup
     expect(html).toContain('Also &lt;b&gt;the&lt;/b&gt; trap');
   });
@@ -110,10 +110,25 @@ describe('FIX-HO-011 D-5: the scope details', () => {
         onRetry={noop}
       />,
     );
-    expect(empty).toContain('No scope of work is confirmed for this visit.');
-    expect(empty).not.toContain('Scope versions');
+    expect(empty).toContain('The work is shown here once your technician confirms it.');
+    expect(empty).not.toContain('The work your technician confirmed');
+    // no scope: the line about the scope the technician confirmed is not there either
+    expect(empty).not.toContain('This is the scope your technician confirmed');
+    expect(empty).not.toContain('All versions');
+    // work that ended without a scope: none is to come
+    for (const outcome of ['cancelled', 'closed'] as const) {
+      const ended = renderToStaticMarkup(
+        <ScopeDetails
+          view={{ outcome, current: null, proposedId: null, versions: [] }}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+      expect(ended).toContain('No scope of work is confirmed for this visit.');
+      expect(ended).not.toMatch(/once your technician|Nothing to show yet/);
+    }
     expect(renderToStaticMarkup(<ScopeNoWorkOrder />)).toContain(
-      'No scope of work is confirmed for this visit.',
+      'Your technician has not confirmed the work for this visit yet.',
     );
     const inactive = renderToStaticMarkup(<ScopeInactive requestId="r1" />);
     expect(inactive).toContain('href="/diagnose/request?request=r1"');

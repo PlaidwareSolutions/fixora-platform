@@ -342,8 +342,8 @@ export function ChangeInactive({ requestId }: { readonly requestId: string }) {
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="change-inactive-heading">No change to show</h2>
       <p>
-        Fixora shows a change to the scope of work here while a technician is assigned to this
-        request. The request page shows where it stands.
+        A change to the scope of work is shown here while a technician is assigned to your request.
+        Your request page shows where things stand.
       </p>
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
@@ -362,7 +362,7 @@ export function ChangeNoWorkOrder() {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="change-no-work-order-heading">No scope of work yet</h2>
+      <h2 id="change-no-work-order-heading">Nothing to show yet</h2>
       <p data-testid="change-none">{DECISION_WORDS.none}</p>
     </section>
   );
@@ -372,7 +372,7 @@ export function ChangeUnreadable({ onRetry }: { readonly onRetry: () => void }) 
   return (
     <section data-testid="change-unreadable" aria-labelledby="change-unreadable-heading">
       <h2 id="change-unreadable-heading">We could not show this change</h2>
-      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
           Try again

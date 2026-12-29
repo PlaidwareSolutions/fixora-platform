@@ -20,6 +20,7 @@ import {
   type ReconciliationItem,
   type ReconciliationItemSubject,
   type ReconciliationRepository,
+  type RefundsShown,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import {
@@ -1363,6 +1364,93 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
+    async latestUnplacedRefundReportAt(tx: Transaction, provider) {
+      const operation = 'latestUnplacedRefundReportAt';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly at: Date | null } & QueryRow>(
+        `SELECT max(f.created_at) AS at FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+          WHERE e.provider = $1 AND ${UNPLACED_REFUND_REPORT}`,
+        [provider],
+      );
+      return rows[0]?.at ?? null;
+    },
+
+    async recordRefundCheck(tx: Transaction, input) {
+      const operation = 'recordRefundCheck';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      for (const field of ['paymentId', 'operationId', 'readByUserId'] as const) {
+        assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+      }
+      assertThat(
+        input.providerReadId === null || isUuid(input.providerReadId),
+        operation,
+        'providerReadId',
+        'a lowercase uuid or null',
+      );
+      assertThat(typeof input.clear === 'boolean', operation, 'clear', 'true or false');
+      assertThat(
+        ['AS_RECORDED', 'DIFFERENT', 'NOT_WHOLE'].includes(input.refundsShown),
+        operation,
+        'refundsShown',
+        'a known result',
+      );
+      assertThat(isDate(input.startedAt), operation, 'startedAt', 'a valid Date');
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.refund_checks
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown,
+            started_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [
+          input.providerReadId,
+          input.paymentId,
+          input.operationId,
+          input.readByUserId,
+          input.clear,
+          input.refundsShown,
+          input.startedAt,
+        ],
+      );
+    },
+
+    async listRefundChecks(tx: Transaction, paymentId) {
+      const operation = 'listRefundChecks';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly operation_id: string;
+          readonly clear: boolean;
+          readonly refunds_shown: RefundsShown;
+          readonly started_at: Date;
+          readonly created_at: Date;
+          readonly read_by_user_id: string;
+        } & QueryRow
+      >(
+        `SELECT operation_id, clear, refunds_shown, started_at, created_at, read_by_user_id
+           FROM commerce.refund_checks WHERE payment_id = $1 ORDER BY id`,
+        [paymentId],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            operationId: row.operation_id,
+            clear: row.clear,
+            refundsShown: row.refunds_shown,
+            startedAt: row.started_at,
+            keptAt: row.created_at,
+            readByUserId: row.read_by_user_id,
+          }),
+        ),
+      );
+    },
+
     async findRefundRequestOfReference(tx: Transaction, input) {
       const operation = 'findRefundRequestOfReference';
       assertTransaction(tx, operation);
@@ -1483,7 +1571,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
            ) OR EXISTS (
              SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
                ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND ${DISPUTE_NOT_DEALT_WITH}
+              WHERE c.payment_id = $1 AND (${DISPUTE_NOT_DEALT_WITH}
+                -- kept before its charge was recorded and not joined yet: whoever closed its item then
+                -- looked at the charge, not at the dispute (G-COM-005-16)
+                OR (f.subject = 'DISPUTE' AND f.outcome <> 'DECLINED' AND f.disposition = 'KEPT'
+                  AND e.payment_id IS NULL AND s.provider_event_id IS NULL))
            ) AS found`,
         [paymentId],
       );
@@ -1541,8 +1633,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
       );
     },
 
-    async disputeCheckStart(tx: Transaction) {
-      const operation = 'disputeCheckStart';
+    async providerAskStart(tx: Transaction) {
+      const operation = 'providerAskStart';
       assertTransaction(tx, operation);
       const { rows } = await tx.query<{ at: Date } & QueryRow>('SELECT clock_timestamp() AS at');
       const at = rows[0]?.at;

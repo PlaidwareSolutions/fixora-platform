@@ -109,9 +109,14 @@ export const BESIDE_TEXT: Readonly<Partial<Record<PaymentCopyKey, string>>> = Ob
     'Fixora has recorded no charge of this payment. An earlier payment for this work was charged; see below. A person at Fixora checks both.',
 });
 
+/** All of an earlier payment's charge was given back: refunded, or by the bank after a dispute. */
+const isGivenBack = ({ state, difference }: PaymentView): boolean =>
+  state === 'REFUNDED' ||
+  (difference !== null && difference.owedBack === null && !difference.undecided);
+
 /** An earlier payment of the same work was charged, and not all of it was given back. */
 export function besideOwed(data: ServicePayment): boolean {
-  return data.kind === 'payment' && data.beside.some((payment) => payment.state !== 'REFUNDED');
+  return data.kind === 'payment' && !data.beside.every(isGivenBack);
 }
 
 /** The status words of the page's own payment, honest beside such a charge. */
@@ -132,7 +137,9 @@ export const DIFFERENCE_COPY = Object.freeze({
   above: {
     title: 'You were charged more than you authorized',
     owed: 'The amount above what you authorized is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page.',
-    settled: 'The amount above what you authorized was refunded.',
+    undecided:
+      'The amount above what you authorized is owed back to you. This charge was also disputed with your bank. Until it is clear what your bank decided, Fixora sends no refund, so that nothing is given back twice.',
+    settled: 'The amount above what you authorized was given back to you.',
   },
   below: {
     title: 'You were charged less than you authorized',
@@ -140,9 +147,14 @@ export const DIFFERENCE_COPY = Object.freeze({
   },
   other: {
     title: 'An earlier payment for this work was charged',
-    owed: 'This payment had ended, and then the card provider was found to have charged it. All of it is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page. Until all of it was given back, Fixora does not charge your other payment for this work.',
-    settled:
-      'This payment had ended, and then the card provider was found to have charged it. All of it was refunded.',
+    found: 'This payment had ended, and then the card provider was found to have charged it.',
+    owed: 'All of it is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page.',
+    undecided:
+      'All of it is owed back to you. This charge was also disputed with your bank. Until it is clear what your bank decided, Fixora sends no refund, so that nothing is given back twice.',
+    // only while the other payment was not charged: it is untrue of one that was
+    otherWaits:
+      'Until all of it was given back, Fixora does not charge your other payment for this work.',
+    settled: 'All of it was given back to you.',
   },
   ask: 'If you have a question about this charge, tell Fixora support.',
 });
@@ -157,14 +169,19 @@ export function differenceWords(payment: PaymentView): DifferenceWords | null {
   const { difference, capture } = payment;
   if (difference === null || capture === null) return null;
   const { above, below, other } = DIFFERENCE_COPY;
-  const settled = difference.owedBack === null;
+  // an open dispute may still give back more, so a charge is settled only once its outcome is clear
+  const settled = difference.owedBack === null && !difference.undecided;
   if (difference.reason === 'OTHER_PAYMENT') {
-    return { title: other.title, text: settled ? other.settled : other.owed };
+    if (settled) return { title: other.title, text: `${other.found} ${other.settled}` };
+    const owed = difference.undecided ? other.undecided : other.owed;
+    const waits = difference.otherCharged ? '' : ` ${other.otherWaits}`;
+    return { title: other.title, text: `${other.found} ${owed}${waits}` };
   }
   const order = orderOf(capture.amount, difference.authorized);
   if (order === 0) return null;
   if (order < 0) return below;
-  return { title: above.title, text: settled ? above.settled : above.owed };
+  if (difference.owedBack === null) return { title: above.title, text: above.settled };
+  return { title: above.title, text: difference.undecided ? above.undecided : above.owed };
 }
 
 /** The copy of a payment: one that a person has reads as "a person is checking it", never as waiting. */

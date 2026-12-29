@@ -110,5 +110,12 @@ describe('AppInfo', () => {
     expect(html).toContain('About this app');
     expect(html).toContain('<dd>t</dd>');
     expect(html).toContain('&gt;=1.0.0 &lt;2.0.0');
+    // what only support needs is folded away, the version is not
+    const [shown = '', folded = ''] = html.split('<summary>Details for support</summary>');
+    expect(shown).toContain('Version');
+    expect(shown).not.toContain('Service connection');
+    expect(shown).not.toContain('<details open');
+    expect(folded).toContain('Service connection');
+    expect(folded).toContain('Build');
   });
 });

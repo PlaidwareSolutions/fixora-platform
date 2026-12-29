@@ -134,6 +134,8 @@ describe('payment refusals (D-8)', () => {
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
+    // recording a reported charge names this one itself (G-COM-005-16)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'JOB_UNKNOWN'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -144,7 +146,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(16);
+    expect(applicable).toHaveLength(17);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -154,6 +156,13 @@ describe('payment refusals (D-8)', () => {
     expect(body).toMatch(
       /Ask the provider again, then confirm the new answer.*tell the commerce lead/,
     );
+  });
+  it('an earlier refund nobody checked: check it first, and never a promise that nothing was paid', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', {
+      precondition: 'EARLIER_REFUND_NOT_CHECKED',
+    });
+    expect(body).toMatch(/Check with the provider.*tell the commerce lead/);
+    expect(body).toContain('may still have paid it');
   });
   it('a refund reported paid: the way out also where the page has no button to check it', () => {
     const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REFUND_REPORTED_PAID' });

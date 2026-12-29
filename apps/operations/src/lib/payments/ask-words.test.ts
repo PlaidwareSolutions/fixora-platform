@@ -15,6 +15,7 @@ describe('what asking about an open request does', () => {
     ['AuthorizePayment', 'NOT_APPLIED', false, 'Fixora keeps no card details'],
     ['CapturePayment', 'IN_PROGRESS', true, 'not to have taken it, it is sent once more'],
     ['AuthorizePayment', 'IN_PROGRESS', false, 'Nothing is sent again'],
+    ['RefundPayment', 'IN_PROGRESS', false, 'Nothing is sent again'],
     ['CapturePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['RefundPayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
     ['AuthorizePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
@@ -31,6 +32,8 @@ describe('what asking about an open request does', () => {
     expect(said.statement.includes('once more')).toBe(moves);
     expect(/nothing is sent again|cannot be sent again/i.test(said.statement)).toBe(!moves);
     expect(said.title.startsWith('Send again')).toBe(status === 'NOT_APPLIED' && moves);
+    // a question about a refund never sends it (FIX-COM-005 box 2)
+    expect(said.action).toBe(command === 'RefundPayment' && moves ? 'SEND_AGAIN' : 'READ');
   });
 
   it.each(['CapturePayment', 'RefundPayment', 'AdjustAuthorization'] as const)(

@@ -142,7 +142,7 @@ describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
   it('offers no service action for an unserved area', () => {
     const markup = view(null, 'ready');
     expect(markup).toContain('does not serve this area yet');
-    expect(markup).not.toContain('Market</dt>');
+    expect(markup).not.toContain('Area</dt>');
   });
 });
 

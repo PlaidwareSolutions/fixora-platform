@@ -1091,8 +1091,9 @@ export {
 } from '../application/commands/claim-sla-monitor.js';
 
 // FIX-DIAG-008 (ADR-0017 phase 2): the Trust & Risk deletion consumer and sweep. Composable units,
-// not added to `createTrustRiskWorker` and not switched on by any deployable: see the README
-// ("Deletion veto and clearance").
+// not added to `createTrustRiskWorker`. FIX-PROD-005: `fixora-worker` composes the identity consumer
+// and the sweep job behind a switch that is off; the Diagnosis and Home consumers are composed by no
+// deployable. See the README ("Deletion veto and clearance").
 export {
   DELETION_REQUESTED_CONSUMER,
   DELETION_SWEEP_ACTOR_KEY,
@@ -1108,3 +1109,10 @@ export {
   recordDeletionRequest,
   runDeletionSweep,
 } from '../application/commands/deletion-protocol.js';
+export {
+  DELETION_SWEEP_JOB_NAME,
+  DELETION_SWEEP_REPORT_MESSAGE,
+  DELETION_SWEEP_SETTINGS,
+  type DeletionSweepJobDeps,
+  createDeletionSweepJob,
+} from '../application/commands/deletion-sweep-job.js';

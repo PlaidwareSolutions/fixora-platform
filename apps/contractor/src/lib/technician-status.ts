@@ -78,7 +78,7 @@ export const CREDENTIAL_STATUS_LABEL: Readonly<Record<CredentialStatus, string>>
 });
 
 export const CREDENTIAL_KIND_LABEL: Readonly<Record<CredentialKind, string>> = Object.freeze({
-  LICENSE: 'Licence',
+  LICENSE: 'License',
   INSURANCE: 'Insurance',
   OTHER: 'Other',
 });

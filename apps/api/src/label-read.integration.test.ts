@@ -378,7 +378,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       for (const got of [await readHome(), await readJob()]) {
         expect(outcome(got)).toEqual([429, 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED']);
         const said = JSON.stringify(got.body);
-        expect(said).toContain('Type the details, or try again tomorrow.');
+        expect(said).toContain('Type the details, or try again in a day.');
         expect(said).not.toContain(full); // whose day it is stays with us
       }
       expect(changed(before, await everyRow(a()))).toEqual({});
