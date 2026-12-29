@@ -1789,6 +1789,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(tables).not.toContain('platform.feature_flag_rollouts');
   });
 
+  test('business settings and their changes are not registered: they are the setting history (FIX-MGMT-008 Part 2, ADR-0024)', () => {
+    const tables = RETENTION_CLASSES.map((entry) => entry.table);
+    expect(tables).not.toContain('platform.business_settings');
+    expect(tables).not.toContain('platform.business_setting_changes');
+  });
+
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.audit_events');

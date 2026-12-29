@@ -53,4 +53,5 @@ export { AccessGate, GateView } from './access-gate.js';
 export { SecondFactor } from './second-factor.js';
 export { SignInForm } from './sign-in-form.js';
 export { SignOutButton } from './sign-out-button.js';
+export { PageTitle } from './page-title.js';
 export { StateView } from './state-view.js';

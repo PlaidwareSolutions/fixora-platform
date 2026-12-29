@@ -16,6 +16,7 @@ import {
   useRead,
 } from '../use-read';
 import type { QueueFilters } from './filters';
+import { rememberQueues } from './known-queues';
 import { readQueue } from '../review/review-api';
 import { type QueueDeps, type QueueResult, readQueueCases, readQueues } from './queues-api';
 import type { QueueRefusal } from './refusals';
@@ -60,7 +61,12 @@ export function useQueues(
 ): RepeatedRead<readonly OpsQueue[], QueueRefusal> {
   const deps = useQueueDeps();
   const read = useCallback(
-    (d: QueueDeps) => readQueues(d).then((result) => listed(result, (data) => data.queues)),
+    (d: QueueDeps) =>
+      readQueues(d).then((result) => {
+        const queues = listed(result, (data) => data.queues);
+        if (queues.ok) rememberQueues(queues.data);
+        return queues;
+      }),
     [],
   );
   return useRead(deps, enabled ? read : undefined, report, options.onSuccess, options.joinWhenSeen);
@@ -116,6 +122,10 @@ export function useQueueCases(
         ...(state === undefined ? {} : { state }),
         ...(assignee === undefined ? {} : { assignee }),
         ...(order === undefined ? {} : { order }),
+      }).then((result) => {
+        if (result.ok)
+          rememberQueues([(result.data as Partial<OpsQueueCasePageResponse> | undefined)?.queue]);
+        return result;
       }),
     [queueId, state, assignee, order],
   );

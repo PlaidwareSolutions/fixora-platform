@@ -85,6 +85,8 @@ const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'platform.audit_events.correlation_id',
   'platform.audit_events.request_id',
   'platform.audit_events.resource_type',
+  'platform.business_setting_changes.setting',
+  'platform.business_settings.setting',
   'platform.feature_flags.flag',
   'platform.idempotency_records.idempotency_key',
   'platform.idempotency_records.operation',
