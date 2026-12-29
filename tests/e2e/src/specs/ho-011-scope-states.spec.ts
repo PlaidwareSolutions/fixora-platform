@@ -56,9 +56,9 @@ const STATES: readonly string[] = (() => {
   return [...block[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
 })();
 const TITLE: Record<string, string> = {
-  CREATED: 'The scope of work is not confirmed',
-  ACCEPTED: 'The scope of work is not confirmed',
-  TECH_REVIEW: 'The scope of work is not confirmed',
+  CREATED: 'The scope of work is not confirmed yet',
+  ACCEPTED: 'The scope of work is not confirmed yet',
+  TECH_REVIEW: 'The scope of work is not confirmed yet',
   SCOPE_CONFIRMED: 'The scope of work is confirmed',
   SCHEDULED: 'The scope of work is confirmed',
   EN_ROUTE: 'The scope of work is confirmed',
@@ -334,7 +334,7 @@ test('no work order yet: the honest empty state; the request page is the Wave 4 
   await openScope(page);
   await expect(page.getByTestId('scope-no-work-order')).toBeVisible();
   await expect(page.getByTestId('scope-none')).toHaveText(
-    'No scope of work is confirmed for this visit.',
+    'Your technician has not confirmed the work for this visit yet.',
   );
   expect(stub.scopeReads).toEqual([]);
   await checkAccessibility();
@@ -359,7 +359,7 @@ test('a superseded work order is never the current one: only the newest is read 
   });
   await openRequest(page);
   await expect(page.getByTestId('service-work-title')).toHaveText(
-    'The scope of work is not confirmed',
+    'The scope of work is not confirmed yet',
   );
   await expect(page.getByTestId('appointment')).toBeVisible();
   await openScope(page);

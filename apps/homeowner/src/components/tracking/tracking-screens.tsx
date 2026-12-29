@@ -79,7 +79,8 @@ function AppointmentPanel({
     reset,
     forget,
   } = useAppointmentAction(appointmentId);
-  const [refocus, setRefocus] = useState(false);
+  /** The visit whose refusal the person left: only its own card takes the focus, once, never that of a new visit. */
+  const [backTo, setBackTo] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('view');
   // a change that is being sent finishes first
   if (yields && mode !== 'view' && action.phase !== 'sending') setMode('view');
@@ -146,7 +147,7 @@ function AppointmentPanel({
         kind={actionRefusalOf(action.outcome.failure) ?? 'other'}
         reference={action.outcome.failure.correlationId}
         onBack={() => {
-          setRefocus(true);
+          setBackTo(appointmentId);
           reset();
           show('view');
           retry();
@@ -170,7 +171,10 @@ function AppointmentPanel({
           forget();
           show(next);
         }}
-        focusOnMount={refocus}
+        focusOnMount={backTo === appointmentId}
+        onFocusTaken={() => {
+          setBackTo(undefined);
+        }}
         yields={yields}
         onReschedule={(w) => {
           void reschedule(w).then(readAgain);
@@ -293,6 +297,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         id: requestId,
         state: '',
         outcome: 'neutral' as const,
+        tradeCode: undefined,
         currentAppointmentId: undefined,
         noAppointment: false,
         cancelReasons: [],
@@ -372,6 +377,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       <RequestOutcomeView
         outcome={state.data.outcome}
         closedByFixora={state.data.closedByFixora}
+        tradeCode={state.data.tradeCode}
         noVisit={state.data.noAppointment}
         visitStage={visitStage}
         stale={state.stale}

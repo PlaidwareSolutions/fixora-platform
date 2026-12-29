@@ -278,7 +278,8 @@ export function CalendarContent({
       <CalendarView visits={visits} today={today} incomplete={notRead || mayHaveOlder} />
       {mayHaveOlder ? (
         <p>
-          This page reads the newest cases of each home. A visit of an older one may be missing.
+          This page shows visits for the newest problems of each home. A visit for an older one may
+          be missing.
         </p>
       ) : null}
     </>

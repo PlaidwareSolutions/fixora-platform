@@ -5,7 +5,7 @@ implementation record and the steps that need the owner's approval.
 
 | Runbook                                                        | Owner (requirement)     | Covers                                                                                                                        |
 | -------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [PostgreSQL restore](postgresql-restore.md)                    | recovery (FIX-DATA-006) | The restore paths for Development and Staging, the checks after any restore, the open deletion gap, and Redis (rebuilt, never restored) |
+| [PostgreSQL restore](postgresql-restore.md)                    | recovery (FIX-DATA-006) | The restore paths, the part for Production, the checks after any restore, the open deletion gap, and Redis (rebuilt, never restored) |
 | [Restore drill](restore-drill.md)                              | recovery (FIX-DATA-006) | `scripts/recovery/restore-drill.mjs`: the standing approval, how to run it, its codes, the evidence record and the drill log   |
 | [R2 accidental deletion and recovery](r2-deletion-and-recovery.md) | recovery (FIX-DATA-006) | Prevent, detect, recover for the private buckets; Production's options                                                       |
 | [R2 upload failure](r2-upload-failure.md)                      | recovery (FIX-DATA-006) | `verifyUpload` outcomes, provider errors, 412, 403, CORS errors                                                               |
@@ -26,6 +26,7 @@ implementation record and the steps that need the owner's approval.
 | [Redelivering one event to one consumer, and starting a parked event again](event-redelivery.md) | platform (G-PLAT-EVT-REDELIVER-1, G-PROD-006-2) | `restartParkedEvent` for an event that never reached the queue; `requestEventRedelivery` and `getEventRedelivery`: when to use it, the event id and consumer from the failure record, the refusals and outcomes, and the events past the marker window that no command redelivers |
 | [Resending a payment webhook from Stripe](payment-webhook-resend.md) | platform with commerce (G-COM-006-2) | Which Stripe resend may be used (the Dashboard's, not the command line's), why, and what a very old resend does |
 | [Card holds of ended jobs](card-hold-release.md) | platform with commerce (G-COM-004-1) | The order in which the release goes live, how to see that the check has finished once, and what to do with each item |
+| [The worker's fixture composition](worker-fixture-composition.md) | platform (FIX-PLAT-011) | The run sheet for made-up inputs of a campaign on Staging; the worker refuses to start with them in Production |
 | [Account erasure](account-erasure.md) | identity (FIX-ID-006 Part B, ADR-0017) | Built and switched off: what happens in order, the veto, and the owner's steps to switch it on |
 | [Diagnosis media deletion](diagnosis-media-deletion.md) | diagnosis-ai (FIX-DIAG-008, ADR-0017) | Built and switched off: retention marks, the veto, deletion, and the owner's steps to switch it on |
 | [Home waitlist deletion](home-waitlist-deletion.md) | home-intelligence (FIX-HOME-007, ADR-0017) | Built and switched off: deletion of waitlist entries, the veto, and the owner's steps to switch it on |
@@ -40,7 +41,7 @@ missing, the runbook names the gap (G-PROD-006-1 to 4, `docs/execution/wave-11/f
 
 | IDS section 57 runbook | Where | Owner (escalation role) |
 | --- | --- | --- |
-| PostgreSQL restore | [postgresql-restore.md](postgresql-restore.md); the Production restore drill is FIX-PROD-001's | recovery (platform on-call) |
+| PostgreSQL restore | [postgresql-restore.md](postgresql-restore.md), with its Production part; the Production restore drill is FIX-PROD-001's | recovery (platform on-call) |
 | PostgreSQL unavailable | [postgresql-unavailable.md](postgresql-unavailable.md) | platform (platform on-call) |
 | Redis unavailable | [redis-unavailable.md](redis-unavailable.md) | platform (platform on-call) |
 | Worker queue backlog | [worker-queue-backlog.md](worker-queue-backlog.md) | platform (platform on-call) |
@@ -51,4 +52,7 @@ missing, the runbook names the gap (G-PROD-006-1 to 4, `docs/execution/wave-11/f
 | Authentication provider outage | [authentication-provider-outage.md](authentication-provider-outage.md) | customer-identity with platform (platform on-call) |
 | Cloudflare issue | [cloudflare-issue.md](cloudflare-issue.md) | platform (platform on-call) |
 | Railway service outage | [railway-service-outage.md](railway-service-outage.md) | platform (platform on-call) |
-| Bad deployment rollback | `deploy/railway/README.md`: "A bad Staging deployment" (Development, Staging) and "Production promotion and rollback" (FIX-DEP-008) | platform (platform on-call) |
+| Bad deployment rollback | [bad-deployment-rollback.md](bad-deployment-rollback.md); the full procedures are in `deploy/railway/README.md` | platform (platform on-call) |
+
+`scripts/runbooks.test.mjs` (in `pnpm workspace:test`) holds these twelve to the template and this list, and
+every runbook to the rule against changes in the tables and against contact data.

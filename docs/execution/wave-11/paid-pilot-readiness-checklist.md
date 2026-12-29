@@ -297,6 +297,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-DEP-003-1 | Edge protection rules for Production | Owner; engineering | blocking | RG-05 |
 | G-DEP-008-1 | Where the database-change login is kept | Engineering | blocking | Open; engineering suggests keeping it on the API service for the pilot |
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
+| G-DEP-008-3 | The Production file would deploy every commit by itself, without an approval | Engineering | blocking | Open; changed with FIX-DEP-003 Part 2, before the first apply. Nothing applies the file today |
 | G-PROD-004-1 | Privacy export holding a database connection while the file store works | Engineering | met | Files are read and written with no transaction open (`docs/implementation/G-PROD-004-1-plan.md`). Two partner calls of the same register entry must change before a real partner is connected; none is today |
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |
