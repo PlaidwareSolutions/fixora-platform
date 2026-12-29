@@ -25,6 +25,10 @@
       "types": "./dist/integration-worker.d.ts",
       "default": "./dist/integration-worker.js"
     },
+    "./leak-check": {
+      "types": "./dist/leak-check.d.ts",
+      "default": "./dist/leak-check.js"
+    },
     "./pins": {
       "types": "./dist/pins.d.ts",
       "default": "./dist/pins.js"
