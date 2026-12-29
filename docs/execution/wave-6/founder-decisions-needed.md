@@ -86,6 +86,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-05 Platform fee shape, minimum ticket and processor fees (FD-12; founder)
 
+**Demo amounts only, 2026-12-29 (a part-owner):** asked for the lowest job price of the three pilot trades, the part-owner answered to go ahead with numbers that are not real. The demo list (plumbing $95, electrical $110, heating and cooling $120) holds examples chosen by engineering, each marked as a placeholder; Production refuses them. **The real amounts stay open.** Record `docs/01-business/founder-decisions/owner-decision-2026-12-29-demo-price-list.md`.
+
 **Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Minimum job prices and "payment processing thresholds" must be configurable by trade and market. No value is named, so with no approved amount still no minimum applies. A minimum can be set by area, and since C-10 (its pull request) also for one trade. What a "payment processing threshold" is, and whether dispatch and diagnostic fees belong to Fixora or to the contractor (C-7), is not said.
 
 **Placeholders only, 2026-12-26 (a part-owner):** for the lowest job price, and for blocking a job too small to cover the card fee. No amount was named, so both stay open. Engineering's reading, not the part-owner's words: a placeholder is marked, refused in Production and never an approved value. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`.

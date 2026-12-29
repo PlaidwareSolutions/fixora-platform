@@ -581,6 +581,9 @@ importers:
       '@fixora/design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth
