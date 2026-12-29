@@ -1,5 +1,11 @@
 import type { ServiceAddressPort } from '@fixora/domain-marketplace-fulfillment/application';
-import type { HomeIntelligenceQueries } from '@fixora/domain-home-intelligence/application';
+
+/** The one query of Home Intelligence that this asks, by its shape (ADR-0011 T1). */
+interface ServiceAddressSource {
+  readonly getServiceAddressForTechnician: (
+    propertyId: string,
+  ) => Promise<{ readonly address: string | null }>;
+}
 
 /** Home Intelligence's word for a home nobody may be sent to: unknown, or archived. */
 const NO_SUCH_HOME = 'HOME_PROPERTY_NOT_FOUND';
@@ -10,9 +16,7 @@ const NO_SUCH_HOME = 'HOME_PROPERTY_NOT_FOUND';
  * the decision pool. An unknown or archived home has no address to give; every other failure rejects, and
  * Fulfillment then answers its retryable error. `fixora-api` only: no job tells anybody an address.
  */
-export function createServiceAddressAdapter(
-  home: Pick<HomeIntelligenceQueries, 'getServiceAddressForTechnician'>,
-): ServiceAddressPort {
+export function createServiceAddressAdapter(home: ServiceAddressSource): ServiceAddressPort {
   return Object.freeze({
     addressOf: async (propertyId: string) => {
       try {
@@ -31,7 +35,7 @@ export function createServiceAddressAdapter(
  */
 export function composeCustomerDisclosure(
   switchedOn: boolean,
-  home: Pick<HomeIntelligenceQueries, 'getServiceAddressForTechnician'>,
+  home: ServiceAddressSource,
 ): { readonly serviceAddresses?: ServiceAddressPort } {
   return switchedOn ? { serviceAddresses: createServiceAddressAdapter(home) } : {};
 }

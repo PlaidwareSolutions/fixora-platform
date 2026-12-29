@@ -174,11 +174,11 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
       path: `/api/v1${path}`,
       ...(who === undefined ? {} : { principal: who.principal }),
     });
-  const visit = (j: Job, who: Person | null = companyA.tech) =>
+  const visit = (j: Job, who: Person | 'nobody' = companyA.tech) =>
     get(
       'getTechnicianAppointment',
       `/technician/appointments/${j.appointmentId}`,
-      who === null ? undefined : who,
+      who === 'nobody' ? undefined : who,
     );
   const rows = (j: Job) =>
     sql<Record<string, unknown>>(
@@ -234,8 +234,8 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
 
   test('nobody else: no sign-in, a colleague, another company, the administrator, staff and the homeowner are refused, and nothing is read or recorded', async () => {
     const j = await job();
-    const cases: readonly [string, number, Person | null][] = [
-      ['nobody', 401, null],
+    const cases: readonly [string, number, Person | 'nobody'][] = [
+      ['nobody', 401, 'nobody'],
       ['a colleague', 403, colleague],
       ['a technician of another company', 403, companyB.tech],
       ['the administrator of the company', 403, companyA.admin],
@@ -396,7 +396,10 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
     };
     for (const [label, arm] of Object.entries(faults)) {
       // armed once the address was read, so only the transaction of the row meets it
-      between = () => Promise.resolve(arm());
+      between = () => {
+        arm();
+        return Promise.resolve();
+      };
       try {
         const got = await visit(j);
         expect([label, got.status, got.code]).toEqual([label, 503, 'DATABASE_UNAVAILABLE']);
