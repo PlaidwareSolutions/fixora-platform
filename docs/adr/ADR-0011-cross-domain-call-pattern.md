@@ -148,6 +148,14 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Marketplace Fulfillment | `JobPartyHomes` | Customer & Identity | `GetPropertyAccess` | the homes of the staff member |
 | Marketplace Fulfillment | `JobPartyCompanies` | Customer & Identity | `GetOrganizationMemberships` | the companies of the staff member |
 
+### Wave 4 port, the address of a job (OD-W4-09; recorded by engineering, no decision changes)
+
+*Amendment, 2026-12-28.* Marketplace Fulfillment declares `ServiceAddressPort` under `src/application/ports/` (S2) and in its manifest. `apps/api/src/composition/customer-disclosure.ts` implements it over Home Intelligence's own query on the decision pool (P1), at depth 1 (P2), and only where the switch `TECHNICIAN_CUSTOMER_DISCLOSURE` is on; off, the port does not exist. A failed read fails closed (S6): no address, and the visit says that it is unavailable now. The edge Fulfillment -> Home Intelligence exists already, so it closes no cycle.
+
+| Consumer | Port | Provider | Operation | What crosses |
+| --- | --- | --- | --- | --- |
+| Marketplace Fulfillment | `ServiceAddress` | Home Intelligence | `GetServiceAddressForTechnician` | the address of the home as one line, or none |
+
 ### Wave 4 port graph (FIX-FUL-002, FIX-FUL-009; recorded by engineering, no decision changes)
 
 *Amendment, 2026-11-24.* Marketplace Fulfillment declares its ports under `src/application/ports/` (S2) and, for the first time, in its manifest (`domains/marketplace-fulfillment/manifest.yaml`, `ports`), so `ARCH_DOMAIN_CYCLE` sees every edge. The ports of FIX-FUL-002 (the policy port, the candidate pool, the technician identity) were built in Wave 4 but left undeclared; FIX-FUL-009 splits the candidate pool into its eligibility sources and declares all of them. They are implemented by ONE composition module that both deployables compose (`apps/api/src/composition/fulfillment.ts`, byte-identical to `apps/worker/src/fulfillment-composition.ts`, rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`), every provider built over the caller's decision pool (P1); each source is one read at depth 1 (P2), and every failure or unknown answer fails closed (S6).

@@ -41,8 +41,8 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
   it('renders two tables with captions, column and row headers, every row with its count, zero included', () => {
     const markup = renderToStaticMarkup(<JobReportView report={report()} />);
     expect(markup.match(/<table/g)).toHaveLength(2);
-    expect(markup).toContain('<caption>Assignments</caption>');
-    expect(markup).toContain('<caption>Work orders by state</caption>');
+    expect(markup).toContain('<caption>Jobs given to your company</caption>');
+    expect(markup).toContain('<caption>Where the work stands</caption>');
     expect(markup.match(/<th scope="col">/g)).toHaveLength(4);
     // 1 live + 4 ended reasons + 15 states, each a row header with its count
     expect(markup.match(/<th scope="row">/g)).toHaveLength(20);
@@ -52,7 +52,7 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
       ...['1', '3'],
       ...Array.from({ length: 13 }, () => '0'),
     ]);
-    expect(markup).toContain('<th scope="row">Live now</th>');
+    expect(markup).toContain('<th scope="row">Open now</th>');
     expect(markup).toContain('<th scope="row">Ended: Work completed</th>');
     expect(markup).not.toContain(NOTHING_YET);
   });
@@ -71,13 +71,13 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     expect(markup.match(/data-testid="count-row"/g)).toHaveLength(20);
   });
 
-  it('keeps the rows at zero on the page behind one closed "Show all states"', () => {
+  it('keeps the rows at zero on the page behind one closed "Show every status"', () => {
     const markup = renderToStaticMarkup(<JobReportView report={report()} />);
     const hidden = markup.match(/<tr[^>]*hidden=""[^>]*>/g) ?? [];
     expect(hidden).toHaveLength(16);
     expect(hidden.every((row) => row.includes('data-zero="true"'))).toBe(true);
     expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
-    expect(markup).toContain('Show all states');
+    expect(markup).toContain('Show every status');
     // the live count is always shown, at zero as well
     const none = renderToStaticMarkup(<JobReportView report={report({ live: 0 })} />);
     expect(none.match(/<tr[^>]*hidden=""[^>]*>/g)).toHaveLength(16);

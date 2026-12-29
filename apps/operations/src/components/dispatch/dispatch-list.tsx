@@ -11,8 +11,9 @@ import { shortRef } from '../review/labels';
 import { OfflineNotice } from '../offline-notice';
 import { DispatchNotice } from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The open dispatch exceptions (FIX-OPSW-006 D-1, D-3): the requests automation could not place, oldest
@@ -67,10 +68,7 @@ function OpenById() {
       }}
     >
       <div className="field">
-        <label htmlFor="open-request">
-          Request reference (for a request not in this list, for example one with an active
-          technician)
-        </label>
+        <label htmlFor="open-request">Request reference</label>
         <input
           id="open-request"
           value={value}
@@ -83,7 +81,8 @@ function OpenById() {
           }}
         />
         <p id="open-request-hint" className="hint">
-          The full reference, not the short one the list shows.
+          For a request that is not in this list, for example one that already has a technician. Use
+          the full reference, not the short one the list shows.
         </p>
       </div>
       {valid ? (
@@ -101,6 +100,7 @@ function OpenById() {
 
 export function DispatchList() {
   const { state, refresh, busy, offline } = useExceptions();
+  const code = useSecondFactor(refresh);
   const { reporter } = useServices();
 
   useEffect(() => {
@@ -109,9 +109,8 @@ export function DispatchList() {
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  if (listRefusal?.effect === 'second_factor') {
-    return <SecondFactorNeeded reference={listRefusal.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   return (
     <>
@@ -124,7 +123,7 @@ export function DispatchList() {
       {offline ? (
         <OfflineNotice>The list is read again when you are back online.</OfflineNotice>
       ) : null}
-      {state.phase === 'loading' ? <Loading>Reading the open exceptions.</Loading> : null}
+      {state.phase === 'loading' ? <Loading>Reading the requests.</Loading> : null}
       {state.phase === 'failed' ? <DispatchNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="dispatch-list-title" data-section="dispatch-list">

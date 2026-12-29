@@ -405,6 +405,8 @@ test('a failed work read on the request page: its own line, and the arrived card
     'Where the work stands could not be shown.',
   );
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
+  // the visit stays "arrived" after the work: without the work order no step is proven
+  await expect(page.getByTestId('request-steps')).toHaveCount(0);
 });
 
 test('a scope answer naming another work order is not shown at all', async ({ page, signInAs }) => {
