@@ -104,6 +104,7 @@ export function useCommand<T>(
 } {
   const { session } = useServices();
   const intent = useRef<Intent | undefined>(undefined);
+  const earlier = useRef<CommandOutcome<T> | undefined>(undefined);
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -121,12 +122,14 @@ export function useCommand<T>(
         session: owner,
         send,
         ...(intent.current === undefined ? {} : { intent: intent.current }),
+        earlier: earlier.current,
         refetch: () => {
           reload.current?.();
         },
       });
       // an aborted run's key is never sent again, for anyone
       intent.current = result.ok || result.state === 'aborted' ? undefined : result.intent;
+      earlier.current = result;
       setOutcome(result);
       setPending(false);
       return result;

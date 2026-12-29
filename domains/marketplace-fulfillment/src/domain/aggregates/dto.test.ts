@@ -143,15 +143,27 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
     expect(Object.keys(request).sort()).toEqual(
       [
         'current_appointment_id',
+        'diagnostic_case_id',
         'id',
         'postal_code',
+        'property_id',
         'state',
         'state_changed_at',
         'trade_code',
         'version',
       ].sort(),
     );
-    const keys = [...Object.keys(homeowner), ...Object.keys(technician), ...Object.keys(request)];
+    // only the household's own request read names the home and the case
+    const keys = [
+      ...Object.keys(homeowner),
+      ...Object.keys(technician),
+      ...Object.keys(request).filter((key) => key !== 'property_id'),
+    ];
+    expect(
+      [...Object.keys(homeowner), ...Object.keys(technician)].filter((key) =>
+        key.includes('diagnostic_case'),
+      ),
+    ).toEqual([]);
     expect(
       keys.filter((key) =>
         /technician|requester|property|price|latitude|longitude|eta|address/.test(key),

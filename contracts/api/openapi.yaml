@@ -20484,7 +20484,7 @@ paths:
     get:
       operationId: getServiceRequest
       summary: 'A service request'
-      description: "GetServiceRequest for the household, with the request's current appointment id (FIX-FUL-007 D-6), so the homeowner's appointment is found from the request and follows a replacement. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read."
+      description: "GetServiceRequest for the household, with the request's current appointment id (FIX-FUL-007 D-6), so the homeowner's appointment is found from the request and follows a replacement, and the ids of the home and the diagnostic case it was made for. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read."
       security:
         - bearerAuth: []
       parameters:
@@ -41561,10 +41561,18 @@ components:
         postal_code: { type: [string, 'null'] }
         version: { type: integer }
     HomeownerServiceRequestResponse:
-      description: "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b)."
+      description: "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none), and the home and the diagnostic case it was made for, by id: each is read under its own permission. No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b)."
       type: object
       required:
-        [id, state, state_changed_at, trade_code, postal_code, version, current_appointment_id]
+        - id
+        - state
+        - state_changed_at
+        - trade_code
+        - postal_code
+        - version
+        - property_id
+        - diagnostic_case_id
+        - current_appointment_id
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -41573,6 +41581,8 @@ components:
         trade_code: { type: string }
         postal_code: { type: [string, 'null'] }
         version: { type: integer }
+        property_id: { type: string, format: uuid }
+        diagnostic_case_id: { type: string, format: uuid }
         current_appointment_id: { type: [string, 'null'], format: uuid }
         allowed_actions:
           description: 'What the caller may do now, always sent. An empty list of reasons means that cancelling is not offered: the caller did not make the request, it is closed, or a visit is on the way or has arrived. The reasons are the provisional closed list (OD-W4-10).'
