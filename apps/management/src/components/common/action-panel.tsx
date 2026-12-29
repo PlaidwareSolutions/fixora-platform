@@ -61,6 +61,7 @@ export function ActionPanel({
   reason,
   power,
   valid,
+  blockedBy,
   blocked,
   level = 4,
   action,
@@ -77,6 +78,8 @@ export function ActionPanel({
   readonly power: boolean;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
+  /** Why the action cannot be done at all, whatever is typed; the panel's fields say it. */
+  readonly blockedBy?: string | undefined;
   /** The screen's own reason to switch actions off: a stale list or a read in flight. */
   readonly blocked: 'stale' | 'reading' | undefined;
   /** The heading level of the panel's title, under its record's heading. */
@@ -90,6 +93,8 @@ export function ActionPanel({
 }) {
   const { actionsAllowed } = useShell();
   const disabled = !actionsAllowed || blocked !== undefined || action.busy;
+  // a line about the fields only when filling them in can help
+  const incomplete = !valid && blockedBy === undefined;
   const Heading = level === 2 ? 'h2' : level === 3 ? 'h3' : level === 5 ? 'h5' : 'h4';
   const { open, onToggle } = useOpen(`panel:${id}`);
   const statementRef = useRef<HTMLDivElement>(null);
@@ -142,7 +147,8 @@ export function ActionPanel({
               <button
                 ref={triggerRef}
                 type="button"
-                disabled={disabled || !valid}
+                disabled={disabled || !valid || blockedBy !== undefined}
+                aria-describedby={incomplete ? `${id}-incomplete` : undefined}
                 onClick={() => {
                   action.clearRefusal();
                   action.setConfirming(true);
@@ -150,6 +156,11 @@ export function ActionPanel({
               >
                 Review and confirm
               </button>
+              {incomplete ? (
+                <p className="help" id={`${id}-incomplete`} data-testid={`${id}-incomplete`}>
+                  To go on, fill in or change what is asked above.
+                </p>
+              ) : null}
             </div>
           )}
           {action.busy ? <p role="status">Sending.</p> : null}

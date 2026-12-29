@@ -55,9 +55,9 @@ export const kindWords = (kind: string): string =>
 
 export const sourceWords = (source: string): string =>
   source === 'INITIAL_DEPLOYMENT_SPECIFICATION_48'
-    ? 'Initial Deployment Specification, section 48'
+    ? 'the initial deployment specification'
     : source === 'MASTER_BUSINESS_PLAN'
-      ? 'Master business plan'
+      ? 'the master business plan'
       : codeWords(source);
 
 type ProjectionState = AnalyticsCatalogProjection['state'];
