@@ -345,3 +345,23 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     });
   }
 });
+
+test('moving between pages: the title follows, and a screen reader is told it (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const stubs = await stub(page, CAMPAIGNS_ME);
+  stubs.handler = CampaignsStub.seeded().handler;
+  await page.goto('/manage/campaigns');
+  await expect(page).toHaveTitle('Sign in to continue - Fixora management');
+  await signInWithEmailCode(page);
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  const told = page.locator('next-route-announcer');
+  await page.locator(`main a[href="/manage/campaigns/${SEEDED_CAMPAIGN}"]`).first().click();
+  await expect(h1(page, 'Autumn heating check')).toBeVisible();
+  // the campaign's own name is a record's text: it is on the page and not in the browser's history
+  await expect(page).toHaveTitle('Campaign - Fixora management');
+  await expect(told).toHaveText('Campaign - Fixora management');
+  await page.goBack();
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  await expect(told).toHaveText('Campaigns - Fixora management');
+});

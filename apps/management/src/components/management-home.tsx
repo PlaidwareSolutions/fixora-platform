@@ -1,5 +1,7 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
+
 import {
   AI_ROLLOUT_READ_PERMISSION,
   ANALYTICS_READ_PERMISSION,
@@ -118,6 +120,7 @@ export function ManagementHome() {
     <>
       <div className="page-head">
         <div>
+          <PageTitle name="Home" />
           <h1>Management</h1>
           <p className="lead">Set how Fixora works: places, rules, people and features.</p>
         </div>

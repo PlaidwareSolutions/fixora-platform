@@ -879,3 +879,23 @@ test('ending a review is reported as ai_review_completed, with the action and no
       },
     ]);
 });
+
+test('moving between pages: the title follows, and a screen reader is told it (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const claims = SCREENS.find((row) => row.page === '/ops/claims');
+  if (claims === undefined) throw new Error('no claims row');
+  const stubs = await stub(page, claims.me);
+  stubs.handler = claims.handler();
+  await page.goto('/ops/claims');
+  await expect(page).toHaveTitle('Sign in to continue - Fixora operations');
+  await signInWithEmailCode(page);
+  await expect(page).toHaveTitle('Claims - Fixora operations');
+  const told = page.locator('next-route-announcer');
+  await page.locator('main a[href^="/ops/claims/"]').first().click();
+  await expect(page).toHaveTitle(/^Claim [0-9a-f]{8} - Fixora operations$/);
+  await expect(told).toHaveText(await page.title());
+  await page.goBack();
+  await expect(page).toHaveTitle('Claims - Fixora operations');
+  await expect(told).toHaveText('Claims - Fixora operations');
+});

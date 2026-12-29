@@ -193,6 +193,7 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
         back={{ href: ROUTE, label: 'All campaigns' }}
         kind={campaign === undefined ? undefined : 'Campaign'}
         title={campaign === undefined ? 'Campaign' : campaign.display_name}
+        tab="Campaign"
         lead="Where it stands, its next step, its versions and its runs."
         again={{ what: 'the campaign', onClick: refresh, disabled: reading }}
       />

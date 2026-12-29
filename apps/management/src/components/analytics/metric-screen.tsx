@@ -1,6 +1,6 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
+import { PageTitle, StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -51,6 +51,7 @@ export function MetricRoute({ raw }: { readonly raw: string }) {
     return (
       <section className="empty">
         <span className="icon-chip" data-icon="search" aria-hidden="true" />
+        <PageTitle name="That is not a metric link" />
         <h1>That is not a metric link</h1>
         <p>The address may be mistyped or cut short.</p>
         <div className="actions">
