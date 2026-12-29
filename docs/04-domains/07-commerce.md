@@ -79,6 +79,7 @@ CAPTURE_PENDING -> VOID_PENDING
 VOID_PENDING -> AUTHORIZED
 VOID_PENDING -> CAPTURE_PENDING
 VOID_PENDING -> CAPTURED
+AUTHORIZED -> CAPTURED
 CAPTURE_PENDING -> AUTHORIZED
 
 Payout:
@@ -1167,6 +1168,15 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 **3. A release that was asked for and never done, while the work was completed.** The way back of the amendment of 2026-12-25 now also covers a request that the provider itself answered with "not done" every time, and one it refused: a person's `READ` finds the work completed and takes the request back. The completed work is then charged at the agreed price. Never when any answer is missing or a report is about the request.
 
 **4. A false report that the hold of an ended payment was charged.** Such a report refuses every new card of the job (`CHARGE_REPORTED`). One person asks the provider with `READ`; when it shows the hold gone, another person confirms exactly that read (`SECOND_PERSON_NEEDED`; here there is no exception). Reports from before the read then no longer count, and the homeowner may enter a card again. A report made since the read began refuses the confirmation, and a dispute is never set aside.
+
+**4a. The kept hold of an ended job was reported as charged, or disputed, while nobody had charged it** (decision of 2026-12-28 under the part-owner's standing instruction; test money only). Every decision of point 1 is refused then (`CHARGE_REPORTED`), so staff need the provider's own record. Possible only while the `HOLD_NOT_RELEASED` item is open, every charge that Fixora asked for certainly took nothing, and no request of the hold is unclear.
+
+- **Two different people, always.** One asks with `READ`, another confirms exactly that read with `CONFIRM` (`SECOND_PERSON_NEEDED`; no exception, and the database holds it too). Neither is the payer or a member of the paid company. No money moves by either step.
+- **The provider shows a charge.** It is recorded as it is, also when it is less than the hold: `AUTHORIZED -> CAPTURED` or `CAPTURE_PENDING -> CAPTURED`. No fee, no company share and no payout follow. A decision that was open ends. More than the hold is refused. Then the ordinary refund applies.
+- **The provider shows the hold still on the card, or gone, without a charge.** The report is false: reports from before the read no longer count. The payment does not move and the item of the kept hold stays open, so staff decide about the hold as in point 1. Never when the charge was disputed.
+- **A report since the read began** that says something else refuses the confirmation (`REPORT_DISAGREES`): the provider is read once more.
+- **A dispute stays.** The charge it is about is recorded, and the regular check then joins the dispute to it, or a person gets it.
+- The homeowner is told the charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount.
 
 **5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
 

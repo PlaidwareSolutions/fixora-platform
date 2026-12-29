@@ -172,6 +172,7 @@ export async function readCaptureStanding(
     authorizations,
     attempts,
     about,
+    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
   );
   return Object.freeze({
     everyDeclineProven,

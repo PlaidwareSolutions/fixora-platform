@@ -217,7 +217,11 @@ export function readStatusAnswer(
   allowed: readonly PaymentFactSubject[] = PAYMENT_FACT_SUBJECTS,
 ): StatusAnswer {
   const answer = record(value);
-  if (answer.found === false) return Object.freeze({ found: false });
+  if (answer.found === false) {
+    return Object.freeze(
+      answer.holdStands === true ? { found: false, holdStands: true } : { found: false },
+    );
+  }
   if (answer.found !== true) return invalid();
   const subject = answer.subject;
   if (typeof subject !== 'string' || !(allowed as readonly string[]).includes(subject)) {

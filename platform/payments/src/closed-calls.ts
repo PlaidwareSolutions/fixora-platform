@@ -1,4 +1,4 @@
-import type { Money } from '@fixora/money';
+import { type Money, moneyFromMinorText } from '@fixora/money';
 import {
   PROVIDER_INVALID_RESPONSE,
   type ProviderCallContext,
@@ -16,6 +16,7 @@ import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
   CLOSED_CALL_DOUBTS_SQL,
   CLOSED_CALL_LAST_SHOWN_SQL,
+  INSERT_CLOSED_CALL_CHARGE_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
   READ_CALL_SQL,
@@ -41,6 +42,9 @@ import {
  * to see that the hold is gone, or that exactly the held amount was charged (FIX-COM-005 box 4): the
  * provider refuses a release for that reason, and a hold is charged at most once.
  *
+ * The same, 2026-12-28 (FIX-COM-005 box 4): for a hold that was reported as charged. The read also keeps that
+ * the hold is still on the card, or that it was charged and with which amount, which may be less than the hold.
+ *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
  * calls this. A raise is never read here.
  */
@@ -56,9 +60,10 @@ export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
 /**
  * An answer that establishes nothing, and is not "not done": done, but for another amount or under
  * another reference; not over yet; or one that cannot be read, or is about something else, which says
- * nothing about the call either way.
+ * nothing about the call either way. For the request of a hold only: `CHARGED`, that hold was charged, whatever
+ * the amount; `HELD`, it is still on the card and was not charged.
  */
-export type ClosedCallShown = 'PAID_OTHERWISE' | 'PENDING' | 'UNREADABLE';
+export type ClosedCallShown = 'PAID_OTHERWISE' | 'PENDING' | 'UNREADABLE' | 'CHARGED' | 'HELD';
 
 export type ClosedCallReadOutcome =
   /** No refund, charge or hold is recorded under this id: nothing was read. */
@@ -154,6 +159,18 @@ function shownOtherwise(
   return answer.status === 'PENDING' ? 'PENDING' : 'PAID_OTHERWISE';
 }
 
+/** What an answer about the request of a hold showed of that very hold, or `null`. */
+function shownOfHold(answer: StatusAnswer, readBy: string | null): 'CHARGED' | 'HELD' | null {
+  if (!answer.found) return answer.holdStands === true ? 'HELD' : null;
+  return answer.subject === 'CAPTURE' &&
+    answer.status === 'SUCCEEDED' &&
+    answer.amount !== null &&
+    answer.amount.amountMinor > 0n &&
+    answer.providerReference === readBy
+    ? 'CHARGED'
+    : null;
+}
+
 /** The provider's reference in an answer that does not count, when it has the form of one. */
 const referenceShown = (answer: StatusAnswer): string | null =>
   answer.found && isProviderReference(answer.providerReference) ? answer.providerReference : null;
@@ -228,7 +245,8 @@ export async function readClosedCall(
   // a hold that was charged is not gone, whatever the amount
   const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
-  const showed = found === null ? shownOtherwise(answer, subject, failureCode) : null;
+  const ofHold = isReadForGone(operation) ? shownOfHold(answer, readBy) : null;
+  const showed = ofHold ?? (found === null ? shownOtherwise(answer, subject, failureCode) : null);
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
       operationId,
@@ -237,10 +255,21 @@ export async function readClosedCall(
       shown?.occurredAt ?? null,
       startedAt,
       finding === 'NOTHING' ? (showed ?? 'NONE') : null,
-      showed === 'PAID_OTHERWISE' || showed === 'PENDING' ? referenceShown(answer) : null,
+      showed === 'PAID_OTHERWISE' || showed === 'PENDING' || showed === 'CHARGED'
+        ? referenceShown(answer)
+        : null,
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
+    if (showed === 'CHARGED' && answer.found && answer.amount !== null) {
+      await tx.query(INSERT_CLOSED_CALL_CHARGE_SQL, [
+        readId,
+        answer.providerReference,
+        answer.amount.currency,
+        answer.amount.amountMinor,
+        answer.occurredAt,
+      ]);
+    }
     const read = Object.freeze({
       kind: 'READ' as const,
       readId,
@@ -265,6 +294,10 @@ export interface ClosedCallRead {
    * to be freed: that is no fact about what was asked, so the owning domain goes by `finding`.
    */
   readonly fact: PaymentProviderFact | null;
+  /** What it showed of the hold whose request was asked about; `null` for every other read. */
+  readonly ofHold: 'CHARGED' | 'HELD' | null;
+  /** The charge of that hold, with the amount the provider showed, for a person to confirm. */
+  readonly holdCharge: PaymentProviderFact | null;
 }
 
 interface ReadRow {
@@ -273,6 +306,11 @@ interface ReadRow {
   readonly provider_reference: string | null;
   readonly provider_occurred_at: Date | null;
   readonly started_at: Date;
+  readonly showed: string | null;
+  readonly charge_reference: string | null;
+  readonly charge_currency: string | null;
+  readonly charge_minor: string | null;
+  readonly charge_occurred_at: Date | null;
   readonly [column: string]: unknown;
 }
 
@@ -295,6 +333,7 @@ export async function latestClosedCallRead(
   if (asked === null || call === undefined || !isReadOperation(call.operation)) {
     throw new Error(`${where}: a kept read names no refund, charge or hold with a recorded ask`);
   }
+  const ask = { kind: 'RECORDED' as const, operationId, amount: asked };
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
@@ -309,8 +348,22 @@ export async function latestClosedCallRead(
             outcome: read.finding === 'SUCCEEDED' ? 'CONFIRMED' : 'DECLINED',
             providerReference: read.provider_reference,
             amount: asked,
-            ask: { kind: 'RECORDED', operationId, amount: asked },
+            ask,
             occurredAt: read.provider_occurred_at,
+            origin: { kind: 'PROVIDER_READ', operationId },
+            needsConfirmation: true,
+          }),
+    ofHold: read.showed === 'CHARGED' || read.showed === 'HELD' ? read.showed : null,
+    holdCharge:
+      read.charge_minor === null || read.charge_currency === null
+        ? null
+        : mintPaymentFact({
+            subject: 'CAPTURE',
+            outcome: 'CONFIRMED',
+            providerReference: read.charge_reference,
+            amount: moneyFromMinorText(read.charge_minor, read.charge_currency),
+            ask,
+            occurredAt: read.charge_occurred_at,
             origin: { kind: 'PROVIDER_READ', operationId },
             needsConfirmation: true,
           }),

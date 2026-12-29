@@ -990,8 +990,11 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           return read('PENDING', null);
         case 'canceled':
           return read('DECLINED', null);
+        case 'requires_capture':
+          // no capture to report, and the hold is still there (FIX-COM-005 box 4)
+          return Object.freeze({ found: false, holdStands: true as const });
         default:
-          // still held, or never held: no capture to report, and that is not proof (PC-5)
+          // never held: no capture to report, and that is not proof (PC-5)
           return Object.freeze({ found: false });
       }
     }
