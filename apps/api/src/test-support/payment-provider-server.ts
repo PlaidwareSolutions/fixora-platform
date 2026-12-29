@@ -154,6 +154,7 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
           ...base,
           id: id('pi'),
           object: 'payment_intent',
+          customer: form.get('customer'),
           status: 'requires_capture',
           amount_capturable: amount,
           amount_received: 0,
@@ -199,6 +200,11 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
           has_more: false,
           data: data.filter((one) => one.metadata.fixora_operation_id === wanted),
         };
+      }
+      case '/v1/payment_intents': {
+        const { data, ...rest } = list('payment_intent') as { data: Obj[] };
+        const of = url.searchParams.get('customer');
+        return { ...rest, data: data.filter((one) => of === null || one.customer === of) };
       }
       case '/v1/refunds': {
         const { data, ...rest } = list('refund') as { data: Obj[] };

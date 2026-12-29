@@ -31,7 +31,7 @@ import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { dispatchReason, requestStateLabel } from './labels';
 import { AnswerNotice, type DispatchAnswer, TECHNICIAN_LIST } from './dispatch-notice';
-import { TechnicianPicker } from './technician-picker';
+import { type RefusedSince, TechnicianPicker } from './technician-picker';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -121,6 +121,7 @@ function Decision<T>({
   send,
   done,
   learned,
+  refused,
   readBack = false,
   answer,
   children,
@@ -136,6 +137,8 @@ function Decision<T>({
   readonly done: (data: T) => string;
   /** Takes in what an answer tells. It must stay true later: a replay is an earlier answer. */
   readonly learned?: (data: T) => void;
+  /** Takes in what a refusal tells. */
+  readonly refused?: (refusal: DispatchRefusal) => void;
   /**
    * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
    * done, and an answer that did not arrive reads the page again.
@@ -167,6 +170,7 @@ function Decision<T>({
           },
           onRefusal: (refusal) => {
             onRefusal(refusal);
+            refused?.(refusal);
             const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
             if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
           },
@@ -193,6 +197,15 @@ function matchingOutcome(data: MatchingResponse, what: string): string {
   const told = [listed, offer].filter((part) => part !== undefined);
   return `${what}: ${told.length === 0 ? 'the job is being offered.' : told.join(' ')}`;
 }
+
+/** Refusals about the technician who was sent: said of nobody else. */
+const ABOUT_ONE: ReadonlySet<DispatchRefusal['id']> = new Set([
+  'not_eligible',
+  'eligibility_stale',
+  'eligibility_undetermined',
+  'actor_not_permitted',
+  'schedule_refused',
+]);
 
 /** The candidate select's value for a technician typed by hand. */
 const OTHER = 'other';
@@ -224,6 +237,13 @@ function AssignDecision({
   const [company, setCompany] = useState<
     { readonly technicianId: string; readonly name: string } | undefined
   >(undefined);
+  const [refused, setRefused] = useState<RefusedSince>(new Map());
+  // a refusal of one technician does not stand under another; an unclear assign stays said
+  const chose = (next: string): void => {
+    const said = context.answer?.from === 'assign' ? context.answer.refusal : undefined;
+    if (said === undefined || next === technicianId) return;
+    if (ABOUT_ONE.has(said.id) && said.earlierUnknown !== true) context.onNotice(undefined);
+  };
   const listed = choice === OTHER && mayList;
   const listAnswer =
     context.answer?.from === TECHNICIAN_LIST ? (
@@ -245,6 +265,10 @@ function AssignDecision({
       learned={(data) => {
         context.onTold?.({ assigned: { technicianId, version: data.request.version } });
       }}
+      refused={({ id, reasonCodes = [] }) => {
+        if (id !== 'not_eligible') return;
+        setRefused((before) => new Map(before).set(technicianId, [...reasonCodes]));
+      }}
     >
       <div className="field">
         <label htmlFor="assign-technician">Technician</label>
@@ -252,7 +276,9 @@ function AssignDecision({
           id="assign-technician"
           value={choice}
           onChange={(event) => {
-            setPicked(event.target.value);
+            const next = event.target.value;
+            chose(next === OTHER ? typed.trim().toLowerCase() : next);
+            setPicked(next);
           }}
         >
           {open.map((c) => (
@@ -276,7 +302,12 @@ function AssignDecision({
               answer={listAnswer}
               chosen={technicianId}
               takenOff={takenOff}
+              refused={refused}
+              onRead={() => {
+                setRefused(new Map());
+              }}
               onChoose={(one) => {
+                chose(one.technician_id);
                 // about the list only: a refused or unclear assign stays said
                 if (listAnswer !== null) context.onNotice(undefined);
                 setPicked(OTHER);
@@ -295,6 +326,7 @@ function AssignDecision({
               aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
               aria-describedby="assign-technician-id-hint"
               onChange={(event) => {
+                chose(event.target.value.trim().toLowerCase());
                 setTyped(event.target.value);
               }}
             />
