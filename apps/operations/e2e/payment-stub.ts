@@ -797,7 +797,11 @@ export class PaymentStub {
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
     const refund = payment.refunds.find((r) => r.id === intent.refund_id);
-    if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
+    if (
+      refund !== undefined &&
+      (refund.in_question === true ||
+        (intent.resolution === 'RECONCILIATION' && refund.status === 'REQUESTED'))
+    ) {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
     if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
@@ -1153,13 +1157,16 @@ export class PaymentStub {
           reason: 'SECOND_PERSON_NEEDED',
         });
       }
-      const { in_question: _settled, ...asked } = refund;
+      const { id, payment_id, amount, requested_at } = refund;
       payment.version += 1;
       payment.state = 'CAPTURED';
       payment.refunds = payment.refunds.map((r) =>
         r === refund
           ? {
-              ...asked,
+              id,
+              payment_id,
+              amount,
+              requested_at,
               status: 'REQUESTED' as const,
               completed_at: null,
               not_paid: 'OWED' as const,
