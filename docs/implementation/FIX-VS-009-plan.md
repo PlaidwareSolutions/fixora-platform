@@ -91,7 +91,7 @@ Completed 2026-12-25: `SAFETY_ESCALATED`, `CREDENTIAL_EXPIRED` and `CAMPAIGN_RUN
 3. Each Part 1 scenario through the Operations screens (queue dashboard, case, manual action) with real sign-in; no staff-script step where a screen exists.
 4. A forced failure of the owning command, visible to the person on the action history.
 5. `QueueRouting` and `TimelineProjection` on Staging (requirement, Background Jobs): the case routed to its queue and the case's steps on the unified timeline; `TimelineProjection` is FIX-OPS-004 Part A2, its gate.
-6. Evidence: correlation ids through the API log, the audit and outbox rows. The run sheet (`docs/runbooks/vs-009-staging-run.md`) is a Part 2 deliverable: steps, identities and the clean-up of the test data.
+6. Evidence: correlation ids through the API log, the audit and outbox rows. The run sheet, written on 2026-12-29 and not run, is `docs/runbooks/vs-009-staging-run.md`: steps, identities, the clean-up of the test data and the open preconditions (one person holding both staff identities is **not** approved for this run).
 
 ## 9. Completion record
 

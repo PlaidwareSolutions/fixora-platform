@@ -41,6 +41,13 @@ export const STRIPE_PROVIDER_NAME = 'stripe';
 export const STRIPE_API_VERSION = '2026-10-28.endive';
 
 /**
+ * The version sent on one request only, the creation of a company's account through Accounts v2
+ * (`onboardPayee`). At `STRIPE_API_VERSION` Stripe refuses every account with the Express dashboard,
+ * at this one it accepts them (sandbox, 2026-12-29). Every other request keeps the pinned version.
+ */
+export const STRIPE_ACCOUNT_CREATION_API_VERSION = '2026-12-16.endive';
+
+/**
  * The API version of the webhook endpoint the owner creates (SC-6): the only version the verifier
  * accepts on an event. Stripe's endpoint form offers the account's current version and no earlier
  * Endive one (owner, 2026-12-02), so it is `2026-11-18.endive` while the requests stay on the
@@ -200,18 +207,22 @@ const STRIPE_ERROR_TYPES: ReadonlySet<unknown> = new Set([
   'invalid_request_error',
 ]);
 
+/** Which of Stripe's two APIs a request went to: their error bodies differ. */
+export type StripeApi = 'v1' | 'v2';
+
 /**
  * Whether Stripe itself gave the answer: its request id and one of its error types. Anything between
  * Fixora and Stripe (a proxy, a gateway) can answer `403` or `429` too, and may have passed the
- * request on first, so its status proves nothing (G-COM-002-2).
+ * request on first, so its status proves nothing (G-COM-002-2). An error of the v2 API has no type
+ * (seen in the sandbox, 2026-12-29); there the error's code takes its place.
  */
-function isStripesOwn(error: Stripe.errors.StripeError): boolean {
+function isStripesOwn(error: Stripe.errors.StripeError, api: StripeApi): boolean {
   const requestId: unknown = error.requestId;
-  return (
-    typeof requestId === 'string' &&
-    requestId.startsWith('req_') &&
-    STRIPE_ERROR_TYPES.has(error.rawType)
-  );
+  if (typeof requestId !== 'string' || !requestId.startsWith('req_')) return false;
+  const code: unknown = error.code;
+  return api === 'v2'
+    ? typeof code === 'string' && code !== ''
+    : STRIPE_ERROR_TYPES.has(error.rawType);
 }
 
 /**
@@ -223,7 +234,7 @@ function isStripesOwn(error: Stripe.errors.StripeError): boolean {
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `429` `lock_timeout` without a request id | `PROVIDER_UNAVAILABLE` (Stripe did not process it, so it has no request id) |
  * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
- * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | `idempotency_error` (any status; a type in v1, a code in v2), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted); a release reads the intent Stripe attaches |
  * | `429` | `PROVIDER_UNAVAILABLE` |
  * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`, and for a `capture` whose error names the captured intent) |
@@ -238,7 +249,7 @@ const STATE_CODES: ReadonlySet<string> = new Set([
   'charge_already_refunded',
 ]);
 
-export function meaningOf(error: unknown): StripeErrorMeaning {
+export function meaningOf(error: unknown, api: StripeApi = 'v1'): StripeErrorMeaning {
   if (!(error instanceof Stripe.errors.StripeError)) {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }
@@ -257,8 +268,12 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
   if (status === 429 && error.code === 'lock_timeout' && error.requestId === undefined) {
     return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
   }
-  if (!isStripesOwn(error)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
-  if (error.rawType === 'idempotency_error' || error.type === 'StripeIdempotencyError') {
+  if (!isStripesOwn(error, api)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  if (
+    error.rawType === 'idempotency_error' ||
+    error.type === 'StripeIdempotencyError' ||
+    error.code === 'idempotency_error'
+  ) {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }
   if (status === 409) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
