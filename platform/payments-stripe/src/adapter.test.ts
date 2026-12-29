@@ -15,7 +15,6 @@ import {
   type StripePayeeOnboarding,
   createStripePaymentProviders,
 } from './adapter.js';
-import { DEPLOYED_HOLD_RAISES, DEPLOYED_PAYEE_ONBOARDING, DEPLOYED_PAYOUTS } from './compose.js';
 import {
   type Reply,
   type SentRequest,
@@ -439,8 +438,7 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
     expect(p.sent).toHaveLength(0);
   });
 
-  test('every deployable withholds it, and a mode nobody knows composes nothing', () => {
-    expect(DEPLOYED_HOLD_RAISES).toBe('withheld');
+  test('a mode nobody knows composes nothing', () => {
     expect(() => ports([], { holdRaises: 'on' as 'enabled' })).toThrow(TypeError);
   });
 
@@ -1494,14 +1492,6 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       },
       occurredAt: new Date(1764583200 * 1000),
     });
-  });
-
-  test('what a deployable composes opens no account, pays nothing out and raises no hold', () => {
-    // switching any of them on is a reviewed change with its decision record: onboarding with the manual
-    // payout schedule (P2-O4), payouts (G-COM-002-8), raises (G-HO-013-H5-2)
-    expect(DEPLOYED_PAYEE_ONBOARDING).toBeNull();
-    expect(DEPLOYED_PAYOUTS).toBe('withheld');
-    expect(DEPLOYED_HOLD_RAISES).toBe('withheld');
   });
 
   const onboard = (p: ReturnType<typeof ports>, context = CONTEXT) =>

@@ -10,12 +10,9 @@ export {
   createStripePaymentProviders,
 } from './adapter.js';
 export type { StripePayeeOnboarding, StripePaymentProviderOptions } from './adapter.js';
-export {
-  DEPLOYED_HOLD_RAISES,
-  DEPLOYED_PAYEE_ONBOARDING,
-  DEPLOYED_PAYOUTS,
-  composeStripePaymentPorts,
-} from './compose.js';
+export { composeStripePaymentPorts } from './compose.js';
+export { PAYMENT_ENVIRONMENTS } from './environments.js';
+export type { PaymentEnvironment } from './environments.js';
 export {
   LIVE_KEY_ENVIRONMENTS,
   PAYMENT_PROVIDERS,

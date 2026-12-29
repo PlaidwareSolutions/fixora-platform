@@ -59,4 +59,27 @@ describe('composeWorkerPayments', () => {
       }
     }
   });
+
+  test('Production refuses to start with stripe and a good test key; Staging composes', () => {
+    const source = (env: string) => ({
+      ...runtime,
+      APP_ENV: env,
+      PAYMENT_PROVIDER: 'stripe',
+      PAYMENT_PROVIDER_SECRET: key('rk', 'test'),
+    });
+    let caught: unknown;
+    try {
+      load(source('production'));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConfigError);
+    const error = caught as ConfigError;
+    expect(error.findings.map((f) => f.key)).toEqual([
+      'PAYMENT_PROVIDER',
+      'PAYMENT_PROVIDER_SECRET',
+    ]);
+    expect(`${error.message} ${inspect(error, { depth: 6 })}`).not.toContain('Fixture1234');
+    expect(load(source('staging'))?.provider).toBe('stripe');
+  });
 });
