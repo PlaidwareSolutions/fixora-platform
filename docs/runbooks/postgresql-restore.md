@@ -1,13 +1,42 @@
 # PostgreSQL restore (with Redis)
 
 **Owner:** recovery (FIX-DATA-006). **Record:** `docs/implementation/FIX-DATA-006-plan.md` (D1, D8, D10).
-**Applies to:** Fixora Development and Fixora Staging on Railway. **Production:** not available until
-FIX-DEP-003 (the Production project) and FIX-PROD-001 (the Production backup restore drill); no step
-below may be run against Production.
+**Applies to:** every environment. In Production every step is the owner's, and none can be run yet: it
+waits for FIX-DEP-003 (the Production project) and for FIX-PROD-001 (the Production backup restore drill);
+see "In Production". **Last drilled:** in Development and Staging, by the drill log of `restore-drill.md`; in
+Production never (FIX-PROD-001). **Escalation:** the platform on-call role; person not named (FD-15,
+OD-W11-09).
+
+Steps marked **[owner]** need the owner's approval before they are run (operating model section 6:
+destructive data operations, new infrastructure, accepting data loss).
 
 This runbook says what restoring the PostgreSQL system of record means for Fixora, which paths
 exist, what must happen after any restore, and which steps need the owner. It is rehearsed by the
 restore drill (`docs/runbooks/restore-drill.md`).
+
+## Symptom
+
+The database runs, but what it holds is damaged, missing or older than it should be; or it does not start any
+more and its volume is lost. A database that only does not answer is `postgresql-unavailable.md`: nothing is
+restored for that.
+
+## Detection
+
+| Signal | Where |
+| --- | --- |
+| The database does not start, and its own log names damaged files or a missing volume | the `postgres` service's log in Railway |
+| A backend refuses to start with `DATABASE_SCHEMA_MISSING`: a schema that every database has is not there | service logs |
+| `DATABASE_MIGRATION_DRIFT` although nobody released: the list of applied migrations was changed or belongs to another build | `migrate --plan`, or the pre-deploy step of `fixora-api` |
+| Staff or customers report records that were there and are gone | Operations; check first that they were not deleted as asked (`account-erasure.md`) |
+| Alert | **none yet** (OD-W11-22: also for a backup that failed). Damage that no service reads is found by people only |
+
+## First five minutes
+
+1. Note the UTC time now, and the last time at which the data was known to be right. That decides which backup
+   is of use.
+2. Make sure it is not a bad release: `bad-deployment-rollback.md`. Restoring does not repair a release.
+3. **[owner]** Decide whether the services are stopped, so that nothing more is written on top of the damage.
+4. Do not restart, recreate or empty the database or its volume. It may be the only copy left.
 
 ## Current posture (owner answers of 2026-11-01)
 
@@ -34,10 +63,7 @@ restore drill (`docs/runbooks/restore-drill.md`).
   A restored or sibling service therefore keeps the form `postgres-restored-<YYYYMMDDHHMM>`, and
   `apply` is not run while it exists.
 
-Steps marked **[owner]** need the owner's approval before they are run (operating model section 6:
-destructive data operations, new infrastructure, accepting data loss).
-
-## The three restore paths
+## Steps: the three restore paths
 
 ### A. Railway volume-backup restore (not available: no backups are configured)
 
@@ -73,6 +99,22 @@ what `scripts/recovery/restore-drill.mjs run` does with a scratch database, and 
 the restore and the checks after it. Restoring a dump **over** a live database is not a step of this
 runbook: it is **[owner]**, as any in-place restore is.
 
+### In Production
+
+Path A or B, chosen by the owner (OD-W11-05: whether backups and point-in-time recovery are on). Neither is
+on, because Production does not exist. Until FIX-PROD-001 has restored one Production backup into a copy
+beside the live database, no Production backup counts as proven. Then, in this order:
+
+1. **[owner]** Approve the restore, and with it the loss of everything written since the backup.
+2. **[owner]** Restore. Where the provider can make a copy beside the live database, use that and compare it
+   first; restoring over the live database is the last resort.
+3. Do everything under "After any restore". `migrate --plan` uses the migration login there.
+4. **[owner]** Settle the open gap below before people use the restored database: whoever was erased after the
+   backup is back in it.
+5. **[owner]** Let the services write again.
+
+Nothing of Production is copied to another environment or to somebody's computer.
+
 ## After any restore
 
 1. `migrate --plan` against the restored database (with the release's migration credential once
@@ -89,6 +131,20 @@ runbook: it is **[owner]**, as any in-place restore is.
 4. Redis: follow the section below.
 5. Record what was done, when (UTC) and from which backup, in the environment's implementation
    record; the record in git is the audit trail (Constitution section 19.5).
+
+## Verification
+
+- `migrate --plan` answers `up-to-date`, and every backend starts on the restored database.
+- `/health/ready` is 200 on the API and the worker, and the smoke passes for the environment.
+- The newest records in the restored database are from just before the backup, not older.
+- The outbox backlog falls back (`worker-queue-backlog.md`).
+
+## Customers
+
+What was entered after the backup is lost: bookings, messages, approvals. **[owner]** decides who is told and
+how; what is said about lost records is worded with counsel (OD-W11-14). Payments made in that time are still
+known to the payment provider: they are compared one by one, never charged again
+(`payment-provider-outage.md`).
 
 ## Open gap: deletions made after the restore point
 
@@ -115,11 +171,10 @@ Redis holds queues, short-lived cache, locks and coordination only, never author
   (`event-redelivery.md`).
 - **[owner]** Flushing or recreating a live Redis is a destructive step: `apply` never deletes
   (FIX-DEP-001 D2).
-- The "Redis unavailable" runbook of IDS section 57 belongs to FIX-PROD-006.
+- Redis that does not answer is `redis-unavailable.md`.
 
 ## Hand-offs
 
 FIX-PROD-001 reuses the drill against a provider backup and measures the RTO input; FIX-PROD-004
-owns the failure drills; FIX-PROD-005 the privacy deletion test after a restore; FIX-PROD-006 the
-remaining section 57 runbooks; FIX-DEP-007 and finding M8: when the migration credential and the
+owns the failure drills; FIX-PROD-005 the privacy deletion test after a restore; FIX-DEP-007 and finding M8: when the migration credential and the
 release order change, the drill's step 5 and step 1 above move with them.

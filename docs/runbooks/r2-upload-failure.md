@@ -2,16 +2,52 @@
 
 **Owner:** recovery (FIX-DATA-006), by hand-off from FIX-DEP-005 (OD-DEP-005-07).
 **Record:** `docs/implementation/FIX-DATA-006-plan.md` (D9). **Code:** `@fixora/platform-storage`
-(`platform/storage/README.md`), `scripts/cloudflare/r2.mjs`. **Last drilled:** never (FIX-PROD-004).
+(`platform/storage/README.md`), `scripts/cloudflare/r2.mjs`. **Applies to:** every environment; in
+Production once FIX-DEP-003 exists and its storage is switched on. **Last drilled:** never (FIX-PROD-004).
 **Rehearsed:** locally and in CI with a stand-in for the bucket (drills 5 to 7 of
-`docs/implementation/FIX-PROD-004-plan.md`).
+`docs/implementation/FIX-PROD-004-plan.md`). **Escalation:** the platform on-call role; person not named
+(FD-15, OD-W11-09).
+
+Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
 
 An upload goes in three steps: the API authorises the caller and signs a short-lived upload link;
 the client sends the file straight to R2 with that link and its headers; the server runs
 `verifyUpload` before anything relies on the file. A failure at any step leaves the owning domain's
 metadata row unverified (`verified_at` null); nothing downstream may treat the file as stored.
 
-## Symptoms and what they mean
+## Symptom
+
+A homeowner, a technician or a company cannot add a photo, a video or a document: the app says that it could
+not be sent or checked, and offers to try again. Everything that needs no file keeps working.
+
+## Detection
+
+| Signal | Where |
+| --- | --- |
+| `api request` lines with `error_code` `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `PROVIDER_INVALID_RESPONSE` or `API_REQUEST_TIMEOUT` on the routes that confirm an upload | `fixora-api` logs. An upload that fails between the person's device and R2 leaves **no** line at Fixora |
+| `r2.mjs verify` reports a finding | run by hand (below) |
+| An R2 incident | Cloudflare's status page |
+| Alert | **none yet**: OD-W11-22 names the error rate, not this signal |
+
+## First five minutes
+
+1. One person or everybody? One person: the table below, usually "request a new link". Everybody: go on.
+2. Did it start with a change of ours (a release, a new address of an app, a changed key)? Then look at
+   `R2_CORS` and `PROVIDER_REJECTED` in the table first.
+3. Look at Cloudflare's status page for R2, and note the UTC start time.
+4. Mark no file as received because somebody says that it was sent.
+
+## Steps
+
+1. **R2 is down or does not answer:** wait. No upload is lost silently: the file stays unconfirmed, and the
+   person can send it again.
+2. **The address of an app is not allowed (`R2_CORS`):** `r2.mjs plan`, then `apply`. On Production:
+   **[owner]**.
+3. **The key was withdrawn, is wrong or has ended:** **[owner]** sets a new one in the service's variables;
+   never in the repository.
+4. Every other answer: the table and the checks below.
+
+### What each answer means
 
 | Symptom                                                         | Meaning                                                                                                                                                                                         | Action                                                                                                                                                                   |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -26,7 +62,7 @@ metadata row unverified (`verified_at` null); nothing downstream may treat the f
 | The browser reports a **CORS error**                            | An expired (or otherwise refused) link answers 403 without CORS headers, so the browser shows a CORS error rather than the 403 (FIX-DEP-005). Or the page's origin is not one the bucket allows. | Treat an opaque failure as "request a new link". If the origin is wrong, `r2.mjs verify` reports `R2_CORS`; the origins come from the environment's bound web roles.     |
 | `r2.mjs verify` reports `R2_CORS`                               | The bucket's CORS rule differs from the one derived from `deploy/cloudflare/<environment>.json`.                                                                                                | `r2.mjs plan`, then `apply`, under FIX-DEP-005's rules.                                                                                                                  |
 
-## Checks
+### Checks
 
 1. `node scripts/cloudflare/r2.mjs verify --environment <name>`: the bucket, its privacy, location and
    CORS rule (read-only; needs `CLOUDFLARE_R2_API_TOKEN`).
@@ -36,3 +72,15 @@ metadata row unverified (`verified_at` null); nothing downstream may treat the f
 
 No step here deletes an object, changes a lifecycle rule or widens a token. A deleted object cannot
 be recovered: `docs/runbooks/r2-deletion-and-recovery.md`.
+
+## Verification
+
+- `r2.mjs verify` reports nothing for the environment.
+- One new upload goes through from an app to "received", tried by a person on Staging. On Production the
+  first good upload of a customer shows it.
+- No new `PROVIDER_*` line appears on the upload routes.
+
+## Customers
+
+A person whose upload failed sees that in the app and can try again; nothing else is sent to them.
+**[owner]** decides whether customers are told about a longer outage. No wording is fixed here.
