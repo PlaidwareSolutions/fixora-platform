@@ -1037,7 +1037,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect((await read('getProperty', `/properties/${movedFrom}`)).status).not.toBe(200);
   });
 
-  test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {
+  test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) nor somebody of their company (G-FUL-002-2) over HTTP, and nothing is written', async () => {
     const staffTech = await world.staffUser();
     const ownRow = randomUUID();
     await sql(
@@ -1046,17 +1046,19 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     );
     const seeded = await seed({ state: 'MANUAL_DISPATCH' });
     const before = await fingerprint(seeded);
-    const got = await a().call({
-      operationId: 'assignTechnician',
-      method: 'POST',
-      path: `/api/v1/manage/service-requests/${seeded.requestId}/assign`,
-      principal: staffTech.principal,
-      key: randomUUID(),
-      body: { assignee_technician_id: ownRow },
-    });
-    expect([got.status, got.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
-    expect(await fingerprint(seeded)).toBe(before);
-    // and not the colleague's row of the same company either: the check is on the assignee's own user only
+    for (const assignee of [ownRow, colleagueTechnicianId]) {
+      const got = await a().call({
+        operationId: 'assignTechnician',
+        method: 'POST',
+        path: `/api/v1/manage/service-requests/${seeded.requestId}/assign`,
+        principal: staffTech.principal,
+        key: randomUUID(),
+        body: { assignee_technician_id: assignee },
+      });
+      expect([got.status, got.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
+      expect(await fingerprint(seeded)).toBe(before);
+    }
+    // a staff member without a tie to that company is not refused for it
     const other = await call(
       {
         ...rowOf('assignTechnician'),

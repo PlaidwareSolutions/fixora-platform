@@ -70,7 +70,7 @@ describe('ListTechniciansForRequest', () => {
 
   test('each technician with the company, whether they may take the job now and why not; what is not known is never a yes', async () => {
     const requestId = await waiting({ serviceRegionId: randomUUID() });
-    const ids: string[] = Array.from({ length: 8 }, () => randomUUID());
+    const ids: string[] = Array.from({ length: 8 }, () => world.technician().technicianId);
     const refused = (...blocks: EligibilityBlock[]) => ({ outcome: 'INELIGIBLE' as const, blocks });
     const strict: unknown[] = [];
     const app = appWith(named(ids), {
@@ -122,9 +122,40 @@ describe('ListTechniciansForRequest', () => {
     expect(new Set(strict)).toEqual(new Set([true]));
   });
 
+  test('G-FUL-002-2: a technician the reader is not independent of cannot be chosen, with a general reason; not known when that cannot be read', async () => {
+    const requestId = await waiting();
+    const colleague = world.technician();
+    const other = world.technician();
+    const member = randomUUID();
+    world.parties.companiesOf.set(member, [world.companyOf(colleague.technicianId)]);
+    const app = appWith(named([colleague.technicianId, other.technicianId]));
+    const read = async (userId: string) =>
+      (await list(app, { userId, requestId })).technicians.map((t) => [
+        t.eligible_now,
+        t.reason_codes,
+      ]);
+    expect(await read(member)).toEqual([
+      ['NO', ['POLICY']],
+      ['YES', []],
+    ]);
+    expect(await read(STAFF)).toEqual([
+      ['YES', []],
+      ['YES', []],
+    ]);
+    world.parties.down.add('organizationIdsOfUser');
+    try {
+      expect(await read(STAFF)).toEqual([
+        ['UNKNOWN', []],
+        ['UNKNOWN', []],
+      ]);
+    } finally {
+      world.parties.down.clear();
+    }
+  });
+
   test('a slow check does not cost the page: when the time is up, that technician and the rest are not known', async () => {
     const requestId = await waiting();
-    const ids: string[] = Array.from({ length: 4 }, () => randomUUID());
+    const ids: string[] = Array.from({ length: 4 }, () => world.technician().technicianId);
     const asked: string[] = [];
     const app = appWith(named(ids), {
       pool: pool((_request, technicianId) => {
