@@ -2619,6 +2619,7 @@ export type MatchCandidatesResponse = {
     readonly eligibility_result: string;
     readonly rank: number | null;
     readonly withdrawn: boolean;
+    readonly assignment_ended_by_takeover: boolean;
   }>;
 };
 
@@ -3332,6 +3333,7 @@ export type RefundResponse = {
   readonly completed_at: string | null;
   readonly failed_at?: string;
   readonly asked_amount?: PositiveMoney;
+  readonly not_paid?: "OWED" | "CLOSED";
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3571,6 +3573,7 @@ export type StaffPaymentResponse = {
       readonly read: {
         readonly id: string;
         readonly nothing_taken: boolean;
+        readonly hold_gone: boolean;
         readonly read_at: string;
         readonly read_by_user_id: string;
       } | null;

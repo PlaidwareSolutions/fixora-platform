@@ -913,8 +913,9 @@ async function requireRequestToSend(
  *
  * The request is closed as one that took nothing, and its items under this person. No money moves. What that
  * lets happen next is each kind's own rule: the payment of a first hold ends and another card can be entered; a
- * raise can be asked for again; a charge can be tried again, and an item goes on saying that it must be; a
- * refund no longer counts against what can still be refunded.
+ * raise can be asked for again, or, when its hold is gone, the payment ends and another card can be entered; a
+ * charge can be tried again, and an item goes on saying that it must be; a refund no longer counts against what
+ * can still be refunded, and an item says that it is still owed.
  */
 async function confirmNeverArrived(
   runtime: CommerceRuntime,
@@ -939,6 +940,8 @@ async function confirmNeverArrived(
   if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
     throw notParticipant();
   }
+  // a colleague confirmed it at the same moment
+  if (intent.notTakenAt !== null) throw notApplicable('RESOLVED');
   const standing = await notTakenStanding(runtime, tx, intent);
   if (standing === 'NO') throw notApplicable('NOTHING_TO_CONFIRM');
   const check = await runtime.intents.latestNotTakenCheck(tx, operationId);
@@ -966,11 +969,17 @@ async function confirmNeverArrived(
     const ended = endUntakenAuthorization(payment, { basis: 'NOT_TAKEN' });
     await runtime.payments.savePayment(tx, ended.change);
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
+  } else if (check.holdGone && payment.state === 'AUTHORIZED') {
+    // nothing can be charged on that hold any more, so the homeowner enters a card again (a new payment)
+    const captures = await runtime.payments.listCaptures(tx, paymentId);
+    const ended = endUnchargedPayment(payment, { basis: 'HOLD_GONE', captures });
+    await runtime.payments.savePayment(tx, ended.change);
+    await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   }
   const closed = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
   for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
-  if (intent.providerOperation === 'capture') {
-    // the charge is still owed, and nothing else would show it
+  if (intent.providerOperation === 'capture' || intent.providerOperation === 'refund') {
+    // the charge, or the refund, is still owed, and nothing else would show it
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
       actor: personActor(actor),
     });
@@ -988,6 +997,7 @@ async function confirmNeverArrived(
       provider_read_at: check.startedAt.toISOString(),
       read_by_user_id: check.readByUserId,
       confirmed_by_user_id: actor.userId,
+      hold_gone: check.holdGone,
       closed_reconciliation_item_ids: closed.map((i) => i.id).join(' '),
     },
   });

@@ -3,7 +3,7 @@
 import type { PolicyVersionDetailResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import {
   GEOGRAPHY_READ_PERMISSION,
@@ -16,7 +16,7 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { readMarkets } from '../../lib/geography/geography-api';
-import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
+import { STEP_PERMISSION, periodOf, stateText, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { plainName, plainParts, plainSetting } from '../../lib/plain';
@@ -28,16 +28,17 @@ import {
   notAuthorableReason,
   usePolicy,
 } from '../../lib/policies/use-policies';
+import { useVersionClock } from '../../lib/policies/use-version-clock';
 import { valueText } from '../../lib/policies/values';
 import { instantText } from '../../lib/policies/window';
-import { openPanelKey } from '../../lib/use-open';
+import { openPanelKey, useOpen } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
 import { readTrades } from '../../lib/trades/trades-api';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
 import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import { OutcomeView } from './outcome-view';
-import { LifecycleStepForm } from './lifecycle-forms';
+import { LifecycleStepForm, reasonKey } from './lifecycle-forms';
 import { PreviewPanel } from './preview-panel';
 import { type FormContext, type ScopeOptions, VersionForm, seedVersionDraft } from './version-form';
 
@@ -50,13 +51,7 @@ import { type FormContext, type ScopeOptions, VersionForm, seedVersionDraft } fr
  * the holder of each step's permission, and the simulation of the version in force.
  */
 
-const STATE: Readonly<Record<string, string>> = Object.freeze({
-  DRAFT: 'Draft',
-  VALIDATED: 'Validated',
-  APPROVED: 'Approved',
-  ACTIVE: 'Active',
-  RETIRED: 'Retired',
-});
+const NO_VERSIONS: readonly VersionSummary[] = Object.freeze([]);
 
 type PlaceOptions = Omit<ScopeOptions, 'trades' | 'trades_state'>;
 type TradeOptions = Pick<ScopeOptions, 'names' | 'trades' | 'trades_state'>;
@@ -224,14 +219,17 @@ function VersionValues({
 
 function VersionRow({
   version,
+  now,
   names,
   onStartFrom,
 }: {
   readonly version: VersionSummary;
+  readonly now: number;
   readonly names: ReadonlyMap<string, string>;
   readonly onStartFrom?: StartFrom | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const state = stateText(version, now);
   return (
     <li data-version={version.policy_version}>
       <span className="icon-chip" data-icon="rules" aria-hidden="true" />
@@ -246,9 +244,9 @@ function VersionRow({
       <span
         className="chip"
         data-testid="version-state"
-        data-tone={version.state === 'ACTIVE' ? 'good' : undefined}
+        data-tone={state === 'Active' ? 'good' : undefined}
       >
-        {STATE[version.state] ?? version.state}
+        {state}
       </span>
       <button
         type="button"
@@ -271,20 +269,56 @@ function VersionRow({
 
 const STATE_ORDER = ['DRAFT', 'VALIDATED', 'APPROVED', 'ACTIVE'] as const;
 
+/** The steps of the versions that apply nowhere any more: closed, but not while one is in use. */
+function PastVersions({
+  versionIds,
+  children,
+}: {
+  readonly versionIds: readonly string[];
+  readonly children: ReactNode;
+}) {
+  const { drafts } = useServices();
+  const inUse = (id: string): boolean => (drafts.get(reasonKey('retire', id)) ?? '') !== '';
+  const { open, show, onToggle } = useOpen('past-versions', versionIds.some(inUse));
+  // a version that ended since the last read comes in here: one with a reason typed is not hidden
+  const [held, setHeld] = useState(versionIds);
+  if (held.join() !== versionIds.join()) {
+    setHeld(versionIds);
+    if (versionIds.some((id) => !held.includes(id) && inUse(id))) show();
+  }
+  return (
+    <details className="more" data-testid="ended-versions" open={open} onToggle={onToggle}>
+      <summary>
+        {versionIds.length === 1
+          ? '1 version that no longer applies'
+          : `${String(versionIds.length)} versions that no longer apply`}
+      </summary>
+      <p>Their period is over or never began. Retiring one only marks it as finished.</p>
+      {children}
+    </details>
+  );
+}
+
 /** Each version that can still move, with the steps this person may take on it (FIX-MGMT-005 D-3). */
 function LifecycleSection({
   context,
   policyName,
   versions,
+  now,
   names,
   permissions,
 }: {
   readonly context: FormContext;
   readonly policyName: string;
   readonly versions: readonly VersionSummary[];
+  readonly now: number;
   readonly names: ReadonlyMap<string, string>;
   readonly permissions: readonly string[] | undefined;
 }) {
+  // sorted out once for each read: a version whose period ends while the page is open says so where it
+  // is, and its step does not move away from the person who is using it
+  const [read, setRead] = useState({ versions, now });
+  if (read.versions !== versions) setRead({ versions, now });
   const movable = versions
     .map((version) => ({
       version,
@@ -297,6 +331,31 @@ function LifecycleSection({
         STATE_ORDER.indexOf(b.version.state as (typeof STATE_ORDER)[number]),
     );
   if (movable.length === 0) return null;
+  // a version whose period is over applies nowhere: its step stays, folded under the ones that matter
+  const isPast = ({ version }: (typeof movable)[number]): boolean =>
+    version.state === 'ACTIVE' && ['ended', 'never'].includes(periodOf(version, read.now));
+  const past = movable.filter(isPast);
+  const stepsOf = ({ version, steps }: (typeof movable)[number]) => (
+    <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
+      <h3>
+        {version.policy_version} ({stateText(version, now)})
+      </h3>
+      <Changes label={`Steps of ${version.policy_version}`}>
+        {steps.map((step) => (
+          <LifecycleStepForm
+            key={step}
+            step={step}
+            context={context}
+            policyName={policyName}
+            version={version}
+            versions={versions}
+            names={names}
+            now={now}
+          />
+        ))}
+      </Changes>
+    </section>
+  );
   return (
     <section aria-labelledby="lifecycle-heading" data-testid="lifecycle">
       <div className="section-title">
@@ -310,26 +369,12 @@ function LifecycleSection({
           active; an active version is retired, and one never active can be abandoned.
         </p>
       </details>
-      {movable.map(({ version, steps }) => (
-        <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
-          <h3>
-            {version.policy_version} ({STATE[version.state] ?? version.state})
-          </h3>
-          <Changes label={`Steps of ${version.policy_version}`}>
-            {steps.map((step) => (
-              <LifecycleStepForm
-                key={step}
-                step={step}
-                context={context}
-                policyName={policyName}
-                version={version}
-                versions={versions}
-                names={names}
-              />
-            ))}
-          </Changes>
-        </section>
-      ))}
+      {movable.filter((one) => !isPast(one)).map(stepsOf)}
+      {past.length === 0 ? null : (
+        <PastVersions versionIds={past.map(({ version }) => version.policy_version_id)}>
+          {past.map(stepsOf)}
+        </PastVersions>
+      )}
     </section>
   );
 }
@@ -339,6 +384,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const shell = useShell();
   const { reporter, drafts } = useServices();
   const { state, refresh, reading } = usePolicy(policyName);
+  const now = useVersionClock(state.phase === 'ready' ? state.data.versions.versions : NO_VERSIONS);
   const path = usePathname();
   // each fill from an earlier version mounts the draft form again, so it reads the drafts written
   const [seeded, setSeeded] = useState(0);
@@ -485,10 +531,12 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
                 {state.data.policy === undefined ? 'unknown' : plainName(state.data.policy.owner)}
               </dd>
             </div>
-            <div>
-              <dt>Known to the service</dt>
-              <dd data-testid="declared">{state.data.policy?.declared === true ? 'Yes' : 'No'}</dd>
-            </div>
+            {state.data.policy?.declared === true ? null : (
+              <div>
+                <dt>Known to the service</dt>
+                <dd data-testid="declared">No</dd>
+              </div>
+            )}
           </dl>
           <div className="section-title">
             <h2>Versions</h2>
@@ -507,6 +555,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
                 <VersionRow
                   key={version.policy_version_id}
                   version={version}
+                  now={now}
                   names={options.names}
                   onStartFrom={startFrom}
                 />
@@ -518,6 +567,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
               context={context}
               policyName={policyName}
               versions={state.data.versions.versions}
+              now={now}
               names={options.names}
               permissions={shell.permissions}
             />

@@ -30,6 +30,7 @@ export function candidate(overrides: Partial<MatchCandidate> = {}): MatchCandida
     eligibility_result: 'ELIGIBLE',
     rank: 1,
     withdrawn: false,
+    assignment_ended_by_takeover: false,
     ...overrides,
   };
 }

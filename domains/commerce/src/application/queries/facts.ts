@@ -9,6 +9,7 @@ import {
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
@@ -17,6 +18,7 @@ import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type {
   IntentDto,
+  NotPaid,
   PaymentFacts,
   RefundShownDto,
   ReportedChargeDto,
@@ -48,7 +50,31 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
     reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
+    refundsNotPaid: await refundsNotPaidOf(runtime, tx, intents),
   });
+}
+
+/**
+ * The refunds whose requests ended while the provider paid nothing. Not one about which two answers disagree now:
+ * nobody can say then that it is still owed.
+ */
+export async function refundsNotPaidOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: PaymentFacts['intents'],
+): Promise<ReadonlyMap<string, NotPaid>> {
+  const [paymentId] = intents.map((i) => i.paymentId);
+  const found = new Map<string, NotPaid>();
+  if (paymentId === undefined) return found;
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  for (const { refundId, operationId } of intents) {
+    if (refundId === null || !tookNothing.has(refundId)) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    const open = items.filter((item) => item.status === 'OPEN');
+    if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
+    found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
+  }
+  return found;
 }
 
 /** The newest read of any request about the hold: an older one is not confirmed any more. */
@@ -124,6 +150,7 @@ async function notTakenOf(
             : Object.freeze({
                 id: check.id,
                 nothing_taken: check.nothingTaken,
+                hold_gone: check.holdGone,
                 read_at: check.startedAt.toISOString(),
                 read_by_user_id: check.readByUserId,
               }),

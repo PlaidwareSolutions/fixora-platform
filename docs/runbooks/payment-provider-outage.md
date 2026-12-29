@@ -96,7 +96,8 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      it. 23 hours after the first try, one person presses "Check with the provider". If the page then says that
      the request never arrived, **another** person confirms it with a reason (`CONFIRM_NOT_TAKEN`). No money
      moves. After a card hold the homeowner can enter a card again; a higher hold, a charge or a refund can be
-     asked for again. `TOO_EARLY`: wait until the time shown on the page and check again.
+     asked for again. If the page says that the hold of a higher hold is gone, the payment ends and the homeowner
+     enters a card again. A charge or refund that was ended is still owed: an item says so until it is asked for again. `TOO_EARLY`: wait until the time shown on the page and check again.
      `REPORT_DISAGREES`: something said that the money moved. Do not go on; tell the commerce lead.
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.

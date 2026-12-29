@@ -256,7 +256,7 @@ describe('FIX-HO-011 source scans', () => {
     expect(feedback).toContain('expected_version: request.version');
     expect(feedback).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const section = code(resolve(SRC, 'components/service-work/feedback-section.tsx'));
-    expect(section).toContain('useCommandBook(retry)');
+    expect(section).toContain('useCommandBook(reread)');
     expect(section).toContain('sendFeedback(');
     expect(section).not.toMatch(/<textarea|type="text"|defaultChecked/);
     for (const t of [feedback, section]) {

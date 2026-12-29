@@ -1972,8 +1972,9 @@ async function askIfNotTaken(
     const nothingTaken = read.nothingTaken && shown === 'AS_RECORDED';
     // settled meanwhile, by a colleague or a report
     if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
-      // two people ended it while this read was on its way, and this read does not agree
-      if (intent.notTakenAt !== null && read.failureCode === null && !nothingTaken) {
+      // two people ended it while this read was on its way, and this read shows something of it all the same.
+      // A read that only proves nothing says nothing against the one they saw
+      if (intent.notTakenAt !== null && (read.showsRequest || shown === 'DIFFERENT')) {
         await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { actor });
       }
       return;
@@ -1985,13 +1986,19 @@ async function askIfNotTaken(
       operationId,
       readByUserId: actor.id,
       nothingTaken,
+      holdGone: nothingTaken && read.holdGone,
       startedAt: read.startedAt,
     });
     await runtime.audit(tx, {
       actor: { type: actor.type, id: actor.id },
       action: 'payment.reconcile.not-taken-read',
       resource: { type: 'payment', id: intent.paymentId },
-      after: { operation_id: operationId, provider_read_id: id, nothing_taken: nothingTaken },
+      after: {
+        operation_id: operationId,
+        provider_read_id: id,
+        nothing_taken: nothingTaken,
+        hold_gone: nothingTaken && read.holdGone,
+      },
     });
   });
 }

@@ -44,6 +44,9 @@ export interface CaptureDto {
   readonly captured_at: string;
 }
 
+/** `OWED`: an item still asks staff for it. `CLOSED`: a staff member closed it, so it is not promised any more. */
+export type NotPaid = 'OWED' | 'CLOSED';
+
 export interface RefundDto {
   readonly id: string;
   readonly payment_id: string;
@@ -55,6 +58,8 @@ export interface RefundDto {
   readonly failed_at?: string;
   /** Only when the provider gave back another amount than Fixora had asked for (G-COM-005-17). */
   readonly asked_amount?: MoneyWire;
+  /** G-COM-002-16: only a refund whose request ended while the provider paid nothing carries it. */
+  readonly not_paid?: NotPaid;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -158,6 +163,8 @@ export interface IntentDto {
     readonly read: {
       readonly id: string;
       readonly nothing_taken: boolean;
+      /** A raise: its hold is gone and was never charged, so confirming it also ends a payment that still stood. */
+      readonly hold_gone: boolean;
       readonly read_at: string;
       readonly read_by_user_id: string;
     } | null;
@@ -279,6 +286,8 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** The charge was taken into the record from the provider's, by two people (FIX-COM-005 box 4). */
   readonly reportedChargeConfirmed: boolean;
+  /** The refunds whose requests ended while the provider paid nothing (`refundsNotPaidOf`). */
+  readonly refundsNotPaid: ReadonlyMap<string, NotPaid>;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -310,8 +319,9 @@ const isoOrNull = (value: Date | null): string | null => (value === null ? null 
  * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
  * built before it reads a third status as a broken answer. `amount` is what was given back, so an older client
  * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
+ * One that was not paid says so beside it.
  */
-export const toRefundDto = (refund: Refund): RefundDto =>
+export const toRefundDto = (refund: Refund, notPaid?: NotPaid): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
@@ -323,7 +333,33 @@ export const toRefundDto = (refund: Refund): RefundDto =>
     ...(equals(refundedAmount(refund), refund.amount)
       ? {}
       : { asked_amount: toWire(refund.amount) }),
+    ...(notPaid !== undefined && refund.status === 'REQUESTED' ? { not_paid: notPaid } : {}),
   });
+
+/**
+ * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
+ * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
+ */
+function refundsForPayer({ refunds, refundsNotPaid }: PaymentFacts): readonly RefundDto[] {
+  const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
+  const shown = refunds.filter((r) => r.status !== 'FAILED');
+  const isCovered = (owed: Refund): boolean => {
+    const later = shown.filter((r) => r.id !== owed.id && r.requestedAt > owed.requestedAt);
+    const given = later
+      .filter((r) => !notPaid(r))
+      .reduce((sum, r) => sum + refundedAmount(r).amountMinor, 0n);
+    return (
+      given >= owed.amount.amountMinor ||
+      // asked for again, and that one is the one to tell of
+      later.some((r) => notPaid(r) && r.amount.amountMinor >= owed.amount.amountMinor)
+    );
+  };
+  return Object.freeze(
+    shown
+      .filter((r) => !notPaid(r) || !isCovered(r))
+      .map((r) => toRefundDto(r, refundsNotPaid.get(r.id))),
+  );
+}
 
 const holdsOf = (facts: PaymentFacts): readonly AuthorizationDto[] =>
   Object.freeze(
@@ -419,8 +455,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
             captured_at: iso(capture.capturedAt),
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
-    // the payer sees the refund that replaced a failed one, not both
-    refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
+    refunds: refundsForPayer(facts),
     requests: Object.freeze(
       facts.intents.filter(askedByPerson).map((intent) =>
         Object.freeze({
@@ -469,7 +504,9 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             provider_read: toProviderRead(facts.reads.get(release.operationId)),
             provider_answer: answerTo(facts, release.operationId),
           }),
-    refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    refunds: Object.freeze(
+      facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
+    ),
     reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),

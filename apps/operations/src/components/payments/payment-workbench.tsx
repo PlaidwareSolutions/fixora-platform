@@ -186,7 +186,7 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
               {isNotTaken(intent)
-                ? ' Two staff members saw at the provider that it never arrived.'
+                ? ' Two staff members saw at the provider that nothing came of it.'
                 : ''}
             </li>
           ))}

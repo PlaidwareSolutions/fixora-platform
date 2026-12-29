@@ -284,6 +284,30 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).toContain('$10.00 refund asked; waiting for the card provider');
   });
 
+  it('a refund that did not go through is not shown as one that is on its way (G-COM-002-16)', () => {
+    const shown = (state: 'CAPTURED' | 'DISPUTED', notPaid: 'OWED' | 'CLOSED' = 'OWED') =>
+      renderToStaticMarkup(
+        <StatusSection
+          payment={view({
+            state,
+            holds: [18550],
+            capture: 18550,
+            refunds: [{ minor: 6000, completed: false, notPaid }],
+          })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    const html = shown('CAPTURED');
+    expect(html).toContain('$60.00 refund did not go through. Fixora still owes you this money.');
+    expect(html).not.toContain('waiting for the card provider');
+    // the bank decides a dispute, and staff can close a refund: nothing is promised then
+    for (const other of [shown('DISPUTED'), shown('CAPTURED', 'CLOSED')]) {
+      expect(other).toContain('$60.00 refund did not go through');
+      expect(other).not.toContain('still owes');
+    }
+  });
+
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {
     const html = renderToStaticMarkup(
       <StatusSection

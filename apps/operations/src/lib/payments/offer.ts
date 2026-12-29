@@ -47,6 +47,7 @@ export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequ
           // freeing a hold twice moves nothing, so it is simply sent again
           not_taken: null,
           not_taken_at: null,
+          refund_shown: null,
         },
       ]
     : payment.intents;

@@ -8,6 +8,7 @@ const FROM = '2026-12-21T10:00:00.000Z';
 const read = (nothing_taken: boolean) => ({
   id: 'read-1',
   nothing_taken,
+  hold_gone: false,
   read_at: '2026-12-21T12:00:00.000Z',
   read_by_user_id: 'reader',
 });
@@ -39,10 +40,29 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
       (at) => at,
     );
     expect(words.ask).toContain(`until ${FROM}`);
-    expect(words.found).toContain('never arrived');
+    // a refund may have arrived and paid nothing: it was declined, or recorded for another refund
+    expect(words.found).toContain(command === 'RefundPayment' ? 'paid nothing' : 'never arrived');
+    expect(words.title).toContain(
+      command === 'RefundPayment' ? 'nothing was paid' : 'never reached the provider',
+    );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
     expect(words.noProof).toContain('did not prove');
+    expect(words.noProof.includes('already shows the higher hold')).toBe(
+      command === 'AdjustAuthorization',
+    );
+  });
+
+  it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
+    const words = notTakenWords(
+      intent({ command: 'AdjustAuthorization' }),
+      { possible_from: FROM, read: { ...read(true), hold_gone: true } },
+      (at) => at,
+    );
+    expect(words.title).toContain('the hold is gone');
+    expect(words.found).toContain('the hold is gone from the card and was never charged');
+    expect(words.effect).toContain('the customer can enter a card again');
+    for (const said of Object.values(words)) expect(said).not.toContain('The hold stays');
   });
 
   it('once two people ended a charge that never arrived, it can be tried again', () => {

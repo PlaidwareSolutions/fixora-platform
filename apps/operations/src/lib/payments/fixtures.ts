@@ -79,6 +79,7 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   provider_read: null,
   not_taken: null,
   not_taken_at: null,
+  refund_shown: null,
   ...overrides,
 });
 

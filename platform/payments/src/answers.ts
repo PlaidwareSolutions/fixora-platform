@@ -220,9 +220,11 @@ export function readStatusAnswer(
 ): StatusAnswer {
   const answer = record(value);
   if (answer.found === false) {
+    const heldAmount = optionalAmount(answer.heldAmount);
     return Object.freeze({
       found: false,
       ...(answer.holdStands === true ? { holdStands: true as const } : {}),
+      ...(answer.holdStands === true && heldAmount !== null ? { heldAmount } : {}),
       ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
     });
   }

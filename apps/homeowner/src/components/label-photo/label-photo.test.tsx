@@ -126,7 +126,12 @@ describe('where the photo is offered', () => {
   const form = (item: EquipmentResponse, using = services) =>
     render(
       using,
-      <IdentifyEquipment propertyId="p" equipment={item} version={1} onSaved={nothing} />,
+      <IdentifyEquipment
+        propertyId="p"
+        equipment={item}
+        version={1}
+        onReread={() => Promise.resolve()}
+      />,
     );
 
   it('nowhere while the setting is off: the form is complete with typing alone', () => {

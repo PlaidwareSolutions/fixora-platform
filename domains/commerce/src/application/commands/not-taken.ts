@@ -20,6 +20,7 @@ import {
   neverTaken,
   tookNothing,
 } from './capture-attempts.js';
+import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
@@ -233,7 +234,7 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
 ): Promise<boolean> {
   const { operationId } = intent;
   if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) return true;
@@ -251,6 +252,8 @@ export async function isSaidToHaveArrived(
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
   if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return true;
   if (intent.providerOperation === 'authorize') return isHoldReportedCharged(runtime, tx, intent);
+  // the hold of a raise is gone, and something says that it was charged before
+  if (read.holdGone && (await isEverSaidCharged(runtime, tx, payment))) return true;
   if (intent.providerOperation !== 'capture') return false;
   const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
     isCaptureAttempt,

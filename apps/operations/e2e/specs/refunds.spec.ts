@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
+  OTHER_STAFF_ID,
   PAYMENTS_ME,
   PaymentStub,
   type StubIntent,
@@ -361,6 +362,42 @@ test('a refund the provider shows as paid: checked, then confirmed by naming exa
   expect(posts(ps)).toEqual([
     [RECONCILE, { ...body, action: 'READ' }],
     [RECONCILE, { ...body, action: 'CONFIRM', provider_read_id: read }],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('the provider paid another amount than asked: a colleague of whoever asked confirms exactly that amount', async ({
+  page,
+}) => {
+  const ps = refunded('UNKNOWN');
+  ps.refundRead = 'SUCCEEDED';
+  ps.refundPaidAmount = usd(3000);
+  await open(page, ps);
+  await confirm(page, 'check');
+  await expect(page.getByTestId('done')).toContainText('The result is not known yet');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  // whoever asked reads what it showed, and that somebody else confirms it
+  const other = page.getByTestId(/^refund-second-person-/);
+  await expect(other).toContainText('but with $30.00 and not the $50.00 that Fixora asked for');
+  await expect(other).toContainText('Another staff member must confirm that');
+  await expect(panel(page, 'confirm')).toHaveCount(0);
+  await axe(page);
+  // the same page for a colleague
+  const request = ps.payment(1).intents[0];
+  if (request?.refund_shown == null) throw new Error('no refund shown');
+  ps.payment(1).intents = [
+    { ...request, refund_shown: { ...request.refund_shown, read_by_user_id: OTHER_STAFF_ID } },
+  ];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(other).toHaveCount(0);
+  await expect(await review(page, 'confirm')).toContainText('It then counts as a refund of $30.00');
+  await axe(page);
+  await confirm(page, 'confirm');
+  await expect(page.getByTestId('refunds')).toContainText('$30.00: refunded');
+  await expect(page.getByTestId('refunds')).toContainText('Fixora asked for $50.00');
+  expect(posts(ps).map(([, body]) => (body as { action: string }).action)).toEqual([
+    'READ',
+    'CONFIRM',
   ]);
   expect(ps.violations).toEqual([]);
 });

@@ -558,7 +558,7 @@ const BY_DETAIL: Readonly<
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',
-        `The provider reported something that does not fit the answer you saw. Ask the provider again, then confirm the new answer. If the server says this again after that, tell the commerce lead. ${NOTHING}`,
+        `The provider reported something that does not fit the answer you saw. Ask the provider again, then confirm the new answer. For a refund, a colleague of whoever asked confirms it. If the server says this again after that, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',

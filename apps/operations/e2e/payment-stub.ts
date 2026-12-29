@@ -152,6 +152,7 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   provider_read: null,
   not_taken: null,
   not_taken_at: null,
+  refund_shown: null,
   ...overrides,
 });
 
@@ -292,6 +293,8 @@ export class PaymentStub {
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The provider paid another amount than Fixora asked for: two people are needed (G-COM-005-17). */
+  refundPaidAmount: StubIntent['amount'] | undefined = undefined;
   /** The same about a charge or a hold whose request was closed. */
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
@@ -1074,11 +1077,12 @@ export class PaymentStub {
     payment: StubPayment,
     operation: string,
     found: NonNullable<StubIntent['provider_read']>['found'],
+    refund_shown: StubIntent['refund_shown'] = null,
   ): void {
     const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
     const store = (): void => {
       payment.intents = payment.intents.map((i) =>
-        i.operation_id === operation ? { ...i, provider_read } : i,
+        i.operation_id === operation ? { ...i, provider_read, refund_shown } : i,
       );
     };
     this.waitingReads.push(store);
@@ -1088,7 +1092,6 @@ export class PaymentStub {
     for (const store of this.waitingReads.splice(0)) store();
   }
 
-  /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   /** A request that never arrived: ended by another person than the one who asked (G-COM-002-16). */
   private endUnarrived(
     payment: StubPayment,
@@ -1108,11 +1111,12 @@ export class PaymentStub {
         : i,
     );
     payment.version += 1;
-    if (intent.command === 'AuthorizePayment') payment.state = 'AUTH_FAILED';
+    if (intent.command === 'AuthorizePayment' || read.hold_gone) payment.state = 'AUTH_FAILED';
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
   private reconcileClosedRefund(
     payment: StubPayment,
     refund: StubPayment['refunds'][number],
@@ -1120,12 +1124,28 @@ export class PaymentStub {
     fields: Record<string, unknown>,
   ): ApiAnswer {
     if (fields.action === 'READ') {
-      this.readProvider(payment, intent.operation_id, this.refundRead);
+      this.readProvider(
+        payment,
+        intent.operation_id,
+        this.refundRead,
+        this.refundRead !== 'SUCCEEDED'
+          ? null
+          : {
+              amount: this.refundPaidAmount ?? intent.amount,
+              needs_second_person: this.refundPaidAmount !== undefined,
+              read_by_user_id: ME_ID,
+            },
+      );
       return this.waiting({ payment });
     }
     if (fields.provider_read_id !== intent.provider_read?.id) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
     }
+    const shown = intent.refund_shown;
+    if (shown?.needs_second_person === true && shown.read_by_user_id === ME_ID) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'SECOND_PERSON_NEEDED' });
+    }
+    const given = shown?.amount ?? refund.amount;
     payment.version += 1;
     payment.state = 'PARTIALLY_REFUNDED';
     payment.refunds = payment.refunds.map((r) =>
@@ -1134,10 +1154,11 @@ export class PaymentStub {
             // recorded as paid: it is no longer given up
             id: r.id,
             payment_id: r.payment_id,
-            amount: r.amount,
+            amount: given,
             status: 'COMPLETED' as const,
             requested_at: r.requested_at,
             completed_at: AT,
+            ...(given.amount_minor === r.amount.amount_minor ? {} : { asked_amount: r.amount }),
           }
         : r,
     );

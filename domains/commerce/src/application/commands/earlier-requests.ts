@@ -59,7 +59,12 @@ export async function requestInTheWay(
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-  const open = items.filter((item) => item.status === 'OPEN');
+  const open = items.filter(
+    (item) =>
+      item.status === 'OPEN' &&
+      // once two people ended it, that a refund is still owed raises no doubt about it
+      !(request.notTakenAt !== null && item.kind === 'PROVIDER_NOT_APPLIED'),
+  );
   if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
     return 'EARLIER_ANSWER_IN_CONFLICT';
   }

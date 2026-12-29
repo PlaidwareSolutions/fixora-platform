@@ -139,6 +139,7 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
     const html = renderToStaticMarkup(
       <PreferenceNoticeRegion
         notice={{ kind: 'recorded', topic: 'service_updates', enabled: false }}
+        stale={false}
       />,
     );
     expect(html).toContain('aria-live="polite"');
@@ -148,5 +149,12 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
       'nothing was sent',
     );
     expect(preferenceNoticeWords(undefined)).toBe('');
+    // only a read that worked is called the newest
+    for (const kind of ['conflict', 'refused', 'unreadable_answer', 'unconfirmed'] as const) {
+      expect(preferenceNoticeWords({ kind }), kind).toContain('This page now shows');
+      const notRead = preferenceNoticeWords({ kind }, true);
+      expect(notRead, kind).toContain('could not be read just now');
+      expect(notRead, kind).not.toContain('now shows');
+    }
   });
 });

@@ -29,8 +29,41 @@ export type RefundOffer =
       /** It is recorded as paid, and the server asks for the provider's list of refunds to be read again. */
       readonly list: boolean;
       /** The latest read, which shows it as paid: record that. */
-      readonly confirm: NonNullable<PaymentIntent['provider_read']> | undefined;
+      readonly confirm: ShownPaid | undefined;
     };
+
+/** What a read shows as paid, which may be another amount than Fixora asked for (G-COM-005-17). */
+export interface ShownPaid {
+  readonly read: NonNullable<PaymentIntent['provider_read']>;
+  readonly amount: PaymentIntent['amount'];
+  /** Another staff member than the one who asked the provider confirms it. */
+  readonly needsTwo: boolean;
+  readonly readByUserId: string | null;
+}
+
+/**
+ * Only the server knows whether a paid refund can be confirmed, and by whom. An API older than this screen
+ * leaves `refund_shown` out: it records exactly the amount that was asked for, and nothing else.
+ */
+function shownPaid(
+  request: Omit<PaymentIntent, 'refund_shown'> & Partial<Pick<PaymentIntent, 'refund_shown'>>,
+): ShownPaid | undefined {
+  const { provider_read: read, refund_shown: shown, amount } = request;
+  if (read === null) return undefined;
+  if (shown === undefined) {
+    return read.found === 'SUCCEEDED'
+      ? { read, amount, needsTwo: false, readByUserId: null }
+      : undefined;
+  }
+  return shown === null
+    ? undefined
+    : {
+        read,
+        amount: shown.amount,
+        needsTwo: shown.needs_second_person,
+        readByUserId: shown.read_by_user_id,
+      };
+}
 
 const NOTHING: RefundOffer = Object.freeze({ request: undefined });
 
@@ -43,14 +76,14 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;
   const { status } = request.provider_answer;
   const waiting = refund.failed_at === undefined;
-  const read = request.provider_read;
   const notPaid = isNotTaken(request) || status === 'DECLINED' || status === 'NOT_APPLIED';
-  const paid = read?.found === 'SUCCEEDED' ? read : undefined;
+  const paid = shownPaid(request);
+  const seemsPaid = paid !== undefined || request.provider_read?.found === 'SUCCEEDED';
   // a refund that was given up can still turn out to be paid, so it can still be checked
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && notPaid && paid === undefined,
+    again: waiting && notPaid && !seemsPaid,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     list: false,
@@ -61,13 +94,16 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 
 /**
  * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
- * the one that is about to be sent again, which is left out, as is one that was given up.
+ * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
+ * the provider paid nothing is no second refund either.
  */
 export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund): string {
   const others =
     again === undefined
-      ? refunds
-      : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined);
+      ? refunds.filter((r) => r.not_paid === undefined)
+      : refunds.filter(
+          (r) => r.id !== again.id && r.failed_at === undefined && r.not_paid === undefined,
+        );
   return others.length === 0
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
@@ -75,9 +111,20 @@ export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund)
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
 export function refundInWords(refund: Refund, at: (instant: string) => string): string {
-  if (refund.completed_at !== null) return `refunded ${at(refund.completed_at)}`;
+  if (refund.completed_at !== null) {
+    const asked =
+      refund.asked_amount === undefined
+        ? ''
+        : ` (Fixora asked for ${amountText(refund.asked_amount)}, and the provider gave back this amount)`;
+    return `refunded ${at(refund.completed_at)}${asked}`;
+  }
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  if (refund.not_paid !== undefined) {
+    return refund.not_paid === 'OWED'
+      ? 'did not go through, and the customer still has to get it'
+      : 'did not go through, and a staff member closed it';
   }
   return 'asked for, not known to be refunded';
 }

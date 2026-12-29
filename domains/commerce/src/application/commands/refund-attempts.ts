@@ -71,13 +71,20 @@ export async function readRefundStanding(
   }
   let declineProven = true;
   /** The items that only say what is proven: the refund paid nothing. */
-  const settled = new Set<string | null>();
+  const settled = new Set<string>();
   // a replaced refund that is not failed any more was reopened because something said it was paid
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
     const proven = await tookNothing(tx, intent);
     if (proven === null) declineProven = false;
-    if (proven === 'REJECTED') settled.add(intent.reconciliationItemId);
+    if (proven === 'REJECTED') {
+      for (const item of await runtime.reconciliation.listItemsOfOperation(
+        tx,
+        intent.operationId,
+      )) {
+        settled.add(item.id);
+      }
+    }
     if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);

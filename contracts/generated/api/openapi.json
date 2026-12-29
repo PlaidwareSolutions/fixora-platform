@@ -57692,7 +57692,8 @@
                 "technician_id",
                 "eligibility_result",
                 "rank",
-                "withdrawn"
+                "withdrawn",
+                "assignment_ended_by_takeover"
               ],
               "additionalProperties": false,
               "properties": {
@@ -57714,6 +57715,10 @@
                   ]
                 },
                 "withdrawn": {
+                  "type": "boolean"
+                },
+                "assignment_ended_by_takeover": {
+                  "description": "The technician's latest assignment to this request was ended by a staff takeover.",
                   "type": "boolean"
                 }
               }
@@ -60704,6 +60709,14 @@
           "asked_amount": {
             "description": "G-COM-005-17: present only when the provider gave back another amount than Fixora had asked for, and two staff members confirmed it: the amount that was asked for.",
             "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "not_paid": {
+            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
+            "type": "string",
+            "enum": [
+              "OWED",
+              "CLOSED"
+            ]
           }
         }
       },
@@ -62039,6 +62052,7 @@
                       "required": [
                         "id",
                         "nothing_taken",
+                        "hold_gone",
                         "read_at",
                         "read_by_user_id"
                       ],
@@ -62049,6 +62063,10 @@
                           "format": "uuid"
                         },
                         "nothing_taken": {
+                          "type": "boolean"
+                        },
+                        "hold_gone": {
+                          "description": "A raise only: the hold itself is gone and was never charged. Confirming it then also ends the payment, and the payer can enter a card again.",
                           "type": "boolean"
                         },
                         "read_at": {

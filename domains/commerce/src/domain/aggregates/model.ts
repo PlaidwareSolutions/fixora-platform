@@ -332,6 +332,8 @@ export interface NotTakenCheck {
   readonly id: string;
   /** The provider's own record shows that this request never arrived. */
   readonly nothingTaken: boolean;
+  /** A raise: its hold is gone at the provider and was never charged, so nothing can be charged on it any more. */
+  readonly holdGone: boolean;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
   readonly readByUserId: string;
