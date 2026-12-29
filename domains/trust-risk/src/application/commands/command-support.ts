@@ -1,7 +1,7 @@
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { PermissionDefinition } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
-import { isAppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 import type { Outbox } from '@fixora/platform-outbox';
 import { type SystemActorRegistry, systemActorId } from '@fixora/platform-events';
 import type {
@@ -16,6 +16,7 @@ import { type JsonObject, isRecord } from '@fixora/shared-types';
 import type { PolicyVersionAggregate } from '../../domain/aggregates/policy-version.js';
 import type { PolicyVersionRepository } from '../../domain/aggregates/policy-version-repository.js';
 import type { RetentionHoldAggregate } from '../../domain/aggregates/retention-hold.js';
+import { POLICY_VERSION_VALUES_INVALID } from '../../domain/errors/risk-errors.js';
 import type { LifecycleActorOptions } from '../../domain/state-machines/actor-permissions.js';
 import {
   COMMAND_FAILED,
@@ -481,6 +482,24 @@ export function declaredOf(
     throw new TypeError(`${owner}: deps.declared must come from createDeclaredPolicies`);
   }
   return deps.declared;
+}
+
+/**
+ * Refuses a version that holds a value its policy allows no version to hold (`wrongValues`; ADR-0010
+ * PE-15 as amended 2026-12-29). Every step towards use asks, not validation alone: a version that was
+ * validated or approved before its policy declared the check is stopped too. Retiring never asks, so
+ * such a version can always be taken out of use. The refusal undoes the step with the caller's
+ * transaction.
+ */
+export function refuseWrongValues(
+  declared: DeclaredPolicies,
+  { policyName, conditions }: Pick<PolicyVersionAggregate, 'policyName' | 'conditions'>,
+): void {
+  const wrong = declared.get(policyName)?.wrongValues?.(conditions) ?? [];
+  if (wrong.length === 0) return;
+  throw new AppError(POLICY_VERSION_VALUES_INVALID, {
+    details: { reason: 'value-not-allowed', parameters: Object.freeze([...wrong]) },
+  });
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   type AppointmentSide,
   type AssignmentWork,
   BOOKABLE_CASE_STATUSES,
+  MAX_KNOWN_REQUESTS,
   CANCEL_REASONS_PROVISIONAL,
   DISPATCH_ASSIGN,
   DISPATCH_ESCALATE,
@@ -582,6 +583,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [
         ...COMMAND_ERRORS,
         error('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'),
+        error('FULFILLMENT_OPEN_REQUEST_EXISTS'),
         error('FULFILLMENT_TRADE_NOT_BOOKABLE'),
         error('FULFILLMENT_URGENCY_NOT_SUPPORTED'),
         error('FULFILLMENT_WINDOWS_INVALID'),
@@ -596,6 +598,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           'trade_code',
           'urgency',
           'availability_windows',
+          'known_request_ids',
         ]);
         const propertyId = body.property_id;
         const caseId = body.diagnostic_case_id;
@@ -613,6 +616,14 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         if (typeof body.urgency !== 'string') throw requestInvalid(['urgency']);
         const rawWindows = body.availability_windows;
         if (!Array.isArray(rawWindows)) throw requestInvalid(['availability_windows']);
+        const known = body.known_request_ids === undefined ? [] : body.known_request_ids;
+        if (
+          !Array.isArray(known) ||
+          known.length > MAX_KNOWN_REQUESTS ||
+          !known.every((id): id is string => typeof id === 'string' && UUID.test(id))
+        ) {
+          throw requestInvalid(['known_request_ids']);
+        }
         const windows = rawWindows.map((raw: unknown, index) => {
           const w = readBody(raw, ['starts_at', 'ends_at']);
           const where = `availability_windows[${String(index)}]`;
@@ -648,6 +659,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           serviceRegionId: area.serviceRegionId,
           postalCode: area.postalCode,
           scope: area.scope,
+          knownRequestIds: known,
         });
         return { status: 201, data: created.data as unknown as JsonValue };
       },
