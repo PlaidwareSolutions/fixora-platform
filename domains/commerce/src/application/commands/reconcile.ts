@@ -70,6 +70,7 @@ import {
   isRefundListInDoubt,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
+import { closeRefundItem } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
 import {
   closingOfChargeItem,
@@ -1342,12 +1343,17 @@ export async function resolveReconciliationItemCommand(
       request === undefined || ended !== undefined
         ? 'FREE'
         : await closingOfChargeItem(runtime, tx, payment, request, item);
-    const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
-      id: item.id,
-      version: item.version,
-      resolvedByUserId: actor.userId,
-      resolvedAt: runtime.clock(),
-    });
+    const resolve = () =>
+      runtime.reconciliation.resolveReconciliationItem(tx, {
+        id: item.id,
+        version: item.version,
+        resolvedByUserId: actor.userId,
+        resolvedAt: runtime.clock(),
+      });
+    const { closed: resolved, openedItemIds } =
+      request?.providerOperation === 'refund'
+        ? await closeRefundItem(runtime, tx, request, personActor(actor), resolve)
+        : { closed: await resolve(), openedItemIds: [] };
     if (request !== undefined && leaves !== 'FREE' && leaves !== 'STUCK') {
       // G-COM-005-14: the doubt is settled, and the declined charge still needs somebody
       await openUnlinkedItem(runtime, tx, request, leaves, { actor: personActor(actor) });
@@ -1376,6 +1382,9 @@ export async function resolveReconciliationItemCommand(
         provider_event_id: item.providerEventId,
         item_version_before: item.version,
         item_version_after: resolved.version,
+        ...(openedItemIds.length === 0
+          ? {}
+          : { opened_reconciliation_item_ids: openedItemIds.join(',') }),
       },
     });
     const facts = await readPaymentFacts(runtime, tx, paymentId);

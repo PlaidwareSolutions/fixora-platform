@@ -325,8 +325,13 @@ const BY_DETAIL: Readonly<
       ),
       REFUND_COVERED: entry(
         'refetch',
-        'Another refund already gives this money back',
-        `Nothing is owed for this refund any more, so it is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+        'Another refund stands in for this one',
+        `The money was given back, or asked for again, with another refund on this page. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+      ),
+      REFUND_PARTLY_COVERED: entry(
+        'refetch',
+        'Another refund already gave back a part of this money',
+        `Sending all of it again would give the customer too much. Ask for a new refund of what is left: the page says how much. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',

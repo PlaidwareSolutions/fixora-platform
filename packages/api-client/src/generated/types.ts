@@ -3349,6 +3349,8 @@ export type RefundResponse = {
   readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
   readonly covered?: boolean;
+  readonly given_back?: boolean;
+  readonly still_owed_amount?: PositiveMoney;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */

@@ -196,14 +196,32 @@ describe('the buttons on the page', () => {
           item({ kind: 'PROVIDER_DECLINED', about: 'PAYMENT', refund_id: REFUND_ID }),
         ],
       });
-    const markup = covered({ covered: true });
-    expect(markup).toContain('another refund gives this money back');
+    const markup = covered({ covered: true, given_back: true });
+    expect(markup).toContain('another refund gave this money back');
     expect(markup).toContain('Nothing is owed for this refund any more. Close the item.');
     expect(markup).not.toContain('is still owed to the customer');
     expect(actions(markup)).toContain(`refund-check-${REFUND_ID}`);
     expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    expect(actions(markup)).not.toContain(`refund-withdraw-${REFUND_ID}`);
+    const replaced = covered({ covered: true });
+    expect(replaced).toContain('was asked for again: see the newer refund');
+    expect(replaced).toContain('See the newer refund on this page');
+    expect(replaced).not.toContain('Nothing is owed for this refund');
+    expect(actions(replaced)).not.toContain(`refund-withdraw-${REFUND_ID}`);
+    expect(actions(replaced)).not.toContain(`refund-send-again-${REFUND_ID}`);
     // an item that a person closed is no reason not to send it again
     expect(actions(covered({}))).toContain(`refund-send-again-${REFUND_ID}`);
+  });
+
+  it('another refund gave back a part: the page says how much is left, and does not send all of it again', () => {
+    const markup = page({
+      ...closed('DECLINED'),
+      refunds: [
+        refund({ not_paid: 'OWED', still_owed_amount: { amount_minor: 3000, currency: 'USD' } }),
+      ],
+    });
+    expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    expect(markup).toContain('the customer still has to get $30.00: ask for a new refund');
   });
 
   it('the item of another refund, which only waits, does not say that money is owed', () => {

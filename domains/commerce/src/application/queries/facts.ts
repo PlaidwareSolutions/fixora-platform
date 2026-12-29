@@ -1,4 +1,4 @@
-import { toWire } from '@fixora/money';
+import { isZero, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -13,7 +13,7 @@ import { isAboutHold } from '../commands/capture-attempts.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
-import { isRefundCovered, refundsNotPaidOf } from '../commands/refund-cover.js';
+import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
@@ -43,6 +43,7 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const owed = amountsStillOwed({ refunds, notPaid });
   return Object.freeze({
     payment,
     authorizations,
@@ -52,9 +53,11 @@ export async function readPaymentFacts(
     keptHoldDecisions,
     reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
     refundsNotPaid: notPaid,
-    refundsCovered: new Set(
+    refundsCovered: new Set([...owed].filter(([, left]) => isZero(left)).map(([id]) => id)),
+    refundsStillOwed: owed,
+    refundsGivenBack: new Set(
       refunds
-        .filter((r) => notPaid.has(r.id) && isRefundCovered(r, { refunds, notPaid }))
+        .filter((r) => isRefundCovered(r, { refunds, notPaid }, { paidOnly: true }))
         .map((r) => r.id),
     ),
   });

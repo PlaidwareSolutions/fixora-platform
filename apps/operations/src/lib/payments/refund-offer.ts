@@ -1,6 +1,11 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { COVERED_REFUND_ITEM, type ItemKindText, OWED_REFUND_ITEM } from './labels';
+import {
+  COVERED_REFUND_ITEM,
+  type ItemKindText,
+  OWED_REFUND_ITEM,
+  REPLACED_REFUND_ITEM,
+} from './labels';
 import { amountText } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
@@ -84,7 +89,12 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && notPaid && !seemsPaid && refund.covered !== true,
+    again:
+      waiting &&
+      notPaid &&
+      !seemsPaid &&
+      refund.covered !== true &&
+      refund.still_owed_amount === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     list: false,
@@ -123,8 +133,9 @@ export function refundItemText(
   item: PaymentItem,
 ): ItemKindText | undefined {
   if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) return OWED_REFUND_ITEM;
+  if (isItemOf(payment, item, (refund) => refund.given_back === true)) return COVERED_REFUND_ITEM;
   return isItemOf(payment, item, (refund) => refund.covered === true)
-    ? COVERED_REFUND_ITEM
+    ? REPLACED_REFUND_ITEM
     : undefined;
 }
 
@@ -156,12 +167,15 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
   }
   if (refund.covered === true) {
-    return 'did not go through, and another refund gives this money back';
+    return refund.given_back === true
+      ? 'did not go through, and another refund gave this money back'
+      : 'did not go through, and was asked for again: see the newer refund';
   }
   if (refund.not_paid !== undefined) {
-    return refund.not_paid === 'OWED'
+    if (refund.not_paid === 'CLOSED') return 'did not go through, and a staff member closed it';
+    return refund.still_owed_amount === undefined
       ? 'did not go through, and the customer still has to get it'
-      : 'did not go through, and a staff member closed it';
+      : `did not go through. Another refund gave back a part, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
   }
   return 'asked for, not known to be refunded';
 }

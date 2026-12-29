@@ -106,8 +106,13 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      look at the payment at the provider first.
      If the page shows no amount to confirm although the provider gave back the whole charge, Fixora cannot
      record that yet: leave the item open and tell the commerce lead.
-   - **"Another refund gives this money back"** beside a refund that did not go through: nothing is owed for it.
+   - **"Another refund gave this money back"** beside a refund that did not go through: nothing is owed for it.
      Close its item. It cannot be sent again (`REFUND_COVERED`).
+   - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
+     closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
+     if the customer is owed nothing at all.
+   - **"Another refund gave back a part"**: ask for a new refund of the amount that the page names. All of it is
+     not sent again (`REFUND_PARTLY_COVERED`).
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 

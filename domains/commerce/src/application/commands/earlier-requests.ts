@@ -204,7 +204,7 @@ export async function requireNoEarlierRequest(
  * what may still be refunded: the request is closed, which stops any later send (`intentStillOpen`); it
  * was never sent, or its only attempt was refused by the provider; no report says anything but declined
  * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
- * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
+ * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03, `refundsNotCounted`). So does
  * one that is open, unclear, was tried more than once, or whose provider could not be reached. `andDeclined`:
  * those that were declined as well, for what people read; never for what may be refunded.
  */

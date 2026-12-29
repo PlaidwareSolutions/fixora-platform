@@ -311,6 +311,28 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).not.toContain('data-testid="payment-support"');
   });
 
+  it('a refund that did not go through, once another one gave back a part: only the rest is owed', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({
+          state: 'PARTIALLY_REFUNDED',
+          holds: [18550],
+          capture: 18550,
+          refunds: [
+            { minor: 6000, completed: false, notPaid: 'OWED', stillOwed: 4000 },
+            { minor: 2000, completed: true },
+          ],
+        })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain(
+      '$60.00 refund did not go through. Another refund gave you back a part of it. Fixora still owes you $40.00.',
+    );
+    expect(html).not.toContain('still owes you this money');
+  });
+
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {
     const html = renderToStaticMarkup(
       <StatusSection

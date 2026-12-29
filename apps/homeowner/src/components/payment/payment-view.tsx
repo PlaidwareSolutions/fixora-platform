@@ -118,9 +118,10 @@ function refundWords(refund: RefundView, disputed: boolean): string {
     return `refunded, ${when(refund.completedAt)}`;
   }
   if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
-  return disputed || refund.notPaid === 'CLOSED'
-    ? 'refund did not go through'
-    : 'refund did not go through. Fixora still owes you this money.';
+  if (disputed || refund.notPaid === 'CLOSED') return 'refund did not go through';
+  return refund.stillOwed === null
+    ? 'refund did not go through. Fixora still owes you this money.'
+    : `refund did not go through. Another refund gave you back a part of it. Fixora still owes you ${formatAmount(refund.stillOwed)}.`;
 }
 
 function Refunds({
