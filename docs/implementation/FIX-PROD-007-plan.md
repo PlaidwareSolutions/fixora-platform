@@ -81,3 +81,17 @@ Eight key rules of the check were each broken once (unregistered finds, extra co
 | The registers were searched, not read | Read item by item, Waves 2 to 12: checklist Z-32 to Z-52, and Z-11 and Z-22 widened |
 
 **Second review (2026-12-24, head `16284d2b4`): approved.** Four low points, settled by the lead: `RG-35` says it needs a hand update, Z-48 names the owner, Z-5 and Z-32 follow the merges and decisions of the day, Z-53 (G-COM-005-7) is new, and the variable-thrown refusal is a named limit.
+
+## Note 2026-12-28: the register is brought back in step
+
+The check reported 26 unregistered lines and 5 register entries that matched nothing. Read against the code, no gate or protection was added or removed. All of them come from three merges:
+
+| Merge | Pull request | What moved |
+| --- | --- | --- |
+| #892 | #871 (FIX-DIAG-013) | One more record type with no decided keeping period (`diagnosis.label_read_calls`, RG-31). The check cannot tell which of the equal lines is the new one, so it named all 20 |
+| #968 | #955 (Operations design) | Four notices were reworded or restyled (RG-10, N-02) |
+| #1078 | #1065 (C-10) | The guidance of the minimum price error also names the trade (PR-11) |
+
+The register now holds the lines as they are: 36 gates open, 0 unregistered, 0 stale, 0 disagreements.
+
+It went unnoticed because the check is not in CI (D-9, open point 1), and its own tests read small trees, not this repository. It also exits 1 as long as any gate is open, so its exit code did not change. Open point 1 stays open. The smallest answer to it is a step that fails only on unregistered, stale or disagreeing entries and lets open gates pass; it would also fail a pull request that only rewords a registered line.
