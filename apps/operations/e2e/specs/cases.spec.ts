@@ -126,8 +126,8 @@ test('assigning to another staff member picks from the server’s staff list', a
   // the current holder is not offered
   await expect(select.locator('option')).toHaveText([
     'Choose a staff member',
-    `${AGENT_ID.slice(0, 8)} (you): ops_agent`,
-    `${ADMIN_ID.slice(0, 8)}: platform_admin`,
+    `${AGENT_ID.slice(0, 8)} (you): Ops agent`,
+    `${ADMIN_ID.slice(0, 8)}: Platform admin`,
   ]);
   await expect(
     panel(page, 'assign').getByRole('button', { name: 'Review and confirm' }),
@@ -286,7 +286,7 @@ test('a case about an incident says so under its title until it is resolved (G-O
   await expect(page.getByTestId('incident-no-access')).toContainText('no message is sent.');
   // the form and the mark the sentence names are on the same page
   await expect(page.getByRole('heading', { name: 'Assign to a staff member' })).toBeVisible();
-  await expect(page.locator('#assign-staff option', { hasText: 'platform_admin' })).not.toHaveCount(
+  await expect(page.locator('#assign-staff option', { hasText: 'Platform admin' })).not.toHaveCount(
     0,
   );
   await expectAccessible(page, 'a case about an incident');

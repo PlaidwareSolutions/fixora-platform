@@ -396,13 +396,7 @@ describe('source scans', () => {
     // to the roles the seed grants the case keys.
     // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
     // code, not a role; its one line is another allowed match.
-    // G-OPS-004-10 D-12: the case tells an agent which entry of the picker to choose, in the picker's own
-    // word. It is text: whether it shows is decided by permissions.
-    expect(hits(roleName).sort()).toEqual([
-      'components/cases/case-workspace.tsx',
-      'lib/cases/case-api.ts',
-      'lib/reason-codes.ts',
-    ]);
+    expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
     const linesOf = (path: string): string[] =>
       (SOURCES.find((source) => source.path === path)?.text ?? '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -411,9 +405,6 @@ describe('source scans', () => {
         .map((line) => line.trim());
     expect(linesOf('lib/cases/case-api.ts')).toEqual([
       "export const PICKER_ROLE_KEYS = Object.freeze(['ops_agent', 'platform_admin'] as const);",
-    ]);
-    expect(linesOf('components/cases/case-workspace.tsx')).toEqual([
-      'choose a person marked platform_admin, and tell them yourself: no message is sent.',
     ]);
     expect(linesOf('lib/reason-codes.ts')).toEqual([
       "option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),",
