@@ -6,7 +6,7 @@ import { OrganizationView } from '../../components/organization-view';
 import { Protected } from '../../components/protected';
 import { ToDoList } from '../../components/to-do';
 import { useServices } from '../../lib/app-context';
-import { offersSection } from '../../lib/org-context';
+import { ROLE_NOTE, offersSection } from '../../lib/org-context';
 import { useOrganization } from '../../lib/organization';
 import { ROUTES } from '../../lib/routes';
 
@@ -28,8 +28,9 @@ function Dashboard() {
       {view.phase === 'ready' && offersSection(view.role, ROUTES.profile) ? (
         <ToDoList key={view.organizationId} contractorId={view.organizationId} />
       ) : null}
+      {/* beside the note that the person's work is in the technician app */}
       {view.phase === 'ready' &&
-      view.role === 'technician' &&
+      ROLE_NOTE[view.role] !== undefined &&
       settings.technicianAppOrigin !== undefined ? (
         <p>
           <a href={settings.technicianAppOrigin} className="action-link">
