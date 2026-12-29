@@ -23,7 +23,6 @@ const said = vi.hoisted(() => ({
   chargeReported: false,
   holdReportedCharged: false,
   everCharged: false,
-  refundPaid: false,
 }));
 
 vi.mock('@fixora/platform-payments', async (original) => ({
@@ -57,10 +56,6 @@ vi.mock('./ended-payments.js', async (original) => ({
   ...(await original<object>()),
   isEverSaidCharged: () => Promise.resolve(said.everCharged),
 }));
-vi.mock('./refund-record.js', async (original) => ({
-  ...(await original<object>()),
-  wasRefundSaidPaid: () => Promise.resolve(said.refundPaid),
-}));
 
 const QUIET = structuredClone(said);
 const OPERATION = 'op-1';
@@ -86,7 +81,8 @@ const runtime = () =>
   ({
     providerEvents: {
       hasReportOfCall: () => Promise.resolve(kept.report),
-      hasReportedRefund: () => Promise.resolve(false),
+      hasReportedRefund: () => Promise.resolve(kept.report),
+      refundsSetAside: () => Promise.resolve([]),
       listRefundChecks: () => Promise.resolve(kept.refundChecks),
       latestUnplacedRefundReportAt: () => Promise.resolve(kept.unknownRefundAt),
     },
@@ -97,6 +93,7 @@ const runtime = () =>
     intents: { listIntentsForPayment: () => Promise.resolve([]) },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
+      listRefunds: () => Promise.resolve([]),
       loadPayment: () => Promise.resolve({ state: 'AUTHORIZATION_PENDING' }),
     },
     keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
@@ -128,7 +125,6 @@ describe('each single sign that a request arrived after all is enough (NT-6)', (
         ['a report about it', () => (kept.report = true)],
         ['a saved answer that nobody compared yet', () => (said.uncompared = { conflict: true })],
         ['an earlier read that showed it', () => (said.lastShown = 'SUCCEEDED')],
-        ['an earlier read that showed it as declined', () => (said.lastShown = 'DECLINED')],
         ['an earlier read that showed it as pending', () => (said.doubts = ['PENDING'])],
         ['a conflict that somebody closed', () => (kept.items = [CONFLICT])],
       ] as const
@@ -136,6 +132,11 @@ describe('each single sign that a request arrived after all is enough (NT-6)', (
   )('%s: %s', async (kind, _name, set) => {
     set();
     expect(await arrived(kind)).toBe(true);
+  });
+
+  test('an earlier read that showed it as declined: it arrived, and only a refund took nothing then', async () => {
+    said.lastShown = 'DECLINED';
+    for (const kind of KINDS) expect(await arrived(kind)).toBe(kind !== 'refund');
   });
 
   test('an answer nobody could read, or one that fits what was known, says nothing', async () => {
@@ -153,10 +154,17 @@ describe('each single sign that a request arrived after all is enough (NT-6)', (
     };
     await only(() => (said.holdReportedCharged = true), 'authorize');
     await only(() => (said.chargeReported = true), 'capture');
-    await only(() => (said.refundPaid = true), 'refund');
     await only(() => (said.everCharged = true), 'adjustAuthorization', true);
     // the hold of a raise that still stands uncharged answers for itself
     expect(await arrived('adjustAuthorization')).toBe(false);
+  });
+
+  test('a refund that was reported as anything but declined, or shown as paid with another amount', async () => {
+    kept.report = true;
+    expect(await arrived('refund')).toBe(true);
+    kept.report = false;
+    said.doubts = ['PAID_OTHERWISE'];
+    expect(await arrived('refund')).toBe(true);
   });
 
   test('a refund that nobody knows, reported once the read had begun', async () => {

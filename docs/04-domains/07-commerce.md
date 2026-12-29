@@ -1234,3 +1234,14 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+
+# Amendment 2026-12-29: a refund that the provider shows otherwise (G-COM-005-17, G-COM-005-20, G-COM-005-13 point 6; sections 6, 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
+
+- **Section 7: `CONFIRM` on a refund.** One person is enough when the provider shows exactly what was asked and nothing says otherwise. When it shows another amount, or something said otherwise before, another person than the one who asked for the read confirms it (`SECOND_PERSON_NEEDED`). It is refused when a report since the read says something else (`REPORT_DISAGREES`) and when the provider's list of refunds was not read to its end (`NOTHING_TO_CONFIRM`: ask again).
+- **Section 6: the amount that counts** is the one the provider gave back. The refund keeps the asked amount beside it. The limit for further refunds, the state of the payment and `REFUND_COMPLETED` use what was given back. Together never more than was charged.
+- **Section 7: `CONFIRM_NOT_TAKEN` on two more refunds,** which did arrive and gave nothing back themselves: one that was sent more than once and then declined, and one that the provider shows only under the reference of another recorded refund. All limits of the amendment above hold.
+- **Section 8.** Staff see on the request what can be confirmed, with which amount and whether it takes a second person (`refund_shown`). A refund that was paid with another amount shows both (`amount` is what was given back, `asked_amount` what was asked for).
+- **Section 15.** The audit row of the confirmation names both people and both amounts.
+- **Section 16.** `commerce.refund_confirmations` (migration `0174`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.

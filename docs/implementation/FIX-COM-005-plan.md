@@ -1206,8 +1206,8 @@ Beside the table: a report or an answer that names **another** hold as charged s
 **Open, by area.**
 
 - G-COM-005-13, point 1: only the sandbox run can answer it (Z-63).
-- A refund made by hand in the provider's dashboard stops every further refund of the payment. No command records it yet (G-COM-005-17, G-COM-005-20).
-- A refund paid with another amount than asked: its item can be closed, but no command records the real amount, so the rest of the payment cannot be refunded in Fixora. Before this change it could (the same two points).
+- A refund made by hand in the provider's dashboard stops every further refund of the payment. No command records it yet.
+- ~~A refund paid with another amount than asked has no command.~~ Closed by the last part of this plan.
 - **A recorded refund that later fails at the provider, or is not in its list:** a person has an item, and no further refund of the payment goes out. No command takes the recorded refund back yet, so it ends only when the list agrees again.
 - A report of a refund that nothing connects asks for new checks on other payments too, because it cannot be told which payment it is about.
 - A read that failed counts as a doubt, so a second person is needed from then on.
@@ -1233,7 +1233,6 @@ Tests: RC = `refund-checks.integration.test.ts`.
 | NT-8 | A charge or a refund that is ended this way opens a `PROVIDER_NOT_APPLIED` item. Asking for it again closes it; for a refund, one that covers its amount | It is still owed, and nothing else would show it |
 | NT-9 | Reads can overlap. One counts only if it began after every read that did not prove it was kept, and a read that is kept after the two people were done opens an item when it shows something of the request. One that only proves nothing opens none | The same as RC-9. A read that shows nothing is no sign, and for a charge its item would stand in the way until the hold ran out |
 | NT-10 | For a refund, the read's list of refunds counts as in RC-6 and RC-10. Once the request is ended, its `READ` reads the list again when a list did not agree or an unknown refund was reported since | No dead end, and no further refund on old knowledge |
-
 | NT-11 | A raise is also ended when its hold is gone and was never charged. Its payment ends with it | Whether the raise arrived does not matter then. Otherwise no charge, no new card and no release was possible |
 | NT-12 | The confirmation is read after the request's lock, in a statement of its own | A lock that waited sees the locked row as it is now, but another table as it was before |
 | NT-13 | The homeowner reads that a refund did not go through and is still owed, until a later refund covers it or a staff member closes the item. Then, and while the bank decides a dispute, only that it did not go through | "Waiting for the card provider" was not true any more |
@@ -1245,8 +1244,38 @@ Tests: RC = `refund-checks.integration.test.ts`.
 - A raise that did arrive, but whose answer and report were both lost, stays open until the provider reports it or its hold ends.
 - A raise that the provider **refused** because its hold is gone leaves the payment as it was. While the job goes on at the new price, nothing ends that payment yet: the hold is not charged, and no new card is asked for.
 - A payout that never arrived has its own rules (G-COM-005-9, G-COM-005-19). The same pattern can serve it.
-- A refund paid with another amount than asked, or shown under a reference that another refund holds: G-COM-005-17, G-COM-005-20 and point 6 of G-COM-005-13, the next pull request.
+- ~~A refund paid with another amount than asked, or shown under a reference that another refund holds.~~ Closed by the next part.
 - Whether the provider's lists are complete after 23 hours can only be seen in its sandbox (Z-63).
 - After an incident the provider may still make something later (ADR-0021, amendment of 2026-12-29). Fixora sees it only once it is reported.
 
 Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.
+
+## A refund that the provider shows otherwise can be settled by two people (2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** Closes G-COM-005-17, the refund part of G-COM-005-20 and point 6 of G-COM-005-13.
+
+**The rule in one line.** Fixora records what the provider shows, never what somebody types, and the limit for further refunds counts exactly that.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| RS-1 | A `READ` of a closed refund also keeps a refund that the provider paid with another amount than asked | Before, it was only "nothing", so nobody could act on it |
+| RS-2 | Another amount, or exactly the asked one while a report or an earlier answer said something else, is recorded by two people: one asked the provider, another one confirms exactly that read. The database holds it too | A judgement which of two answers is right |
+| RS-3 | Exactly the asked amount, and nothing says otherwise: one person, as before | Nothing to judge |
+| RS-4 | Two people also need the provider's whole list of refunds from the same read | The other word may be about a second refund |
+| RS-5 | Refused when a report since the read says something else, or a newer read exists | Only the newest fact counts |
+| RS-6 | The refund keeps what was asked and what was given back. Everything that counts money uses what was given back: the limit, the payment's state, the event, the comparison with the provider's list, the homeowner's page | Then the rest may go, and never more than was charged |
+| RS-7 | More than was charged, together with every other refund, is never recorded | Fails closed; a person has the item |
+| RS-8 | A refund that the provider shows as paid under the reference that Fixora recorded for another refund took nothing of its own. Two people end it with `CONFIRM_NOT_TAKEN` (rules NT-4, NT-5, NT-9 and NT-10) | One refund at the provider is one refund here. Money went back once |
+| RS-9 | The same way ends a refund that was sent more than once and then declined, when the list shows no paid refund that Fixora does not know | The decline says nothing about the first try; the provider's own list does |
+| RS-10 | From then on that reference says nothing about the ended refund. News under any other name still opens an item and stops every further refund | Otherwise the ended refund would stay in doubt for good |
+
+**Broken by hand, each restored.** BROKEN
+
+**Open, by area.**
+
+- G-COM-005-13, points 1 and 4: only the sandbox run can answer point 1 (Z-63); point 4 waits for the charge's own rule (G-COM-005-16).
+- A refund that Fixora never asked for, for example one made by hand in the provider's dashboard, has no command. It stops every further refund of the payment.
+- A recorded refund that later fails at the provider: no command takes it back yet.
+- The other part of G-COM-005-20, a charge, and a fee that is not known (G-COM-005-21) have rules of their own.
+
+Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`.

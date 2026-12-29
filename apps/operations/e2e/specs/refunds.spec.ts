@@ -62,6 +62,10 @@ function refunded(
           reconciliation_item_id: itemId(1),
           provider_answer: { status, amount: null, needs_confirmation: false },
           provider_read: read,
+          refund_shown:
+            read?.found === 'SUCCEEDED'
+              ? { amount: usd(5000), needs_second_person: false, read_by_user_id: OTHER_STAFF_ID }
+              : null,
         }),
       ],
       reconciliation_items: [stubItem(1, { kind: 'PROVIDER_CALL_NOT_SENT' })],
@@ -373,6 +377,7 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
   ps.refundRead = 'SUCCEEDED';
   ps.refundPaidAmount = usd(3000);
   await open(page, ps);
+  await review(page, 'check');
   await confirm(page, 'check');
   await expect(page.getByTestId('done')).toContainText('The result is not known yet');
   await page.getByRole('button', { name: 'Refresh' }).click();
@@ -450,6 +455,7 @@ test('a read made since is never confirmed unseen', async ({ page }) => {
       found: 'NOTHING' as const,
       read_at: '2026-12-21T11:00:00.000Z',
     },
+    refund_shown: null,
   }));
   await confirm(page, 'confirm');
   await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(

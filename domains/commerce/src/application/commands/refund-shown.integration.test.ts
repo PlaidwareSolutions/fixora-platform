@@ -637,12 +637,14 @@ describe('a refund that the provider shows otherwise', () => {
         reason: 'SECOND_PERSON_NEEDED',
       });
       await confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
-      expect(await openKinds(of.paymentId)).toEqual([]);
+      // this one gave nothing back, so staff still see it as owed until a refund covers it (NT-8)
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
       expect(await refundOf(first)).toMatchObject({ status: 'COMPLETED', amount: wire(5_000) });
 
       // $75.50 are left, and not a cent more
       expect(await refused(askRefund(of.paymentId, STAFF, 7_551))).toMatchObject(TOO_MUCH);
       const rest = await askRefund(of.paymentId, STAFF, 7_550);
+      expect(await openKinds(of.paymentId)).toEqual([]);
       await pay(rest, usd(7_550n));
       expect(await stateOf(of)).toBe('REFUNDED');
     });

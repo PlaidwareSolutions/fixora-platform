@@ -99,6 +99,11 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      asked for again. If the page says that the hold of a higher hold is gone, the payment ends and the homeowner
      enters a card again. A charge or refund that was ended is still owed: an item says so until it is asked for again. `TOO_EARLY`: wait until the time shown on the page and check again.
      `REPORT_DISAGREES`: something said that the money moved. Do not go on; tell the commerce lead.
+   - **A refund that the provider paid with another amount, or about which two answers disagree.** One person
+     presses "Check with the provider". The page then shows the amount the provider gave back, and **another**
+     person confirms it. That amount counts from then on. If the customer should get more, ask for a further
+     refund afterwards. Nobody types the amount. Never confirm it only because it is close to what was asked:
+     look at the payment at the provider first.
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 

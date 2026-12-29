@@ -672,6 +672,13 @@ describe('one refund, not two: news about the first one while a second one waits
       await owed(first, SIXTY);
     });
 
+    const UNSETTLED = {
+      details: {
+        precondition: expect.stringMatching(
+          /^EARLIER_(ANSWER_IN_CONFLICT|REQUEST_UNDECIDED)$/,
+        ) as string,
+      },
+    };
     const TOO_MUCH = { details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' } };
     const WAITS = { details: { reason: 'CONFIRMATION_WAITING' } };
 
@@ -749,9 +756,8 @@ describe('one refund, not two: news about the first one while a second one waits
       // the first one counts now: 50 and 50 of 125.50
       expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
       expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
-      expect(await appRejection(askRefund(first, usd(2_000n)))).toMatchObject(
-        PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
-      );
+      // which of its alerts a person could close first decides the word, never whether it is refused
+      expect(await appRejection(askRefund(first, usd(2_000n)))).toMatchObject(UNSETTLED);
       await read('DECLINED');
       await closeItems(first.paymentId);
       await owed(first, usd(7_500n));
@@ -829,9 +835,7 @@ describe('one refund, not two: news about the first one while a second one waits
         for (const each of shown) await look(first, each, reference, FIFTY);
         expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
         expect(await appRejection(askRefund(first, MOST))).toMatchObject(TOO_MUCH);
-        expect(await appRejection(askRefund(first, TEN))).toMatchObject(
-          PRECONDITION('EARLIER_ANSWER_IN_CONFLICT'),
-        );
+        expect(await appRejection(askRefund(first, TEN))).toMatchObject(UNSETTLED);
         expect(calls()).toBe(before);
         await look(first, 'DECLINED', reference, FIFTY);
         await closeItems(first.paymentId);
