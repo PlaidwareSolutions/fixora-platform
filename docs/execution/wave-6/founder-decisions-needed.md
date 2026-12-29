@@ -626,7 +626,7 @@ Not a founder decision. Example: Fixora asks for a $300 charge. Before the provi
 
 Not a founder decision. Example: staff refund $50 and Stripe's answer never arrives. Staff press READ, and Stripe has no record of the request. The refund stays open for good, and every later refund of that payment is refused.
 
-- **Why.** `READ` leaves the request open when Stripe shows nothing (ADR-0019 PC-5: a lookup that finds nothing is not a confirmation). `CONFIRM` is refused, because there is nothing to confirm. Closing the item is refused (`INTENT_OPEN`). A raise or refund that Stripe answered with "pending" and never reports on ends the same way. Before G-COM-002-14 a later refund was still possible, which is the risk that rule removes.
+- **Why.** `READ` leaves the request open when Stripe shows nothing (ADR-0019 PC-5: a lookup that finds nothing is not a confirmation). `CONFIRM` is refused, because there is nothing to confirm. Closing the item is refused (`INTENT_OPEN`). A raise or refund that Stripe answered with "pending" and never reports on ends the same way. Before G-COM-002-14 a later refund was still possible, which is the risk that rule removes. **A first hold is stuck the same way** (added 2026-12-28): the job then takes no other card, and the homeowner's page goes on saying that Fixora waits for the card provider.
 - **Now.** Fails closed: a person has the item, and nothing more is sent. Test money only; an engineer must act.
 - **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05). **Not built.**
 

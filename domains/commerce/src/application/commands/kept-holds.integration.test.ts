@@ -2564,5 +2564,56 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(refused.details).toMatchObject({ rule: 'CHARGE_ABOVE_LIMIT' });
       expect(await outcome(of)).toBe('WAITS');
     });
+
+    test.each([
+      ['held as asked', 'SUCCEEDED', 'AUTHORIZED'],
+      ['no hold', 'DECLINED', 'AUTH_FAILED'],
+      // the provider never got it, or cannot say: nobody can end it, and no other card is asked for (G-COM-002-16)
+      ['nothing', null, 'AUTHORIZATION_PENDING'],
+    ] as const)(
+      'a first hold whose answer was lost, and the provider shows %s',
+      async (_shown, status, state) => {
+        const job = seedJob(world);
+        await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+        const paymentId = await newPayment(job);
+        const authorize = async () => {
+          const { version } = await view(paymentId);
+          return inTx((tx) =>
+            app.commands.authorizePayment(tx, {
+              actor: person(job.payerUserId),
+              paymentId,
+              expectedVersion: version,
+              paymentMethodReference: 'pm_test',
+            }),
+          );
+        };
+        const ask = followUpOf(await authorize());
+        const { operationId } = ask;
+        fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+        await app.providerCalls.advance(ask);
+        fake.scripts.getPaymentStatus.script(
+          status === null
+            ? succeed({ found: false })
+            : succeed({
+                found: true,
+                subject: 'AUTHORIZATION',
+                status,
+                providerReference: `pi_${randomUUID().slice(0, 12)}`,
+                amount: status === 'SUCCEEDED' ? job.price : null,
+                occurredAt: AT,
+              }),
+        );
+        await look(paymentId, operationId);
+        if (status !== null) await reconcile(paymentId, operationId, 'CONFIRM');
+        else {
+          const nothing = await appRejection(reconcile(paymentId, operationId, 'CONFIRM'));
+          expect(nothing.details).toEqual({ reason: 'OPEN' });
+          expect(await itemsOf(paymentId)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
+          await appRejection(authorize());
+          await appRejection(newPayment(job));
+        }
+        expect(await stateOf(paymentId)).toBe(state);
+      },
+    );
   });
 });
