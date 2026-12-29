@@ -81,7 +81,7 @@ CREATE TABLE commerce.dispute_check_returns (
     CHECK (currency ~ '^[A-Z]{3}$')
     CONSTRAINT dispute_check_returns_currency_supported CHECK (currency IN ('USD')),
   amount_minor bigint NOT NULL CONSTRAINT dispute_check_returns_amount_minor_check
-    CHECK (amount_minor >= 0)
+    CHECK (amount_minor BETWEEN 0 AND 9007199254740991)
 );
 
 CREATE TRIGGER dispute_check_returns_append_only

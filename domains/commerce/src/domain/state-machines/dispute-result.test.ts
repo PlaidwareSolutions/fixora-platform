@@ -113,7 +113,8 @@ describe('returnedByDisputes', () => {
   describe('a payment that does not read as disputed', () => {
     const of = (reports: readonly DisputeReport[], check: DisputeCheck | null = null) =>
       returnedByDisputes(payment('CAPTURED'), [], reports, check);
-    const refused = [{ ...opened, recorded: false }, report('CLOSED_LOST', 5, { recorded: false })];
+    const first = { ...opened, recorded: false };
+    const refused = [first, report('CLOSED_LOST', 5, { recorded: false })];
     const check = (more: Partial<DisputeCheck> = {}): DisputeCheck => ({
       finding: 'LOST',
       startedAt: at(10),
@@ -131,9 +132,7 @@ describe('returnedByDisputes', () => {
       expect(of(refused, check({ finding: 'ALL_WON', returned: usd(0n) }))).toEqual(usd(0n));
       expect(of([...refused, report('CLOSED_LOST', 11)], check())).toBeNull();
       expect(of(refused, check({ knownReports: 1 }))).toBeNull();
-      expect(
-        of([refused[0] as DisputeReport, report('CLOSED_LOST', 5, { itemOpen: true })], check()),
-      ).toBeNull();
+      expect(of([first, report('CLOSED_LOST', 5, { itemOpen: true })], check())).toBeNull();
     });
 
     test.each(['OPEN', 'NOT_READ', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE'] as const)(
@@ -165,6 +164,12 @@ describe('returnedByList', () => {
   });
 
   test('a dispute in another currency: nobody can count it', () => {
-    expect(returnedByList(of, [listed('LOST', { ...usd(700n), currency: 'CAD' as Money['currency'] })], 'LOST')).toBeNull();
+    expect(
+      returnedByList(
+        of,
+        [listed('LOST', { ...usd(700n), currency: 'CAD' as Money['currency'] })],
+        'LOST',
+      ),
+    ).toBeNull();
   });
 });

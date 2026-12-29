@@ -22,7 +22,6 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
-  paymentOffer,
   requestsOf,
   canCheckDisputes,
   moneyOffer,

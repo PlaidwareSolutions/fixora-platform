@@ -12,7 +12,7 @@ import {
   itemText,
 } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
-import { type CallAction, type ProviderRequest, type PaymentItem } from '../../lib/payments/offer';
+import type { CallAction, PaymentItem, ProviderRequest } from '../../lib/payments/offer';
 import {
   type Asker,
   askRefundAgain,

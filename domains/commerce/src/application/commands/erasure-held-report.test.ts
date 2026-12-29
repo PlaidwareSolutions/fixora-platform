@@ -53,8 +53,9 @@ const COMMERCE_TABLES = [
   // G-COM-005-2 (migration 0149)
   ['commerce.provider_event_fact_sweep_failures', 'commerce-provider-event-fact-sweep-failure'],
   // G-COM-005-5 (migration 0161)
-  ['commerce.dispute_check_returns', 'commerce-dispute-check-return'],
   ['commerce.dispute_checks', 'commerce-dispute-check'],
+  // G-COM-005-16 (migration 0173)
+  ['commerce.dispute_check_returns', 'commerce-dispute-check-return'],
   // FIX-COM-002 Part 3 (P3-D15; migration 0117)
   ['commerce.payee_provider_references', 'commerce-payee-provider-reference'],
   ['commerce.payout_release_intents', 'commerce-payout-release-intent'],
