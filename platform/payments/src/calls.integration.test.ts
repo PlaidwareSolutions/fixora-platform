@@ -50,6 +50,8 @@ import {
 import {
   closedCallDoubts,
   closedCallLastShown,
+  closedCallShowedCharge,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
 } from './closed-calls.js';
@@ -2715,6 +2717,62 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
+    test('G-COM-005-12: a charge of whatever amount counts until that hold is shown gone, and a newer read replaces an older one, also of another request', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const other = USD(ASKED - 1n);
+      const refused = async (reference: string) => {
+        const operationId = randomUUID();
+        fake.scripts.capture.script(declinedAnswer(reference));
+        await run(fake, capture(amount, operationId));
+        return operationId;
+      };
+      const read = async (operationId: string, answered: ReturnType<typeof shows>) => {
+        fake.scripts.getPaymentStatus.script(answered);
+        await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          ...SCOPE,
+          holdReference: 'pi_hold',
+        });
+        const kept = await latest(operationId);
+        if (kept === undefined) throw new Error('the read was not kept');
+        return kept;
+      };
+      const charged = (operationId: string, since: Date | null = null) =>
+        db().transaction((tx) => closedCallShowedCharge(tx, operationId, since));
+      const replaced = (readId: string, operationIds: readonly string[]) =>
+        db().transaction((tx) => isClosedCallReadReplaced(tx, readId, operationIds));
+
+      const first = await refused('pi_hold');
+      const second = await refused('pi_hold');
+      expect(await charged(first)).toBe(false);
+      const steps = [
+        [shows('SUCCEEDED', 'pi_other', other, 'CAPTURE'), false],
+        [shows('SUCCEEDED', 'pi_hold', other, 'CAPTURE'), true],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), true],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), true],
+        [shows('DECLINED', 'pi_hold', null, 'CAPTURE'), false],
+        [shows('SUCCEEDED', 'pi_hold', amount, 'CAPTURE'), true],
+      ] as const;
+      for (const [answered, expected] of steps) {
+        await read(first, answered);
+        expect(await charged(first)).toBe(expected);
+      }
+      // each request answers for its own reads only, and `since` leaves out what two people settled
+      expect(await charged(second)).toBe(false);
+      const old = await latest(first);
+      if (old === undefined) throw new Error('no read');
+      expect(await charged(first, old.readAt)).toBe(true);
+      expect(await charged(first, new Date(old.readAt.getTime() + 1_000))).toBe(false);
+
+      expect(await replaced(old.id, [first, second])).toBe(false);
+      // whatever the newer read found, nothing at all as well
+      const newer = await read(second, scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'));
+      expect(await replaced(old.id, [first, second])).toBe(true);
+      expect(await replaced(old.id, [first])).toBe(false);
+      expect(await replaced(newer.id, [first, second])).toBe(false);
+      expect(await replaced(old.id, [])).toBe(false);
+    });
+
     test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {
       const fake = createScriptedPaymentProvider();
       const amount = USD(ASKED);
@@ -2772,13 +2830,17 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         operation: 'releaseAuthorization',
         input: { operationId, authorizationReference: 'pi_held', amount },
       });
-      for (const [answered, finding] of [
+      const other = USD(ASKED - 1n);
+      for (const [answered, finding, charged] of [
         // FIX-COM-005 box 4: the provider refuses a release because the hold was charged
-        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED'],
-        [shows('SUCCEEDED', 'pi_held', USD(ASKED - 1n), 'CAPTURE'), 'NOTHING'],
-        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING'],
-        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
-        [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED'],
+        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED', null],
+        // another amount is no finding, and it is kept as the provider showed it, for two people
+        [shows('SUCCEEDED', 'pi_held', other, 'CAPTURE'), 'NOTHING', other],
+        [shows('SUCCEEDED', 'pi_other', other, 'CAPTURE'), 'NOTHING', null],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING', null],
+        [succeed({ found: false as const, holdStands: true as const }), 'NOTHING', null],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING', null],
+        [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED', null],
       ] as const) {
         fake.scripts.getPaymentStatus.script(answered);
         expect(
@@ -2788,11 +2850,84 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         ).toMatchObject({ finding });
         expect(await latest(operationId)).toMatchObject({
           finding,
+          ofHold: charged === null ? null : 'CHARGED',
+          holdCharge: charged === null ? null : { providerReference: 'pi_held', amount: charged },
           fact:
             finding === 'SUCCEEDED'
               ? { subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference: 'pi_held', amount }
               : null,
         });
+      }
+    });
+
+    test('FIX-COM-005 box 4: of the hold itself it also keeps "still there", and "charged" with the amount', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.authorize.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 'pi_kept',
+          amount,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await run(fake, {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: 'cus_1',
+          paymentMethodReference: 'pm_1',
+          amount,
+        },
+      });
+      const less = USD(ASKED - 1n);
+      for (const [answered, finding, showed, charged] of [
+        [succeed({ found: false as const, holdStands: true as const }), 'NOTHING', 'HELD', null],
+        [shows('SUCCEEDED', 'pi_kept', amount, 'CAPTURE'), 'NOTHING', 'CHARGED', amount],
+        [shows('SUCCEEDED', 'pi_kept', less, 'CAPTURE'), 'NOTHING', 'CHARGED', less],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING', null, null],
+        [shows('SUCCEEDED', 'pi_kept', null, 'CAPTURE'), 'NOTHING', null, null],
+        [shows('PENDING', 'pi_kept', null, 'CAPTURE'), 'NOTHING', null, null],
+        [succeed({ found: false as const }), 'NOTHING', null, null],
+        [shows('DECLINED', 'pi_kept', null, 'CAPTURE'), 'DECLINED', null, null],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        const read = await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          holdReference: 'pi_kept',
+        });
+        expect(read).toMatchObject({ finding });
+        const kept = await latest(operationId);
+        expect(kept).toMatchObject({
+          finding,
+          fact: null,
+          ofHold: showed,
+          holdCharge:
+            charged === null
+              ? null
+              : {
+                  subject: 'CAPTURE',
+                  outcome: 'CONFIRMED',
+                  providerReference: 'pi_kept',
+                  amount: charged,
+                  ask: { kind: 'RECORDED', operationId, amount },
+                  needsConfirmation: true,
+                },
+        });
+      }
+      const inTable = (sql: string) =>
+        db()
+          .transaction((tx) => tx.query(sql))
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+      for (const sql of [
+        'UPDATE platform.payment_closed_call_charges SET amount_minor = 1',
+        'DELETE FROM platform.payment_closed_call_charges',
+        'TRUNCATE platform.payment_closed_call_charges',
+      ]) {
+        expect(await inTable(sql), sql).toBeDefined();
       }
     });
 

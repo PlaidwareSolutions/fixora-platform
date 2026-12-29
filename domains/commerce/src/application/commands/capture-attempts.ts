@@ -1,7 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
-  closedCallLastShown,
-  latestClosedCallRead,
+  closedCallShowedCharge,
   listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
@@ -83,9 +82,37 @@ export async function itemsAbout(
   return about;
 }
 
-/** Whether anything ever said that one of `attempts` charged the card. `about`: every item about them. */
+/** Every request about the hold of the payment: to make it, to charge it and to free it. */
+export const isAboutHold = (intent: Pick<ProviderCallIntent, 'providerOperation'>): boolean =>
+  intent.providerOperation === 'authorize' ||
+  intent.providerOperation === 'capture' ||
+  intent.providerOperation === 'releaseAuthorization';
+
+/**
+ * G-COM-005-12: whether the provider's own record showed the hold of the payment as charged when a person
+ * asked, for whatever amount and under whichever request. It counts until a newer read of that request shows
+ * the hold gone, or two people found it to be false (`since`).
+ */
+export async function isHoldShownCharged(
+  runtime: Pick<CommerceRuntime, 'intents'>,
+  tx: Transaction,
+  paymentId: string,
+  since: Date | null,
+): Promise<boolean> {
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    if (isAboutHold(intent) && (await closedCallShowedCharge(tx, intent.operationId, since))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether anything ever said that one of `attempts` charged the card, a dispute of its hold as well, because only
+ * a charge can be disputed. `about`: every item about them.
+ */
 export async function isChargeReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
   tx: Transaction,
   payment: Payment,
   authorizations: readonly PaymentAuthorization[],
@@ -94,21 +121,20 @@ export async function isChargeReported(
   /** Two people found every earlier word about a charge to be false (FIX-COM-005 box 4). */
   since: Date | null = null,
 ): Promise<boolean> {
-  // G-COM-005-12: the provider's own record showed the hold charged when a person asked
-  for (const attempt of attempts) {
-    if ((await closedCallLastShown(tx, attempt.operationId)) !== 'SUCCEEDED') continue;
-    if (since === null) return true;
-    const read = await latestClosedCallRead(tx, attempt.operationId);
-    if (read !== undefined && read.readAt >= since) return true;
-  }
+  if (await isHoldShownCharged(runtime, tx, payment.id, since)) return true;
+  const { provider } = payment;
+  const holds = authorizations.flatMap((a) =>
+    a.providerReference === null ? [] : [a.providerReference],
+  );
+  // never set aside, not even by two people
+  if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: holds }))
+    return true;
   return (
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
-      provider: payment.provider,
+      provider,
       operationIds: attempts.map((a) => a.operationId),
-      holdReferences: authorizations.flatMap((a) =>
-        a.providerReference === null ? [] : [a.providerReference],
-      ),
+      holdReferences: holds,
       since,
     })) ||
     // an answer of an attempt disagreed with its record, now or before (PC-9)
@@ -172,6 +198,7 @@ export async function readCaptureStanding(
     authorizations,
     attempts,
     about,
+    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
   );
   return Object.freeze({
     everyDeclineProven,

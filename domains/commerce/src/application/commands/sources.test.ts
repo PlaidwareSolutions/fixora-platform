@@ -264,12 +264,9 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
   test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
     expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
     expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
-    // the other two ask about a charge
-    expect(askers('closedCallLastShown').sort()).toEqual([
-      'commands/capture-attempts.ts',
-      'commands/provider-record.ts',
-      'commands/refund-record.ts',
-    ]);
+    expect(askers('closedCallLastShown')).toEqual(['commands/refund-record.ts']);
+    // whether a hold was shown as charged is asked in one place too, for every request about it
+    expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
     // the other one asks whether an unclear report is there at all
     expect(askers('hasReportedRefund').sort()).toEqual([
       'commands/earlier-requests.ts',

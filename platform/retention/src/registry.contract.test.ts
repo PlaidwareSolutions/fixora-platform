@@ -673,6 +673,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'payment-closed-call-charge',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_charges',
+        'CONFIDENTIAL',
+      ],
+      [
         'payment-closed-call-read',
         'deferred',
         '@fixora/platform-payments',
@@ -1516,6 +1523,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer-amount', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-charge', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
@@ -1670,7 +1678,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                         entry.id.startsWith('payment-provider-call') ||
                         entry.id === 'payment-payout-read' ||
                         entry.id.startsWith('payment-call-answer') ||
-                        entry.id === 'payment-closed-call-read'
+                        entry.id.startsWith('payment-closed-call')
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/

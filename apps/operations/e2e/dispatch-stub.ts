@@ -94,6 +94,8 @@ export interface StubRequest {
   visitUnderWay: boolean;
   /** Visits a takeover would cancel. */
   visits: string[];
+  /** The technicians whose latest assignment a takeover ended. */
+  takenOff: string[];
 }
 
 export interface Recorded {
@@ -144,6 +146,7 @@ export function serviceRequest(n: number, overrides: Partial<StubRequest> = {}):
     assignment: null,
     visitUnderWay: false,
     visits: [],
+    takenOff: [],
     ...overrides,
   };
 }
@@ -305,6 +308,7 @@ export class DispatchStub {
           eligibility_result: c.eligibility_result,
           rank: c.rank,
           withdrawn: c.withdrawn,
+          assignment_ended_by_takeover: r.takenOff.includes(c.technician_id),
         })),
       });
     }
@@ -507,6 +511,7 @@ export class DispatchStub {
           technician_id: assignee,
           candidate_id: candidate.id,
         };
+        r.takenOff = r.takenOff.filter((technician) => technician !== assignee);
         r.flagged = false;
         r.visits = [visitId(this.counter)];
         this.move(r, 'ASSIGNED', 'MANUAL_DISPATCH');
@@ -538,6 +543,7 @@ export class DispatchStub {
         const ended = r.assignment;
         const cancelled = r.visits;
         r.assignment = null;
+        if (ended !== null) r.takenOff = [...r.takenOff, ended.technician_id];
         r.visits = [];
         r.flagged = false;
         r.liveOffer = false;

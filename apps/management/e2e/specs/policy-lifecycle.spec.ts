@@ -81,6 +81,24 @@ async function createDraft(page: Page): Promise<string> {
 const idOf = (ps: PoliciesStub, label: string): string =>
   ps.policy(VETO)?.versions.find((v) => v.policy_version === label)?.policy_version_id ?? '';
 
+/** A second active version from `start`, activated then, which closed v1 at that moment. */
+function addSecond(ps: PoliciesStub, start: string) {
+  const v1 = ps.policy(VETO)?.versions[0];
+  if (v1 === undefined) throw new Error('fixture');
+  v1.effective_to = start;
+  const v2 = {
+    ...v1,
+    policy_version_id: '60000000-0000-4000-8000-000000000051',
+    policy_version: 'v2',
+    effective_from: start,
+    effective_to: null as string | null,
+    activated_at: start as string | null,
+    state_changed_at: start,
+  };
+  ps.policy(VETO)?.versions.push(v2);
+  return v2;
+}
+
 test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
   test('two staff members run a version from draft to active and retire its predecessor; the author may not approve (AC-1, AC-3); axe', async ({
     page,
@@ -133,6 +151,13 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     await expect(page.getByTestId('outcome')).toContainText('The version was activated');
     await expect(state(page, 'v2')).toHaveText('Active');
     expect(ps.policy(VETO)?.versions[0]?.effective_to).not.toBeNull();
+
+    // the closed predecessor no longer reads as active, and its step is folded with the ended ones
+    await expect(state(page, 'v1')).toHaveText('Ended');
+    await expect(page.getByTestId('ended-versions').locator('[data-lifecycle="v1"] h3')).toHaveText(
+      'v1 (Ended)',
+    );
+    await expect(page.getByTestId('ended-versions').locator('[data-lifecycle]')).toHaveCount(1);
 
     // retire the closed predecessor, stating what stops applying
     const retire = await act(page, `retire-${V1_ID}`, 'Replaced by v2');
@@ -201,6 +226,125 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     expect(second?.body).toEqual(first?.body);
     expect(second?.key).toBe(first?.key);
     expect(ps.violations).toEqual([]);
+  });
+
+  test('the step of a version that has ended stays in view after the sign-in in place', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = new PoliciesStub();
+    addSecond(ps, '2026-12-01T00:00:00.000Z');
+    await enter(page, ps);
+    ps.recentSignIn = false;
+    await act(page, `retire-${V1_ID}`, 'Replaced by v2');
+    await expect(page.getByTestId(`retire-${V1_ID}-stops`)).toContainText(
+      'already applies nowhere',
+    );
+    await confirm(page, `retire-${V1_ID}`);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    ps.recentSignIn = true;
+    await signInWithEmailCode(page);
+    // nothing is opened by the test from here on: the person must not have to look for their step
+    const reason = page.locator(`#retire-${V1_ID}-reason-input`);
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveValue('Replaced by v2');
+  });
+
+  test('a version replaced before it began never applied, and its step says so', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    const start = '2099-01-01T00:00:00.000Z';
+    const v2 = addSecond(ps, start);
+    v2.effective_to = start;
+    await enter(page, ps);
+    await expect(state(page, 'v2')).toHaveText('Never applied');
+    await expect(page.getByTestId('ended-versions').locator('[data-lifecycle="v2"] h3')).toHaveText(
+      'v2 (Never applied)',
+    );
+    await act(page, `retire-${v2.policy_version_id}`, 'Not needed');
+    await expect(page.getByTestId(`retire-${v2.policy_version_id}-stops`)).toContainText(
+      'it never applies, so nothing in force changes',
+    );
+  });
+
+  test('a device clock behind the server: the state, the heading and the confirmation agree that a version just activated applies', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    // what the server recorded a moment ago is still ahead of this device's clock
+    const recorded = new Date(Date.now() + 10 * 60_000).toISOString();
+    const v2 = addSecond(ps, recorded);
+    await enter(page, ps);
+    await expect(state(page, 'v2')).toHaveText('Active');
+    await expect(state(page, 'v1')).toHaveText('Ended');
+    await expect(page.locator('[data-lifecycle="v2"] h3')).toHaveText('v2 (Active)');
+    await act(page, `retire-${v2.policy_version_id}`, 'Wrong value');
+    const stops = page.getByTestId(`retire-${v2.policy_version_id}-stops`);
+    await expect(stops).toContainText('stops applying');
+    await expect(stops).not.toContainText('has not begun');
+  });
+
+  test('a page left open tells the versions right when one ends and the next begins, without asking the server again', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await page.clock.install();
+    const start = new Date(Date.now() + 10 * 60_000).toISOString();
+    const v2 = addSecond(ps, start);
+    v2.activated_at = v2.state_changed_at = '2026-11-20T11:00:00.000Z';
+    await enter(page, ps);
+    await expect(state(page, 'v1')).toHaveText('Active');
+    await expect(state(page, 'v2')).toHaveText('Starts later');
+    await act(page, `retire-${V1_ID}`, 'Still being written');
+    const reads = ps.requestsTo(/^GET .*\/versions$/).length;
+    await page.clock.fastForward('10:05');
+    await expect(state(page, 'v1')).toHaveText('Ended');
+    await expect(state(page, 'v2')).toHaveText('Active');
+    // the step in use says so where it is, and does not move away
+    await expect(page.locator('[data-lifecycle="v1"] h3')).toHaveText('v1 (Ended)');
+    await expect(page.getByTestId(`retire-${V1_ID}-stops`)).toContainText(
+      'already applies nowhere',
+    );
+    await expect(page.getByTestId('ended-versions')).toHaveCount(0);
+    expect(ps.requestsTo(/^GET .*\/versions$/).length).toBe(reads);
+  });
+
+  test('a version that ends while its reason is being typed stays in view when the versions are read again, also beside an older ended one', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await page.clock.install();
+    const v2 = addSecond(ps, new Date(Date.now() + 10 * 60_000).toISOString());
+    v2.activated_at = v2.state_changed_at = '2026-11-20T11:00:00.000Z';
+    const v1 = ps.policy(VETO)?.versions[0];
+    if (v1 === undefined) throw new Error('fixture');
+    ps.policy(VETO)?.versions.unshift({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000052',
+      policy_version: 'v0',
+      effective_from: '2026-11-01T10:00:00.000Z',
+      effective_to: v1.effective_from,
+    });
+    await enter(page, ps);
+    // the person has the older one closed and works on v1, which applies now
+    const past = page.getByTestId('ended-versions');
+    await past.locator('summary').first().click();
+    await expect(past).not.toHaveAttribute('open');
+    const reason = page.locator(`#retire-${V1_ID}-reason-input`);
+    await reason.fill('Being written');
+    await page.clock.fastForward('10:05');
+    await expect(page.locator('[data-lifecycle="v1"] h3')).toHaveText('v1 (Ended)');
+    // they leave the tab and return: the versions are read again and v1 joins the older one
+    const reads = ps.requestsTo(/^GET .*\/versions$/).length;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => ps.requestsTo(/^GET .*\/versions$/).length).toBeGreaterThan(reads);
+    await expect(past.locator('[data-lifecycle="v1"] h3')).toHaveCount(1);
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveValue('Being written');
+    // the person may still close it
+    await past.locator('summary').first().click();
+    await expect(past).not.toHaveAttribute('open');
   });
 
   test('a stored start in the past is stated before activation and nothing is sent; a stale version is read again', async ({

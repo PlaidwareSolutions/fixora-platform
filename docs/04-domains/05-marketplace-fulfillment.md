@@ -594,3 +594,7 @@ Built off, under the open decision OD-W4-09, which is with counsel; no value is 
 The text above is unchanged and reads together with it. Plan: `docs/implementation/request-names-home-and-problem-plan.md`.
 
 - **Section 8.** `GetServiceRequest`, as the household reads it, also names the property and the diagnostic case of the request, by id only. Who may read a request is unchanged. The ids open nothing: the owning domains answer for the home and the case, each under its own permission.
+
+# Amendment 2026-12-29: who was taken off a request, in `GetMatchCandidates`
+
+- **The candidate read (section 8).** Each candidate of `GetMatchCandidates` says in `assignment_ended_by_takeover` whether the technician's latest assignment to this request ended with `STAFF_TAKEOVER`. Assigning them again clears it. It is a mark for staff and refuses nothing.
