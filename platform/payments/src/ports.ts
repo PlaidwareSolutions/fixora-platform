@@ -407,7 +407,8 @@ export interface OnboardingAddress {
  * How a payee's account stands at the provider. **Only `ACTIVE` may ever allow a payment or a payout.**
  *
  * - `PENDING`: not finished yet. The company still has to finish its details with the provider, or the
- *   provider still has to switch something on. This is where every new account begins; it is no sanction.
+ *   provider still checks them or has to switch something on. This is where every new account begins; it is no
+ *   sanction.
  * - `ACTIVE`: ready, and only Fixora starts its payouts.
  * - `RESTRICTED`: the provider itself limits an account whose company did send its details.
  * - `AUTOMATIC_PAYOUTS`: ready at the provider, but the provider pays it out by itself, or does not say

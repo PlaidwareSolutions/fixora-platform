@@ -1694,6 +1694,16 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     // the same reason after the company sent its details, or when Stripe does not say
     expect(await status({ details_submitted: true })).toBe('RESTRICTED');
     expect(await status({ details_submitted: undefined })).toBe('RESTRICTED');
+    // right after the sign-up Stripe checks what the company sent (the shapes the sandbox answered)
+    for (const waits of ['individual.verification.document', 'individual.address.line1']) {
+      const requirements = {
+        currently_due: [],
+        disabled_reason: 'requirements.pending_verification',
+        pending_verification: [waits],
+      };
+      expect(await status({ details_submitted: true, requirements })).toBe('PENDING');
+      expect(await status({ requirements })).toBe('PENDING');
+    }
     // a reason of Stripe's own is a restriction, signed up or not
     for (const disabled_reason of ['rejected.fraud', 'under_review', 'platform_paused', 'new']) {
       expect(await status({ requirements: { currently_due: [], disabled_reason } })).toBe(

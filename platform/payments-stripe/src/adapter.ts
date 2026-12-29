@@ -396,13 +396,16 @@ function paidOutByHand(payouts: unknown): boolean {
 /**
  * SC-7 (amendment of 2026-12-29). A new account is switched off with `requirements.past_due` before
  * anybody has typed anything: while the company has not sent its details, that reason means "not
- * finished", not a restriction. Every other reason is Stripe's own and stays one.
+ * finished", not a restriction. After the sign-up Stripe checks what the company sent, for seconds or
+ * longer: `requirements.pending_verification` is not finished either (sandbox, 2026-12-29; every new
+ * company goes through it). Every other reason is Stripe's own and stays one.
  */
 function payeeStatus(account: Obj): PayeeStatus {
   const requirements = isRecord(account.requirements) ? account.requirements : {};
   const { currently_due: due, disabled_reason: disabled } = requirements;
   if (typeof disabled === 'string' && disabled !== '') {
-    return disabled === 'requirements.past_due' && account.details_submitted === false
+    return disabled === 'requirements.pending_verification' ||
+      (disabled === 'requirements.past_due' && account.details_submitted === false)
       ? 'PENDING'
       : 'RESTRICTED';
   }
