@@ -162,7 +162,7 @@ describe('FIX-MGMT-008 the business setting routes', () => {
     const before = await written();
     for (const [change, field] of [
       [{ phone: '911' }, 'phone'],
-      [{ phone: '+15122345678' }, 'phone'],
+      [{ phone: '+19992345678' }, 'phone'],
       [{ email: 'support@fixora.example?subject=x' }, 'email'],
       [{ hours: 'See https://fixora.example' }, 'hours'],
     ] as const) {

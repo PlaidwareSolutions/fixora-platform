@@ -45,7 +45,7 @@ BEGIN
     RETURN false;
   END IF;
   reserved_phone := (value ->> 'phone') ~ '^\+1[0-9]{3}55501[0-9]{2}$';
-  reserved_email := (value ->> 'email') ~ '(\.example|[@.]example\.(com|net|org))$';
+  reserved_email := (value ->> 'email') ~ '(\.(example|test|invalid|localhost)|[@.]example\.(com|net|org))$';
   IF (value ->> 'placeholder') = 'true' THEN
     RETURN reserved_phone AND reserved_email;
   END IF;

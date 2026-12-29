@@ -43,8 +43,8 @@ const SECOND: SupportContact = {
   hours: 'Every day, 7 am to 9 pm',
 };
 const REAL: SupportContact = {
-  phone: '+15122345678',
-  email: 'help@fixora-help.net',
+  phone: '+19992345678',
+  email: 'help@fixora.zz',
   hours: 'Every day',
   placeholder: false,
 };
@@ -371,7 +371,7 @@ describe('FIX-MGMT-008 the business settings over PostgreSQL', () => {
     const VALUE = 'business_setting_changes_value_check';
     for (const bad of [
       { ...FIRST, phone: '911' },
-      { ...FIRST, phone: '+15122345678' },
+      { ...FIRST, phone: '+19992345678' },
       { ...FIRST, email: 'support@fixora.example?x=1' },
       { ...FIRST, hours: 'x'.repeat(81) },
       { ...FIRST, placeholder: false },

@@ -957,11 +957,11 @@
       "why": "FD-15, OD-W11-09.",
       "code": [
         {
-          "file": "apps/homeowner/src/app/support/page.tsx",
+          "file": "apps/homeowner/src/components/support-contact.tsx",
           "text": "<Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/contractor/src/app/support/page.tsx",
+          "file": "apps/contractor/src/components/support-contact.tsx",
           "text": "<small data-status=\"not-for-release\">(Placeholder)</small>"
         }
       ]

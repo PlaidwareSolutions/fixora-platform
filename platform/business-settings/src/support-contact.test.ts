@@ -67,17 +67,18 @@ describe('the support contact', () => {
   });
 
   test('an example is one nobody can ring or write to', () => {
-    expect(fieldsOf({ phone: '+15122345678' })).toEqual(['phone']);
+    expect(fieldsOf({ phone: '+19992345678' })).toEqual(['phone']);
     expect(fieldsOf({ phone: '+15125550200' })).toEqual(['phone']);
-    expect(fieldsOf({ email: 'support@fixora-help.net' })).toEqual(['email']);
+    expect(fieldsOf({ email: 'support@fixora.zz' })).toEqual(['email']);
     expect(fieldsOf({ email: 'support@myexample.com' })).toEqual(['email']);
-    expect(fieldsOf({ email: 'support@example.com' })).toEqual([]);
+    for (const email of ['support@example.com', 'a@b.example.org', 'a@b.test', 'a@b.invalid'])
+      expect(fieldsOf({ email }), email).toEqual([]);
   });
 
   test('a value that is not marked must not be an example', () => {
     expect(fieldsOf({ placeholder: false })).toEqual(['email', 'phone']);
     expect(
-      fieldsOf({ placeholder: false, phone: '+15122345678', email: 'help@fixora-help.net' }),
+      fieldsOf({ placeholder: false, phone: '+19992345678', email: 'help@fixora.zz' }),
     ).toEqual([]);
   });
 

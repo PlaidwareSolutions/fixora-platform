@@ -24,8 +24,8 @@ const EMAIL = /^[a-z0-9]+([._-][a-z0-9]+)*@([a-z0-9]+(-+[a-z0-9]+)*\.)+[a-z]{2,2
 const HOURS = /^[A-Za-z0-9][A-Za-z0-9 ,.:;&()-]{1,78}[A-Za-z0-9.)]$/;
 /** 555-0100 to 555-0199, in any area code: kept for fiction. */
 const RESERVED_PHONE = /^\+1[0-9]{3}55501[0-9]{2}$/;
-/** The names of RFC 2606 that no mail server can have. */
-const RESERVED_EMAIL = /(\.example|[@.]example\.(com|net|org))$/;
+/** The names of RFC 2606 and RFC 6761 that no mail can reach. */
+const RESERVED_EMAIL = /(\.(example|test|invalid|localhost)|[@.]example\.(com|net|org))$/;
 
 export type SupportContactReading =
   | { readonly ok: true; readonly value: SupportContact }
