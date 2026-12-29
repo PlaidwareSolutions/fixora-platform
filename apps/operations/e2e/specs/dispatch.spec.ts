@@ -595,6 +595,38 @@ test('on a phone every answer is on the screen: the list that failed, the refusa
   noViolations(ds);
 });
 
+test('nobody can take the job: the page says why and what to do, and the list read again offers whoever can', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  const nobody = page.getByTestId('technicians-nobody');
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(page.getByTestId('technicians-none')).toBeVisible();
+  await expect(nobody).toContainText('tell your lead');
+  await expect(nobody.getByRole('listitem')).toHaveCount(0);
+  ds.areaTechnicians = [
+    works(1, { eligible_now: 'NO', reason_codes: ['AVAILABILITY'] }),
+    works(2, { eligible_now: 'NO', reason_codes: ['AVAILABILITY', 'CREDENTIAL'] }),
+  ];
+  const again = assign.getByRole('button', { name: 'Read the list again' });
+  await again.click();
+  await expect(nobody.getByRole('listitem')).toHaveText([
+    'has not set any times to work (2)',
+    'a required document is missing or out of date (1)',
+  ]);
+  await expect(nobody).toBeInViewport();
+  await axe(page);
+  ds.areaTechnicians = [works(1), works(2, { eligible_now: 'NO', reason_codes: ['CREDENTIAL'] })];
+  await again.click();
+  await expect(nobody).toHaveCount(0);
+  await expect(assign.getByRole('button', { name: /^Choose technician/ })).toHaveCount(1);
+  noViolations(ds);
+});
+
 test('the technician list for a request somebody else dealt with: it is read again and nobody is shown', async ({
   page,
 }) => {

@@ -28,6 +28,47 @@ export function howMany(list: TechniciansForRequestResponse): string {
   return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? 'nobody' : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
 }
 
+/** Why nobody can take the job: each reason of the list, with how many technicians it holds for. */
+export function whyNobody(list: TechniciansForRequestResponse): string[] {
+  const counted = new Map<string, number>();
+  for (const code of list.technicians.flatMap((one) => one.reason_codes)) {
+    counted.set(code, (counted.get(code) ?? 0) + 1);
+  }
+  return [...counted]
+    .sort(([, one], [, other]) => other - one)
+    .map(([code, n]) => `${notNowReason(code)} (${String(n)})`);
+}
+
+/** Every page is read, and the answer for each technician on it is no. */
+const nobodyFits = (list: TechniciansForRequestResponse): boolean =>
+  list.next_after === null && list.technicians.every((one) => one.eligible_now === 'NO');
+
+/** What a person can do here when nobody can take the job. No runbook has a further step yet. */
+function NobodyFits({ list }: { readonly list: TechniciansForRequestResponse }) {
+  const why = whyNobody(list);
+  return (
+    <div data-testid="technicians-nobody">
+      {list.technicians.length === 0 ? null : (
+        <p>Nobody on this list can take the job at the moment.</p>
+      )}
+      {why.length === 0 ? null : (
+        <>
+          <p>Why, with the number of technicians (one can have more than one reason):</p>
+          <ul className="plain-rows">
+            {why.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>
+        What you can do: read the list again later, because it can change. If still nobody can take
+        the job, tell your lead.
+      </p>
+    </div>
+  );
+}
+
 /** The rows of the pages read so far, and what comes after them. */
 export function TechnicianChoices({
   list,
@@ -55,7 +96,9 @@ export function TechnicianChoices({
             : 'Fixora knows no active technician for this trade in this area.'}{' '}
           Your own technician record is never listed.
         </p>
-      ) : (
+      ) : null}
+      {nobodyFits(list) ? <NobodyFits list={list} /> : null}
+      {list.technicians.length === 0 ? null : (
         <Records
           label="Technicians for this request"
           caption="Technicians for this trade and area, longest with Fixora first"
