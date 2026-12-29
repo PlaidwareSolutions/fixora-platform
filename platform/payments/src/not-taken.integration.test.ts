@@ -1,0 +1,264 @@
+import { randomUUID } from 'node:crypto';
+
+import { money } from '@fixora/money';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import { SecretValue } from '@fixora/platform-config';
+import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
+  type PaymentCallRequest,
+  callPaymentProvider,
+  claimPaymentCall,
+} from './calls.js';
+import { type NotTakenScope, paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
+import {
+  type ScriptedPaymentProvider,
+  ageTestPaymentCall,
+  createScriptedPaymentProvider,
+  scriptedFailure,
+  succeed,
+} from './testing.js';
+
+/**
+ * G-COM-002-16 against a real PostgreSQL: what each kind of request is asked about, and which answers of the
+ * provider show that nothing was taken. Fails closed without `DATABASE_URL`.
+ */
+const UNSET =
+  'DATABASE_URL must name the dedicated integration-test database (postgres://...); the FIX-COM-005 suite fails closed without it';
+
+function testDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL;
+  if (raw === undefined || raw === '') throw new Error(UNSET);
+  const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}; ${UNSET}`);
+  return outcome.value;
+}
+
+const CONTEXT = { correlationId: 'com-002-16', cancellation: NEVER_CANCELLED };
+const AT = new Date('2026-12-29T09:59:58.000Z');
+const USD = (minor: bigint) => money(minor, 'USD');
+const HELD = USD(12_550n);
+const RAISED = USD(15_000n);
+
+const hold = (amount = HELD, over: object = {}) =>
+  succeed({
+    found: true,
+    subject: 'AUTHORIZATION',
+    status: 'SUCCEEDED',
+    providerReference: 'pi_1',
+    amount,
+    occurredAt: AT,
+    ...over,
+  });
+const nothing = (over: object = {}) => succeed({ found: false, ...over });
+
+const KINDS: readonly {
+  readonly call: (operationId: string) => PaymentCallRequest;
+  readonly scope: NotTakenScope;
+  readonly asks: object;
+  readonly proof: unknown;
+  readonly noProof: readonly unknown[];
+}[] = [
+  {
+    call: (operationId) => ({
+      operation: 'authorize',
+      input: {
+        operationId,
+        customerReference: 'cus_1',
+        paymentMethodReference: 'pm_1',
+        amount: HELD,
+      },
+    }),
+    scope: { customerReference: 'cus_1' },
+    asks: {
+      subject: 'AUTHORIZATION',
+      customerReference: 'cus_1',
+      notBefore: expect.any(Date) as unknown,
+    },
+    proof: nothing({ nothingTaken: true }),
+    noProof: [nothing(), hold()],
+  },
+  {
+    call: (operationId) => ({
+      operation: 'refund',
+      input: { operationId, captureReference: 'ch_1', amount: USD(500n) },
+    }),
+    scope: { paymentReference: 'ch_1' },
+    asks: { subject: 'REFUND', paymentReference: 'ch_1', notBefore: expect.any(Date) as unknown },
+    proof: nothing({ nothingTaken: true }),
+    noProof: [
+      nothing(),
+      hold(USD(500n), { subject: 'REFUND', providerReference: 're_1', status: 'PENDING' }),
+    ],
+  },
+  {
+    call: (operationId) => ({
+      operation: 'capture',
+      input: {
+        operationId,
+        authorizationReference: 'pi_1',
+        amount: HELD,
+        platformFee: USD(0n),
+      },
+    }),
+    scope: { holdReference: 'pi_1' },
+    asks: { subject: 'CAPTURE', providerReference: 'pi_1' },
+    proof: nothing({ holdStands: true }),
+    noProof: [nothing(), hold(HELD, { subject: 'CAPTURE' })],
+  },
+  {
+    call: (operationId) => ({
+      operation: 'adjustAuthorization',
+      input: { operationId, authorizationReference: 'pi_1', amount: RAISED },
+    }),
+    scope: { holdReference: 'pi_1', heldAmount: HELD },
+    asks: { subject: 'AUTHORIZATION', providerReference: 'pi_1' },
+    proof: hold(),
+    noProof: [nothing(), hold(RAISED), hold(HELD, { status: 'DECLINED' })],
+  },
+];
+
+function kindAt(at: number): (typeof KINDS)[number] {
+  const kind = KINDS[at];
+  if (kind === undefined) throw new Error('no such kind');
+  return kind;
+}
+
+describe('G-COM-002-16: whether the provider shows that a request took nothing', () => {
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  const db = (): Database => {
+    if (database === undefined) throw new Error('database not initialised');
+    return database;
+  };
+
+  beforeAll(async () => {
+    const logger = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    });
+    database = createDatabase({
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger,
+    });
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+  });
+
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  /** A request whose answer was lost. */
+  async function lost(fake: ScriptedPaymentProvider, call: PaymentCallRequest) {
+    fake.scripts[call.operation].script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, call.operation));
+    expect(await callPaymentProvider(db(), fake.providers, call, CONTEXT)).toMatchObject({
+      result: { status: 'UNKNOWN' },
+    });
+  }
+
+  test.each(KINDS.map((kind) => [kind.call('').operation, kind] as const))(
+    '%s: only its own proof counts, and nothing is sent',
+    async (operation, { call: request, scope, asks, proof, noProof }) => {
+      const fake = createScriptedPaymentProvider();
+      const id = randomUUID();
+      const call = request(id);
+      await lost(fake, call);
+      const read = () => readNothingTaken(db(), fake.providers, id, CONTEXT, scope);
+      fake.scripts.getPaymentStatus.script(proof as never);
+      const before = Date.now() - 1_000;
+      const found = await read();
+      expect(found).toMatchObject({ nothingTaken: true, failureCode: null });
+      expect(found?.startedAt.getTime()).toBeGreaterThan(before);
+      expect(fake.sentInputs('getPaymentStatus')).toEqual([
+        { ...asks, ...('providerReference' in asks ? {} : { operationId: id }) },
+      ]);
+      for (const answer of noProof) {
+        fake.scripts.getPaymentStatus.script(answer as never);
+        expect(await read()).toMatchObject({ nothingTaken: false });
+      }
+      fake.scripts.getPaymentStatus.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+      );
+      expect(await read()).toMatchObject({
+        nothingTaken: false,
+        failureCode: PROVIDER_UNAVAILABLE.code,
+      });
+      expect(fake.scripts[operation].callCount).toBe(1);
+    },
+  );
+
+  test('no call, one that is still out, and one of another kind are not asked about', async () => {
+    const fake = createScriptedPaymentProvider();
+    const read = (id: string) => readNothingTaken(db(), fake.providers, id, CONTEXT, {});
+    expect(await read(randomUUID())).toBeUndefined();
+    const out = randomUUID();
+    await db().transaction((tx) =>
+      claimPaymentCall(tx, { provider: fake.providers.provider, call: kindAt(0).call(out) }),
+    );
+    expect(await read(out)).toBeUndefined();
+    const release = randomUUID();
+    await lost(fake, {
+      operation: 'releaseAuthorization',
+      input: { operationId: release, authorizationReference: 'pi_1', amount: HELD },
+    });
+    expect(await read(release)).toBeUndefined();
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+  });
+
+  test('a charge or a raise without what it is compared with, and a read inside a transaction, are refused', async () => {
+    const fake = createScriptedPaymentProvider();
+    for (const [at, scope] of [
+      [2, {}],
+      [3, { holdReference: 'pi_1' }],
+      [3, { holdReference: 'pi_1', heldAmount: RAISED }],
+    ] as const) {
+      const id = randomUUID();
+      await lost(fake, kindAt(at).call(id));
+      await expect(readNothingTaken(db(), fake.providers, id, CONTEXT, scope)).rejects.toThrow(
+        TypeError,
+      );
+    }
+    await expect(
+      db().transaction(() => readNothingTaken(db(), fake.providers, randomUUID(), CONTEXT, {})),
+    ).rejects.toThrow(/inside a caller/);
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+  });
+
+  test('until when it may be sent again counts from the first claim', async () => {
+    const fake = createScriptedPaymentProvider();
+    const until = (id: string) => db().transaction((tx) => paymentCallRepeatableUntil(tx, id));
+    expect(await until(randomUUID())).toBeUndefined();
+    const id = randomUUID();
+    await lost(fake, kindAt(0).call(id));
+    const left = Number(await until(id)) - Date.now();
+    expect(left).toBeGreaterThan((PAYMENT_CALL_REPEAT_WINDOW_SECONDS - 60) * 1_000);
+    await db().transaction((tx) =>
+      ageTestPaymentCall(tx, id, PAYMENT_CALL_REPEAT_WINDOW_SECONDS + 1),
+    );
+    expect(Number(await until(id))).toBeLessThan(Date.now());
+  });
+});
