@@ -597,13 +597,13 @@ test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on ano
   await expect(page.locator('[data-state="profile_unconfirmed"]')).toHaveCount(0);
   await expect(page.locator('[data-state="profile_started"]')).toHaveCount(0);
   await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-  // A's start is kept, still A's, until B's own read of the store deletes it (it is never sent)
+  // A's start is never sent, and B's own read of the home screen has deleted it
   const stored = await page.evaluate(() =>
     localStorage.getItem('fixora.technician.action-intents.v1'),
   );
   const kept = (JSON.parse(stored ?? '{"intents":[]}') as { intents: { ownerId: string }[] })
     .intents;
-  expect(kept.map((k) => k.ownerId)).toEqual(['44444444-4444-4444-8444-444444444444']);
+  expect(kept.map((k) => k.ownerId)).toEqual([]);
 });
 
 test('profile start: a started record on a later visit offers the submit; a later status does not', async ({
