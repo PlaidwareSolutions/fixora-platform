@@ -127,8 +127,8 @@ describe('the browser parts', () => {
         .map(({ pkg, extra }) => [pkg, ...extra].join(' ')),
     );
     assert.deepEqual(staff, [
-      [],
       ['@fixora/operations-web --shard=1/2'],
+      [],
       ['@fixora/management-web --shard=1/1'],
       ['@fixora/operations-web --shard=2/2'],
     ]);
@@ -160,7 +160,7 @@ describe('the browser parts', () => {
       e2eAssignmentProblems({
         configProjects: E2E_PROJECTS,
         e2ePackages,
-        parts: { ...E2E_PARTS, 2: { ...E2E_PARTS[2], staff: [] } },
+        parts: { ...E2E_PARTS, 1: { ...E2E_PARTS[1], staff: [] } },
       }),
       [`${ops} does not run exactly once (shards: 2/2)`],
     );
