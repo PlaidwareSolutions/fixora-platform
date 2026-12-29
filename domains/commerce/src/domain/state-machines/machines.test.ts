@@ -30,6 +30,7 @@ import {
   payout,
   refund,
   usd,
+  ITEM_ID,
   OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
@@ -66,6 +67,8 @@ import {
   requestPayoutRelease,
   retryPayoutRelease,
   failReleasedPayout,
+  failPaidPayout,
+  confirmFailedPayoutPaid,
   startPayoutAgain,
 } from './payout-operations.js';
 import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
@@ -168,10 +171,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02), the two of a payout corrected by two people (2026-12-29) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
     expect(amendmentEdges().sort()).toEqual([
       ...HOLD_ENDED,
+      'FAILED>PAID',
       'FAILED>RELEASE_PENDING',
+      'PAID>FAILED',
       'RELEASED>FAILED',
     ]);
   });
@@ -266,7 +271,8 @@ describe('every machine is well formed', () => {
       'DISPUTED',
       'VOIDED',
     ]);
-    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
+    // a payout recorded as paid can turn out failed (FIX-COM-005 box 4)
+    expect([...PAYOUT_MACHINE.terminal]).toEqual([]);
   });
 
   test('every operation names at least one row', () => {
@@ -379,6 +385,12 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
     }),
 };
 
+/** The provider's own record, read by a person. */
+const READ_SOURCE = Object.freeze({
+  kind: 'RECONCILIATION' as const,
+  reconciliationItemId: ITEM_ID,
+});
+
 const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
   markPayoutEligible: (p) => markPayoutEligible(p, { facts: favourable(), rule: RULE, now: NOW }),
   placePayoutHold: (p) => placePayoutHold(p),
@@ -405,6 +417,18 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
     failReleasedPayout(p, {
       askedUnder: OPERATION_ID,
       fact: declined({ subject: 'PAYOUT_PAID' }),
+    }),
+  failPaidPayout: (p) =>
+    failPaidPayout(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'PAYOUT_PAID', source: READ_SOURCE }),
+      confirmer: STAFF,
+    }),
+  confirmFailedPayoutPaid: (p) =>
+    confirmFailedPayoutPaid(p, {
+      askedUnder: OPERATION_ID,
+      fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n), source: READ_SOURCE }),
+      confirmer: STAFF,
     }),
 };
 
@@ -434,6 +458,8 @@ const ALREADY_APPLIED_PAIRS = new Set([
   'AUTH_FAILED|failAuthorization',
   'FAILED|failPayoutRelease',
   'FAILED|failReleasedPayout',
+  'FAILED|failPaidPayout',
+  'PAID|confirmFailedPayoutPaid',
   'RELEASED|confirmPayoutRelease',
   'PAID|confirmPayoutRelease',
   'PAID|confirmPayoutPaid',
