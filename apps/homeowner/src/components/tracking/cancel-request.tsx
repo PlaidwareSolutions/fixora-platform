@@ -11,6 +11,7 @@ import {
 } from '../../lib/tracking/use-request-cancel';
 import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
 import { useStepFocus } from '../booking/booking-views';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { CancelForm } from './tracking-views';
 
 /**
@@ -56,7 +57,7 @@ export function CancelRequestView({
   sending,
   refusal,
   underWay,
-  stale = false,
+  since = 'landed',
   yields = false,
   reference,
   onOpen,
@@ -71,8 +72,8 @@ export function CancelRequestView({
   readonly refusal: CancelRefusal | undefined;
   /** The technician is on the way or there, as read: a request that changed cannot be cancelled here any more. */
   readonly underWay: boolean;
-  /** The last read of the request failed: the page shows nothing newer. */
-  readonly stale?: boolean;
+  /** The read that followed the refusal. */
+  readonly since?: ReadSince;
   /** The person opened a form of the visit instead: it has the focus. */
   readonly yields?: boolean;
   readonly reference: string | undefined;
@@ -94,12 +95,9 @@ export function CancelRequestView({
       {refusal !== undefined ? (
         <div role="alert" data-testid="cancel-request-refused" data-kind={refusal}>
           <p>
-            {REFUSED[refusal].text}
-            {refusal !== 'changed'
-              ? null
-              : stale
-                ? ' The newest details could not be read just now.'
-                : ' This page shows how it stands now.'}
+            {refusal === 'changed'
+              ? withNewest(REFUSED.changed.text, since)
+              : REFUSED[refusal].text}
           </p>
           {refusal === 'changed' && underWay ? (
             <p>
@@ -177,7 +175,7 @@ export function CancelRequest({
   ends,
   reasons,
   underWay,
-  stale,
+  reads,
   yields,
   onForm,
   onSent,
@@ -188,7 +186,7 @@ export function CancelRequest({
   readonly ends: Ends;
   readonly reasons: readonly string[];
   readonly underWay: boolean;
-  readonly stale: boolean;
+  readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
   /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
@@ -213,6 +211,7 @@ export function CancelRequest({
   // the choice went away while the person was making it: said, not taken from under them
   const gone = open && state.phase === 'idle' && reasons.length === 0;
   const refusal = failure === undefined ? (gone ? 'changed' : undefined) : cancelRefusalOf(failure);
+  const since = useReadSince(failure, reads);
   return (
     <CancelRequestView
       ends={ends}
@@ -221,7 +220,7 @@ export function CancelRequest({
       sending={state.phase === 'sending'}
       refusal={refusal}
       underWay={underWay}
-      stale={stale}
+      since={since}
       yields={yields && !back}
       reference={failure?.correlationId}
       onOpen={setOpen}

@@ -29,11 +29,13 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
         What Fixora recorded about the record this case is about, oldest first. For reading only.
       </p>
       {state.phase === 'loading' ? <Loading>Reading the timeline.</Loading> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
+      {state.phase === 'failed' ? (
+        <CaseNotice refusal={state.refusal} reads="unsaid" withAction={false} />
+      ) : null}
       {state.phase === 'ready' ? (
         <>
           {state.stale === undefined ? null : (
-            <CaseNotice refusal={state.stale} withAction={false} />
+            <CaseNotice refusal={state.stale} reads="unsaid" withAction={false} />
           )}
           {entries.length === 0 ? (
             <p className="nothing-yet" data-testid="timeline-empty">
@@ -65,7 +67,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
             </p>
           )}
           {moreRefusal === undefined ? null : (
-            <CaseNotice refusal={moreRefusal} withAction={false} />
+            <CaseNotice refusal={moreRefusal} reads="unsaid" withAction={false} />
           )}
           {hasMore ? (
             <button

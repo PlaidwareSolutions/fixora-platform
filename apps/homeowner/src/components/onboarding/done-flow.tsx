@@ -7,6 +7,7 @@ import { isUuid } from '@fixora/api-client';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { StateView } from '../state-view';
 import { DoneView } from './done-view';
+import { TryAgain } from '../try-again';
 
 /** The confirmation container: reads the property named in the URL (an id only). */
 export function DoneFlow() {
@@ -20,9 +21,7 @@ export function DoneFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button className="secondary" type="button" onClick={recheck}>
-          Check again
-        </button>
+        <TryAgain inRegion onRetry={recheck} label="Check again" />
       </section>
     );
   if (access.phase === 'error')

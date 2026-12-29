@@ -2,7 +2,7 @@ import type { ApiFailure, ApiResult, Intent } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { createDraftStore } from './drafts.js';
-import { refusedWith, repeatable, withEarlier } from './repeatable.js';
+import { refusedWith, repeatable, withEarlier, withReadAgain } from './repeatable.js';
 
 const failure = (status: number, code: string): ApiFailure => ({
   kind: 'api',
@@ -115,12 +115,53 @@ describe('a refusal while an earlier press has no clear answer', () => {
   it('keeps its own text and adds that this answer is about this try only', () => {
     expect(withEarlier('Choose another.', undefined)).toBe('Choose another.');
     expect(withEarlier('Choose another.', true)).toMatch(
-      /^Choose another\. This answer is about this try only: an earlier try .* The page is read again/,
+      /^Choose another\. This answer is about this try only: an earlier try .* Once the page has been read again/,
     );
   });
 
   it('does not say that the page is read where it is not', () => {
     expect(withEarlier('Refused.', 'case')).not.toContain('read again');
     expect(withEarlier('Refused.', 'case')).toContain('shows the working case');
+  });
+});
+
+describe('withReadAgain', () => {
+  const said =
+    'Someone may have moved it. The claim was read again; check what you see before you act.';
+
+  it('says that the record was read again only once a newer read has answered', () => {
+    expect(withReadAgain(said, 'landed')).toBe(said);
+    expect(withReadAgain(said, 'running')).toBe(
+      'Someone may have moved it. The claim is being read again.',
+    );
+    expect(withReadAgain(said, 'failed')).toBe(
+      'Someone may have moved it. The claim could not be read again just now. Refresh before you act.',
+    );
+  });
+
+  it('says nothing of a read where none follows', () => {
+    expect(withReadAgain(said, 'unsaid')).toBe('Someone may have moved it.');
+    expect(withReadAgain('Nothing changed and the case was read again. Wait.', 'unsaid')).toBe(
+      'Nothing changed. Wait.',
+    );
+    expect(withReadAgain('The record was read again.', 'unsaid')).toBe(
+      'Choose Refresh to read it again.',
+    );
+  });
+
+  it('reads every form of the sentence the staff apps use, and nothing else', () => {
+    expect(withReadAgain('Nothing changed and the case was read again.', 'failed')).toBe(
+      'Nothing changed and the case could not be read again just now.',
+    );
+    expect(withReadAgain('The versions were read again. Nothing was changed.', 'running')).toBe(
+      'The versions are being read again. Nothing was changed.',
+    );
+    expect(withReadAgain('What is shown was read again.', 'failed')).toBe(
+      'What is shown could not be read again just now.',
+    );
+    for (const read of ['running', 'failed', 'unsaid'] as const)
+      expect(withReadAgain('Read the case again and check its state.', read)).toBe(
+        'Read the case again and check its state.',
+      );
   });
 });

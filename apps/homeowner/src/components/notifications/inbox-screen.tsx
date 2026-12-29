@@ -48,7 +48,7 @@ interface Older {
 function InboxScreen() {
   const { api, session } = useServices();
   const router = useRouter();
-  const { state, retry, reread, revision } = useRevalidatingLoad(
+  const { state, retry, reread, revision, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
@@ -177,6 +177,7 @@ function InboxScreen() {
           } else {
             setFailure(target.id, {
               state: result.state,
+              change: true,
               ...(result.reference === undefined ? {} : { reference: result.reference }),
             });
           }
@@ -265,7 +266,7 @@ function InboxScreen() {
       <InboxNoticeRegion
         notice={notice}
         rereading={commands.rereading !== undefined}
-        stale={state.stale}
+        reads={{ failed: state.stale, running: reading }}
       />
       <InboxList
         items={items}
@@ -285,6 +286,11 @@ function InboxScreen() {
         }}
         onOlder={() => {
           void showOlder();
+        }}
+        onReadAgain={() => {
+          // the note goes once the read answers, and the button with it
+          document.getElementById(INBOX_HEADING_ID)?.focus();
+          return retry();
         }}
         onCheckNew={() => {
           focus.current = { kind: 'heading' };

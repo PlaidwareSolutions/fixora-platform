@@ -205,14 +205,14 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
   /** Call 2: the invitation. The link leaves the answer here, before the hook can keep it. */
   async function createInvitation(): Promise<void> {
     let link: string | undefined;
-    const outcome = await invite.submit(async (intent) => {
+    const request = { params: { organizationId }, body: { role_keys: INVITE_ROLE_KEYS } };
+    const outcome = await invite.submit(request, async (intent) => {
       const answer: ApiResult<OrganizationInvitationResponse> = await api.call(
         'inviteToOrganization',
         {
-          params: { organizationId },
+          ...request,
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
-          body: { role_keys: INVITE_ROLE_KEYS },
         },
       );
       if (!answer.ok) return answer;
@@ -248,9 +248,10 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
     setCopied(false);
     setCopyFailed(false);
     if (!state.slotCreated) {
-      const created = await slot.submit((intent) =>
+      const request = { params: { contractorId: organizationId } };
+      const created = await slot.submit(request, (intent) =>
         api.call('inviteTechnician', {
-          params: { contractorId: organizationId },
+          ...request,
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),
@@ -269,9 +270,10 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
 
   async function recreate(invitationId: string): Promise<void> {
     dispatch({ type: 'started' });
-    const cancelled = await revoke.submit((intent) =>
+    const request = { params: { organizationId, invitationId } };
+    const cancelled = await revoke.submit(request, (intent) =>
       api.call('revokeOrganizationInvitation', {
-        params: { organizationId, invitationId },
+        ...request,
         idempotencyKey: intent.idempotencyKey,
         correlationId: intent.correlationId,
       }),
