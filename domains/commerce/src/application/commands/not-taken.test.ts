@@ -18,6 +18,7 @@ const said = vi.hoisted(() => ({
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
+  isRecorded: true,
   answerPossibleUntil: new Date('2026-12-29T08:00:00.000Z'),
   chargeReported: false,
   holdReportedCharged: false,
@@ -32,7 +33,7 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   closedCallDoubts: () => Promise.resolve(said.doubts),
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
-  paymentCallRepeatableUntil: () => Promise.resolve(said.until),
+  paymentCallRepeatableUntil: () => Promise.resolve(said.isRecorded ? said.until : undefined),
   readPaymentCall: () => Promise.resolve({ status: 'UNKNOWN' }),
   readPaymentCallStanding: () =>
     Promise.resolve({
@@ -210,7 +211,7 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     expect(await at(READ_AT)).toBe(false);
     said.answerPossibleUntil = before(READ_AT);
     expect(await at(READ_AT)).toBe(true);
-    said.until = undefined;
+    said.isRecorded = false;
     expect(await at(READ_AT)).toBe(false);
   });
 });
