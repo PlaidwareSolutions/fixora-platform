@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
 import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booking/offer';
-import type { Outcome } from '../../lib/booking/request-view';
+import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
 import type { Refusal } from '../../lib/booking/refusal';
 import { ROUTES } from '../../lib/routes';
 
@@ -348,8 +348,20 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
 };
 
+/** A request a person at Fixora closed: who did it, and why when the server tells the reason. */
+const CLOSED_BY_FIXORA = {
+  title: 'Fixora closed this request',
+  reasons: {
+    HOMEOWNER_NOT_REACHED: 'We tried to reach you and could not, so a person at Fixora closed it.',
+    HOMEOWNER_ASKED: 'You asked us to close it, and a person at Fixora did.',
+  },
+  other: 'A person at Fixora closed it. Contact support if you want to know more.',
+  after: 'Nothing further will happen on it. If you still need help, you can send a new request.',
+} as const;
+
 export function RequestOutcomeView({
   outcome,
+  closedByFixora,
   noVisit = false,
   stale,
   onRetry,
@@ -357,6 +369,8 @@ export function RequestOutcomeView({
   focusStep = 'read',
 }: {
   readonly outcome: Outcome;
+  /** Set when the server says that Fixora closed a cancelled request. */
+  readonly closedByFixora?: ClosedByFixora | undefined;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
   readonly stale: boolean;
@@ -365,7 +379,13 @@ export function RequestOutcomeView({
   /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
   readonly focusStep?: string;
 }) {
-  const copy = TITLES[outcome];
+  const copy =
+    outcome === 'cancelled' && closedByFixora !== undefined
+      ? {
+          title: CLOSED_BY_FIXORA.title,
+          text: `${closedByFixora === null ? CLOSED_BY_FIXORA.other : CLOSED_BY_FIXORA.reasons[closedByFixora]} ${CLOSED_BY_FIXORA.after}`,
+        }
+      : TITLES[outcome];
   const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">

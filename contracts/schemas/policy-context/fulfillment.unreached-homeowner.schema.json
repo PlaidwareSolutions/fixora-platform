@@ -1,9 +1,9 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["attempts", "hours_since_first", "placeholder_accepted"],
+  "required": ["attempt_seconds", "hours_since_first", "placeholder_accepted"],
   "properties": {
-    "attempts": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "attempt_seconds": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
     "hours_since_first": { "type": "integer", "minimum": 0, "maximum": 1000000 },
     "placeholder_accepted": { "type": "boolean" }
   }

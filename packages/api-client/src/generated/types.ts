@@ -2581,6 +2581,9 @@ export type HomeownerServiceRequestResponse = {
       readonly reason_codes: readonly string[];
     };
   };
+  readonly closed_by_staff?: {
+    readonly reason_code: string | null;
+  };
 };
 
 /** The request a command returned. */

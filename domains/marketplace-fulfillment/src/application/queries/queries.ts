@@ -34,6 +34,7 @@ import {
   type VisitAction,
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
+import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import {
@@ -99,7 +100,26 @@ export async function getServiceRequest(
     found,
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
     viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
+    await closedByStaff(runtime, tx, found),
   );
+}
+
+/**
+ * Whether a person at Fixora closed the request, and why when it was closed before the work (Q7a). The
+ * reason of an ended visit is the staff's own word and is not told.
+ */
+async function closedByStaff(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+): Promise<{ readonly reasonCode: string | null } | undefined> {
+  if (request.state !== 'CANCELLED') return undefined;
+  const closing = (await runtime.decisions.listDecisions(tx, request.id)).findLast(
+    (one) => one.decisionCode === 'REQUEST_CANCELLED',
+  );
+  if (closing?.reasonCodes.includes('CLOSED_BY_STAFF') !== true) return undefined;
+  const told = STAFF_CLOSE_REASONS.find((reason) => closing.reasonCodes.includes(reason));
+  return { reasonCode: told ?? null };
 }
 
 export interface ServiceRequestViewer {

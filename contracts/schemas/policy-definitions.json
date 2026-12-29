@@ -344,13 +344,14 @@
       "modules": [
         {
           "path": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
-          "sha256": "4ac1be45f8e452f0ff0136680a8bf2bf568409903d552271215fd01443efe296"
+          "sha256": "c32387bbba907999222c04e513a6d0bf25def3dd39594a83d1617b560e9a2cad"
         }
       ],
       "name": "fulfillment.unreached-homeowner",
       "owner": "marketplace-fulfillment",
       "parameters": {
         "minimumAttempts": "integer",
+        "minimumMinutesBetween": "integer",
         "minimumHoursSinceFirst": "integer",
         "placeholder": "boolean"
       },

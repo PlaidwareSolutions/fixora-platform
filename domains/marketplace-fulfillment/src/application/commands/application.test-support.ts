@@ -60,6 +60,7 @@ export const FIXTURE = {
   // G-FUL-002-1, Q7a: TEST DATA; nobody has decided these numbers
   'fulfillment.unreached-homeowner': {
     minimumAttempts: 2,
+    minimumMinutesBetween: 30,
     minimumHoursSinceFirst: 24,
     placeholder: true,
   },

@@ -61,7 +61,14 @@ describe('the tries that count', () => {
 });
 
 describe('the rule', () => {
-  const values = { minimumAttempts: 3, minimumHoursSinceFirst: 24, placeholder: false };
+  const values = {
+    minimumAttempts: 3,
+    minimumMinutesBetween: 30,
+    minimumHoursSinceFirst: 24,
+    placeholder: false,
+  };
+  /** `count` tries, half an hour apart. */
+  const tries = (count: number) => Array.from({ length: count }, (_, i) => i * 1800);
   const ask = (
     attempts: unknown,
     hours: unknown,
@@ -69,7 +76,11 @@ describe('the rule', () => {
     accepted: unknown = false,
   ) => {
     const { outcome, reasons } = unreachedHomeownerPolicy.evaluate(
-      { attempts, hours_since_first: hours, placeholder_accepted: accepted } as never,
+      {
+        attempt_seconds: typeof attempts === 'number' ? tries(attempts) : attempts,
+        hours_since_first: hours,
+        placeholder_accepted: accepted,
+      } as never,
       { ...values, ...changed } as never,
     );
     return [outcome, ...reasons];
@@ -79,6 +90,14 @@ describe('the rule', () => {
     expect(ask(2, 500)).toEqual(['deny', 'ATTEMPTS_TOO_FEW']);
     expect(ask(9, 23)).toEqual(['deny', 'FIRST_ATTEMPT_TOO_RECENT']);
     expect(ask(3, 0, { minimumHoursSinceFirst: 0 })).toEqual(['allow', 'ATTEMPTS_ENOUGH']);
+  });
+  test('tries at the same moment, or too close to the last one that counted, are one try', () => {
+    const few = ['deny', 'ATTEMPTS_TOO_FEW'];
+    expect(ask([0, 0, 0], 24)).toEqual(few);
+    expect(ask([0, 1800, 3599], 24)).toEqual(few);
+    // the pause is counted from the last try that counted, so a chain of quick calls adds nothing
+    expect(ask([0, 900, 1799, 1800, 2700], 24)).toEqual(few);
+    expect(ask([0, 0, 1800, 1801, 3600], 24)).toEqual(['allow', 'ATTEMPTS_ENOUGH']);
   });
   test('a placeholder closes nothing where none is accepted', () => {
     expect(ask(3, 24, { placeholder: true }, true)).toEqual(['allow', 'ATTEMPTS_ENOUGH']);
@@ -93,12 +112,15 @@ describe('the rule', () => {
     for (const wrong of [
       { minimumAttempts: 0 },
       { minimumAttempts: 1.5 },
+      { minimumMinutesBetween: 0 },
+      { minimumMinutesBetween: undefined },
       { minimumHoursSinceFirst: -1 },
       { placeholder: 'no' },
     ]) {
       expect(ask(99, 999, wrong)).toEqual(['deny', 'VALUES_INVALID']);
     }
     expect(ask('3', 24)).toEqual(['deny', 'VALUES_INVALID']);
+    expect(ask([0, '1800', 3600], 24)).toEqual(['deny', 'VALUES_INVALID']);
     expect(ask(3, undefined)).toEqual(['deny', 'VALUES_INVALID']);
   });
 });

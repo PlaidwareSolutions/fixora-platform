@@ -110,6 +110,8 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
   interface Close {
     readonly reason?: string;
     readonly work?: VisitWork | null;
+    /** What the second read says; the first one again by default. */
+    readonly then?: VisitWork | null;
     readonly assignmentId?: string;
     readonly staff?: string;
     readonly version?: unknown;
@@ -118,6 +120,7 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
   }
   const close = async (requestId: string, call: Close = {}) => {
     const version = 'version' in call ? call.version : (await world.loadRequest(requestId)).version;
+    let reads = 0;
     return inTx((tx) =>
       (call.app ?? app).commands.closeServiceRequestBeforeWork(tx, {
         actor: user(call.staff ?? STAFF),
@@ -125,14 +128,17 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
         requestId,
         expectedVersion: version,
         reasonCode: call.reason ?? 'HOMEOWNER_NOT_REACHED',
-        readWork: () =>
-          call.work === null
+        readWork: () => {
+          reads += 1;
+          const work = reads > 1 && 'then' in call ? call.then : call.work;
+          return work === null
             ? Promise.reject(new Error('service execution is down'))
             : Promise.resolve(
-                call.work === undefined
+                work === undefined
                   ? []
-                  : [{ assignmentId: call.assignmentId ?? randomUUID(), work: call.work }],
-              ),
+                  : [{ assignmentId: call.assignmentId ?? randomUUID(), work }],
+              );
+        },
       }),
     );
   };
@@ -176,6 +182,40 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
       'service_request.record_homeowner_contact',
       'service_request.record_homeowner_contact',
     ]);
+    // each try is kept with its way and its result, and the decision of the rule stands beside the close
+    expect(
+      audit
+        .filter((row) => row.action === 'service_request.record_homeowner_contact')
+        .map((row) => row.reason)
+        .sort(),
+    ).toEqual(['HOMEOWNER_EMAIL_NOT_REACHED', 'HOMEOWNER_PHONE_NOT_REACHED']);
+    const decisions = await inTx((tx) =>
+      tx.query(
+        `SELECT policy_name, policy_version, decision_code, reason_codes
+           FROM fulfillment.fulfillment_decisions
+          WHERE service_request_id = $1 AND (policy_name = $2 OR decision_code = 'REQUEST_CANCELLED')
+          ORDER BY policy_name NULLS LAST`,
+        [requestId, 'fulfillment.unreached-homeowner'],
+      ),
+    );
+    expect(decisions.rows).toEqual([
+      {
+        policy_name: 'fulfillment.unreached-homeowner',
+        policy_version: 1,
+        decision_code: 'ALLOW',
+        reason_codes: ['ATTEMPTS_ENOUGH'],
+      },
+      {
+        policy_name: null,
+        policy_version: null,
+        decision_code: 'REQUEST_CANCELLED',
+        reason_codes: ['HOMEOWNER_NOT_REACHED', 'CLOSED_BY_STAFF'],
+      },
+    ]);
+    // the homeowner is told that Fixora closed it, and why
+    expect((await app.queries.getServiceRequest(requestId)).closed_by_staff).toEqual({
+      reason_code: 'HOMEOWNER_NOT_REACHED',
+    });
     expect(audit.find((row) => row.action === 'service_request.close_before_work')).toMatchObject({
       reason: 'HOMEOWNER_NOT_REACHED',
       before_summary: { state: 'MANUAL_DISPATCH', version: before.version },
@@ -210,10 +250,12 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
     world.setNow(new Date(NOW.getTime() + 24 * HOUR));
     await contact(requestId, 'WANTS_TO_GO_ON');
     await refused(requestId, {}, PRECONDITION, 'CONTACT_ATTEMPTS_TOO_FEW');
+    // two calls at the same moment are one try, however long ago they were
     await contact(requestId);
     await contact(requestId);
-    await refused(requestId, {}, PRECONDITION, 'CONTACT_ATTEMPTS_TOO_RECENT');
     world.setNow(new Date(NOW.getTime() + 48 * HOUR));
+    await refused(requestId, {}, PRECONDITION, 'CONTACT_ATTEMPTS_TOO_FEW');
+    await contact(requestId);
     expect((await close(requestId)).outcome).toBe('changed');
   });
 
@@ -298,6 +340,11 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
         const { assignmentId } = j;
         await refused(j.requestId, { reason, work, assignmentId }, code, precondition);
       }
+    }
+    // committed while the job is being closed: the second read refuses it, and nothing stays written
+    for (const [then, code, precondition] of cases) {
+      const { assignmentId } = j;
+      await refused(j.requestId, { work: 'NOT_STARTED', then, assignmentId }, code, precondition);
     }
     const done = await close(j.requestId, { work: 'NOT_STARTED', assignmentId: j.assignmentId });
     expect(done.data.request.state).toBe('CANCELLED');

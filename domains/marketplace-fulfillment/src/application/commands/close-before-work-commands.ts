@@ -57,7 +57,7 @@ import { loadRequest } from './takeover-commands.js';
  * payment or hold is touched. The homeowner is told by `REQUEST_CLOSED_BEFORE_WORK`.
  *
  * Each record moves the version of the request, so a talk recorded meanwhile refuses a close that did
- * not see it (`VERSION_CONFLICT`).
+ * not see it (`VERSION_CONFLICT`). The state of the work is read a second time as the last step.
  */
 export interface HomeownerContactDto {
   readonly channel: ContactChannel;
@@ -215,7 +215,9 @@ async function requireTriedEnough(
     // person for that very reason, so it must not be the one request nobody can close
     scope: request.geographyScope ?? {},
     context: {
-      attempts: unanswered.length,
+      attempt_seconds: unanswered.map((one) =>
+        Math.max(0, Math.floor((one.at.getTime() - (first ?? one).at.getTime()) / 1000)),
+      ),
       hours_since_first: Math.max(0, Math.floor(waited / HOUR_MS)),
       placeholder_accepted: runtime.acceptPlaceholderValues,
     },
@@ -328,10 +330,9 @@ export async function closeServiceRequestBeforeWork(
       },
     });
     await handOver(runtime, tx, operation, [move.transition], actor);
-    return {
-      outcome: 'changed',
-      aggregateId: requestId,
-      data: await answer(runtime, tx, requestId),
-    };
+    const data = await answer(runtime, tx, requestId);
+    // the last step: work that was committed meanwhile refuses the close, as for the ending of a visit
+    await requireNoWork(runtime, input.readWork);
+    return { outcome: 'changed', aggregateId: requestId, data };
   });
 }

@@ -16,28 +16,28 @@ Source: question Q7a of the proposal (`docs/implementation/G-FUL-002-1-staff-can
 | D-3 | What a try says | The channel (`PHONE`, `TEXT_MESSAGE`, `EMAIL`) and what came of it (`NOT_REACHED`, `ASKED_TO_CLOSE`, `WANTS_TO_GO_ON`). The time is the server's. Never a number, an address or free text | A note field |
 | D-4 | Where it is kept | The append-only attempts of the request, which staff already read. **No migration** | A new table |
 | D-5 | The reasons | `HOMEOWNER_NOT_REACHED` and `HOMEOWNER_ASKED`, a fixed list | The list of the takeover: none of its reasons says this |
-| D-6 | How many tries, how long | The policy `fulfillment.unreached-homeowner`: `minimumAttempts`, `minimumHoursSinceFirst`, `placeholder`. **No number is decided.** Without an active version nobody can close for this reason (`CONTACT_RULE_NOT_SET`). A version marked `placeholder` works outside Production only | A number in the code |
+| D-6 | How many tries, how long | The policy `fulfillment.unreached-homeowner`: `minimumAttempts`, `minimumMinutesBetween`, `minimumHoursSinceFirst`, `placeholder`. **No number is decided.** A try counts only when it is that many minutes after the last one that counted, so two calls in one minute are one try; every try is still written down. Without an active version nobody can close for this reason (`CONTACT_RULE_NOT_SET`). A version marked `placeholder` works outside Production only | A number in the code |
 | D-7 | Which tries count | Those without an answer since the request last came to a person, and since the last talk with the homeowner. A talk starts the count again | All tries ever: old ones would close a new job at once |
 | D-8 | "The homeowner asked" | Possible only when the last recorded talk was `ASKED_TO_CLOSE`. A later "I want to go on" takes it back | Taking the word of the person who closes |
 | D-9 | Who | The permission of the takeover, two factors, no tie to the job (the same rule as for ending a visit). The close also needs a sign-in within 15 minutes. One person may record and close, as Q7a says "one independent person" | Two people |
-| D-10 | Work that has started | Refused, for every assignment the request ever had. Service Execution is asked; when it cannot answer, nothing closes | Trusting the state of the request |
+| D-10 | Work that has started | Refused, for every assignment the request ever had. Service Execution is asked; when it cannot answer, nothing closes. A work order that staff closed already, or that a second round replaced, still says whether its work had started (the stored `work_start`), so it does not keep the job open for ever. The state is read a second time as the last step | Trusting the state of the request |
 | D-11 | A request whose area is not known | Meets only a version that holds for every area. Such a request waits for a person for that very reason, so it must stay closable | Refusing it for ever |
-| D-12 | Telling the homeowner | A new event, `REQUEST_CLOSED_BEFORE_WORK`, and one in-app notice from it. The staff timeline of the request shows it too; its name is short because the timeline's consumer name may have 64 characters. The page of the request already says that it was cancelled and that nothing further happens | A state of its own: older clients do not know it |
+| D-12 | Telling the homeowner | A new event, `REQUEST_CLOSED_BEFORE_WORK`, and one in-app notice from it. The staff timeline of the request shows it too; its name is short because the timeline's consumer name may have 64 characters. The page of the request says that Fixora closed it and why (`closed_by_staff` of `getServiceRequest`); for a visit that staff ended with `CLOSE` it says only that Fixora closed it | A state of its own: older clients do not know it |
 | D-13 | Two people at once | A recorded try moves the version of the request, so a close that did not see it is refused (`VERSION_CONFLICT`) | |
 
 No fee, amount, refund, hold, migration or permission.
 
 ## Before it helps anybody
 
-1. **A rule.** An owner decides the two numbers; staff enter them and a second person approves them (the Policies screen). Until then only "the homeowner asked" works.
-2. **The wording of the notice.** Like every notice it is a template that staff write: key `REQUEST_CLOSED_BEFORE_WORK`, in-app. No text is in the code. Without an active template no notice is made, and the event is kept for a person like every other one without a template.
+1. **A rule.** An owner decides the three numbers; staff enter them and a second person approves them (the Policies screen). Until then only "the homeowner asked" works.
+2. **The wording of the notice.** Like every notice it is a template that staff write: key `REQUEST_CLOSED_BEFORE_WORK`, in-app. No text is in the code. Without an active template no notice is made, a person who switched these notices off gets none, and the event is kept for a person like every other one without a template.
 3. **The order of the release: `fixora-worker` before `fixora-api`,** in each environment. An older worker does not know the event, and it is not sent to it later.
 
 ## Limits
 
 - No button yet: staff use the script (`docs/runbooks/staff-script.md`). A working support contact (RG-20) stays open before the beta.
 - A request whose work has started cannot be closed this way, also after its visit was ended. Staff end such a visit with `CLOSE`.
-- The hold on the card is not touched. The rule that frees it is in pull requests #910 and #912, which are not merged. When they are, a request closed here has to reach it like one the homeowner cancelled.
+- The hold on the card is not touched. The rule that frees a hold when no work had started is on `main` (#910); the job that runs it is #912. It reads the ended assignment and the start of the work, both of which a job closed here has.
 - Its old work order, if there is one, is closed as today (`closeWorkOrderAfterAssignmentEnded`).
 - New times inside the same request (step 6 of the proposal) stay later work.
 

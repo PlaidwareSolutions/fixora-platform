@@ -22151,7 +22151,7 @@ paths:
     post:
       operationId: closeServiceRequestBeforeWork
       summary: 'Close a job before its work starts'
-      description: 'CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.'
+      description: 'CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.'
       security:
         - bearerAuth: []
       parameters:
@@ -41052,6 +41052,13 @@ components:
                 reason_codes:
                   type: array
                   items: { type: string }
+        closed_by_staff:
+          description: 'Sent only when a person at Fixora closed the request (G-FUL-002-1, Q7a). `reason_code` is HOMEOWNER_NOT_REACHED or HOMEOWNER_ASKED when it was closed before the work, and null when staff closed it for another reason, which is not told here. A client that does not know a value shows none.'
+          type: object
+          required: [reason_code]
+          additionalProperties: false
+          properties:
+            reason_code: { type: [string, 'null'] }
     ServiceRequestCommandResponse:
       description: 'The request a command returned.'
       type: object

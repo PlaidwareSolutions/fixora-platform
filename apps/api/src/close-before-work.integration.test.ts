@@ -39,7 +39,12 @@ const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
 const PRICE = { total: usd(12550), lines: [{ kind: 'LABOR', amount: usd(12550) }] };
 const HOUR = 60 * 60 * 1000;
 const POLICY = 'fulfillment.unreached-homeowner';
-const RULE = { minimumAttempts: 2, minimumHoursSinceFirst: 24, placeholder: false };
+const RULE = {
+  minimumAttempts: 2,
+  minimumMinutesBetween: 30,
+  minimumHoursSinceFirst: 24,
+  placeholder: false,
+};
 const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d2f' };
 const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e40' };
 const REFUSED = 'FULFILLMENT_PRECONDITION_NOT_MET';
@@ -310,6 +315,38 @@ describe(
         },
       );
 
+    /** Staff close the work order of the ended visit, from their list. */
+    const closeOldWork = async (j: Job): Promise<void> => {
+      const stranded = done(
+        await call(
+          'listEndedAssignmentWorkOrders',
+          'GET',
+          '/manage/ended-assignment-work-orders',
+          staff.principal,
+        ),
+      );
+      const row = (
+        stranded.data.work_orders as {
+          work_order_id: string;
+          status: string;
+          work_order_version: number;
+        }[]
+      ).find((each) => each.work_order_id === j.workOrderId);
+      expect(row).toMatchObject({ status: 'CLOSABLE' });
+      done(
+        await call(
+          'closeWorkOrderAfterAssignmentEnded',
+          'POST',
+          `/manage/work-orders/${j.workOrderId}/close-after-assignment-ended`,
+          staff.principal,
+          {
+            expected_version: row?.work_order_version,
+            reason_code: (stranded.data.reason_codes as string[])[0],
+          },
+        ),
+      );
+    };
+
     test('a homeowner who cannot be reached: nothing closes without a real rule, enough tries and the wait; then the job, its work order and the notice event are all settled', async () => {
       const j = await visitEnded(await job());
       try {
@@ -317,6 +354,7 @@ describe(
         // a sample rule is no rule where Production's composition runs
         const retireSample = await activate({
           minimumAttempts: 1,
+          minimumMinutesBetween: 30,
           minimumHoursSinceFirst: 0,
           placeholder: true,
         });
@@ -328,11 +366,17 @@ describe(
         try {
           ahead = 25 * HOUR;
           expect(brief(await close(j))).toEqual([409, REFUSED, 'CONTACT_ATTEMPTS_TOO_FEW']);
+          // the second try, too soon after the first, is written down and does not count
           ahead = 0;
+          done(await contact(j));
+          ahead = 25 * HOUR;
+          expect(brief(await close(j))).toEqual([409, REFUSED, 'CONTACT_ATTEMPTS_TOO_FEW']);
+          ahead = HOUR;
           const second = done(await contact(j, 'NOT_REACHED', staff.principal, 'EMAIL'));
           expect(second.data).toMatchObject({
             request: { state: 'MANUAL_DISPATCH' },
             homeowner_contacts: [
+              { channel: 'PHONE', outcome: 'NOT_REACHED' },
               { channel: 'PHONE', outcome: 'NOT_REACHED' },
               { channel: 'EMAIL', outcome: 'NOT_REACHED' },
             ],
@@ -376,34 +420,7 @@ describe(
       ]);
 
       // nothing is stranded: the work order of the ended visit is still on the staff list, and closes
-      const stranded = done(
-        await call(
-          'listEndedAssignmentWorkOrders',
-          'GET',
-          '/manage/ended-assignment-work-orders',
-          staff.principal,
-        ),
-      );
-      const row = (
-        stranded.data.work_orders as {
-          work_order_id: string;
-          status: string;
-          work_order_version: number;
-        }[]
-      ).find((each) => each.work_order_id === j.workOrderId);
-      expect(row).toMatchObject({ status: 'CLOSABLE' });
-      done(
-        await call(
-          'closeWorkOrderAfterAssignmentEnded',
-          'POST',
-          `/manage/work-orders/${j.workOrderId}/close-after-assignment-ended`,
-          staff.principal,
-          {
-            expected_version: row?.work_order_version,
-            reason_code: (stranded.data.reason_codes as string[])[0],
-          },
-        ),
-      );
+      await closeOldWork(j);
     });
 
     test('a homeowner who asked for it: only after that talk is recorded, and not after a later "go on"', async () => {
@@ -426,7 +443,77 @@ describe(
       const read = done(
         await call('getServiceRequest', 'GET', `/service-requests/${j.requestId}`, owner.principal),
       );
-      expect(JSON.stringify(read.data)).toContain('CANCELLED');
+      expect(read.data).toMatchObject({
+        state: 'CANCELLED',
+        closed_by_staff: { reason_code: 'HOMEOWNER_ASKED' },
+      });
+    });
+
+    test('the old work order is closed first: a job whose work never started still closes, one whose work started does not', async () => {
+      const j = await visitEnded(await job());
+      await closeOldWork(j);
+      done(await contact(j, 'ASKED_TO_CLOSE'));
+      done(await close(j, 'HOMEOWNER_ASKED'));
+      expect((await request(j.requestId)).state).toBe('CANCELLED');
+
+      const started = await job();
+      done(await move(started, 'startWork', '/start'));
+      await visitEnded(started, true);
+      await closeOldWork(started);
+      done(await contact(started, 'ASKED_TO_CLOSE'));
+      expect(brief(await close(started, 'HOMEOWNER_ASKED'))).toEqual([
+        409,
+        REFUSED,
+        'WORK_STARTED',
+      ]);
+    });
+
+    test('a second round: another technician gets a new work order, the old one is closed, and the job can still be closed', async () => {
+      const first = await visitEnded(await job());
+      await closeOldWork(first);
+      const next = await world.member(company.id, 'technician');
+      const nextId = randomUUID();
+      await sql(
+        "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+        [nextId, company.id, next.userId],
+      );
+      const [candidateId, assignmentId] = [randomUUID(), randomUUID()];
+      await sql(
+        `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+        [candidateId, first.requestId, nextId],
+      );
+      await sql(
+        `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+        [assignmentId, candidateId, first.requestId, nextId],
+      );
+      await sql(
+        "UPDATE fulfillment.service_requests SET state = 'SCHEDULED', version = version + 1 WHERE id = $1",
+        [first.requestId],
+      );
+      await sql(
+        `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
+        [randomUUID(), first.requestId, assignmentId, nextId],
+      );
+      const made = done(
+        await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
+          assignment_id: assignmentId,
+        }),
+      );
+      const second = {
+        requestId: first.requestId,
+        technician: next,
+        workOrderId: (made.data.work_order as { id: string }).id,
+      };
+      expect(second.workOrderId).not.toBe(first.workOrderId);
+      await visitEnded(second);
+      done(await contact(second, 'ASKED_TO_CLOSE'));
+      done(await close(second, 'HOMEOWNER_ASKED'));
+      expect((await request(second.requestId)).state).toBe('CANCELLED');
+      await closeOldWork(second);
     });
 
     test('work that has started is never closed this way: before the visit ended and after', async () => {
