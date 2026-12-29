@@ -899,3 +899,36 @@ test('moving between pages: the title follows, and a screen reader is told it (G
   await expect(page).toHaveTitle('Claims - Fixora operations');
   await expect(told).toHaveText('Claims - Fixora operations');
 });
+
+test('from queue to queue: the new queue is named at the move, before its read answers (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const queue = SCREENS.find((row) => row.page === '/ops/queues/[queueId]');
+  if (queue === undefined) throw new Error('no queue row');
+  const qs = new QueueStub();
+  qs.cases = [stubCase(1, 0), stubCase(5, 1)];
+  const stubs = await stub(page, queue.me);
+  stubs.handler = (request) => {
+    const answer = qs.handler(request);
+    return answer !== undefined && /\/queues\/[0-9a-f-]+\/cases$/.test(request.path)
+      ? { ...answer, delayMs: 1500 }
+      : answer;
+  };
+  await page.goto('/ops');
+  await signInWithEmailCode(page);
+  const told = page.locator('next-route-announcer');
+  const main = page.locator('main');
+  const queues = page.getByTestId('queue-table');
+  await queues.getByRole('link', { name: 'Dispatch' }).click();
+  await expect(told).toHaveText('Dispatch queue - Fixora operations');
+  await main.getByRole('link', { name: 'Back to the Operations home' }).click();
+  await queues.getByRole('link', { name: 'Credentials' }).click();
+  await expect(told).toHaveText('Credentials queue - Fixora operations');
+  // straight from the one queue to the other
+  await page.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(told).toHaveText('Dispatch queue - Fixora operations');
+  await expect(main.locator('.loading')).toBeVisible();
+  await expect(page).toHaveTitle('Dispatch queue - Fixora operations');
+});

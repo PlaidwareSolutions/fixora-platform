@@ -365,3 +365,33 @@ test('moving between pages: the title follows, and a screen reader is told it (G
   await expect(page).toHaveTitle('Campaigns - Fixora management');
   await expect(told).toHaveText('Campaigns - Fixora management');
 });
+
+test('from metric to metric: the new metric is named at the move, before its read answers (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const answer = new AnalyticsStub().handler;
+  let slow = false;
+  await enter(page, '/manage/analytics', ANALYTICS_ME, (request) => {
+    const given = answer(request);
+    return given === undefined || !slow ? given : { ...given, delayMs: 1500 };
+  });
+  const told = page.locator('next-route-announcer');
+  const metric = (key: string) => page.locator(`main a[href="/manage/analytics/${key}"]`).first();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  await metric('SAFETY_ESCALATIONS').click();
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await page.getByRole('link', { name: 'All analytics' }).click();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  slow = true;
+  await metric('HUMAN_REVIEW_RATE').click();
+  await expect(told).toHaveText('Human review rate - Fixora management');
+  // straight from the one metric to the other
+  await page.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await expect(page.getByText('Reading the metric.')).toBeVisible();
+  // a key this app has no words for: the neutral name, and nothing of the address
+  await page.goto('/manage/analytics/SOME_NEW_METRIC');
+  await expect(page).toHaveTitle('Metric - Fixora management');
+});
