@@ -29,6 +29,6 @@ export function useReadSince(
 export function withNewest(said: string, since: ReadSince, then = ''): string {
   if (since === 'running') return `${said} Reading the newest details.`;
   if (since === 'failed')
-    return `${said} The newest details could not be read just now. Refresh to see what Fixora has on record.`;
+    return `${said} The newest details could not be read just now. Try again in a moment.`;
   return `${said} This page now shows what Fixora has on record.${then === '' ? '' : ` ${then}`}`;
 }

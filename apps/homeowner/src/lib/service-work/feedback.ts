@@ -228,6 +228,7 @@ export const FEEDBACK_WORDS = Object.freeze({
   /** Followed by what the page shows since (`withNewest`), and then by `conflictNext`. */
   conflict: 'Nothing new was recorded.',
   conflictNext: 'Check it, then try again.',
+  readAgain: 'Try again',
   refused: 'You do not have access to do this. Nothing was recorded.',
   empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',

@@ -97,6 +97,8 @@ export interface PreferenceListProps {
   readonly onChoose: (change: Change) => void;
   readonly onConfirm: () => void;
   readonly onBack: () => void;
+  /** Reads the choices again, from the note that they may be out of date. */
+  readonly onReadAgain: () => void;
 }
 
 function ConfirmState({
@@ -229,8 +231,11 @@ export function ChoiceView({
 
 export function PreferenceList(props: PreferenceListProps) {
   const stale = props.stale ? (
-    <p className="notice" data-testid="preferences-stale">
-      {PREFERENCE_WORDS.stale}
+    <p className="notice stale" data-testid="preferences-stale">
+      {PREFERENCE_WORDS.stale}{' '}
+      <button className="secondary" type="button" onClick={props.onReadAgain}>
+        {PREFERENCE_WORDS.tryAgain}
+      </button>
     </p>
   ) : null;
   if (props.choices.length === 0) {

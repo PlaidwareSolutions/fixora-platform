@@ -219,7 +219,7 @@ test('D-12: a refused correction while the entries cannot be read again: the pag
   await section.getByTestId('record-confirm-send').click();
   const outcome = section.getByTestId('record-outcome');
   await expect(outcome).toHaveText(
-    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now. Refresh to see what Fixora has on record.',
+    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now. Try again in a moment.',
   );
   stub.readDown = false;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

@@ -266,13 +266,13 @@ for (const [title, put, topic, said] of [
     'a 409',
     { status: 409, code: 'IDEMPOTENCY_KEY_REUSED' },
     'service_updates',
-    'Nothing was changed. The newest details could not be read just now. Refresh to see what Fixora has on record.',
+    'Nothing was changed. The newest details could not be read just now. Try again in a moment.',
   ],
   [
     'a refused switch-on',
     { status: 422, code: 'IDENTITY_MARKETING_CONSENT_REQUIRED' },
     'account_notices',
-    'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now. Refresh to see what Fixora has on record.',
+    'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now. Try again in a moment.',
   ],
 ] as const) {
   test(`D-21: ${title} while the choices cannot be read again: the page never says that it shows the newest`, async ({
@@ -290,8 +290,9 @@ for (const [title, put, topic, said] of [
     await expect(page.getByTestId('preference-outcome')).toHaveText(said);
     // read again: now the page shows it, and says so
     stub.readFailure = undefined;
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.getByTestId('preferences-stale').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('preferences-stale')).toHaveCount(0);
+    await expect(page.locator('#preferences-heading')).toBeFocused();
     await expect(page.getByTestId('preference-outcome')).toContainText(
       'This page now shows what Fixora has on record.',
     );

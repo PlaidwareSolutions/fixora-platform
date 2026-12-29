@@ -32,6 +32,7 @@ const props = (over: Partial<PreferenceListProps> = {}): PreferenceListProps => 
   onChoose: noop,
   onConfirm: noop,
   onBack: noop,
+  onReadAgain: noop,
   ...over,
 });
 

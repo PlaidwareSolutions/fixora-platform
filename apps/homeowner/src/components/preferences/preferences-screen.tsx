@@ -184,6 +184,11 @@ function PreferencesScreen() {
           void confirm();
         }}
         onBack={back}
+        onReadAgain={() => {
+          // the note goes once the read answers, and the button with it
+          document.getElementById(PREFERENCES_HEADING_ID)?.focus();
+          retry();
+        }}
       />
     </>
   );

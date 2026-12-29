@@ -302,6 +302,38 @@ test('already sent: one line, no form; a second submission refused 409 re-reads 
   expect(stale.sent).toHaveLength(1);
 });
 
+test('a refused submission while the request cannot be read again: Try again reads it, and the page then says so', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    submit: { status: 409, code: 'ENGAGEMENT_INVALID_STATE_TRANSITION' },
+  });
+  await open(page);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  let down = true;
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, (route) =>
+    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
+  );
+  await page.getByTestId('completion-feedback-send').click();
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveText(
+    'Nothing new was recorded. The newest details could not be read just now. Try again in a moment.',
+  );
+  down = false;
+  const again = page.getByTestId('completion-feedback-read-again');
+  await again.click();
+  await expect(notice).toHaveText(
+    'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
+  );
+  await expect(again).toHaveCount(0);
+  await expect(notice).toBeFocused();
+  // reading again sends nothing, and the answer picked is kept
+  expect(stub.sent).toHaveLength(1);
+  await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
+});
+
 test('offline: nothing is sent and the page says it needs a connection; back online, Send sends once', async ({
   page,
   context,

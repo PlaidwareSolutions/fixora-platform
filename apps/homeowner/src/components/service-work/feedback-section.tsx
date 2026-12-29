@@ -70,6 +70,8 @@ export interface FeedbackViewProps {
   readonly result: FeedbackResult | undefined;
   /** The read that followed `result`. */
   readonly since?: ReadSince;
+  /** Reads the request again, where the read that followed `result` failed. */
+  readonly onReadAgain: () => void;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
   /** Takes back the answer to one question (it is then not answered). */
@@ -83,6 +85,7 @@ export function FeedbackView({
   busy,
   result,
   since = 'landed',
+  onReadAgain,
   onChoose,
   onSend,
   onClear,
@@ -105,6 +108,18 @@ export function FeedbackView({
           </p>
         )}
       </div>
+      {result?.kind === 'conflict' && since === 'failed' ? (
+        <p>
+          <button
+            className="secondary"
+            type="button"
+            onClick={onReadAgain}
+            data-testid="completion-feedback-read-again"
+          >
+            {FEEDBACK_WORDS.readAgain}
+          </button>
+        </p>
+      ) : null}
       {read.kind === 'sent' ? (
         result?.kind === 'sent' ? null : (
           <p data-testid="completion-feedback-sent">{FEEDBACK_WORDS.sent}</p>
@@ -265,6 +280,11 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         busy={busy || commands.pending !== undefined}
         result={result}
         since={since}
+        onReadAgain={() => {
+          // the button goes once the read answers; the notice stays
+          setFocus((last) => ({ id: FEEDBACK_IDS.notice, n: (last?.n ?? 0) + 1 }));
+          retry();
+        }}
         onChoose={(key, code) => {
           setResult(undefined);
           setChoices((last) => ({ ...last, [key]: code }));

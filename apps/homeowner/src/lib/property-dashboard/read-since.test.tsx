@@ -26,7 +26,7 @@ describe('the read that follows an answer', () => {
     );
     expect(withNewest('No.', 'running', 'Check it.')).toBe('No. Reading the newest details.');
     expect(withNewest('No.', 'failed', 'Check it.')).toBe(
-      'No. The newest details could not be read just now. Refresh to see what Fixora has on record.',
+      'No. The newest details could not be read just now. Try again in a moment.',
     );
   });
 });

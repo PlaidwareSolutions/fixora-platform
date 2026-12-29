@@ -15,6 +15,7 @@ const props = (over: Partial<FeedbackViewProps> = {}): FeedbackViewProps => ({
   onChoose: noop,
   onSend: noop,
   onClear: noop,
+  onReadAgain: noop,
   ...over,
 });
 const html = (over: Partial<FeedbackViewProps> = {}) =>
