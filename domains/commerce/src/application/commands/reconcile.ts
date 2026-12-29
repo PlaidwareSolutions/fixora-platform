@@ -788,12 +788,13 @@ async function recordedEventOf(
 }
 
 /**
- * `SEND_AGAIN` (FIX-COM-005 box 2; G-COM-002-29): only a refund whose request is still open and which the
- * provider did not take, or was never asked for. Never while a dispute of the payment waits for a person,
- * and never by the person who dealt with one: a real dispute gives the same money back at the bank, so two
- * people must have looked. The claim asks again before it sends (`noDisputeOfRefund`).
+ * `SEND_AGAIN` (FIX-COM-005 box 2; G-COM-002-16, G-COM-002-29): only a request that is still open and that the
+ * provider did not take, or was never asked for. Never a first hold: Fixora keeps no card details. A refund
+ * also never while a dispute of the payment waits for a person, and never by the person who dealt with one: a
+ * real dispute gives the same money back at the bank, so two people must have looked. The claim asks
+ * everything again before it sends.
  */
-async function requireRefundToSend(
+async function requireRequestToSend(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment,
@@ -802,12 +803,13 @@ async function requireRefundToSend(
 ): Promise<void> {
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (
-    intent.providerOperation !== 'refund' ||
+    intent.providerOperation === 'authorize' ||
     intent.resolution !== null ||
     (call !== undefined && call.ownAnswer !== 'NOT_APPLIED')
   ) {
     throw notApplicable('NOTHING_TO_SEND');
   }
+  if (intent.providerOperation !== 'refund') return;
   if (payment.state === 'DISPUTED' || (await isDisputeOnlyReported(runtime, tx, payment))) {
     throw precondition('DISPUTE_REPORTED');
   }
@@ -856,10 +858,14 @@ export async function reconcilePaymentCommand(
         throw notParticipant();
       }
       const sendAgain = action === 'SEND_AGAIN';
-      if (sendAgain) await requireRefundToSend(runtime, tx, payment, intent, actor.userId);
+      if (sendAgain) await requireRequestToSend(runtime, tx, payment, intent, actor.userId);
       await auditPayment(runtime, tx, {
         actor,
-        action: sendAgain ? 'payment.refund.send-again' : 'payment.reconcile.read',
+        action: !sendAgain
+          ? 'payment.reconcile.read'
+          : intent.providerOperation === 'refund'
+            ? 'payment.refund.send-again'
+            : 'payment.request.send-again',
         before: payment,
         after: payment,
         reason,

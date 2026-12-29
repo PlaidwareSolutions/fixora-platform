@@ -1793,7 +1793,7 @@ async function resolutionOf(
 
 export interface AdvanceOptions {
   readonly read?: boolean;
-  /** `FollowUp.sendAgain`: without it, a `read` never sends a refund. */
+  /** `FollowUp.sendAgain`: without it, a `read` sends nothing. */
   readonly sendAgain?: boolean;
   /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
   readonly resolverUserId?: string;
@@ -2198,7 +2198,12 @@ async function endIfRepeatWindowOver(
 ): Promise<AdvanceOutcome | undefined> {
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
-  if (intent.resolution !== null || (await isPaymentCallInRepeatWindow(tx, operationId))) {
+  if (
+    intent.resolution !== null ||
+    // a release frees money, so it has no last moment
+    intent.providerOperation === 'releaseAuthorization' ||
+    (await isPaymentCallInRepeatWindow(tx, operationId))
+  ) {
     return undefined;
   }
   if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
@@ -2240,23 +2245,17 @@ async function advanceInContext(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  // FIX-COM-005 box 2 (G-COM-002-29): a question about a refund never sends it. One that was not taken goes
-  // out again only when a person asks for exactly that
-  const onlyReads =
-    prepared.kind === 'CALL' &&
-    prepared.request.operation === 'refund' &&
-    options.read === true &&
-    options.sendAgain !== true;
+  // FIX-COM-005 box 2 (G-COM-002-16, G-COM-002-29): a question never sends anything. A request that was not
+  // taken goes out again only when a person asks for exactly that
+  const onlyReads = options.read === true && options.sendAgain !== true;
   let outcome: CallOutcome;
   const held =
     prepared.kind === 'CALL' && options.noResend === true
       ? await recordedOutcome(runtime, operationId)
       : undefined;
-  if (held?.kind === 'RESULT' && held.result.status === 'NOT_APPLIED') {
-    // the replay path never re-sends: the record answers, and the intent stays open for a person's
-    // READ, which may send again (canResend keeps describing what a person may do)
-    outcome = held;
-  } else if (prepared.kind === 'CALL' && providers !== undefined && !onlyReads) {
+  const replayed =
+    held?.kind === 'RESULT' && held.result.status === 'NOT_APPLIED' ? held : undefined;
+  if (replayed === undefined && prepared.kind === 'CALL' && providers !== undefined) {
     // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
     const { operation } = prepared.request;
     const withheld =
@@ -2277,7 +2276,14 @@ async function advanceInContext(
               run,
               prepared.decided,
             );
+    // a question ends such a request as well: it must never go out
     if (withheld !== undefined) return withheld;
+  }
+  if (replayed !== undefined) {
+    // the replay path never re-sends: the record answers, and the intent stays open for a person's
+    // READ, which may send again (canResend keeps describing what a person may do)
+    outcome = replayed;
+  } else if (prepared.kind === 'CALL' && providers !== undefined && !onlyReads) {
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
