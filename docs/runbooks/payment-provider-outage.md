@@ -3,8 +3,8 @@
 **Owner:** commerce with platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`,
 section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
 environment is set to `unselected`, no live provider is connected, live keys are refused in every
-environment, and paying contractors is withheld by code (`DEPLOYED_PAYOUTS`). This guide says what the
-merged code would do. **Last drilled:** never (FIX-PROD-004).
+environment, and paying contractors is withheld by code (`PAYMENT_ENVIRONMENTS`). Production refuses to
+start with a provider at all. This guide says what the merged code would do. **Last drilled:** never (FIX-PROD-004).
 **Rehearsed:** locally and in CI with a stand-in for the provider (drills 12 to 16 of
 `docs/implementation/FIX-PROD-004-plan.md`). **Escalation:** the commerce on-call role;
 person not named (FD-15, OD-W11-09).

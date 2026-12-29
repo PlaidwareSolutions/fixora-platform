@@ -83,7 +83,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-005 box 4: the reads of a payout with contradicting reports, and who confirmed them (three)
     // G-COM-005-17: what two people settled about a refund, the check it names, and the names of other refunds
     // (three)
-    expect(entries).toHaveLength(142);
+    expect(entries).toHaveLength(143);
   });
 
   test.each(entries)('$name', async ({ call }) => {

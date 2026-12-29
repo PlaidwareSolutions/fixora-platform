@@ -1,0 +1,92 @@
+import { money } from '@fixora/money';
+import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { APP_ENVIRONMENTS, SecretValue } from '@fixora/platform-config';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import { composeStripePaymentPorts } from './compose.js';
+import {
+  PAYMENT_ENVIRONMENTS,
+  PRODUCTION_PAYMENT_APPROVAL,
+  productionProvider,
+} from './environments.js';
+
+/** ADR-0021 SC-10, amendment of 2026-12-29: what each environment may do is code, never configuration. */
+describe('the payment provider of each environment', () => {
+  test('nothing is switched on anywhere: no company account, no payout, no raise', () => {
+    // switching any of them on is a reviewed change with its decision record: onboarding (P2-O4),
+    // payouts (G-COM-002-8), raises (G-HO-013-H5-2)
+    expect(Object.keys(PAYMENT_ENVIRONMENTS).sort()).toEqual([...APP_ENVIRONMENTS].sort());
+    for (const env of APP_ENVIRONMENTS) {
+      expect(PAYMENT_ENVIRONMENTS[env], env).toMatchObject({
+        payeeOnboarding: null,
+        payouts: 'withheld',
+        holdRaises: 'withheld',
+      });
+    }
+  });
+
+  test('Development and Staging take test keys only; Production may select no provider', () => {
+    const rules = APP_ENVIRONMENTS.map((env) => {
+      const { provider, keys } = PAYMENT_ENVIRONMENTS[env];
+      return [env, provider, keys];
+    });
+    expect(rules).toEqual([
+      ['development', 'allowed', 'test'],
+      ['staging', 'allowed', 'test'],
+      ['production', 'refused', 'live'],
+    ]);
+    expect(PRODUCTION_PAYMENT_APPROVAL).toBeNull();
+  });
+
+  test('only an approval that names a decision record opens Production', () => {
+    expect(productionProvider(null)).toBe('refused');
+    for (const record of ['', 'yes', 'docs/adr/some-record.md', '../founder-decisions/x.md']) {
+      expect(productionProvider({ record }), record).toBe('refused');
+    }
+    expect(
+      productionProvider({ record: 'docs/01-business/founder-decisions/some-decision.md' }),
+    ).toBe('allowed');
+  });
+
+  test('no row can be changed while the service runs', () => {
+    expect(Object.isFrozen(PAYMENT_ENVIRONMENTS)).toBe(true);
+    for (const env of APP_ENVIRONMENTS)
+      expect(Object.isFrozen(PAYMENT_ENVIRONMENTS[env])).toBe(true);
+  });
+});
+
+describe('the ports of a deployable', () => {
+  // built from parts, so no line of this file looks like a key to the secret scanner
+  const secret = new SecretValue(['rk', 'test', 'Fixture1234'].join('_'));
+  const context = { correlationId: 'test-correlation', cancellation: NEVER_CANCELLED };
+  const operationId = '00000000-0000-4000-8000-00000000000a';
+  const usd = money(100n, 'USD');
+  afterEach(() => vi.restoreAllMocks());
+
+  test('Production composes none, also when the settings let it through', () => {
+    expect(() => composeStripePaymentPorts(secret, 'production')).toThrow(/production/);
+  });
+
+  test('Development and Staging compose them with the three parts refused before any send', async () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    for (const env of ['development', 'staging'] as const) {
+      const { gateway, payouts } = composeStripePaymentPorts(secret, env);
+      const calls = [
+        payouts.onboardPayee({ operationId, payeeOrganizationId: operationId }, context),
+        payouts.createOnboardingAddress({ payeeReference: 'acct_Fx0000000001' }, context),
+        payouts.createPayout(
+          { operationId, payeeReference: 'acct_Fx0000000001', amount: usd },
+          context,
+        ),
+        gateway.adjustAuthorization(
+          { operationId, authorizationReference: 'acct_Fx0000000001/pi_Fx0000000001', amount: usd },
+          context,
+        ),
+      ];
+      for (const call of calls) {
+        await expect(call, env).rejects.toMatchObject({ code: 'PROVIDER_REJECTED' });
+      }
+    }
+    expect(sent).not.toHaveBeenCalled();
+  });
+});

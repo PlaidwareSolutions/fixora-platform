@@ -86,6 +86,7 @@ import {
   isUndecidedHold,
 } from './stuck-requests.js';
 import { returnedOf } from './given-back.js';
+import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
 import { type JobEnd, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
@@ -1349,6 +1350,8 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
+    // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
+    if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;
     if (
       request !== undefined &&
@@ -1378,6 +1381,9 @@ export async function resolveReconciliationItemCommand(
       request === undefined || ended !== undefined
         ? 'FREE'
         : await closingOfChargeItem(runtime, tx, payment, request, item);
+    // the payment before the item, as every command that closes items under the payment's lock
+    const locked = await runtime.payments.lockPayment(tx, paymentId);
+    if (locked === undefined) throw new Error(`${name}: the payment vanished`);
     const resolve = () =>
       runtime.reconciliation.resolveReconciliationItem(tx, {
         id: item.id,
@@ -1422,6 +1428,8 @@ export async function resolveReconciliationItemCommand(
           : { opened_reconciliation_item_ids: openedItemIds.join(',') }),
       },
     });
+    // the last item about a dispute is closed: a payout that the check holds back is told of by its own item
+    await tellOfHeldPayouts(runtime, tx, locked, name, personActor(actor));
     const facts = await readPaymentFacts(runtime, tx, paymentId);
     return Object.freeze({
       outcome: 'changed' as const,
