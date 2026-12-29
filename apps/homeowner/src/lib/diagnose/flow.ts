@@ -50,6 +50,8 @@ export type CheckResult =
 
 export function createIntakeFlow(deps: FlowDeps, route: () => string) {
   const book = createIntentBook();
+  // the last try of each step: what was unclear then stays so when the very same one is sent again
+  const last = new Map<string, CommandOutcome<unknown>>();
   // G-CMD-RETRY-PERSON-1: the flow belongs to one mount of the intake screens, so to its person
   // (a person change remounts them): every command of the flow goes out for that person only.
   const owner = deps.session.bind();
@@ -65,8 +67,10 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
       session,
       send,
       ...(known === undefined ? {} : { intent: known }),
+      earlier: last.get(step),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     });
+    last.set(step, outcome);
     book.record(step, payload, outcome);
     return outcome;
   }
@@ -106,7 +110,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
         const key = change.question.question_key;
         const outcome = await run<DiagnosticCaseResponse>(
           `answer:${key}`,
-          `${String(expected)}|${JSON.stringify(change.wire)}`,
+          `${caseId}|${String(expected)}|${JSON.stringify(change.wire)}`,
           (intent) =>
             deps.api.call('recordIntakeAnswer', {
               params: { diagnosticId: caseId },

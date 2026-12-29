@@ -1008,6 +1008,40 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
     });
 
+    test.each(['technician', 'organizationIdsOfUser', 'isTechnicianOfContractor'] as const)(
+      'G-FUL-002-2: whether the staff member is independent cannot be read (%s): refused as retryable, and nothing is written',
+      async (fact) => {
+        const t = world.technician();
+        const seeded = await world.seedOffering([t.technicianId]);
+        await inTx((tx) =>
+          app.commands.escalateManualDispatch(tx, {
+            actor: SYSTEM_MATCHING(),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
+          }),
+        );
+        const staff = randomUUID();
+        const assign = () =>
+          inTx((tx) =>
+            app.commands.assignTechnician(tx, {
+              actor: user(staff),
+              operationId: randomUUID(),
+              requestId: seeded.requestId,
+              assigneeTechnicianId: t.technicianId,
+            }),
+          );
+        world.parties.down.add(fact);
+        try {
+          expect((await appRejection(assign())).code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
+        } finally {
+          world.parties.down.clear();
+        }
+        expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+        expect((await assign()).data.request.state).toBe('ASSIGNED');
+      },
+    );
+
     test('a technician at two companies can answer both companies offers; another user cannot answer either', async () => {
       const t = world.technician();
       const second = world.addRow(t.userId);

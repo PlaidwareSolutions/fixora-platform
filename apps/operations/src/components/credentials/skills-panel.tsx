@@ -116,7 +116,7 @@ function Skills({
   const { state, refresh, busy } = useSkills(technicianId, version);
   const shell = useShell();
   if (state.phase === 'loading') return <Loading>Reading the skills.</Loading>;
-  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   // a set older than the technician just read is on its way out: no change may start from it
   const behind = busy || state.data.version < version;
   return (
@@ -127,7 +127,7 @@ function Skills({
         readingAgain: shell.readingAgain === true || behind,
       }}
     >
-      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} reads="unsaid" />}
       <ReviseSkills
         context={{
           ...context,

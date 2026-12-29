@@ -160,12 +160,13 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
   - **Amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a charge is read through its hold.** A capture creates no object that carries Fixora's id, so a search for one finds nothing, however often it is repeated. When a person asks about a charge, the PaymentIntent it was asked on is read by its reference. `succeeded` with exactly the held amount received shows the charge; `canceled` shows that the hold is gone and nothing was charged; any other status shows nothing. One PaymentIntent can be captured only once, so this answers for every attempt on it. Rules: ADR-0019 PC-5, third amendment. Not yet seen in the sandbox (G-COM-005-11).
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
-- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
-- **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. One request, without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
+- **`onboardPayee`** creates a connected account for a contractor company (since 2026-12-29 through Accounts v2, see the amendment of that date), with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. Two requests since 2026-12-29 (the manual payout schedule first, then the link), without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
   - `PENDING` otherwise.
+  - Since 2026-12-29 also `AUTOMATIC_PAYOUTS`, and a company that has not signed up is `PENDING` (see the amendment "Stripe never pays a company out by itself").
   The status is read at payout evaluation (G-COM-002-7's remedy).
 - **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
   - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
@@ -317,6 +318,69 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Not found in the documentation:** who else can change a payout's metadata on a connected account, for example in Stripe's dashboard. The limits above assume that somebody can.
 - **To verify in the sandbox run:** that the three later events carry the metadata, and whether a payout Stripe makes by its own schedule ever does.
 
+## Amendment 2026-12-29: a company's account is created through Accounts v2 (SC-1, SC-7, SC-8; P2-O4)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` stays `null` and payouts stay withheld. Who carries fees and losses stays an owner item (below).
+
+- **Why.** Stripe refuses `POST /v1/accounts` for Fixora's sandbox and names `POST /v2/core/accounts` instead. Without this change no company could get an account.
+- **What is sent.** One request with the country, the dashboard, who collects fees, who carries losses, the request for card payments (the company is the seller, FD-11) and `metadata.fixora_operation_id`. Every value but the last two comes from the onboarding setting; none is fixed in the adapter as policy.
+- **No email, no name (OD-W6-11).** Stripe accepted the creation without either, so neither is sent. Stripe's hosted page asks the company for them. Fixora still keeps the account reference only.
+- **The API version (an exception to SC-1).** This one request is sent with `2026-12-16.endive`. At the pinned `2026-10-28.endive` Stripe refuses every account with the Express dashboard. Every other request and the webhook endpoint keep their versions. The SDK takes a version per request, so no dependency changes.
+- **What stays on v1.** The hosted onboarding link, the read of an account and the list of accounts. Stripe answers v2 accounts there, with the creation time and the Fixora id (sandbox). The list of v2 cannot be filtered by time and may lag behind, so `findPayees` stays on v1.
+- **Refusals (SC-8).** An error of the v2 API carries a code and no type. For this call Stripe's request id and a code show that Stripe itself answered; the HTTP status and the code then decide, as in SC-8. Without both, the outcome is unclear. `idempotency_error` is unclear with any status. A wrong key is answered with a `401` that has no request id, so it is unclear too: the call waits for a person, although nothing was made. That is the safe side, and it happens only when Fixora's own key is wrong.
+- **Never a second account.** The key of SC-4 is unchanged. In the sandbox the same key and body answered the same account. Stripe documents that it keeps a v2 key for 30 days and carries out a failed request again under it (<https://docs.stripe.com/api-v2-overview>, read 2026-12-29). Fixora's window of 23 hours stays. Three limits:
+  - A repeat with **other** settings under the same key can be refused for its settings before Stripe looks at the key (sandbox); if Stripe supports the other settings, it answers `409` `idempotency_error`. So a refused repeat never proves that the first request made nothing. The payments package already keeps such a call unclear.
+  - A key counts per API. A request once sent to v1 must not be repeated on v2. None exists: onboarding was never switched on.
+  - The settings must not change while an onboarding call is unclear.
+- **`getPayeeStatus`.** The read stays on v1. Stripe gives a new account that has not signed up the reason `requirements.past_due`; the next amendment says how it is read. Only `ACTIVE` may ever allow a payout.
+- **Webhooks.** Unchanged. Stripe documents that v2 accounts still send v1 events. The new events without an object ("thin") are not subscribed, and the verifier refuses them.
+
+**Who carries fees and losses (owner item, P2-O4; proposed, not decided).** Stripe takes these values once, at creation.
+
+| Setting | What the sandbox answered | What it means |
+| --- | --- | --- |
+| Fixora carries losses | **Refused** (`account_creation_losses_collector_unavailable`) | Not available to Fixora today |
+| Stripe carries losses, Fixora is billed the fees | Accepted | Fixora would pay Stripe's card fee. This contradicts OD-W6-05, and the company's charge would carry no card fee for the payout to subtract (SC-3 item 4) |
+| **Proposed: Express dashboard, Stripe carries losses and takes its fees from the company** | Accepted at `2026-12-16.endive` | Fits OD-W6-05. Stripe bears a negative balance that the company does not cover |
+| The same with the full dashboard | Accepted at both versions | The company has all of Stripe's dashboard. Stripe writes that it can still make payouts by hand unless Stripe agrees to restrict it, which works against OD-W6-07 A |
+
+- **Limit of the proposal.** When Stripe carries losses, the Express dashboard also lets the company **give refunds and answer disputes** itself, and Stripe does not let the platform remove that (<https://docs.stripe.com/connect/express-dashboard>, read 2026-12-29). The Express choice narrows what a company can do outside Fixora; it does not end it. A refund made there reaches Fixora without a Fixora id, and a person gets it.
+- **Payouts (P2-O4).** A new account pays out **every day by itself**. SC-2 needs the manual schedule. The sandbox accepted `manual` through the balance settings, for both dashboards. The next amendment sets it before a company can sign up. The platform's settings must not let a company change its schedule or pay itself out from the Express dashboard.
+- **Seen in the sandbox, 2026-12-29 (test money).** With the adapter's own code, through the smoke run: an account and its hosted link. With requests written by hand: the settings of the table; the creation without an email or a name; the same key with the same body (the same account) and with another valid body (`409`); the form of the errors; the account in the v1 read and in the v1 list.
+- **Not seen yet:** a `429` of the v2 API. An account that finished the hosted sign-up and took a charge is recorded in the next amendment.
+
+## Amendment 2026-12-29: Stripe never pays a company out by itself, and a new account is "not finished" (SC-2, SC-7; P2-O4)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It builds on the amendment about Accounts v2. **Nothing is switched on:** onboarding and payouts stay withheld.
+
+**Example.** A company signs up and earns its first $400. Stripe's default would send it to the bank the next day, before anybody at Fixora released it (OD-W6-07 A). Now the company cannot sign up until Stripe has confirmed that it pays out by hand only.
+
+- **When it is set.** Before every hosted page: right after the account is created, and again each time another address is asked for. The adapter sets the schedule to `manual` through Stripe's balance settings, on the company's account.
+- **What counts.** Only Stripe's own answer that the schedule is `manual`. A refusal, a lost answer or any other schedule gives **no hosted page**. A company that has not signed up can take no charge, so there is no money that Stripe could pay out.
+- **What staff see then.** The account is recorded, so no second one is made, and the answer has no setup address. Asking for a new address sets the schedule again.
+- **No Fixora key.** The request sets a value and makes nothing. Under a key of SC-4, Stripe would repeat an old failure for a day.
+- **Deadlines.** `onboardPayee` now makes three requests. The first may take 30 seconds, the two after it 15 seconds each, so the whole still fits the lease as before.
+- **`getPayeeStatus`** reads the account once, as before, and answers one of four:
+
+| Status | When |
+| --- | --- |
+| `PENDING`, not finished | Something is still to do, and Stripe did not limit the account. **New:** also when the reason is `requirements.past_due` and the company has not sent its details (`details_submitted` is false), and when it is `requirements.pending_verification`: Stripe is checking what the company sent. Every new account goes through both |
+| `RESTRICTED` | Any other reason Stripe gives, or `requirements.past_due` after the company sent its details, or when Stripe does not say whether it did |
+| `AUTOMATIC_PAYOUTS` (new) | Ready at Stripe, but the schedule is not `manual`, or Stripe does not say. A person puts it right on Stripe's dashboard; Fixora gives no setup address for it and says why (`COMMERCE_PAYEE_PAYOUTS_NOT_HELD`) |
+| `ACTIVE` | Ready, and the schedule is `manual`. **Only this one may ever allow a payment or a payout** |
+
+- **What people see today.** No screen shows this status. The company app has no payment sign-up yet (OD-W6-21 B is not built), and staff see only whether a new setup address was made. A screen that shows `PENDING` says that the company still has to finish its details with Stripe, never that it is restricted.
+- **Limits.**
+  - Commerce still counts a company as ready once its account is recorded, **for a payment as well as for a payout**: the card entry, a hold and a payout all go by the recorded account (G-COM-002-7). It does not read this status yet. That read must be built for both before onboarding is switched on; it then takes `ACTIVE` only.
+  - Somebody can change the schedule later on Stripe's side. The status shows it when it is read; nothing watches it. The platform's Stripe settings must not let a company change its schedule or pay itself out.
+  - A restricted key needs the permission to write balance settings (SC-10).
+- **Seen in the sandbox, 2026-12-29 (test money).** With the adapter's own code, through the smoke run:
+  - A new account: the schedule reads `manual`, `details_submitted` is false, the reason is `requirements.past_due`, and Stripe carries losses and takes its fees from the company.
+  - Right after a person finished the hosted sign-up: `details_submitted` is true, nothing is due, and the reason is `requirements.pending_verification`. About 25 seconds later charges and payouts were enabled, the reason was gone, and the schedule was **still** `manual`: `ACTIVE`.
+  - On that account: a hold of 50.00, a raise refused before it was sent, a charge of 45.00 with a fee of 5.00 for Fixora, a refund of 9.00 with 1.00 of that fee returned, a released hold, a second release answered as already ended, and a release of the charged hold declined.
+  - With requests written by hand: a charge of 200.00 with a fee of 20.00 for Fixora. Stripe took its own fee of 6.10 from the company, which kept 173.90 (OD-W6-05). A payout of 50.00 asked for by hand was paid within 10 seconds; one above the balance was refused (`balance_insufficient`).
+  - No payout happened by itself **while it was watched, which was minutes only**. A longer look belongs before live keys.
+
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 
 **Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction; not a separate answer.
@@ -325,9 +389,31 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Why the object was taken as enough.** A hold or a refund that exists is in Stripe's list of the customer's PaymentIntents, or of the charge's refunds. These lists have no delay, unlike the search (ADR-0019, S10). What is given up is a second, independent source, and the longer wait.
 - **A first hold.** The customer's list since the request was made is read to its end, and each entry is compared by the Fixora id in its metadata. Only a complete list without it proves it. A list that was not read to its end, or a failed read, proves nothing.
 - **A refund.** The same for the charge's list of refunds. **Besides, every refund in that list must be one that Fixora knows**, with its amount and its state. A refund that names no request of Fixora may be this one, so one unknown entry stops it, and every further refund of the charge.
-- **A charge.** The PaymentIntent still waits to be captured.
+- **A charge.** The PaymentIntent still waits to be captured. This also holds when its last try was declined and an earlier one got no answer (G-COM-005-12 d): one PaymentIntent is captured at most once, so it answers for every try.
 - **A raise.** The PaymentIntent still waits to be captured, and still holds its earlier amount. A PaymentIntent that is captured, or holds any other amount, proves nothing.
 - **When the hold is gone.** For a raise, a PaymentIntent that is `canceled` is enough as well: it ran out or was cancelled, and Stripe never cancels one that was captured. Whether the raise arrived does not matter then, because nothing is held and nothing can be charged. Two people end it as above, unless anything ever said that the hold was charged. The payment ends with it, and the homeowner enters a card again. For a charge whose hold is gone, the way of ADR-0019 PC-5 stays (a person confirms the read).
 - **Three conditions for all.** The read began after the 23 hours in which Fixora may send the request, and after its last answer could come. No report, answer or other read ever said that it arrived; the two exceptions are in ADR-0019 PC-5, amendment of 2026-12-29. Another staff member than the one who asked confirms exactly that read.
 - **What is left, and blocks live keys.** After an incident Stripe may still create an object later (ADR-0019, S7). A late hold would hold the card a second time and charge nothing. A late charge or raise is limited by its one hold. **A late refund could be a second one:** Stripe never returns more than was charged, and once it is reported Fixora opens an item and stops every further refund.
 - **To verify in the sandbox run (Z-63), before live keys:** that both lists show an entry at once, and that the metadata set on creation is in them.
+
+## Amendment 2026-12-29: raises of a hold are asked for only where the account has them (OD-W6-03; G-HO-013-H5-2)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction; not a separate answer.
+
+- **What the sandbox showed (2026-12-29, platform account, test money, version `2026-10-28.endive`).** A hold that sends `request_incremental_authorization: if_available` on an account without the feature is refused whole: HTTP 400, `invalid_request_error`, `payment_intent_invalid_parameter`. The same request without the option is held (`requires_capture`). So `if_available` is not a wish that Stripe may ignore.
+- **The rule.** `DEPLOYED_HOLD_RAISES` is `withheld`, by reviewed code and never by configuration. While it is, no hold asks for the option and `adjustAuthorization` is refused before any send (`PROVIDER_REJECTED`).
+- **No second try with other parameters.** The same key with another body is an error at Stripe, and another key could hold the card twice. For the same reason the constant changes only while no hold is being asked for.
+- **What people see while it is withheld.** After approved extra work that costs more, the homeowner reads that nothing confirms the new total, and where to get help. Staff get an item. **The page still offers "Hold the new total" and "Try again", which cannot work now, and each press opens another item.** It is corrected with G-HO-013-H5-1. Neither total can be charged; the way to be paid is G-HO-013-H5-1, before live keys.
+- **Two statuses without a rule.** Stripe's error text of this version names `requires_reauthorization` and `expired` for a PaymentIntent. An answer, a hold read or a webhook about a hold with one of them is unclear and goes to a person; a read about a charge or a release proves nothing by it. A webhook about a hold counts only while the PaymentIntent is in `requires_capture`.
+
+**Other answers of the same run, as evidence for SC-8 and ADR-0023:**
+
+| Request | Answer |
+| --- | --- |
+| A second capture after a part capture | 400 `payment_intent_unexpected_state`, the intent attached |
+| Release of a charged hold; a second release; capture of a released hold | The same |
+| A capture above the hold | 400 `amount_too_large`; the hold stands |
+| A declined card at the hold | 402 `card_error`, the intent in `requires_payment_method` |
+| A refund that fails later | First `succeeded`; about a minute later `refund.failed`, without an idempotency key (G-COM-005-37) |
+
+**Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).

@@ -123,7 +123,7 @@ function OpenComplaintForm({
       data-section="open-complaint"
     >
       <h2 id="open-complaint-title">Open a complaint</h2>
-      {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+      {notice === undefined ? null : <ClaimNotice refusal={notice} reads="unsaid" />}
       {opened === undefined ? null : (
         <OpenedRecord noun="complaint" path="/ops/complaints" opened={opened} />
       )}
@@ -321,10 +321,12 @@ export function ComplaintList() {
         <Empty icon="message">Paste a work order reference to see its complaints.</Empty>
       )}
       {shown && state.phase === 'loading' ? <Loading>Reading the complaints.</Loading> : null}
-      {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {shown && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {shown && state.phase === 'ready' ? (
         <section aria-labelledby="complaint-list-title" data-section="complaint-list">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="complaint-list-title">Complaints of work order {shortRef(workOrderId)}</h2>
           {state.data.complaints.length === 0 ? (
             <Empty icon="message" testId="complaint-list-empty">

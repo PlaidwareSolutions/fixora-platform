@@ -19,6 +19,41 @@ const isParty = (value: unknown): value is Party =>
   typeof (value as Partial<Party>).contractorId === 'string';
 
 /**
+ * Whether a staff member belongs to the company of a technician: as that technician, as a member of the
+ * company, or as another technician of it. A tie that is known counts, also when another fact could not
+ * be read; without one, a missing fact is `NOT_KNOWN`, and so is a technician nobody knows.
+ */
+export async function independenceOfTechnician(
+  source: { readonly parties: JobPartiesPort | undefined; readonly logger: Logger },
+  userId: string,
+  technicianId: string,
+): Promise<Independence> {
+  const { parties, logger } = source;
+  if (parties === undefined) return 'NOT_KNOWN';
+  const [technician, companies] = await Promise.all([
+    readFact(logger, 'technician of the job', () => parties.technician(technicianId), isParty),
+    readFact(
+      logger,
+      'companies of the staff member',
+      () => parties.organizationIdsOfUser(userId),
+      isList,
+    ),
+  ]);
+  if (technician === undefined) return 'NOT_KNOWN';
+  if (technician.userId === userId) return 'TIED';
+  const { contractorId } = technician;
+  if (companies?.includes(contractorId) === true) return 'TIED';
+  const colleague = await readFact(
+    logger,
+    'technician row of the staff member in the company',
+    () => parties.isTechnicianOfContractor(contractorId, userId),
+    isYesOrNo,
+  );
+  if (colleague === true) return 'TIED';
+  return companies === undefined || colleague === undefined ? 'NOT_KNOWN' : 'INDEPENDENT';
+}
+
+/**
  * One tie is enough for `TIED`, also when another fact could not be read: an outage never hides a tie
  * that is known. Without a tie, one missing fact is `NOT_KNOWN`.
  *
@@ -48,29 +83,11 @@ export async function independenceOf(
     if (own === undefined) return 'NOT_KNOWN';
     return own.includes(job.request.propertyId) ? 'TIED' : 'INDEPENDENT';
   }
-  const [homes, technician, companies] = await Promise.all([
+  const [homes, company] = await Promise.all([
     readFact(logger, 'homes of the staff member', () => parties.propertyIdsOfUser(userId), isList),
-    readFact(logger, 'technician of the job', () => parties.technician(technicianId), isParty),
-    readFact(
-      logger,
-      'companies of the staff member',
-      () => parties.organizationIdsOfUser(userId),
-      isList,
-    ),
+    independenceOfTechnician(source, userId, technicianId),
   ]);
   if (homes?.includes(job.request.propertyId) === true) return 'TIED';
-  if (technician === undefined) return 'NOT_KNOWN';
-  if (technician.userId === userId) return 'TIED';
-  const { contractorId } = technician;
-  if (companies?.includes(contractorId) === true) return 'TIED';
-  const colleague = await readFact(
-    logger,
-    'technician row of the staff member in the company',
-    () => parties.isTechnicianOfContractor(contractorId, userId),
-    isYesOrNo,
-  );
-  if (colleague === true) return 'TIED';
-  return homes === undefined || companies === undefined || colleague === undefined
-    ? 'NOT_KNOWN'
-    : 'INDEPENDENT';
+  if (company !== 'INDEPENDENT') return company;
+  return homes === undefined ? 'NOT_KNOWN' : 'INDEPENDENT';
 }

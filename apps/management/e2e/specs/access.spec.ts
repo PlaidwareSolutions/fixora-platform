@@ -276,7 +276,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await review(page, id, 'Asked by the person');
     await confirm(page, id);
     const outcome = page.getByTestId('outcome');
-    await expect(outcome).toContainText('go by what it shows now', { timeout: 30_000 });
+    await expect(outcome).toContainText('go by what it shows', { timeout: 30_000 });
     await expect(outcome).not.toContainText('was given');
     expect(as.active(AGENT).map((a) => a.role_key)).toEqual(['ops_agent']);
     const sent = commands(as);

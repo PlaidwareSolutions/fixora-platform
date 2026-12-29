@@ -396,7 +396,10 @@ export interface OnboardPayeeInput {
 
 export interface PayeeOnboardingAnswer {
   readonly payeeReference: ProviderReference;
-  /** The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. */
+  /**
+   * The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. Never given while
+   * the provider may still pay the account out by itself.
+   */
   readonly onboarding: OnboardingAddress | null;
   readonly occurredAt: Date;
 }
@@ -407,7 +410,23 @@ export interface OnboardingAddress {
   readonly expiresAt: Date;
 }
 
-export const PAYEE_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'RESTRICTED'] as const);
+/**
+ * How a payee's account stands at the provider. **Only `ACTIVE` may ever allow a payment or a payout.**
+ *
+ * - `PENDING`: not finished yet. The company still has to finish its details with the provider, or the
+ *   provider still checks them or has to switch something on. This is where every new account begins; it is no
+ *   sanction.
+ * - `ACTIVE`: ready, and only Fixora starts its payouts.
+ * - `RESTRICTED`: the provider itself limits an account whose company did send its details.
+ * - `AUTOMATIC_PAYOUTS`: ready at the provider, but the provider pays it out by itself, or does not say
+ *   that it does not. Fixora would not decide when the money leaves (OD-W6-07 A).
+ */
+export const PAYEE_STATUSES = Object.freeze([
+  'PENDING',
+  'ACTIVE',
+  'RESTRICTED',
+  'AUTOMATIC_PAYOUTS',
+] as const);
 export type PayeeStatus = (typeof PAYEE_STATUSES)[number];
 
 export interface PayeeStatusAnswer {
@@ -431,7 +450,8 @@ export interface MarketplacePayoutProvider {
   /**
    * G-COM-002-11 (a): another hosted onboarding address for an account that exists. It creates
    * nothing that lasts and moves no money, so it carries no operation id and is not a recorded call
-   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address.
+   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address. It fails, and gives none,
+   * unless the provider has confirmed that it does not pay the account out by itself.
    */
   createOnboardingAddress(
     input: { readonly payeeReference: ProviderReference },

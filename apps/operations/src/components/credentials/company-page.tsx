@@ -36,9 +36,11 @@ function Technicians({ company }: { readonly company: CompanyData }) {
     >
       <h2 id="company-technicians-title">Technicians</h2>
       {state.phase === 'loading' ? <Loading>Reading the technicians.</Loading> : null}
-      {state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <CredentialNotice refusal={state.stale} />
+        <CredentialNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {state.phase !== 'ready' ? null : state.data.technicians.length === 0 ? (
         <p className="nothing-yet" data-testid="company-technicians-none">

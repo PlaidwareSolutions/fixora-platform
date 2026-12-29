@@ -207,7 +207,12 @@ export function UserScreen({ userId }: { readonly userId: string }) {
         lead="Its state, the roles it holds, and what can be changed on it."
         again={{ what: 'the account', onClick: refresh, disabled: reading }}
       />
-      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <UserOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the account.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

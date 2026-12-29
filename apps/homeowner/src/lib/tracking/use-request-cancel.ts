@@ -1,6 +1,11 @@
 'use client';
 
-import { type ApiFailure, isOutcomeUnknown } from '@fixora/api-client';
+import {
+  type ApiFailure,
+  type CommandOutcome,
+  isOutcomeUnknown,
+  mayBeCarriedOut,
+} from '@fixora/api-client';
 import { useCallback, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
@@ -27,6 +32,18 @@ export function cancelRefusalOf(failure: ApiFailure): CancelRefusal {
 }
 
 /**
+ * The same of a whole attempt. Permission is asked before a known key is looked up, so a refusal that
+ * is not Fulfillment's own says nothing of an earlier try that got no answer.
+ */
+export function cancelRefusalAfter(
+  outcome: Extract<CommandOutcome<unknown>, { readonly ok: false }>,
+): CancelRefusal {
+  const { failure } = outcome;
+  const itsOwn = failure.kind === 'api' && failure.code.startsWith('FULFILLMENT_');
+  return !itsOwn && mayBeCarriedOut(outcome) ? 'unclear' : cancelRefusalOf(failure);
+}
+
+/**
  * Cancels a whole request (G-FUL-002-1 step 1b), as `useAppointmentAction` cancels a visit: one
  * `Idempotency-Key` for each choice, kept while no clear answer came; one call at a time. The answer is
  * not what the screen speaks from: the request is read again.
@@ -34,6 +51,8 @@ export function cancelRefusalOf(failure: ApiFailure): CancelRefusal {
 export function useRequestCancel(requestId: string) {
   const { api, session, reporter } = useServices();
   const book = useRef(createIntentBook());
+  // the last try: what was unclear then stays so when the very same one is sent again
+  const last = useRef<CommandOutcome<unknown> | undefined>(undefined);
   const guard = useRef(createGuard());
   // the command goes out for the person this screen was mounted for (G-CMD-RETRY-PERSON-1)
   const [owner] = useState(() => session.bind());
@@ -47,6 +66,7 @@ export function useRequestCancel(requestId: string) {
         const outcome = await submitCommand({
           session: owner,
           ...(known === undefined ? {} : { intent: known }),
+          earlier: last.current,
           send: (intent) =>
             api.call('cancelServiceRequest', {
               params: { requestId },
@@ -55,8 +75,9 @@ export function useRequestCancel(requestId: string) {
               correlationId: intent.correlationId,
             }),
         });
+        last.current = outcome;
         // the same send still running is no refusal: its key stays with it
-        if (!outcome.ok && cancelRefusalOf(outcome.failure) === 'unclear')
+        if (!outcome.ok && cancelRefusalAfter(outcome) === 'unclear')
           book.current.record('cancel-request', signature, outcome);
         else settleIntent(book.current, 'cancel-request', signature, outcome);
         if (outcome.ok) {
@@ -70,7 +91,7 @@ export function useRequestCancel(requestId: string) {
           return 'answered';
         }
         setState({ phase: 'failed', outcome });
-        return cancelRefusalOf(outcome.failure);
+        return cancelRefusalAfter(outcome);
       }),
     [api, owner, reporter, requestId],
   );

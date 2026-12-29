@@ -18,7 +18,13 @@ import { actionRefusalOf } from '../../lib/tracking/action-refusal';
 import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
 import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
-import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
+import { stateToSay } from '../../lib/commands';
+import {
+  afterAction,
+  isStillOpen,
+  isUnclearOutcome,
+  statementOf,
+} from '../../lib/tracking/after-action';
 import { loadReportedHome, loadReportedWords } from '../../lib/tracking/reported';
 import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
@@ -139,13 +145,14 @@ function AppointmentPanel({
     );
   }
   const stillOpen = acted !== undefined && isStillOpen(acted, model);
-  const unclear = action.phase === 'failed' && isUnclear(action.outcome.failure);
+  const unclear = action.phase === 'failed' && isUnclearOutcome(action.outcome);
   // after an unclear answer the visit read again may show that it moved on: then it speaks, not the failure
   if (action.phase === 'failed' && (!unclear || stillOpen)) {
     if (unclear) {
       return (
         <StateView
-          state={action.outcome.state}
+          state={stateToSay(action.outcome)}
+          change
           reference={action.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}
@@ -306,7 +313,7 @@ function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
  */
 function RequestScreen({ requestId }: { readonly requestId: string }) {
   const { api, reporter, settings } = useServices();
-  const { state, retry } = useRevalidatingLoad(async (correlationId) => {
+  const { state, retry, reading } = useRevalidatingLoad(async (correlationId) => {
     const answer = await api.call('getServiceRequest', {
       params: { requestId },
       correlationId,
@@ -487,7 +494,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }
           reasons={state.data.cancelReasons}
           underWay={underWay}
-          stale={state.stale}
+          reads={{ failed: state.stale, running: reading }}
           yields={form === 'visit'}
           onForm={(open) => {
             onForm('request', open);

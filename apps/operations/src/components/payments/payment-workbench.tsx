@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
-import { isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
+import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
@@ -221,9 +221,11 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
-              {isNotTaken(intent)
-                ? ' Two staff members saw at the provider that nothing came of it.'
-                : ''}
+              {!isNotTaken(intent)
+                ? ''
+                : isDeclinedCharge(intent)
+                  ? ' Two staff members saw at the provider that the card was not charged.'
+                  : ' Two staff members saw at the provider that nothing came of it.'}
             </li>
           ))}
         </ul>

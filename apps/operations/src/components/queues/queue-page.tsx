@@ -377,12 +377,21 @@ function QueuePageForFilters({
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <QueueNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <QueueNotice
+          refusal={notice}
+          reads={{
+            failed:
+              state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+            running: busy,
+          }}
+        />
+      )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
             <QueuePageBody
               page={state.data}

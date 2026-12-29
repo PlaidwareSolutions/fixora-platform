@@ -112,7 +112,7 @@ function RecordSection(props: SectionProps) {
   const { api } = useServices();
   const list = `${kind}-${fixedSubject === undefined ? 'home' : 'item'}`;
   const [pages, setPages] = useState(1);
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadRecordList(api, propertyId, kind, pages, correlationId, signal),
     `records:${list}:${propertyId}:${String(pages)}`,
   );
@@ -177,7 +177,12 @@ function RecordSection(props: SectionProps) {
       <OutcomeRegion
         list={list}
         notice={notice}
-        current={state.phase === 'success' && !state.stale && state.data.kind !== 'unreadable'}
+        reads={{
+          failed:
+            state.phase === 'error' ||
+            (state.phase === 'success' && (state.stale || state.data.kind === 'unreadable')),
+          running: reading,
+        }}
       />
       {body}
     </section>
