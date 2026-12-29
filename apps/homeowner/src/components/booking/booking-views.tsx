@@ -100,6 +100,7 @@ export function BookingForm({
   onToggle,
   onReview,
   onBack,
+  returned = false,
   onSend,
   caseId,
 }: {
@@ -110,12 +111,14 @@ export function BookingForm({
   readonly onToggle: (id: string) => void;
   readonly onReview: () => void;
   readonly onBack: () => void;
+  /** The person came back to the form from an answer, so the focus goes to its heading. */
+  readonly returned?: boolean;
   readonly onSend: () => void;
   readonly caseId: string;
 }) {
   const picked = offer.windows.filter((w) => chosen.has(windowId(w)));
   const atLimit = picked.length >= offer.maxWindows;
-  const heading = useStepFocus(step);
+  const heading = useStepFocus(step, returned);
   if (step === 'review') {
     return (
       <section
@@ -292,12 +295,14 @@ export function OpenRequestView({
   windows,
   zone,
   onAnother,
+  onChooseAgain,
 }: {
   readonly requests: readonly OpenRequest[];
   /** The times of the request that was not made. */
   readonly windows: readonly AllowedWindow[];
   readonly zone: string;
   readonly onAnother: () => void;
+  readonly onChooseAgain: () => void;
 }) {
   const heading = useStepFocus('open', true);
   const many = requests.length > 1;
@@ -353,6 +358,14 @@ export function OpenRequestView({
           data-testid="booking-another"
         >
           Ask for another one as well
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={onChooseAgain}
+          data-testid="booking-open-choose-again"
+        >
+          Choose other times
         </button>
       </p>
     </section>

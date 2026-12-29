@@ -623,7 +623,7 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged. One error code and one optional field are added; no command, state, event, permission or migration. Plan: `docs/implementation/booking-names-open-requests-plan.md`.**
 
-- **Section 7.** While the caller has an open request for the same diagnostic case that `known_request_ids` does not name, `CreateServiceRequest` is refused with `FULFILLMENT_OPEN_REQUEST_EXISTS` (409) and nothing is written. A client that does not send the field is refused too. A repeat with the same Idempotency-Key and body is still answered with the first request.
+- **Section 7.** While the caller has an open request for the same diagnostic case that `known_request_ids` does not name, `CreateServiceRequest` is refused with `FULFILLMENT_OPEN_REQUEST_EXISTS` (409) and nothing is written. A client that does not send the field is refused too. A repeat with the same Idempotency-Key and body is still answered with the first request. One send can name at most 50 earlier requests.
 - **No limit is added.** One result may be booked more than once (founder round 20, D-9): a person who was shown the open request and names it gets another one.
 - **What is open.** Every request that is not cancelled or unfulfilled and whose work has not been completed (no assignment of it ended with `WORK_COMPLETED`).
 - **Concurrency (section 13).** The check and the insert are under one lock per case, held to the end of the transaction. Of two bookings sent at once, the later one sees the earlier.

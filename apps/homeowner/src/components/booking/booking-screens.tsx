@@ -92,6 +92,12 @@ function Booking({
 }) {
   const { state, send, reset } = useSend(caseId, offer);
   const [sent, setSent] = useState<string | undefined>(undefined);
+  // back from an answer to the form: the pressed button is gone, so the form takes the focus
+  const [returned, setReturned] = useState(false);
+  const back = (): void => {
+    reset();
+    setReturned(true);
+  };
   const windows = sortedChoice(offer, chosen);
   // the open requests the person was shown here and wants another one beside
   const [named, setNamed] = useState<readonly string[]>([]);
@@ -118,6 +124,12 @@ function Booking({
             setNamed(known);
             void submit(known);
           }}
+          // the times stay ticked, and only what the person asked for beside an open request is
+          // named: other times alone are no wish for a second one
+          onChooseAgain={() => {
+            back();
+            setStep('choose');
+          }}
         />
       );
     }
@@ -129,7 +141,7 @@ function Booking({
           change
           reference={state.outcome.failure.correlationId}
           alwaysRetry
-          onRetry={reset}
+          onRetry={back}
           pageHeading="Request a technician"
           retryAfterMs={state.outcome.retryAfterMs}
         />
@@ -139,12 +151,12 @@ function Booking({
       <RefusalView
         refusal={refusal}
         onChooseAgain={() => {
-          reset();
+          back();
           setChosen(new Set());
           setStep('choose');
           reload();
         }}
-        onRetry={reset}
+        onRetry={back}
       />
     );
   }
@@ -155,6 +167,7 @@ function Booking({
       chosen={chosen}
       step={step}
       sending={state.phase === 'sending'}
+      returned={returned}
       onToggle={(id) => {
         const next = new Set(chosen);
         if (next.has(id)) next.delete(id);
@@ -181,12 +194,14 @@ function OpenRequests({
   offer,
   windows,
   onAnother,
+  onChooseAgain,
 }: {
   readonly ids: readonly string[];
   readonly caseId: string;
   readonly offer: BookingOffer;
   readonly windows: readonly AllowedWindow[];
   readonly onAnother: () => void;
+  readonly onChooseAgain: () => void;
 }) {
   const { api } = useServices();
   const { state } = useRevalidatingLoad(
@@ -205,6 +220,7 @@ function OpenRequests({
       windows={windows}
       zone={offer.timeZone}
       onAnother={onAnother}
+      onChooseAgain={onChooseAgain}
     />
   );
 }

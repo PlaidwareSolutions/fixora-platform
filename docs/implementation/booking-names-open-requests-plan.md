@@ -21,7 +21,7 @@ A request is open unless it is `CANCELLED` or `UNFULFILLED`, or an assignment of
 
 ## The screen
 
-"You already have a request for this problem", with each open request and its state. "Open it" comes first, "Ask for another one as well" second. The time shown is since when the request has been in its state; no read gives the household the times it asked for. When the state cannot be read, the request is still shown with its link.
+"You already have a request for this problem", with each open request and its state. "Open it" comes first, "Ask for another one as well" second. "Choose other times" goes back to the form with the times still ticked; it does not count as asking for a second request, so the open one is shown again at the next send. The time shown is since when the request has been in its state; no read gives the household the times it asked for. When the state cannot be read, the request is still shown with its link.
 
 The app sends `known_request_ids` only after such a refusal, so it also works with a server that does not know the field.
 

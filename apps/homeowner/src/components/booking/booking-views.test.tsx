@@ -141,6 +141,7 @@ describe('an open request for the same problem', () => {
         windows={offer.windows.slice(0, 1)}
         zone="America/Chicago"
         onAnother={noop}
+        onChooseAgain={noop}
       />,
     );
   it('says what it is and since when, offers to open it first, and another one second', () => {
@@ -150,6 +151,9 @@ describe('an open request for the same problem', () => {
       'Your request: looking for a technician, since Jan 1, 2030, 12:00 PM CST',
     );
     expect(html.indexOf('Open it')).toBeLessThan(html.indexOf('Ask for another one as well'));
+    expect(html.indexOf('Ask for another one as well')).toBeLessThan(
+      html.indexOf('Choose other times'),
+    );
     expect(html).toContain(blockLabel(at(offer.windows, 0), 'America/Chicago'));
     expect(html).not.toMatch(PRICE);
   });
