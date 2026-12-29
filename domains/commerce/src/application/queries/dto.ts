@@ -1,4 +1,4 @@
-import { type MoneyWire, toWire } from '@fixora/money';
+import { type MoneyWire, compare, subtract, sum, toWire, zero } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -14,8 +14,10 @@ import type {
   ProviderCallIntent,
   ReconciliationItem,
   ReconciliationItemSubject,
+  RecordedChargeJob,
   Refund,
 } from '../../domain/aggregates/model.js';
+import { latestHold } from '../../domain/state-machines/payment-operations.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import type { HoldRaise } from '../commands/hold-raise.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
@@ -77,6 +79,21 @@ export interface PaymentDto {
   readonly requests: readonly PendingRequestDto[];
   readonly hold_release: HoldReleaseDto | null;
   readonly unfinished_work_charge: UnfinishedWorkChargeDto | null;
+  readonly charge_difference: ChargeDifferenceDto | null;
+}
+
+/**
+ * G-COM-005-16: two people recorded a charge that is not the ordinary one, for a job that goes on or was
+ * completed. What the homeowner authorized is the measure; what was charged above it is owed back and leaves by a
+ * refund. Nothing is charged again, and the company's pay for the job waits for a decision.
+ */
+export interface ChargeDifferenceDto {
+  /** `OTHER_PAYMENT`: another payment of the job stands, so all of this charge is owed back. */
+  readonly reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+  /** What the homeowner authorized on this card. */
+  readonly authorized: MoneyWire;
+  /** What is still owed back once every confirmed refund is counted; zero when nothing is. */
+  readonly owed_back: MoneyWire;
 }
 
 /**
@@ -198,7 +215,7 @@ export interface ReportedChargeDto {
   readonly operation_id: string | null;
   /** Who asked for the latest read: another person must confirm it. */
   readonly read_by_user_id: string | null;
-  /** What that read showed of the hold; `HELD` and `CHARGED` only for a kept hold. */
+  /** What that read showed of the hold; `HELD` only for a kept hold. */
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
@@ -233,6 +250,11 @@ export interface PaymentStatusDto {
     readonly hold_raise: HoldRaise | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;
+  /**
+   * Payments of the job that had ended and were found charged beside that one (G-COM-005-16): each is owed back
+   * whole, and until then the job's own payment is not charged. Oldest first.
+   */
+  readonly charged_beside: readonly string[];
 }
 
 /** The facts a payment view is built from, read in one transaction. */
@@ -243,8 +265,8 @@ export interface PaymentFacts {
   readonly refunds: readonly Refund[];
   readonly intents: readonly ProviderCallIntent[];
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
-  /** The charge was taken into the record from the provider's, by two people (FIX-COM-005 box 4). */
-  readonly reportedChargeConfirmed: boolean;
+  /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
+  readonly recordedChargeJob: RecordedChargeJob | null;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -326,7 +348,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
-    (facts.reportedChargeConfirmed || standingRelease(facts) !== undefined)
+    (facts.recordedChargeJob === 'ENDED' || standingRelease(facts) !== undefined)
   ) {
     return Object.freeze({
       amount: toWire(capture.amount),
@@ -353,6 +375,28 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   });
 }
 
+function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
+  const capture = facts.captures[0];
+  const reason = facts.recordedChargeJob;
+  if (capture === undefined || reason === null || reason === 'ENDED') return null;
+  // a hold that Fixora never recorded: what it asked the provider to hold
+  const authorized =
+    latestHold(facts.authorizations)?.amount ??
+    facts.intents.find((i) => i.providerOperation === 'authorize')?.amount;
+  if (authorized === undefined) throw new Error('toPaymentDto: a charge without its request');
+  const given = facts.refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount);
+  const kept = sum(
+    capture.amount.currency,
+    reason === 'OTHER_PAYMENT' ? given : [...given, authorized],
+  );
+  const owed = compare(capture.amount, kept) > 0 ? subtract(capture.amount, kept) : null;
+  return Object.freeze({
+    reason,
+    authorized: toWire(authorized),
+    owed_back: toWire(owed ?? zero(capture.amount.currency)),
+  });
+}
+
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
   const capture = facts.captures[0];
@@ -375,6 +419,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
             captured_at: iso(capture.capturedAt),
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
+    charge_difference: chargeDifference(facts),
     // the payer sees the refund that replaced a failed one, not both
     refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(

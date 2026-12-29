@@ -1,5 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
+import { orderOf } from './money';
 import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
@@ -40,7 +41,8 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   AUTHORIZATION_PENDING: {
     title: 'Waiting for the card provider',
     text: 'Fixora asked the card provider to authorize your card and is waiting for its answer. Nothing is confirmed yet.',
-    support: false,
+    // the wait can last until a person looks at it, so somebody to ask is always named
+    support: true,
   },
   // AUTHORIZATION_PENDING with no request waiting: the answer was unclear and went to a person (F6)
   checking: {
@@ -93,6 +95,77 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
     support: true,
   },
 });
+
+/**
+ * G-COM-005-16: the words that say "nothing was charged" or offer a new card, while an earlier payment of the
+ * same work was charged and not yet given back: they speak of this payment only.
+ */
+export const BESIDE_TEXT: Readonly<Partial<Record<PaymentCopyKey, string>>> = Object.freeze({
+  AUTHORIZED:
+    'The card provider holds the amount below on your card. This payment has not been charged. An earlier payment for this work was charged; see below.',
+  AUTH_FAILED:
+    'Fixora holds no amount on your card for this payment. An earlier payment for this work was charged; see below. You can authorize a card again once all of it was given back.',
+  chargeChecking:
+    'Fixora has recorded no charge of this payment. An earlier payment for this work was charged; see below. A person at Fixora checks both.',
+});
+
+/** An earlier payment of the same work was charged, and not all of it was given back. */
+export function besideOwed(data: ServicePayment): boolean {
+  return data.kind === 'payment' && data.beside.some((payment) => payment.state !== 'REFUNDED');
+}
+
+/** The status words of the page's own payment, honest beside such a charge. */
+export function statusCopy(payment: PaymentView, owedBeside: boolean): StatusCopy {
+  const key = copyKey(payment);
+  const text = owedBeside ? BESIDE_TEXT[key] : undefined;
+  return text === undefined ? STATUS_COPY[key] : { ...STATUS_COPY[key], text };
+}
+
+/**
+ * G-COM-005-16: a charge that is not the ordinary one. What the person authorized is the measure, so what was
+ * charged above it is owed back. Draft words, test money only; no date is promised.
+ */
+export const DIFFERENCE_COPY = Object.freeze({
+  authorized: 'You authorized',
+  charged: 'The card provider charged',
+  owedBack: 'Still owed back to you',
+  above: {
+    title: 'You were charged more than you authorized',
+    owed: 'The amount above what you authorized is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page.',
+    settled: 'The amount above what you authorized was refunded.',
+  },
+  below: {
+    title: 'You were charged less than you authorized',
+    text: 'Fixora does not charge the rest by itself.',
+  },
+  other: {
+    title: 'An earlier payment for this work was charged',
+    owed: 'This payment had ended, and then the card provider was found to have charged it. All of it is owed back to you. Fixora gives it back as a refund to your card, and the refund is listed on this page. Until all of it was given back, Fixora does not charge your other payment for this work.',
+    settled:
+      'This payment had ended, and then the card provider was found to have charged it. All of it was refunded.',
+  },
+  ask: 'If you have a question about this charge, tell Fixora support.',
+});
+
+export interface DifferenceWords {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** The words of such a charge; `null` when the recorded charge is just what was authorized. */
+export function differenceWords(payment: PaymentView): DifferenceWords | null {
+  const { difference, capture } = payment;
+  if (difference === null || capture === null) return null;
+  const { above, below, other } = DIFFERENCE_COPY;
+  const settled = difference.owedBack === null;
+  if (difference.reason === 'OTHER_PAYMENT') {
+    return { title: other.title, text: settled ? other.settled : other.owed };
+  }
+  const order = orderOf(capture.amount, difference.authorized);
+  if (order === 0) return null;
+  if (order < 0) return below;
+  return { title: above.title, text: settled ? above.settled : above.owed };
+}
 
 /** The copy of a payment: one that a person has reads as "a person is checking it", never as waiting. */
 export function copyKey(payment: PaymentView): PaymentCopyKey {
@@ -182,6 +255,8 @@ export type Offer =
 export function offerOf(data: ServicePayment): Offer {
   if (data.kind !== 'payment') return 'none';
   if (data.payment === null) return data.scope?.price ? 'start' : 'none';
+  // the server takes no new card for this work until the earlier charge was given back (G-COM-005-16)
+  if (besideOwed(data)) return 'none';
   // G-COM-004-1 step 3: the job ended and its hold is being freed or was freed
   if (data.payment.release !== null) return 'none';
   if (data.payment.state === 'CREATED') return 'authorize';
@@ -214,7 +289,7 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
     support: false,
   },
   NOT_RAISED: {
-    text: 'Fixora has no confirmation that the new total is held. Nothing was charged.',
+    text: 'Fixora has no confirmation that the new total is held. This request did not charge your card.',
     ask: 'Try again',
     support: true,
   },
@@ -249,7 +324,7 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   if (data.kind === 'ended') return pastDelay(data.past);
   if (data.kind !== 'payment') return undefined;
   // the payment of an earlier work order on the same page is kept as fresh as this one
-  const delays = [currentDelay(data, unsettled), pastDelay(data.earlier)];
+  const delays = [currentDelay(data, unsettled), pastDelay(data.earlier), pastDelay(data.beside)];
   const known = delays.filter((delay) => delay !== undefined);
   return known.length === 0 ? undefined : Math.min(...known);
 }

@@ -88,6 +88,7 @@ export async function getPaymentStatus(
     )[0];
     return Object.freeze({
       work_order_id: id,
+      charged_beside: Object.freeze(payments.filter((p) => p.besideLive).map((p) => p.id)),
       payment:
         newest === undefined
           ? null

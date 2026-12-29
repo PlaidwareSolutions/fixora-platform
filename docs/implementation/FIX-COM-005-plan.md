@@ -407,7 +407,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29, new | Yes, **since this pull request**: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
 | A charge whose id already carried another request | G-COM-005-29 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
 | A charge that was sent more than once and then declined | G-COM-005-12 d | Yes: CR "is not proven declined: no second try, and its last alert cannot be closed" |
-| A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended (last part of this file). For work that goes on or was completed, still open. Yes: CR "a charge: its last alert stays open, by the answer and by a report" |
+| A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended, and 2026-12-29 for every other one (last part of this file): two people record what was charged. What the company is paid for it waits for a named owner. Until it is recorded, yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Yes: CL "nobody can record it: the split would be a guess, and the alert stays open" |
 | A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund is still open. Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
@@ -472,14 +472,14 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
 2. **Box 2, read as written:** the two refund cases named under "Box 2" above. Done before: the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund is built (2026-12-28), and so is the dispute of G-COM-005-27 (H-10). #910 and #912 are merged; the table of pairs gets their rows in the completing pull request (#1061).
-3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-005-16 and G-COM-002-16.
+3. **Box 4:** all four rows are built (#1053, #910, #912). #1075 and #1089 bring the payments that no command could move, last part of this file. **Read as written, it stays open after them:** every row of the table "Nobody can know, or a person must first agree a rule" is an exception without a command that ends it, first of all G-COM-002-16. G-COM-005-16 has its command since 2026-12-29 (last part of this file).
 4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
 **Not needed for this requirement:** the payment screen and its buttons (FIX-OPSW-008), Staging, a Stripe account.
 
-**One question for an owner blocks this requirement, when box 4 is read as written:** what is recorded, and what the company is paid, when the provider charged another amount than asked for work that goes on or was completed (G-COM-005-16). Until 2026-12-29 this line said that none does; that rested on the reading of 2026-12-25.
+**No question for an owner blocks this requirement** (corrected 2026-12-29). What was charged is recorded without a rule for the company's pay (G-COM-005-16). That pay waits for a named owner's decision and blocks live keys, not DONE.
 
 **For the lead to confirm:** OD-W6-08 names "a named engineer" with "the audited staff script". The script reaches every payment command under `/manage/` except `startPayeeOnboarding` (`scripts/staff/staff-call.test.mjs`); its runbook lists none of them yet. The staff commands of the customer record and the account carry no idempotency key, so the script refuses those too. Who holds the role is kept outside this public repository.
 
@@ -1063,7 +1063,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | W-14 | Two different people settle such a report, also when it is true. The database holds that, and one recorded charge for each payment | A check in the code only; one person alone, as for a release the provider refused |
 | W-15 | A report since the read refuses the confirmation, an older one does not: the provider's own record is newer, and two people looked at it | Every report ever counts: one wrong amount would close the way out for good |
 | W-16 | The same two people settle every other payment that waits, when the provider's record and what was said before do not fit together, or a charge of an ended job has another amount. One rule for all requests (`readNeedsTwo`), kept with the read, so one person cannot confirm it afterwards | A command for each case; one person, as for a read that fits |
-| W-17 | A charge of another amount is recorded only where the job ended (G-COM-005-16 keeps the rest) | Recording it for completed work too: it would decide what the company is paid |
+| W-17 | (Replaced 2026-12-29 by O-1, last part of this file.) A charge of another amount is recorded only where the job ended (G-COM-005-16 keeps the rest) | Recording it for completed work too: it would decide what the company is paid |
 | W-18 | A release found done after a lost answer, while something said that the hold was charged, is closed with a person, and the hold itself is read | One person's confirmation: it set the report, and a dispute, aside |
 | W-19 | Another hold than the payment's own that was said to be charged stops every confirmation | Letting two people set it aside: they read this hold, not that one |
 | W-20 | The homeowner's page keeps the payment of an ended or earlier job in every outcome once a card was held: charged, asked, held, freed, ended, or checked by a person | Showing it only for unfinished work: it left the page as soon as staff recorded an outcome |
@@ -1153,27 +1153,50 @@ What becomes of a payment that no answer settled, for everything the provider ca
 
 | The payment | Hold still there, later lapsed | Gone | Charged as asked | Charged, less | Charged, more | Shows nothing |
 | --- | --- | --- | --- | --- | --- | --- |
-| A hold of another amount than asked | Ended | Ended | Waits (A) | Waits (A) | Waits (A) | Waits (C) |
-| A kept hold; the job ended after a start | Staff decide | Staff decide | Recorded | Recorded | Waits (B) | Waits (C) |
-| A hold that was said to be charged before the job was called off | Staff decide | Staff decide | Recorded | Recorded | Waits (B) | Waits (C) |
-| A charge for work that goes on or was completed: declined, or its answer lost | Ended | Ended | Recorded | Waits (A) | Waits (A) | Waits (C) |
-| A charge that staff decided: declined, or its answer lost | Staff decide | Staff decide | Recorded | Recorded | Recorded up to the hold, above it waits (B) | Waits (C) |
-| A hold that Fixora asked to free: refused, answered as charged, or its answer lost | Freed | Freed | Recorded | Recorded | Waits (B) | Waits (C) |
-| A payment that ended without a charge, and a charge was reported since | Ended | Ended | Waits (A) | Waits (A) | Waits (A) | Waits (C) |
+| A hold of another amount than asked | Ended | Ended | Recorded (A) | Recorded (A) | Recorded (A) | Waits (C) |
+| A kept hold; the job ended after a start | Staff decide | Staff decide | Recorded | Recorded | Recorded (B) | Waits (C) |
+| A hold that was said to be charged before the job was called off | Staff decide | Staff decide | Recorded | Recorded | Recorded (B) | Waits (C) |
+| A charge for work that goes on or was completed: declined, or its answer lost | Ended | Ended | Recorded | Recorded (A) | Recorded (A) | Waits (C) |
+| A charge that staff decided: declined, or its answer lost | Staff decide | Staff decide | Recorded | Recorded | Recorded (B) | Waits (C) |
+| A hold that Fixora asked to free: refused, answered as charged, or its answer lost | Freed | Freed | Recorded | Recorded | Recorded (B) | Waits (C) |
+| A payment that ended without a charge, and a charge was reported since | Ended | Ended | Recorded (A) | Recorded (A) | Recorded (A) | Waits (C) |
 
 The table is the same when nothing was said before, when a charge of that amount was reported, and when one of another amount was reported; the kept hold and the ended payment are in question only after such a report. After a **dispute** the first two columns wait too (D), and the others stay as they are.
 
-Why a cell waits:
+Why a cell waits, and what a mark means:
 
-- **(A) Nobody has decided it.** The money may have moved, and recording it settles what the company is paid, or undoes a payment that had ended. It needs a rule of the owner (G-COM-005-16, blocks live keys). Nothing is charged, raised or freed again meanwhile: the test tries every one of those commands on every payment that waits.
-- **(B) More than the hold.** The provider cannot charge more than it holds. A record that says so is not trusted, and no limit is lifted for it.
+- **(A) Recorded since 2026-12-29 (G-COM-005-16), and the company's pay waits.** Two people record what was charged, without a fee and without a payout. What the homeowner authorized stays the measure: what is above it is owed back and leaves by a refund. What the company is paid is not settled by it; a named owner decides that.
+- **(B) More than the hold.** Recorded as well: the money was taken, and only what is recorded can be given back.
 - **(C) The provider shows nothing.** Nobody can know, so nobody records anything. A later read can show it. One exception, open to staff on purpose: the provider declined the charge and nothing says that the card was charged, so the same charge may be tried once more.
 - **(D) A dispute is never set aside,** because only a charge can be disputed. Once the provider shows the charge, it is recorded and the dispute is joined to it.
 
-**Box 4 is not ticked with this.** The box says: "Each exception kind is resolved by the fallback through commands only." In the cells (A) the provider's record is clear and no command resolves it. The reading of 2026-12-25 above allows such a case to stay blocked, in sight, until a rule is agreed; that is an engineering reading, so it is not used here to close the box. It closes with the owner's rule for (A) and its command, or with the owner's own word that (A) may stay blocked until live keys.
+**Box 4 is not ticked with this.** The box says: "Each exception kind is resolved by the fallback through commands only." Every cell in which the provider's record is clear has a command now. What is left waits because nobody can know (C), or because a dispute speaks against the record (D); a later read settles both. A first hold, a raise and a refund of which the provider shows nothing are G-COM-002-16, a change of its own. The reviewer of the completing pull request judges the box.
 
 **A first hold whose answer was lost** is not in the table, because Fixora does not know the hold yet. Shown as held as asked, or as not held, one person confirms it. When the provider shows nothing, for example because the request never arrived, it waits (C): no command ends it, and the homeowner cannot enter another card for that job (G-COM-002-16, the same for a raise and a refund). The homeowner reads "Waiting for the card provider" and is offered nothing. The way out is a change of its own.
+
+**One person is enough in one case.** A read shows a charge, a newer read of the same request shows that hold gone, and nothing else ever said that it was charged: then one person's confirmation ends the payment. The newest record of the provider answers the older one, and no report or answer speaks against it. A charge that was shown under another request of the hold, a report, an answer or a dispute still asks for two people.
 
 Beside the table: a report or an answer that names **another** hold as charged stops every confirmation, and so do two tries with different fees (G-COM-005-21). A report that arrives while the job goes on is given to a person by the regular check of unmatched reports. The checks before an ordinary first charge get a change of their own, which blocks live keys (G-COM-005-24).
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
+
+## A charge of another amount, for work that goes on or was completed (G-COM-005-16, 2026-12-29)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction, looked at again before live keys.** No pay rule is made here: two people record a fact, and the company's pay waits.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| O-1 | Two different people record exactly what the provider shows as charged, for every payment that waits and for one that had ended. One asks, another confirms that read; the rules of points 4a and 4b of the Commerce amendment of 2026-12-28 hold | Leaving it blocked: nothing could be refunded, because only a recorded charge can be |
+| O-2 | What the homeowner authorized is the measure. What is above it is owed back, and it leaves only by the ordinary refund | A refund that starts by itself: money would move without a person's decision |
+| O-3 | Charged less than authorized: recorded, and nobody is charged again by Fixora | A second charge for the rest |
+| O-4 | No fee and no company share is recorded, so no payout can follow, also after a refund. The company sees that its pay waits, and staff read that the commerce lead decides | A share from the wrong amount, or from the approved price: both are pay rules that nobody agreed |
+| O-5 | More than the hold is recorded too | Refusing it: the money that was taken could not be given back |
+| O-6 | A payment that had ended while a newer one of the job stands is recorded beside it (`beside_live`), owed back whole. It can be refunded or disputed there, never held or charged. The database keeps one payment for each job that can still be held or charged | Ending the newer payment: the homeowner agreed to that one |
+| O-7 | The newer payment is not charged until the provider confirmed that all of the earlier charge was given back. A refund that is unclear counts as not given back | Trusting a refund that was only asked for: the homeowner could pay twice |
+| O-8 | When both could happen at once, a new payment and the recording as the job's own, the database lets one of them through; pressed again, the charge is recorded beside | A check in the code only |
+
+**What each one sees.** The homeowner: what they authorized, what was charged, what is still owed back (only a confirmed refund lowers it), and whom to ask; no date is promised, and no new card is offered while an earlier charge is owed back. The company: "Pay on hold" for that job, without the amounts. The technician: no payout yet, as before. Staff: the same amounts, the refund, and that the pay waits for the commerce lead.
+
+**Tests:** `ended-charge.integration` (the charge beside a newer payment, the refund that is unclear, the race), `kept-holds.integration` "every payment that waits", `other-amount-schema.integration` (the constraints themselves, two sessions at once), `contractor-payouts.integration`; in the browser Operations `kept-hold.spec`, `ho-013-payment-states.spec`, `con-010-payouts-states.spec`.
+
+**Open, blocks live keys:** what the company is paid after such a charge; a refund of another amount (its own change); the wording; the proof with the provider's sandbox.

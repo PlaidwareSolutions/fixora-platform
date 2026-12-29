@@ -73,6 +73,7 @@ export const payment = (state: PaymentState, overrides: Partial<Payment> = {}): 
     version: 4,
     createdAt: T0,
     updatedAt: T0,
+    besideLive: false,
     ...overrides,
   });
 

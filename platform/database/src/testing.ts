@@ -301,6 +301,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.false_charge_reviews_guard()',
   'commerce.kept_hold_decisions_guard()',
   'commerce.payee_onboarding_intents_guard()',
+  'commerce.payments_beside_live_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',
   'commerce.payout_release_intents_guard()',

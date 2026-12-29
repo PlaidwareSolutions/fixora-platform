@@ -464,11 +464,12 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
 
   describe('what does not count', () => {
     test.each([
-      ['less than the hold', { amount: usd(12_549n) }],
-      ['more than the hold', { amount: usd(12_551n) }],
-      ['no amount', { amount: null }],
-      ['another hold', { reference: 'pi_not_this_one' }],
-    ] as const)('charged with %s', async (_name, over) => {
+      // G-COM-005-16: a fact that two people record ("every payment that waits"), never one alone
+      ['less than the hold', { amount: usd(12_549n) }, 'SECOND_PERSON_NEEDED'],
+      ['more than the hold', { amount: usd(12_551n) }, 'SECOND_PERSON_NEEDED'],
+      ['no amount', { amount: null }, 'NOTHING_TO_CONFIRM'],
+      ['another hold', { reference: 'pi_not_this_one' }, 'NOTHING_TO_CONFIRM'],
+    ] as const)('charged with %s', async (_name, over, reason) => {
       for (const attempt of [declined, unknown]) {
         const of = await attempt();
         const open = (await intentOf(of))?.resolution === null;
@@ -480,7 +481,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         const read = await readOf(of);
         expect(read?.found).toBe('NOTHING');
         expect(await refused(of, () => confirm(of, String(read?.id)))).toEqual(
-          notApplicable('NOTHING_TO_CONFIRM'),
+          notApplicable(reason),
         );
       }
     });
@@ -835,6 +836,28 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await confirm(of, readId);
       appended.length = 0;
     }
+  });
+
+  test('nor can it when a newer check shows a charge of another amount', async () => {
+    const of = await declined();
+    await seenCharged(of);
+    fake.scripts.getPaymentStatus.script(shows(of, 'SUCCEEDED', { amount: usd(4_000n) }));
+    await look(of);
+    expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+    const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+      (i) => i.kind === 'CONFIRMATION_REQUIRED',
+    );
+    const close = () =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          reconciliationItemId: item?.id,
+          reason: 'looked at it',
+          expectedVersion: item?.version,
+        }),
+      );
+    expect(await refused(of, close)).toEqual(notApplicable('CONFIRMATION_WAITING'));
   });
 
   describe('news after the confirmation', () => {

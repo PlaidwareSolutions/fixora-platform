@@ -6,10 +6,14 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  ProviderCallIntent,
+  RecordedChargeJob,
+} from '../../domain/aggregates/model.js';
 import { isCaptureAttempt } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { chargeTookNothing, readReleaseStanding } from './hold-release.js';
+import { chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
@@ -97,10 +101,10 @@ export async function releaseSaidCharged(
 /**
  * Whether what this read shows needs a second person, while the payment waits for the request. For every one:
  * the hold is gone although something said that it was charged. For a charge, and a hold that Fixora asked to
- * free, also: a charge that an answer or a report contradicts. And one of another amount than asked, but only
- * where the job ended: a release, or a charge that staff decided. While a job goes on or was completed, such a
- * charge also settles what the company is paid, and nobody has decided that (G-COM-005-16). One person's word
- * would set any of these doubts aside.
+ * free, also: a charge that an answer or a report contradicts, and one of another amount than asked. And every
+ * charge of a hold that Fixora never recorded. What was charged is a fact, so it is recorded, also while the job
+ * goes on or was completed; what the company is paid is not decided by it (G-COM-005-16). One person's word would
+ * set any of these doubts aside.
  */
 export async function readNeedsTwo(
   runtime: CommerceRuntime,
@@ -116,19 +120,45 @@ export async function readNeedsTwo(
   if (isCaptureAttempt(intent)) {
     if (payment.state !== 'CAPTURE_PENDING') return false;
     if (read.finding === 'DECLINED') return isEverSaidCharged(runtime, tx, payment);
-    if (read.ofHold === 'CHARGED') return intent.keptHoldDecisionId !== null;
+    if (read.ofHold === 'CHARGED') return true;
     const { fact, readAt } = read;
     const { provider } = payment;
     return (
       fact !== null && reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })
     );
   }
-  if (read.finding !== 'DECLINED') return false;
-  return (
-    intent.providerOperation === 'authorize' &&
-    payment.state === 'AUTHORIZATION_PENDING' &&
-    isHoldReportedCharged(runtime, tx, intent)
-  );
+  if (intent.providerOperation !== 'authorize' || payment.state !== 'AUTHORIZATION_PENDING') {
+    return false;
+  }
+  if (read.ofHold === 'CHARGED') return true;
+  return read.finding === 'DECLINED' && isHoldReportedCharged(runtime, tx, intent);
+}
+
+/**
+ * What the charge is for that two people are about to record (G-COM-005-16). Commerce knows of a job that ended
+ * by its own records, or asks. `besideLive`: the payment had ended, and another payment of the job stands.
+ * Whenever it is not known that the job ended, the measure is what the homeowner authorized.
+ */
+export async function recordedChargeFor(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<RecordedChargeJob> {
+  if (payment.state === 'AUTH_FAILED') {
+    const others = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
+    const live = others.some(
+      (other) => other.id !== payment.id && other.state !== 'AUTH_FAILED' && !other.besideLive,
+    );
+    if (live) return 'OTHER_PAYMENT';
+  }
+  if (payment.state === 'VOID_PENDING' || intent.keptHoldDecisionId !== null) return 'ENDED';
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  if (items.some((item) => item.kind === KEPT_HOLD_ITEM && item.status === 'OPEN')) return 'ENDED';
+  const end = await jobEndOf(runtime, payment.workOrderId);
+  return end === 'ENDED' || end === 'WORK_MAY_HAVE_STARTED' || end === 'JUST_TAKEN_BACK'
+    ? 'ENDED'
+    : 'APPROVED_PRICE';
 }
 
 async function releaseReadNeedsTwo(

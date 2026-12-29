@@ -133,6 +133,18 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             ? 'Nothing'
             : `${amountText(payment.capture.amount)}, ${when(payment.capture.captured_at)}`}
         </dd>
+        {payment.charge_difference === null ? null : (
+          <>
+            <dt>The customer authorized</dt>
+            <dd data-testid="authorized">{amountText(payment.charge_difference.authorized)}</dd>
+            <dt>Still to be given back</dt>
+            <dd data-testid="owed-back">
+              {isNoAmount(payment.charge_difference.owed_back)
+                ? 'Nothing'
+                : amountText(payment.charge_difference.owed_back)}
+            </dd>
+          </>
+        )}
         <dt>Refunds</dt>
         <dd data-testid="refunds">
           {payment.refunds.length === 0 ? (
@@ -190,10 +202,24 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
   );
 }
 
+/** What a charge that is not the ordinary one means for the company's pay (G-COM-005-16). */
+export function payWaitsText(payment: StaffPaymentResponse): string | undefined {
+  if (payment.charge_difference === null) return undefined;
+  if (payment.charge_difference.reason === 'APPROVED_PRICE') {
+    return 'The company’s pay for this job waits for a decision of the commerce lead: two staff members recorded this charge, and no payout follows from it.';
+  }
+  return payment.state === 'REFUNDED'
+    ? 'No payout follows from this charge. It was given back, so the other payment of this job can be charged.'
+    : 'No payout follows from this charge. The job has another payment, and that one is not charged before all of this charge was given back.';
+}
+
 function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
   return (
     <section className="card" aria-labelledby="payouts-title" data-section="payouts">
       <h2 id="payouts-title">Payouts to the company</h2>
+      {payWaitsText(payment) === undefined ? null : (
+        <p data-testid="pay-waits">{payWaitsText(payment)}</p>
+      )}
       {payment.payouts.length === 0 ? (
         <p data-testid="payouts-none">None yet.</p>
       ) : (

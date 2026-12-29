@@ -114,7 +114,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 16 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 18 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -134,6 +134,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         // FIX-COM-005 box 4: a charge the provider reported, and a decided charge taken back
         'VOID_PENDING>CAPTURED',
         'AUTHORIZED>CAPTURED',
+        // G-COM-005-16: a charge of a hold that Fixora never recorded, or on a payment that had ended
+        'AUTHORIZATION_PENDING>CAPTURED',
+        'AUTH_FAILED>CAPTURED',
         'CAPTURE_PENDING>AUTHORIZED',
       ].sort(),
     );
@@ -257,12 +260,7 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual([
-      'AUTH_FAILED',
-      'REFUNDED',
-      'DISPUTED',
-      'VOIDED',
-    ]);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['REFUNDED', 'DISPUTED', 'VOIDED']);
     expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
   });
 
@@ -323,9 +321,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       confirmer: STAFF,
-      ...(p.state === 'AUTHORIZED' || p.state === 'CAPTURE_PENDING'
-        ? { heldAsk: usd(10_000n) }
-        : {}),
+      ...(p.state === 'VOID_PENDING' ? {} : { heldAsk: usd(10_000n) }),
     }),
   withdrawKeptHoldCharge: (p) => withdrawKeptHoldCharge(p, { chargeAskedBefore: false }),
   requestAuthorizationRelease: (p) =>

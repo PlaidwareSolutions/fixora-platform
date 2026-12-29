@@ -1,7 +1,7 @@
 import type { Money } from '@fixora/money';
 
 import { serverHeldText } from '../text-bound';
-import { type PriceView, readAmount, readPrice } from './money';
+import { type PriceView, readAmount, readOwedBack, readPrice } from './money';
 
 /**
  * What the payment page reads (FIX-HO-013 D-3): allowlists over `PaymentStatusResponse`,
@@ -60,6 +60,19 @@ export interface UnfinishedChargeView {
   readonly decidedAt: string;
 }
 
+/** Why a recorded charge is not the ordinary one (`charge_difference.reason`; G-COM-005-16). */
+export const DIFFERENCE_REASONS = Object.freeze(['APPROVED_PRICE', 'OTHER_PAYMENT'] as const);
+export type DifferenceReason = (typeof DIFFERENCE_REASONS)[number];
+const isDifferenceReason = (value: unknown): value is DifferenceReason =>
+  typeof value === 'string' && (DIFFERENCE_REASONS as readonly string[]).includes(value);
+
+export interface ChargeDifferenceView {
+  readonly reason: DifferenceReason;
+  readonly authorized: Money;
+  /** What is still owed back, as the server states it; `null` when nothing is. */
+  readonly owedBack: Money | null;
+}
+
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
 const MAX_WORK_DESCRIPTION = 4000;
 
@@ -83,6 +96,8 @@ export type StatusAnswer =
       readonly id: string;
       readonly state: PaymentState;
       readonly raise: RaiseView | null;
+      /** Earlier payments of the same work that had ended and were found charged, oldest first. */
+      readonly chargedBeside: readonly string[];
     }
   | { readonly kind: 'unreadable' };
 
@@ -101,11 +116,15 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
   const raise = own(payment, 'hold_raise') ?? null;
   if (!isId(id) || !isState(state) || !isVersion(version)) return { kind: 'unreadable' };
   if (raise !== null && !isHoldRaise(raise)) return { kind: 'unreadable' };
+  // absent: an API older than this page, which records no such charge
+  const beside = own(raw, 'charged_beside') ?? [];
+  if (!Array.isArray(beside) || !(beside as unknown[]).every(isId)) return { kind: 'unreadable' };
   return Object.freeze({
     kind: 'payment',
     id,
     state,
     raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
+    chargedBeside: Object.freeze([...(beside as string[])]),
   });
 }
 
@@ -135,6 +154,8 @@ export interface PaymentView {
   readonly refunds: readonly RefundView[];
   /** Fixora decided to charge this for work that was begun and not completed; null otherwise. */
   readonly unfinishedCharge: UnfinishedChargeView | null;
+  /** The recorded charge is not the ordinary one: what was authorized, and what is owed back; null otherwise. */
+  readonly difference: ChargeDifferenceView | null;
   /** Whether any provider request of the payment still waits for its answer (WAITING). */
   readonly waiting: boolean;
 }
@@ -215,6 +236,19 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     unfinishedCharge = Object.freeze({ amount, chargedFor, decidedAt });
   }
 
+  // absent: an API older than this page, which records no such charge
+  const rawDifference = own(raw, 'charge_difference') ?? null;
+  let difference: ChargeDifferenceView | null = null;
+  if (rawDifference !== null) {
+    if (!isRecord(rawDifference) || capture === null) return bad;
+    const reason = own(rawDifference, 'reason');
+    const authorized = readAmount(own(rawDifference, 'authorized'), currency);
+    const owedBack = readOwedBack(own(rawDifference, 'owed_back'), currency);
+    if (!isDifferenceReason(reason) || authorized === undefined || owedBack === undefined)
+      return bad;
+    difference = Object.freeze({ reason, authorized, owedBack });
+  }
+
   const rawRequests = own(raw, 'requests');
   if (!Array.isArray(rawRequests)) return bad;
   let waiting = false;
@@ -236,6 +270,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
       capture,
       refunds: Object.freeze(refunds),
       unfinishedCharge,
+      difference,
       waiting,
     }),
   };

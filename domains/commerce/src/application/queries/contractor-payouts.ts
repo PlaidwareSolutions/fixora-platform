@@ -38,6 +38,14 @@ export interface ContractorPayoutsDto {
   readonly payouts: readonly ContractorPayoutDto[];
   /** What Fixora decided about jobs that ended unfinished, newest first (FIX-COM-005 box 4). */
   readonly unfinished_jobs: readonly UnfinishedJobDto[];
+  /** Jobs whose pay waits for a decision of a person at Fixora, newest first (G-COM-005-16). */
+  readonly pay_waiting: readonly PayWaitingDto[];
+}
+
+/** The card payment of the job was not the ordinary one. Never the homeowner's amounts, or what went wrong. */
+export interface PayWaitingDto {
+  readonly work_order_id: string;
+  readonly since: string;
 }
 
 /** Whether the homeowner's card was charged for work that was not completed. Never who decided it, or why. */
@@ -125,6 +133,12 @@ export async function getContractorPayouts(
       as_of: asOf.toISOString(),
       has_more: rows.length > PAYOUT_REPORT_LIMIT,
       unfinished_jobs: await unfinishedJobsOf(runtime, tx, contractor),
+      pay_waiting: Object.freeze(
+        (await runtime.keptHolds.listWaitingPayOfPayee(tx, contractor, PAYOUT_REPORT_LIMIT)).map(
+          (row) =>
+            Object.freeze({ work_order_id: row.workOrderId, since: row.since.toISOString() }),
+        ),
+      ),
       payouts: Object.freeze(
         rows.slice(0, PAYOUT_REPORT_LIMIT).map((row) =>
           Object.freeze({

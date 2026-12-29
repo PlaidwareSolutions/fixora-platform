@@ -3152,6 +3152,13 @@ export type UnfinishedWorkCharge = {
   readonly decided_at: string;
 } | null;
 
+/** G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund. It leaves only as a refund; nothing is charged again by itself. Null when there is no such charge. */
+export type ChargeDifference = {
+  readonly reason: "APPROVED_PRICE" | "OTHER_PAYMENT";
+  readonly authorized: PositiveMoney;
+  readonly owed_back: Money;
+} | null;
+
 /** One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record. */
 export type KeptHoldDecision = {
   readonly id: string;
@@ -3352,6 +3359,7 @@ export type PaymentResponse = {
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly charge_difference: ChargeDifference;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact. */
@@ -3446,6 +3454,7 @@ export type StaffPayoutResponse = {
 /** The newest payment of a work order the caller's request created, or null. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
+  readonly charged_beside: readonly string[];
   readonly payment: {
     readonly id: string;
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
@@ -3477,6 +3486,10 @@ export type ContractorPayoutsResponse = {
       readonly currency: string;
     } | null;
     readonly decided_at: string;
+  }>;
+  readonly pay_waiting: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly since: string;
   }>;
 };
 
@@ -3514,6 +3527,7 @@ export type StaffPaymentResponse = {
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly charge_difference: ChargeDifference;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;

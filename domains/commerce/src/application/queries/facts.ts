@@ -1,6 +1,10 @@
 import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
+import {
+  type ClosedCallRead,
+  isClosedCallReadReplaced,
+  latestClosedCallRead,
+} from '@fixora/platform-payments';
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
@@ -34,21 +38,23 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
-    reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
+    recordedChargeJob: await runtime.keptHolds.recordedChargeJob(tx, paymentId),
   });
 }
 
-/** The newest read of any request about the hold: an older one is not confirmed any more. */
-function newestReadOfHold(
+/** The newest read of any request about the hold, in the order in which `confirmRead` asks for it. */
+async function newestReadOfHold(
+  tx: Transaction,
   intents: PaymentFacts['intents'],
   reads: ReadonlyMap<string, ClosedCallRead>,
-): ClosedCallRead | undefined {
-  let newest: ClosedCallRead | undefined;
-  for (const intent of intents.filter(isAboutHold)) {
-    const read = reads.get(intent.operationId);
-    if (read !== undefined && (newest === undefined || read.readAt > newest.readAt)) newest = read;
+): Promise<ClosedCallRead | undefined> {
+  const aboutHold = intents.filter(isAboutHold).map((intent) => intent.operationId);
+  for (const operationId of aboutHold) {
+    const read = reads.get(operationId);
+    if (read !== undefined && !(await isClosedCallReadReplaced(tx, read.id, aboutHold)))
+      return read;
   }
-  return newest;
+  return undefined;
 }
 
 /** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
@@ -59,7 +65,7 @@ async function reportedChargeOf(
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
   const toCheck = await isReportToCheck(runtime, tx, payment);
-  const newest = newestReadOfHold(intents, reads);
+  const newest = await newestReadOfHold(tx, intents, reads);
   let asked: string | null = null;
   let read: ClosedCallRead | undefined;
   let kept: FalseChargeRead | undefined;

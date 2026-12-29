@@ -95,6 +95,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   hold_release: null,
   hold_release_request: null,
   unfinished_work_charge: null,
+  charge_difference: null,
   kept_hold_decisions: [],
   reported_charge: null,
   intents: [],
@@ -294,6 +295,8 @@ export class PaymentStub {
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
   reportedShows: 'GONE' | 'HELD' | 'CHARGED' | null = 'GONE';
+  /** What the recorded charge is for; `ENDED`: the job ended, so nothing is measured (G-COM-005-16). */
+  chargeIsFor: 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT' = 'ENDED';
   /** What the read of a refused release shows when it needs a second person (`REPORTED_AMOUNT` if charged). */
   releaseShows: 'GONE' | 'CHARGED' | null = null;
   /** The tries to charge carried different fees: the server lets nobody record the charge. */
@@ -815,6 +818,7 @@ export class PaymentStub {
         payment.version += 1;
         payment.state = 'CAPTURED';
         payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
+        payment.charge_difference = this.recordedAs(intent.amount);
       }
       return ok({ payment, result: 'APPLIED' });
     }
@@ -1031,6 +1035,21 @@ export class PaymentStub {
       }),
     ];
     return this.waiting({ payment, refund_id: next });
+  }
+
+  /** What the server states about a recorded charge of `REPORTED_AMOUNT` where `authorized` was authorized. */
+  private recordedAs(authorized: StubIntent['amount']): StubPayment['charge_difference'] {
+    if (this.chargeIsFor === 'ENDED') return null;
+    const { amount_minor: charged, currency } = REPORTED_AMOUNT;
+    const owed =
+      this.chargeIsFor === 'OTHER_PAYMENT'
+        ? charged
+        : Math.max(charged - authorized.amount_minor, 0);
+    return {
+      reason: this.chargeIsFor,
+      authorized: { ...authorized },
+      owed_back: { amount_minor: owed, currency },
+    };
   }
 
   /** Stored after the page read the payment once more (`readsWait`). */

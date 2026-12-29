@@ -66,6 +66,7 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       id: PAY,
       state: 'AUTHORIZED',
       raise: null,
+      chargedBeside: [],
     });
   });
 
@@ -77,6 +78,7 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       id: PAY,
       state: 'AUTHORIZED',
       raise: null,
+      chargedBeside: [],
     });
   });
 
@@ -162,6 +164,47 @@ describe('FIX-HO-013 D-3: the payment allowlist', () => {
     ]) {
       expect(of({ ...body, unfinished_work_charge: bad })).toBe('unreadable');
     }
+  });
+
+  it('G-COM-005-16: a charge that is not the ordinary one is read whole or not at all', () => {
+    const of = (body: unknown) => {
+      const answer = parsePayment(body, PAY, WO);
+      return answer.kind === 'payment' ? answer.view.difference : 'unreadable';
+    };
+    const difference = { reason: 'APPROVED_PRICE', authorized: 18550, owed: 1450 };
+    const body = paymentBody({ state: 'CAPTURED', capture: 20000, difference });
+    const { charge_difference: wire, ...older } = body;
+    expect(of(body)).toEqual({
+      reason: 'APPROVED_PRICE',
+      authorized: expect.objectContaining({ currency: 'USD' }) as unknown,
+      owedBack: expect.objectContaining({ currency: 'USD' }) as unknown,
+    });
+    // everything was given back
+    expect(of({ ...body, charge_difference: { ...wire, owed_back: usd(0) } })).toMatchObject({
+      owedBack: null,
+    });
+    // an API older than this page sends no such field
+    expect(of(older)).toBeNull();
+    for (const bad of [
+      { ...wire, reason: 'TIP' },
+      { ...wire, authorized: usd(0) },
+      { ...wire, authorized: undefined },
+      { ...wire, owed_back: usd(-1) },
+      { ...wire, owed_back: { amount_minor: 1450, currency: 'EUR' } },
+      { ...wire, owed_back: null },
+      'yes',
+    ]) {
+      expect(of({ ...body, charge_difference: bad })).toBe('unreadable');
+    }
+    // no charge is recorded, so nothing can differ from it
+    expect(of({ ...body, capture: null })).toBe('unreadable');
+  });
+
+  it('G-COM-005-16: the payments charged beside the newest one are ids, or the status is unreadable', () => {
+    const of = (beside: unknown) =>
+      parsePaymentStatus(statusBody({ state: 'AUTHORIZED', beside }), WO);
+    expect(of([OTHER])).toMatchObject({ kind: 'payment', id: PAY, chargedBeside: [OTHER] });
+    for (const bad of [['x'], [null], 'x', { 0: OTHER }]) expect(of(bad).kind).toBe('unreadable');
   });
 
   it('another payment, another work order, an unknown state, another currency or a bad part is unreadable', () => {

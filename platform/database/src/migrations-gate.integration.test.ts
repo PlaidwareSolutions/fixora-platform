@@ -712,8 +712,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
           [ids.user],
         ),
+        // `beside_live` (migration 0172) is new to the row: its value is checked after the upgrade
         payments: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM commerce.payments t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'beside_live' AS row FROM commerce.payments t WHERE id = $1",
           [paymentId],
         ),
       });
@@ -733,6 +734,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           ids.workOrder,
         ]),
       ).toEqual([{ work_start: 'STARTED' }]);
+      // the stored payment stays the job's one live payment
+      expect(
+        await ta().rows('SELECT beside_live FROM commerce.payments WHERE id = $1', [paymentId]),
+      ).toEqual([{ beside_live: false }]);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
       // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;

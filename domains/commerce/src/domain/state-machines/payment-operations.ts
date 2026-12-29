@@ -51,6 +51,7 @@ import {
   PAYMENT_MACHINE,
   PAYMENT_STATES_ALLOWING_ANOTHER,
   type PaymentOperation,
+  targetOf,
 } from './transitions.js';
 
 /**
@@ -81,6 +82,7 @@ function move(
   payment: Payment,
   operation: PaymentOperation,
   fact?: EstablishedFact,
+  beside: Pick<PaymentChange, 'besideLive'> = {},
 ): PaymentResult {
   const to = moveTarget(PAYMENT_MACHINE, payment.state, operation);
   return Object.freeze({
@@ -89,6 +91,7 @@ function move(
       version: payment.version,
       from: payment.state,
       state: to,
+      ...beside,
     }),
     outcome: 'APPLIED',
     transitions: Object.freeze([
@@ -178,6 +181,8 @@ export function preparePayment(
     if (p.workOrderId !== input.workOrderId) {
       throw new TypeError(`${operation}: paymentsOfWorkOrder must be payments of this work order`);
     }
+    // one beside the live payment takes no job's place, but its charge is given back first (G-COM-005-16)
+    if (p.besideLive && p.state === 'REFUNDED') continue;
     if (!allowing.includes(p.state)) throw new AppError(COMMERCE_LIVE_PAYMENT_EXISTS);
   }
   return input;
@@ -771,13 +776,18 @@ export interface ConfirmCaptureInput {
 export type ConfirmReportedChargeInput = Omit<ConfirmCaptureInput, 'decidedAmount'> & {
   /**
    * What the request asked for by which two people read and confirmed the charge: the hold itself, or its
-   * release. Any amount up to the hold is then recorded as it is. Without it, exactly the hold.
+   * release. Any amount is then recorded as it is, also more than the hold (G-COM-005-16): the money was taken,
+   * and what is recorded can be given back. Without it, exactly the hold.
    */
   readonly heldAsk?: Money;
+  /** The payment had ended, and another payment of the job stands beside it. */
+  readonly besideLive?: boolean;
 };
 export type CaptureConfirmation =
   | (PaymentResult & { readonly capture: NewPaymentCapture; readonly hold: CapturedHold })
   | AlreadyApplied;
+export type ReportedChargeConfirmation =
+  (PaymentResult & { readonly capture: NewPaymentCapture }) | AlreadyApplied;
 
 /**
  * A confirmed provider fact: the payment is captured, once, for exactly the latest hold, or for exactly the
@@ -792,42 +802,81 @@ export const confirmCapture = (payment: Payment, input: ConfirmCaptureInput): Ca
  * its own record, which shows exactly the held amount as charged. Fixora never asked for that charge, so it
  * records the money and no fee: nobody knows which one was taken, and none is invented. It can be refunded.
  * Another amount, or one that something contradicts, needs two people (`heldAsk`).
- * From `AUTHORIZED` or `CAPTURE_PENDING` nobody asked to free the hold: the caller proves that a job ended with
- * it, that a report said it was charged, and that two people read and confirmed that (`heldAsk`).
+ * From every other state the same: the caller proves that two people read and confirmed that charge (`heldAsk`).
+ * Fixora may never have recorded the hold it was made on, and its payment may have ended (G-COM-005-16).
  */
 export function confirmReportedCharge(
   payment: Payment,
   input: ConfirmReportedChargeInput,
-): CaptureConfirmation {
+): ReportedChargeConfirmation {
   const operation = 'confirmReportedCharge';
   assertThat(input.confirmer !== undefined, operation, 'confirmer', 'a person');
-  const kept = payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING';
-  assertThat(!kept || input.heldAsk !== undefined, operation, 'heldAsk', 'the ask of the hold');
-  return captureConfirmed(payment, input, 'confirmReportedCharge');
+  const { heldAsk } = input;
+  if (heldAsk === undefined) {
+    assertThat(
+      targetOf(PAYMENT_MACHINE, payment.state, operation) === undefined ||
+        payment.state === 'VOID_PENDING',
+      operation,
+      'heldAsk',
+      'the ask of the hold',
+    );
+    return captureConfirmed(payment, input, operation);
+  }
+  assertThat(
+    input.besideLive !== true || payment.state === 'AUTH_FAILED',
+    operation,
+    'besideLive',
+    'an ended payment',
+  );
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const { fact, reported, appliedAt } = captureFact(payment, input, operation);
+    requireRecordedAsk(fact, heldAsk);
+    if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
+    assertMove(payment, operation);
+    if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
+    if (isZero(reported)) throw precondition('NO_CAPTURE');
+    return Object.freeze({
+      ...move(payment, operation, fact, input.besideLive === true ? { besideLive: true } : {}),
+      capture: Object.freeze({
+        amount: reported,
+        providerReference: fact.providerReference,
+        capturedAt: appliedAt,
+      }),
+    });
+  });
+}
+
+/** The provider's charge that a confirmation records, checked against the payment and what was asked. */
+function captureFact(
+  payment: Payment,
+  input: ConfirmCaptureInput,
+  operation: 'confirmCapture' | 'confirmReportedCharge',
+) {
+  // third review Maj2: caller-supplied child rows are the payment's own
+  assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  const appliedAt = appliedTime(input.appliedAt, operation);
+  const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
+    confirmer: input.confirmer,
+    payment,
+    askedUnder: input.askedUnder,
+  });
+  return { appliedAt, fact, reported: reportedAmount(fact) };
 }
 
 function captureConfirmed(
   payment: Payment,
-  input: ConfirmCaptureInput & Pick<ConfirmReportedChargeInput, 'heldAsk'>,
+  input: ConfirmCaptureInput,
   operation: 'confirmCapture' | 'confirmReportedCharge',
 ): CaptureConfirmation {
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    // third review Maj2: caller-supplied child rows are the payment's own
-    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
-    assertOwnRows(input.captures, payment, operation, 'captures');
-    const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
-      confirmer: input.confirmer,
-      payment,
-      askedUnder: input.askedUnder,
-    });
+    const { fact, reported, appliedAt } = captureFact(payment, input, operation);
     const held = latestHold(input.authorizations);
-    if (held !== undefined) {
-      requireRecordedAsk(fact, input.heldAsk ?? input.decidedAmount ?? held.amount);
-    }
-    const reported = reportedAmount(fact);
+    if (held !== undefined) requireRecordedAsk(fact, input.decidedAmount ?? held.amount);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
     if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
@@ -836,12 +885,7 @@ function captureConfirmed(
     if (decided !== undefined && compare(decided, latest.amount) > 0) {
       throw amountRefused('CHARGE_ABOVE_LIMIT');
     }
-    let captured = reported;
-    if (input.heldAsk === undefined) {
-      captured = requireFactAmount(fact, decided ?? latest.amount);
-    } else if (isZero(reported) || compare(reported, latest.amount) > 0) {
-      throw amountRefused('CHARGE_ABOVE_LIMIT');
-    }
+    const captured = requireFactAmount(fact, decided ?? latest.amount);
     return Object.freeze({
       ...move(payment, operation, fact),
       capture: Object.freeze({

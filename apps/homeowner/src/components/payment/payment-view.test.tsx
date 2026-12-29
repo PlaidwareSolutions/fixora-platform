@@ -19,6 +19,7 @@ import {
   ScopeSection,
   StatusSection,
   StepUp,
+  ChargeDifferenceSection,
   PastPaymentSection,
   UnfinishedChargeSection,
 } from './payment-view';
@@ -214,6 +215,45 @@ describe('FIX-COM-005 box 4: the payment of an ended or earlier job is told in e
   it('a card that was never held is not told', () => {
     expect(past({ state: 'AUTH_FAILED' })).toBe('');
     expect(past({ state: 'CREATED' })).toBe('');
+  });
+});
+
+describe('G-COM-005-16: what was authorized, what was charged and what is owed back', () => {
+  const charged = {
+    state: 'PARTIALLY_REFUNDED',
+    capture: 20000,
+    difference: { reason: 'APPROVED_PRICE', authorized: 18550, owed: 950 },
+    refunds: [
+      { minor: 500, completed: true },
+      { minor: 950, completed: false },
+    ],
+  } as const;
+
+  it('shows the three amounts of the server, and support', () => {
+    const html = renderToStaticMarkup(<ChargeDifferenceSection payment={view(charged)} />);
+    expect(html).toContain('data-testid="payment-difference-authorized">$185.50');
+    expect(html).toContain('data-testid="payment-difference-charged">$200.00');
+    expect(html).toContain('data-testid="payment-difference-owed">$9.50');
+    expect(html).toContain('href="/support"');
+    // the status beside it lists the refunds
+    expect(html).not.toContain('payment-refunds');
+  });
+
+  it('of an ended or earlier job it stands alone, with its state and its refunds', () => {
+    const html = renderToStaticMarkup(<PastPaymentSection payment={view(charged)} />);
+    expect(html).toContain(STATUS_COPY.PARTIALLY_REFUNDED.title);
+    expect(html).toContain('$5.00 refunded');
+    // a refund without an answer is not one that was made
+    expect(html).toContain('$9.50 refund asked; waiting for the card provider');
+  });
+
+  it('nothing is owed: no such row; no difference: no section', () => {
+    const settled = { ...charged, difference: { ...charged.difference, owed: 0 } };
+    expect(renderToStaticMarkup(<ChargeDifferenceSection payment={view(settled)} />)).not.toContain(
+      'payment-difference-owed',
+    );
+    const other = view({ state: 'CAPTURED', capture: 4050 });
+    expect(renderToStaticMarkup(<ChargeDifferenceSection payment={other} />)).toBe('');
   });
 });
 

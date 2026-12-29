@@ -2004,7 +2004,7 @@ async function keepFalseChargeRead(
   if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
     if (intent.providerOperation !== 'authorize') return undefined;
     if (await isSaidChargedAfterTheEnd(runtime, tx, payment)) {
-      if (read.finding !== 'DECLINED') return undefined;
+      if (read.finding !== 'DECLINED' && read.ofHold !== 'CHARGED') return undefined;
     } else if (!(await isKeptHoldSaidCharged(runtime, tx, payment))) {
       return undefined;
     }

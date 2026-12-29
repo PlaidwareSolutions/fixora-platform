@@ -59871,6 +59871,34 @@
           }
         }
       },
+      "ChargeDifference": {
+        "description": "G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund. It leaves only as a refund; nothing is charged again by itself. Null when there is no such charge.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "reason",
+          "authorized",
+          "owed_back"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "APPROVED_PRICE",
+              "OTHER_PAYMENT"
+            ]
+          },
+          "authorized": {
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "owed_back": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
       "KeptHoldDecision": {
         "description": "One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.",
         "type": "object",
@@ -60717,7 +60745,8 @@
           "refunds",
           "requests",
           "hold_release",
-          "unfinished_work_charge"
+          "unfinished_work_charge",
+          "charge_difference"
         ],
         "additionalProperties": false,
         "properties": {
@@ -60767,7 +60796,7 @@
             }
           },
           "capture": {
-            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.",
+            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.",
             "type": [
               "object",
               "null"
@@ -60818,6 +60847,9 @@
           },
           "unfinished_work_charge": {
             "$ref": "#/components/schemas/UnfinishedWorkCharge"
+          },
+          "charge_difference": {
+            "$ref": "#/components/schemas/ChargeDifference"
           }
         }
       },
@@ -61261,13 +61293,22 @@
         "type": "object",
         "required": [
           "work_order_id",
-          "payment"
+          "payment",
+          "charged_beside"
         ],
         "additionalProperties": false,
         "properties": {
           "work_order_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "charged_beside": {
+            "description": "G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment` is not charged before that was given back.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           "payment": {
             "type": [
@@ -61348,7 +61389,8 @@
           "as_of",
           "has_more",
           "payouts",
-          "unfinished_jobs"
+          "unfinished_jobs",
+          "pay_waiting"
         ],
         "additionalProperties": false,
         "properties": {
@@ -61471,6 +61513,29 @@
                 }
               }
             }
+          },
+          "pay_waiting": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was refunded in full.",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "since"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
           }
         }
       },
@@ -61571,6 +61636,7 @@
           "hold_release",
           "hold_release_request",
           "unfinished_work_charge",
+          "charge_difference",
           "kept_hold_decisions",
           "reported_charge",
           "payer_user_id",
@@ -61630,7 +61696,7 @@
             }
           },
           "capture": {
-            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.",
+            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.",
             "type": [
               "object",
               "null"
@@ -61682,8 +61748,11 @@
           "unfinished_work_charge": {
             "$ref": "#/components/schemas/UnfinishedWorkCharge"
           },
+          "charge_difference": {
+            "$ref": "#/components/schemas/ChargeDifference"
+          },
           "reported_charge": {
-            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or, for a hold that Fixora asked to free, a charge of another amount than the hold or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
+            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
             "type": [
               "object",
               "null"

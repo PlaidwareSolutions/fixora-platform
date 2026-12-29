@@ -133,6 +133,38 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
 export const UNFINISHED_NOTE =
   'Jobs that ended after the work was started and before it was completed. This is what Fixora decided about the homeowner’s card. It is not a payout.';
 
+export const PAY_WAITING_NOTE =
+  'The card payment for these jobs was not as usual, and a person at Fixora is handling it. Your company’s pay for them waits until that is settled. No date is set.';
+
+/** G-COM-005-16: jobs whose pay waits for a person at Fixora. Nothing without one. */
+export function PayWaiting({ report }: { readonly report: PayoutReport }) {
+  if (report.payWaiting.length === 0) return null;
+  return (
+    <section aria-labelledby="pay-waiting-heading" data-testid="pay-waiting">
+      <h2 id="pay-waiting-heading">Pay on hold</h2>
+      <p>{PAY_WAITING_NOTE}</p>
+      <ul className="rows">
+        {report.payWaiting.map((job) => (
+          <li key={job.workOrderId} data-testid="pay-waiting-job">
+            <span className="row-text">
+              <span className="row-title">Waiting for Fixora</span>
+              <span>
+                Since <time dateTime={job.since}>{job.sinceText}</time>
+              </span>
+              <details className="more reference">
+                <summary>
+                  Work order <code>{shortId(job.workOrderId)}</code>
+                </summary>
+                <code>{job.workOrderId}</code>
+              </details>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** FIX-COM-005 box 4: the company sees each decision about its unfinished jobs. Nothing without one. */
 export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
   if (report.unfinishedJobs.length === 0) return null;
@@ -268,6 +300,7 @@ export function PayoutsBody({
               {MORE_NOTE}
             </p>
           ) : null}
+          <PayWaiting report={report} />
           <UnfinishedJobs report={report} />
         </>
       );

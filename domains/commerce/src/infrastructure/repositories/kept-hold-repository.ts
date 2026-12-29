@@ -9,6 +9,7 @@ import {
   type KeptHoldRepository,
   type KeptHoldStatus,
   type NewKeptHoldDecision,
+  type RecordedChargeJob,
   WORK_RECORD_KINDS,
   type WorkRecordKind,
 } from '../../domain/aggregates/model.js';
@@ -349,9 +350,10 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     assertThat(isDate(input.at), operation, 'at', 'a valid Date');
     const { rowCount } = await write(
       tx,
-      `UPDATE commerce.false_charge_reviews SET confirmed_by_user_id = $2, confirmed_at = $3
+      `UPDATE commerce.false_charge_reviews
+          SET confirmed_by_user_id = $2, confirmed_at = $3, job = $4
         WHERE provider_read_id = $1 AND confirmed_at IS NULL`,
-      [providerReadId, input.userId, input.at],
+      [providerReadId, input.userId, input.at, input.job ?? 'ENDED'],
     );
     return rowCount === 1;
   },
@@ -368,18 +370,18 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rows[0]?.read_at ?? null;
   },
 
-  async isReportedChargeConfirmed(tx: Transaction, paymentId) {
-    const operation = 'isReportedChargeConfirmed';
+  async recordedChargeJob(tx: Transaction, paymentId) {
+    const operation = 'recordedChargeJob';
     assertTransaction(tx, operation);
     assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-    const { rows } = await tx.query(
-      `SELECT 1 FROM commerce.false_charge_reviews
+    const { rows } = await tx.query<{ readonly job: RecordedChargeJob } & QueryRow>(
+      `SELECT job FROM commerce.false_charge_reviews
         WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
           -- with a fee it is the charge that Fixora asked for, which only a second person could confirm
           AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = $1)`,
       [paymentId],
     );
-    return rows.length > 0;
+    return rows[0]?.job ?? null;
   },
 
   async listReportedChargesOfPayee(tx: Transaction, payeeOrganizationId, limit) {
@@ -405,6 +407,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
          JOIN commerce.payments p ON p.id = r.payment_id
          JOIN commerce.payment_captures c ON c.payment_id = p.id
         WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+          AND r.job = 'ENDED'
           AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
           -- staff had decided to free the hold: the list of decisions tells of that job, with the charge
           AND NOT EXISTS (
@@ -421,6 +424,35 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           capturedAt: row.captured_at,
         }),
       ),
+    );
+  },
+
+  async listWaitingPayOfPayee(tx: Transaction, payeeOrganizationId, limit) {
+    const operation = 'listWaitingPayOfPayee';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+    assertThat(
+      Number.isSafeInteger(limit) && limit >= 1 && limit <= 1000,
+      operation,
+      'limit',
+      'an integer from 1 to 1000',
+    );
+    const { rows } = await tx.query<
+      { readonly work_order_id: string; readonly since: Date } & QueryRow
+    >(
+      `SELECT p.work_order_id, max(r.confirmed_at) AS since
+         FROM commerce.false_charge_reviews r
+         JOIN commerce.payments p ON p.id = r.payment_id
+        WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+          -- a charge beside another payment stops that one only until all of it was given back
+          AND (r.job = 'APPROVED_PRICE' OR (r.job = 'OTHER_PAYMENT' AND p.state <> 'REFUNDED'))
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
+        GROUP BY p.work_order_id
+        ORDER BY since DESC, p.work_order_id LIMIT $2`,
+      [payeeOrganizationId, limit],
+    );
+    return Object.freeze(
+      rows.map((row) => Object.freeze({ workOrderId: row.work_order_id, since: row.since })),
     );
   },
 });

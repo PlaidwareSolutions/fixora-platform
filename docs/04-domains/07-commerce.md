@@ -80,6 +80,8 @@ VOID_PENDING -> AUTHORIZED
 VOID_PENDING -> CAPTURE_PENDING
 VOID_PENDING -> CAPTURED
 AUTHORIZED -> CAPTURED
+AUTHORIZATION_PENDING -> CAPTURED
+AUTH_FAILED -> CAPTURED
 CAPTURE_PENDING -> AUTHORIZED
 
 Payout:
@@ -1186,7 +1188,7 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **A charge was made exactly as asked, although an answer or a report names another amount:** recorded the ordinary way, with the fee that was asked.
 - **A release whose answer was lost and that is found done, although something said that the hold was charged:** its request is closed with a person, and the hold itself is read. One person never settles it.
 - **Never:** after a dispute, when the provider shows no charge (only a charge can be disputed); more than the hold; when a report or an answer names **another hold** as charged, because a read of this one says nothing about it; when the provider shows nothing at all; when the provider's fee is not known (`FEES_DIFFER`, G-COM-005-21).
-- **Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.
+- ~~**Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.~~ Superseded by the amendment of 2026-12-29 at the end of this file, and with it the limits "up to the hold" and "more than the hold" in 4a and 4b.
 - Every combination is listed in `docs/implementation/FIX-COM-005-plan.md`, "Every payment that waits".
 
 **5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
@@ -1194,3 +1196,14 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 8, Query contract.** `GetKeptHoldOptions` (new query, staff): what may be decided about the hold now, the reason when not, the hold, the limit and the records of the job. It suggests no amount.
 - **What the API says.** Staff see the decisions of a payment. The homeowner sees the amount, what it is for, the date, and how to object: through Fixora support, where staff open a problem report, which can lead to a refund. It is told in the app; no message is sent yet. The company sees the decision and the amount. Neither sees the staff member's reason or name. **What was really charged always comes first:** when a hold that was to be freed turns out to be charged, the homeowner is told that charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount after a staff decision to free the hold. While a person checks a request, the company sees `BEING_CHECKED` and no amount. A staff member who is the payer or a member of the paid company gets the refusals only: no records, no proposal and no words of the first person.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`, a freed hold by `PAYMENT_AUTHORIZATION_VOIDED`.
+
+# Amendment 2026-12-29: a charge of another amount is recorded as it is (G-COM-005-16; sections 5, 7, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys. It replaces the last point of 4b in the amendment of 2026-12-28.
+
+- **Two different people record the fact.** When the provider shows that a hold was charged, for another amount than asked, more than the hold, or of a hold that Fixora had not recorded or had ended, one person asks (`READ`) and another confirms exactly that read (`CONFIRM`). The rules of points 4a and 4b hold: neither is the payer or a member of the paid company, a later report refuses, no money moves. New state changes: `AUTHORIZATION_PENDING -> CAPTURED` and `AUTH_FAILED -> CAPTURED`, only by `confirmReportedCharge`.
+- **What the homeowner authorized is the measure.** What was charged above it is owed back and leaves only by `RefundPayment`. When less was charged, Fixora charges nothing more by itself.
+- **The company's pay waits.** No fee and no share is recorded, so no payout is created, also not after a refund. A named owner decides what the company is paid; that rule does not exist yet and blocks live keys.
+- **Beside a newer payment.** When the payment had ended and another payment of the job stands, the charge is recorded on the ended one and is owed back whole. Invariant: a job has at most one payment that can still be held or charged; beside it only one whose money was already taken. The newer payment is not charged until the earlier one is `REFUNDED`, which only the provider's confirmation of the refund brings about.
+- **Section 8.** The payer and staff see `charge_difference` (what was authorized, what is still owed back); the payment status of a job lists `charged_beside`; the company's payout report lists `pay_waiting`, the job and the date only.
+- **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`.

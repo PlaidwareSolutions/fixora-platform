@@ -235,27 +235,73 @@ describe('a charge that only a report tells of', () => {
     }
   });
 
-  it('of a charge that Fixora asked for: nothing about "nobody charged it" or about a refund', () => {
+  it('of a charge that Fixora asked for: a contradiction, or another amount that is partly owed back', () => {
     const { intents } = reported('somebody-else');
-    const html = page(
-      reported(
-        'somebody-else',
-        {
-          state: 'CAPTURE_PENDING',
-          intents: intents.map((intent) => ({
-            ...intent,
-            command: 'CapturePayment' as const,
-            resolution: 'RECONCILIATION' as const,
-          })),
-        },
-        { shown: 'CHARGED', charged_amount: usd(700) },
-      ),
-      ['payment.reconcile'],
-    );
-    expect(html).toContain('Confirm that the card was charged: $7.00');
+    const shows = (minor: number) =>
+      page(
+        reported(
+          'somebody-else',
+          {
+            state: 'CAPTURE_PENDING',
+            intents: intents.map((intent) => ({
+              ...intent,
+              command: 'CapturePayment' as const,
+              resolution: 'RECONCILIATION' as const,
+            })),
+          },
+          { shown: 'CHARGED', charged_amount: usd(minor) },
+        ),
+        ['payment.reconcile'],
+      );
+    const html = shows(30000);
+    expect(html).toContain('Confirm that the card was charged: $300.00');
     expect(html).toContain('does not fit what Fixora had asked for');
     expect(html).not.toContain('nobody at Fixora charged it');
     expect(html).not.toContain('refund the customer');
     expect(html).not.toContain('No payout to the company follows');
+    const more = shows(30700);
+    expect(more).toContain(
+      'showed that $307.00 was charged, although Fixora had asked for $300.00',
+    );
+    expect(more).not.toContain('nobody at Fixora charged it');
+  });
+
+  it('of an ended payment: the charge can be recorded, and what is owed back is said', () => {
+    const html = page(
+      reported('somebody-else', {}, { shown: 'CHARGED', charged_amount: usd(30000) }),
+      ['payment.reconcile'],
+    );
+    expect(actions(html)).toContain(`reported-confirm-${OPERATION}`);
+    expect(html).toContain('Confirm that the hold was charged: $300.00');
+  });
+
+  it('once it is recorded: what was authorized, what is still owed back, and that the pay waits', () => {
+    const recorded = (
+      reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT',
+      owed: number,
+      state: StaffPaymentResponse['state'] = 'CAPTURED',
+    ) =>
+      page(
+        payment({
+          state,
+          charge_difference: {
+            reason,
+            authorized: usd(30000),
+            owed_back: { amount_minor: owed, currency: 'USD' },
+          },
+        }),
+      );
+    const above = recorded('APPROVED_PRICE', 700);
+    expect(above).toContain('data-testid="authorized">$300.00');
+    expect(above).toContain('data-testid="owed-back">$7.00');
+    expect(above).toContain('pay for this job waits for a decision of the commerce lead');
+    expect(recorded('APPROVED_PRICE', 0)).toContain('data-testid="owed-back">Nothing');
+    expect(recorded('OTHER_PAYMENT', 30000)).toContain(
+      'that one is not charged before all of this charge was given back',
+    );
+    expect(recorded('OTHER_PAYMENT', 0, 'REFUNDED')).toContain(
+      'the other payment of this job can be charged',
+    );
+    expect(page(payment({}))).not.toContain('data-testid="pay-waits"');
   });
 });

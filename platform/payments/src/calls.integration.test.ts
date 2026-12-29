@@ -2771,6 +2771,19 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await replaced(old.id, [first])).toBe(false);
       expect(await replaced(newer.id, [first, second])).toBe(false);
       expect(await replaced(old.id, [])).toBe(false);
+      // two reads that began at the same moment: the one kept later is the newer one
+      const { rows } = await db().transaction((tx) =>
+        tx.query<{ readonly read_id: string }>(
+          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at, showed)
+           SELECT $2, 'NOTHING', started_at, 'NONE'
+             FROM platform.payment_closed_call_reads WHERE read_id = $1
+           RETURNING read_id::text AS read_id`,
+          [newer.id, first],
+        ),
+      );
+      const same = String(rows[0]?.read_id);
+      expect(await replaced(newer.id, [first, second])).toBe(true);
+      expect(await replaced(same, [first, second])).toBe(false);
     });
 
     test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {

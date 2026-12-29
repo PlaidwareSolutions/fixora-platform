@@ -490,6 +490,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // migration 0172: charged after it had ended, beside the job's one live payment
+        'beside_live',
       ],
       payment_authorizations: [
         'id',
@@ -875,6 +877,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         // migration 0171: whether the provider showed a charge
         'result',
+        // migration 0172: what the charge is for
+        'job',
       ],
     };
     const byTable = new Map<string, string[]>();

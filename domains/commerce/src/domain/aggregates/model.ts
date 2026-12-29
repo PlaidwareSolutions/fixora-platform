@@ -49,6 +49,11 @@ export interface Payment {
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /**
+   * It had ended and was found charged while another payment of the job stands (G-COM-005-16): it can only be
+   * refunded or disputed, and all of it is given back.
+   */
+  readonly besideLive: boolean;
 }
 
 export interface NewPayment {
@@ -72,6 +77,8 @@ export interface PaymentChange {
   readonly from: PaymentState;
   readonly state: PaymentState;
   readonly providerPaymentReference?: string;
+  /** Set once: `Payment.besideLive`. */
+  readonly besideLive?: true;
 }
 
 // payment aggregate: the children ---------------------------------------------------------------
@@ -1583,6 +1590,18 @@ export interface FalseChargeRead {
   readonly confirmed: boolean;
 }
 
+/**
+ * What a charge is for that two people took into the record (G-COM-005-16): a job that ended; the approved
+ * price of a job that goes on or was completed; or nothing, because another payment of the job stands.
+ */
+export type RecordedChargeJob = 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+
+/** A job of the company whose pay waits, and since when. Never why in detail, and no amount. */
+export interface PayeeWaitingPay {
+  readonly workOrderId: string;
+  readonly since: Date;
+}
+
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
   readonly workOrderId: string;
@@ -1648,18 +1667,27 @@ export interface KeptHoldRepository {
   confirmFalseChargeRead(
     tx: Transaction,
     providerReadId: string,
-    input: { readonly userId: string; readonly at: Date },
+    input: { readonly userId: string; readonly at: Date; readonly job?: RecordedChargeJob },
   ): Promise<boolean>;
   /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
   falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
-  /** Whether the payment's charge is one that two people took into the record from the provider's. */
-  isReportedChargeConfirmed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
+  recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
   /** Such charges on payments to this company, newest first, at most `limit`. */
   listReportedChargesOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayeeReportedCharge[]>;
+  /**
+   * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
+   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`.
+   */
+  listWaitingPayOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayeeWaitingPay[]>;
 }
 
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------

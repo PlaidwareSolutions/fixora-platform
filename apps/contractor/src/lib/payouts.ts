@@ -129,6 +129,29 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
   return Object.freeze(rows);
 }
 
+/** G-COM-005-16: the company's pay for a job waits for a person at Fixora. No amount and no reason is sent. */
+export interface PayWaitingRow {
+  readonly workOrderId: string;
+  readonly since: string;
+  readonly sinceText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readPayWaiting(list: unknown): readonly PayWaitingRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: PayWaitingRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, since } = item;
+    const sinceText = readAtText(since);
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (sinceText === undefined) return undefined;
+    rows.push(Object.freeze({ workOrderId, since: since as string, sinceText }));
+  }
+  return Object.freeze(rows);
+}
+
 export interface PayoutReport {
   readonly contractorId: string;
   readonly asOf: string;
@@ -136,6 +159,7 @@ export interface PayoutReport {
   readonly hasMore: boolean;
   readonly rows: readonly PayoutRow[];
   readonly unfinishedJobs: readonly UnfinishedJobRow[];
+  readonly payWaiting: readonly PayWaitingRow[];
 }
 
 /**
@@ -150,7 +174,8 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
   if (asOfText === undefined || typeof data.has_more !== 'boolean') return undefined;
   if (!Array.isArray(data.payouts)) return undefined;
   const unfinishedJobs = readUnfinishedJobs(data.unfinished_jobs);
-  if (unfinishedJobs === undefined) return undefined;
+  const payWaiting = readPayWaiting(data.pay_waiting);
+  if (unfinishedJobs === undefined || payWaiting === undefined) return undefined;
   const rows: PayoutRow[] = [];
   for (const item of data.payouts as unknown[]) {
     if (!isRecord(item)) return undefined;
@@ -186,6 +211,7 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
     hasMore: data.has_more,
     rows: Object.freeze(rows),
     unfinishedJobs,
+    payWaiting,
   });
 }
 

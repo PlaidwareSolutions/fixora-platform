@@ -124,6 +124,22 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('unfinished-job');
   });
 
+  it('G-COM-005-16: a job whose pay waits for Fixora is told, without an amount or a promise', () => {
+    const waiting = [
+      {
+        work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
+        since: '2026-11-30T10:00:00.000Z',
+      },
+    ];
+    const markup = body({ kind: 'current', report: report([], { pay_waiting: waiting }) });
+    expect(markup).toContain('Pay on hold');
+    expect(markup).toContain('Your company’s pay for them waits until that is settled.');
+    expect(markup).toContain('Nov 30, 2026, 10:00 AM UTC');
+    expect(markup.match(/data-testid="pay-waiting-job"/g)).toHaveLength(1);
+    expect(markup).not.toContain('payouts-export');
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain('pay-waiting');
+  });
+
   it('older payouts beyond the bound are said to be left out of the screen and the export', () => {
     expect(body({ kind: 'current', report: report([row], { has_more: true }) })).toContain(
       'Older payouts are not listed here or in the export.',

@@ -2,7 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText, readAmount } from '../../lib/payments/money';
+import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
 import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
@@ -163,10 +163,14 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
   );
 }
 
+/** Nobody has decided what the company is paid for a charge that is not the ordinary one (G-COM-005-16). */
+const PAY_WAITS =
+  'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
+
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
 function reportedWords(
   payment: StaffPaymentResponse,
-  { command }: ReadOffer['request'],
+  { command, amount: asked }: ReadOffer['request'],
   hold: string,
 ) {
   const ended = payment.state === 'AUTH_FAILED';
@@ -175,7 +179,17 @@ function reportedWords(
   const waited = command === 'CapturePayment' || payment.state === 'AUTHORIZATION_PENDING';
   const shown = payment.reported_charge?.shown ?? null;
   if (shown === 'CHARGED') {
-    const charged = amountText(payment.reported_charge?.charged_amount ?? null);
+    const amount = payment.reported_charge?.charged_amount ?? null;
+    const charged = amountText(amount);
+    if (command === 'CapturePayment' && !isSameAmount(amount, asked)) {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged, although Fixora had asked for ${hold}.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again, and it does not give money back: refund the customer after that whatever is above ${hold}. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+        applied: `The charge is recorded. Refund the customer now if more than ${hold} was charged. ${PAY_WAITS}`,
+      };
+    }
     if (command === 'CapturePayment') {
       return {
         shown: `the card was charged: ${charged}`,
@@ -189,9 +203,8 @@ function reportedWords(
       shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,
       found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
-      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back: refund the customer after that, a part first and then the rest. No payout to the company follows from it. The server refuses it when a newer report says something else.`,
-      applied:
-        'The charge is recorded. Refund the customer now if nothing should have been charged: a part first, then the rest.',
+      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+      applied: `The charge is recorded. Refund the customer now what they do not owe. For all of it: a part first, then the rest. ${PAY_WAITS}`,
     };
   }
   const where = shown === 'HELD' ? 'still on the card' : 'gone';
@@ -262,11 +275,7 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           reportAs="check_reported_charge"
           title={`Check with the provider whether the hold was charged: ${hold}`}
           about="whether this hold was charged, as something reported"
-          next={
-            payment.state === 'AUTH_FAILED'
-              ? 'If the provider shows that it was not, another staff member confirms that next. If it was, tell the commerce lead: the customer must get the money back.'
-              : 'Whatever the provider shows clearly, a charge or none, another staff member confirms next.'
-          }
+          next="Whatever the provider shows clearly, a charge or none, another staff member confirms next."
           found={reportedInWords(payment, request)}
         />
       ) : null}

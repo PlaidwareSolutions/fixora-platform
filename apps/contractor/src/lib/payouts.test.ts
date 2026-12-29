@@ -166,6 +166,28 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
   });
 
+  it('G-COM-005-16: the jobs whose pay waits are read whole or not at all, and never exported', () => {
+    const job = (over: Record<string, unknown> = {}) => ({
+      work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
+      since: '2026-11-30T10:00:00.000Z',
+      ...over,
+    });
+    const report = readPayouts(body({ pay_waiting: [job()] }), ORG);
+    expect(report?.payWaiting.map((r) => r.sinceText)).toEqual(['Nov 30, 2026, 10:00 AM UTC']);
+    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
+    // an API older than this app sends no such list
+    expect(readPayouts(body(), ORG)?.payWaiting).toEqual([]);
+    for (const bad of [
+      [job({ work_order_id: 'x' })],
+      [job({ since: 'soon' })],
+      [null],
+      'x',
+      null,
+    ]) {
+      expect(readPayouts(body({ pay_waiting: bad }), ORG)).toBeUndefined();
+    }
+  });
+
   it('a state this app does not know keeps its row: "Status not known", the code and the amount', () => {
     expect(Object.values(PAYOUT_STATUS_WORDS)).not.toContain(UNKNOWN_STATUS_WORDS);
     const report = readPayouts(
