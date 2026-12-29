@@ -17,7 +17,12 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { readableCode, readableStatus } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { DispatchCaseLinkSection } from './dispatch-case-link';
-import { type DispatchContext, DispatchDecision, type LastAnswer } from './dispatch-forms';
+import {
+  type DispatchContext,
+  DispatchDecision,
+  NOTHING_TOLD,
+  type ToldHere,
+} from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
@@ -33,13 +38,13 @@ import { useSecondFactor } from '../use-second-factor';
 
 /** Who has the request, as far as this screen knows: only the answer to an assign made here tells. */
 function WhoHasIt({
-  answer,
+  assigned,
   version,
 }: {
-  readonly answer: LastAnswer | undefined;
+  readonly assigned: ToldHere['assigned'];
   readonly version: number;
 }) {
-  if (answer?.did !== 'assigned') {
+  if (assigned === undefined) {
     return (
       <>
         This screen cannot show which technician has this request, or whether they are already on
@@ -47,8 +52,8 @@ function WhoHasIt({
       </>
     );
   }
-  const technician = `Technician ${shortRef(answer.technicianId)}`;
-  return answer.version === version ? (
+  const technician = `Technician ${shortRef(assigned.technicianId)}`;
+  return assigned.version === version ? (
     <>{technician} has this request. This screen cannot show whether they are already on the way.</>
   ) : (
     <>
@@ -69,8 +74,7 @@ export function DispatchWorkbenchBody({
 }) {
   const { request, candidates, workOrders } = data;
   const stateOffers = dispatchOffer(request.state);
-  const takenOff =
-    context.lastAnswer?.did === 'taken_off' ? context.lastAnswer.candidateId : undefined;
+  const { told = NOTHING_TOLD } = context;
   // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
   // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
   const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
@@ -97,8 +101,8 @@ export function DispatchWorkbenchBody({
             {/* G-OPSW-006-3: no staff read tells these, so the person is told before a takeover */}
             {request.state === 'ASSIGNED' || request.state === 'SCHEDULED' ? (
               <p className="hint" data-testid="assignment-not-shown">
-                <WhoHasIt answer={context.lastAnswer} version={request.version} /> The recorded
-                reason is the last one saved and can be older than the assignment.
+                <WhoHasIt assigned={told.assigned} version={request.version} /> The recorded reason
+                is the last one saved and can be older than the assignment.
               </p>
             ) : null}
             <details className="support" data-testid="request-support">
@@ -146,7 +150,7 @@ export function DispatchWorkbenchBody({
                   <tr role="row" key={c.id} data-candidate={c.technician_id}>
                     <RowHead>
                       {shortRef(c.technician_id)}
-                      {request.state === 'MANUAL_DISPATCH' && takenOff === c.id ? (
+                      {request.state === 'MANUAL_DISPATCH' && told.takenOff.includes(c.id) ? (
                         <span className="row-note"> Taken off this request</span>
                       ) : null}
                     </RowHead>
@@ -233,7 +237,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [done, setDone] = useState<string | undefined>(undefined);
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
-  const [lastAnswer, setLastAnswer] = useState<LastAnswer | undefined>(undefined);
+  const [told, setTold] = useState(NOTHING_TOLD);
   const scope = dispatchScope(requestId);
   const code = useSecondFactor(() => {
     setNotice(undefined);
@@ -268,8 +272,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           },
           caseLink,
           onCaseLink: setCaseLink,
-          lastAnswer,
-          onAnswer: setLastAnswer,
+          told,
+          onTold: setTold,
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;

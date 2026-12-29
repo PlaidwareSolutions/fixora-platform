@@ -281,6 +281,17 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
     { assignee_technician_id: technicianId(2) },
   ]);
   expect(ds.find(requestId(1))?.assignment?.technician_id).toBe(technicianId(2));
+
+  // the second one is taken off too: the choice made for them is not kept, and both are marked
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await confirm(page, 'take-over');
+  await decided(page, 'taken over');
+  await expect(
+    page.locator('[data-candidate]').filter({ hasText: 'Taken off this request' }),
+  ).toHaveCount(2);
+  await expect(panel(page, 'assign').getByLabel('Technician', { exact: true })).toHaveValue(
+    'other',
+  );
   noViolations(ds);
 });
 

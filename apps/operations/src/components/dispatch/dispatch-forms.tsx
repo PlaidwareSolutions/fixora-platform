@@ -50,13 +50,15 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
-/**
- * What the server's last assign or takeover answer on this screen told, which no read tells again.
- * `assigned` holds while the request is at the version of that answer.
- */
-export type LastAnswer =
-  | { readonly did: 'assigned'; readonly technicianId: string; readonly version: number }
-  | { readonly did: 'taken_off'; readonly candidateId: string };
+/** What the server's answers to an assign or a takeover on this screen told; no read tells it again. */
+export interface ToldHere {
+  /** The last assign; it holds while the request is at the version of that answer. */
+  readonly assigned?: { readonly technicianId: string; readonly version: number };
+  /** The candidates whose assignment a takeover ended. */
+  readonly takenOff: readonly string[];
+}
+
+export const NOTHING_TOLD: ToldHere = Object.freeze({ takenOff: Object.freeze([]) });
 
 export interface DispatchContext {
   readonly deps: DispatchDeps;
@@ -73,8 +75,8 @@ export interface DispatchContext {
   readonly onNotice: (refusal: DispatchRefusal | undefined) => void;
   /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
   readonly caseLink?: DispatchCaseLink | undefined;
-  readonly lastAnswer?: LastAnswer | undefined;
-  readonly onAnswer?: ((answer: LastAnswer) => void) | undefined;
+  readonly told?: ToldHere | undefined;
+  readonly onTold?: ((change: (told: ToldHere) => ToldHere) => void) | undefined;
   /** The server answered the case command: keep the link. */
   readonly onCaseLink?: ((link: DispatchCaseLink) => void) | undefined;
 }
@@ -195,9 +197,7 @@ function AssignDecision({
   const [typed, setTyped] = useDraft(`${scope}:assign-typed`);
   // what is sent is what the select shows: a kept choice that is no longer offered falls back
   const offered = picked === OTHER || open.some((c) => c.technician_id === picked);
-  const { lastAnswer } = context;
-  const takenOff = (c: MatchCandidate): boolean =>
-    lastAnswer?.did === 'taken_off' && lastAnswer.candidateId === c.id;
+  const takenOff = (c: MatchCandidate): boolean => context.told?.takenOff.includes(c.id) === true;
   // somebody just taken off is still offered, but never chosen for the person
   const first = open.find((c) => !takenOff(c));
   const choice = offered ? picked : (first?.technician_id ?? OTHER);
@@ -214,11 +214,10 @@ function AssignDecision({
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}
       learned={(data) => {
-        context.onAnswer?.({
-          did: 'assigned',
-          technicianId,
-          version: data.request.version,
-        });
+        context.onTold?.((told) => ({
+          ...told,
+          assigned: { technicianId, version: data.request.version },
+        }));
       }}
     >
       <div className="field">
@@ -365,10 +364,9 @@ export function DispatchDecision({
           learned={(data) => {
             // an earlier choice of the technician just taken off is not kept as the next choice
             deps.drafts.set(`${scope}:assign-pick`, '');
-            context.onAnswer?.({
-              did: 'taken_off',
-              candidateId: data.ended_assignment.match_candidate_id,
-            });
+            context.onTold?.((told) => ({
+              takenOff: [...told.takenOff, data.ended_assignment.match_candidate_id],
+            }));
           }}
         >
           <ReasonSelect
