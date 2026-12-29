@@ -52,6 +52,7 @@ import { isStuck } from './payout-stuck.js';
 import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import {
   holdsOfPayment,
+  isOtherHoldSaidCharged,
   isKeptHoldSaidCharged,
   readStandingOf,
   releaseSaidCharged,
@@ -271,6 +272,9 @@ async function setReportsAside(
   if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })) {
     throw notApplicable('CHARGE_REPORTED');
   }
+  if (await isOtherHoldSaidCharged(runtime, tx, payment, holdReferences)) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
   if (kept.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   if (
@@ -409,11 +413,15 @@ async function confirmChargeRead(
   input: ConfirmReadInput,
   read: ClosedCallRead,
 ): Promise<{ readonly fact: PaymentProviderFact; readonly readByUserId: string }> {
-  const { actor, payment } = input;
+  const { actor, payment, intent } = input;
   const kept = await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
   const fact = read.holdCharge ?? read.fact;
   if (fact?.outcome !== 'CONFIRMED' || kept?.result !== 'CHARGED' || kept.confirmed) {
     throw notApplicable('NOTHING_TO_CONFIRM');
+  }
+  const holds = await holdsOfPayment(runtime, tx, payment, intent);
+  if (await isOtherHoldSaidCharged(runtime, tx, payment, holds)) {
+    throw notApplicable('REPORT_DISAGREES');
   }
   if (kept.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
   const { provider } = payment;

@@ -176,6 +176,15 @@ function reportedWords(
   const shown = payment.reported_charge?.shown ?? null;
   if (shown === 'CHARGED') {
     const charged = amountText(payment.reported_charge?.charged_amount ?? null);
+    if (command === 'CapturePayment') {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. The server refuses it when a newer report says something else.`,
+        applied: 'The charge is recorded.',
+      };
+    }
     return {
       shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,

@@ -234,4 +234,28 @@ describe('a charge that only a report tells of', () => {
       expect(html).not.toContain('enter a card again');
     }
   });
+
+  it('of a charge that Fixora asked for: nothing about "nobody charged it" or about a refund', () => {
+    const { intents } = reported('somebody-else');
+    const html = page(
+      reported(
+        'somebody-else',
+        {
+          state: 'CAPTURE_PENDING',
+          intents: intents.map((intent) => ({
+            ...intent,
+            command: 'CapturePayment' as const,
+            resolution: 'RECONCILIATION' as const,
+          })),
+        },
+        { shown: 'CHARGED', charged_amount: usd(700) },
+      ),
+      ['payment.reconcile'],
+    );
+    expect(html).toContain('Confirm that the card was charged: $7.00');
+    expect(html).toContain('does not fit what Fixora had asked for');
+    expect(html).not.toContain('nobody at Fixora charged it');
+    expect(html).not.toContain('refund the customer');
+    expect(html).not.toContain('No payout to the company follows');
+  });
 });

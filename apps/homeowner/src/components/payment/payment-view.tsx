@@ -13,10 +13,13 @@ import {
   BEING_PREPARED,
   CHECKING_ALONE_TEXT,
   type Offer,
+  PAST_COPY,
   RAISE_COPY,
+  RECORDED_HOLD,
   STATUS_COPY,
   UNFINISHED_COPY,
   copyKey,
+  pastStanding,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
@@ -127,8 +130,8 @@ function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
 
 /**
  * FIX-COM-005 box 4: what was decided about an unfinished job, why, and how to object, or that the card was
- * charged although nobody decided it. `standalone`: the
- * page shows no status of this payment beside it, so the state and the refunds are said here.
+ * charged although nobody decided it. `standalone`: the page shows no status of this payment beside it, so the
+ * state and the refunds are said here.
  */
 export function UnfinishedChargeSection({
   payment,
@@ -140,21 +143,6 @@ export function UnfinishedChargeSection({
   const charge = payment.unfinishedCharge;
   const heading = `payment-unfinished-${payment.id}`;
   const key = copyKey(payment);
-  if (key === 'chargeChecking') {
-    // beside its own status the page says it already
-    if (!standalone) return null;
-    return (
-      <section data-testid="payment-unfinished-checking" aria-labelledby={heading}>
-        <div aria-live="polite">
-          <h2 id={heading}>{STATUS_COPY[key].title}</h2>
-          <p>{CHECKING_ALONE_TEXT}</p>
-        </div>
-        <p>
-          <Support />
-        </p>
-      </section>
-    );
-  }
   if (charge === null) return null;
   const { chargedFor } = charge;
   const decided = chargedFor !== null;
@@ -193,6 +181,59 @@ export function UnfinishedChargeSection({
   );
 }
 
+/**
+ * The payment of an ended or earlier work order, which has no other place on the page (FIX-COM-005 box 4): what
+ * became of its hold or its charge, in every outcome. When staff record one, this section changes and never goes.
+ */
+export function PastPaymentSection({ payment }: { readonly payment: PaymentView }) {
+  const standing = pastStanding(payment);
+  if (standing === null) return null;
+  if (payment.unfinishedCharge !== null)
+    return <UnfinishedChargeSection payment={payment} standalone />;
+  const heading = `payment-past-${payment.id}`;
+  const status = STATUS_COPY[copyKey(payment)];
+  const { title, text } =
+    standing === 'checking'
+      ? { title: status.title, text: CHECKING_ALONE_TEXT }
+      : standing === 'held' || standing === 'ended'
+        ? PAST_COPY[standing]
+        : status;
+  const hold = standing === 'held' || standing === 'asked' ? payment.holds.at(-1) : undefined;
+  return (
+    <section data-testid="payment-past" data-standing={standing} aria-labelledby={heading}>
+      <div aria-live="polite">
+        <h2 id={heading}>{title}</h2>
+        <p data-testid="payment-past-text">{text}</p>
+      </div>
+      {hold === undefined ? null : (
+        <dl className="amounts">
+          <div>
+            <dt>{RECORDED_HOLD}</dt>
+            <dd data-testid="payment-past-hold">{formatAmount(hold.amount)}</dd>
+          </div>
+        </dl>
+      )}
+      <Charged payment={payment} />
+      <Refunds refunds={payment.refunds} />
+      <p>
+        <Support />
+      </p>
+    </section>
+  );
+}
+
+function Charged({ payment }: { readonly payment: PaymentView }) {
+  if (payment.capture === null) return null;
+  return (
+    <dl className="amounts" data-testid="payment-capture">
+      <div>
+        <dt>Charged, {when(payment.capture.at)}</dt>
+        <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 /** The server-confirmed status, in its own polite region (a polled change is announced). */
 export function StatusSection({
   payment,
@@ -226,7 +267,13 @@ export function StatusSection({
       {payment !== null && hold !== undefined ? (
         <dl className="amounts" data-testid="payment-holds">
           <div>
-            <dt>{raised ? 'Held now (the hold was raised)' : 'Held on your card'}</dt>
+            <dt>
+              {key === 'chargeChecking'
+                ? RECORDED_HOLD
+                : raised
+                  ? 'Held now (the hold was raised)'
+                  : 'Held on your card'}
+            </dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
           </div>
           {raised
@@ -239,14 +286,7 @@ export function StatusSection({
             : null}
         </dl>
       ) : null}
-      {payment !== null && payment.capture !== null ? (
-        <dl className="amounts" data-testid="payment-capture">
-          <div>
-            <dt>Charged, {when(payment.capture.at)}</dt>
-            <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
-          </div>
-        </dl>
-      ) : null}
+      {payment === null ? null : <Charged payment={payment} />}
       {payment === null ? null : <Refunds refunds={payment.refunds} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (

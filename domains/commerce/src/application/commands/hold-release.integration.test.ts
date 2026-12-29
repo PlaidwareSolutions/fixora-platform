@@ -1413,14 +1413,16 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
         expect(await stateOf(paymentId)).toBe('VOID_PENDING');
         expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
-        // FIX-COM-005 box 4: a newer read that still shows it gone, confirmed by another person, settles it
+        // FIX-COM-005 box 4: a newer read that still shows it gone says nothing about the other object that was
+        // reported as charged, so no second person settles that either (a report of this hold: kept-holds)
         fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
         await look(paymentId, operationId);
-        const alone = await appRejection(confirmRead(paymentId, operationId));
-        expect(alone.details).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
-        await confirmRead(paymentId, operationId, undefined, randomUUID());
-        expect(await stateOf(paymentId)).toBe('VOIDED');
-        expect(await itemsOf(paymentId)).toEqual([]);
+        for (const second of [undefined, randomUUID()]) {
+          const still = await appRejection(confirmRead(paymentId, operationId, undefined, second));
+          expect(still.details).toEqual({ reason: 'REPORT_DISAGREES' });
+        }
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+        expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
       });
 
       test('a release that is done or still open is not read this way', async () => {

@@ -2535,7 +2535,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
             // one round for each answer that an earlier one can change
             const lapsed = shown === 'HELD' ? (['GONE', 'GONE'] as const) : [];
             for (const now of [shown, shown, ...lapsed]) await settleAs(of, now, asked);
-            outcomes.push(await outcome(of));
+            outcomes.push(String(await outcome(of)));
           }
           found[news] = outcomes;
         }
@@ -2548,5 +2548,21 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
       120_000,
     );
+
+    test('a charge that staff decided is never recorded for more than the hold', async () => {
+      const of = await decided('DECLINED');
+      const [ask] = (await view(of.paymentId)).intents.filter(
+        (i) => i.command !== 'AuthorizePayment',
+      );
+      const above = usd(of.job.price.amountMinor + 1n);
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED', above));
+      await look(of.paymentId, String(ask?.operation_id));
+      const read = await latestRead(String(ask?.operation_id));
+      const refused = await appRejection(
+        reconcile(of.paymentId, String(ask?.operation_id), 'CONFIRM', OTHER_STAFF, read),
+      );
+      expect(refused.details).toMatchObject({ rule: 'CHARGE_ABOVE_LIMIT' });
+      expect(await outcome(of)).toBe('WAITS');
+    });
   });
 });

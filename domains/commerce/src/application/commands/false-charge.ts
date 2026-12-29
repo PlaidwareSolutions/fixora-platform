@@ -186,6 +186,32 @@ export async function holdsOfPayment(
 }
 
 /**
+ * Whether a report or an answer said that some other hold than the payment's own was charged for one of its
+ * requests. A read of the payment's hold says nothing about that one, so no confirmation sets it aside.
+ */
+export async function isOtherHoldSaidCharged(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  holds: readonly string[],
+): Promise<boolean> {
+  const other = (reference: string | null) => reference !== null && !holds.includes(reference);
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  for (const { operationId } of intents.filter(isCaptureAttempt)) {
+    const answers = await listOwnAnswers(tx, operationId);
+    if (answers.some((own) => own.state !== 'DECLINED' && other(own.providerReference)))
+      return true;
+  }
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'CAPTURE',
+    operationIds: intents.map((intent) => intent.operationId),
+    providerReference: null,
+  });
+  return reports.some((r) => r.outcome === 'CONFIRMED' && other(r.providerReference));
+}
+
+/**
  * The hold that a person may ask about for this request for a card hold: the wrong hold of a payment that
  * waits, or the one hold of an ended payment, or of an ended job, that was said to be charged. With two of them "gone" would say
  * nothing about the other, so nobody can ask.
