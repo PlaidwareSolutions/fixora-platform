@@ -14,11 +14,17 @@ import {
   recordIntent,
   respond,
 } from './payment-commands.js';
-import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
-import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import { amountsStillOwed, refundsNotPaidOf } from './refund-cover.js';
+import { closeDeclinedItems } from './refund-owed-again.js';
 import { reasonText } from './reason-text.js';
-import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
+import {
+  intentOfRefund,
+  isDisputeOnlyReported,
+  readRefundStanding,
+  refundsNotCounted,
+} from './refund-attempts.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -84,13 +90,18 @@ export async function retryDeclinedRefundCommand(
     }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
-    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    // RS-16: nor does another declined one that others give back
+    const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds, {
+      userId: actor.userId,
+    });
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
     const notPaid = await refundsNotPaidOf(runtime, tx, intents);
     const asked = retryDeclinedRefund(payment, {
       actor: personOf(actor),
       captures: await runtime.payments.listCaptures(tx, paymentId),
-      refunds: refunds.filter((r) => r.id === refundId || !tookNothing.has(r.id)),
+      refunds: refunds.filter(
+        ({ id }) => id === refundId || !(tookNothing.has(id) || givenBack.has(id)),
+      ),
       refundId,
       standing: await readRefundStanding(runtime, tx, {
         paymentId,
@@ -98,7 +109,7 @@ export async function retryDeclinedRefundCommand(
         refundId,
         userId: actor.userId,
       }),
-      isCovered: refunds.some((r) => r.id === refundId && isRefundCovered(r, { refunds, notPaid })),
+      stillOwed: amountsStillOwed({ refunds, notPaid }).get(refundId) ?? null,
       requestedAt: runtime.clock(),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
@@ -112,6 +123,7 @@ export async function retryDeclinedRefundCommand(
         : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
     const closed = item?.status === 'OPEN' ? item.id : null;
     if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    await closeDeclinedItems(runtime, tx, declined.operationId, actor.userId);
     const owed = await closeOwedRefundItems(
       runtime,
       tx,

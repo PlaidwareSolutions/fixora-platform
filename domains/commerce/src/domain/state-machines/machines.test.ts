@@ -588,7 +588,7 @@ describe('operations that move no state run only in their states', () => {
           otherItemOpen: false,
           conflictClosedByActor: false,
         },
-        isCovered: false,
+        stillOwed: null,
         requestedAt: NOW,
       }),
     withdrawUnsentRefund: (p) =>

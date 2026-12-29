@@ -337,6 +337,56 @@ test('a refund that was never sent is withdrawn: its item closes and the provide
   expect(ps.violations).toEqual([]);
 });
 
+/** The declined refund, and another one of the payment that was paid since. */
+function besidePaid(
+  paid: number,
+  more: Partial<PaymentStub['payments'][number]['refunds'][number]>,
+) {
+  const ps = refunded('DECLINED');
+  const [payment] = ps.payments;
+  const [declined] = payment?.refunds ?? [];
+  if (payment === undefined || declined === undefined) throw new Error('the stub has one refund');
+  payment.state = 'PARTIALLY_REFUNDED';
+  payment.refunds = [
+    { ...declined, ...more },
+    {
+      ...declined,
+      id: operationId(92),
+      amount: usd(paid),
+      status: 'COMPLETED',
+      requested_at: '2026-12-22T09:00:00.000Z',
+      completed_at: '2026-12-22T09:01:00.000Z',
+    },
+  ];
+  return ps;
+}
+
+test('a declined refund that another one gave back: nothing to send or withdraw, and a new refund is possible', async ({
+  page,
+}) => {
+  const ps = besidePaid(5000, { not_paid: 'CLOSED', covered: true, given_back: true });
+  await open(page, ps);
+  await expect(page.getByText('another refund gave this money back')).toBeVisible();
+  for (const step of ['send-again', 'withdraw']) await expect(panel(page, step)).toHaveCount(0);
+  await expect(page.locator('[data-action="payment-refund"]')).toBeVisible();
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+});
+
+test('another refund gave back a part: the page says how much is left, and all of it is not sent again', async ({
+  page,
+}) => {
+  const ps = besidePaid(2000, { not_paid: 'OWED', still_owed_amount: usd(3000) });
+  await open(page, ps);
+  await expect(
+    page.getByText('the customer still has to get $30.00: ask for a new refund'),
+  ).toBeVisible();
+  await expect(panel(page, 'send-again')).toHaveCount(0);
+  await expect(page.locator('[data-action="payment-refund"]')).toBeVisible();
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+});
+
 test('a refund the provider shows as paid: checked, then confirmed by naming exactly that read', async ({
   page,
 }) => {

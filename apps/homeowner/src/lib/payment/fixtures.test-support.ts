@@ -48,6 +48,7 @@ export interface PaymentOptions {
     completed: boolean;
     notPaid?: 'OWED' | 'CLOSED';
     inQuestion?: boolean;
+    stillOwed?: number;
   }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
@@ -87,6 +88,7 @@ export function paymentBody(o: PaymentOptions = {}) {
       completed_at: r.completed ? AT : null,
       ...(r.notPaid === undefined ? {} : { not_paid: r.notPaid }),
       ...(r.inQuestion === undefined ? {} : { in_question: r.inQuestion }),
+      ...(r.stillOwed === undefined ? {} : { still_owed_amount: usd(r.stillOwed) }),
     })),
     unfinished_work_charge:
       o.unfinished === undefined || o.unfinished === null

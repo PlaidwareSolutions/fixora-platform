@@ -1,4 +1,4 @@
-import { type MoneyWire, equals, toWire } from '@fixora/money';
+import { type Money, type MoneyWire, equals, isZero, toWire } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -71,6 +71,10 @@ export interface RefundDto {
   readonly in_question?: true;
   /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
   readonly covered?: true;
+  /** Staff only, beside `covered`: what gives it back was paid, not only asked for. */
+  readonly given_back?: true;
+  /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
+  readonly still_owed_amount?: MoneyWire;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -310,6 +314,10 @@ export interface PaymentFacts {
   readonly refundsCovered: ReadonlySet<string>;
   /** Refunds recorded as paid that the provider said since to have failed (`isRefundInQuestion`). */
   readonly refundsInQuestion: ReadonlySet<string>;
+  /** What is still owed for each of them, once others gave back a part (`amountsStillOwed`). */
+  readonly refundsStillOwed: ReadonlyMap<string, Money>;
+  /** Those of them that refunds gave back that were paid, so that nothing can change it any more by itself. */
+  readonly refundsGivenBack: ReadonlySet<string>;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -345,7 +353,16 @@ const isoOrNull = (value: Date | null): string | null => (value === null ? null 
  * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
  * One that was not paid says so beside it.
  */
-export const toRefundDto = (refund: Refund, notPaid?: NotPaid, inQuestion = false): RefundDto =>
+interface RefundWords {
+  readonly notPaid?: NotPaid | undefined;
+  readonly stillOwed?: Money | undefined;
+  readonly inQuestion?: boolean;
+}
+
+export const toRefundDto = (
+  refund: Refund,
+  { notPaid, stillOwed, inQuestion = false }: RefundWords,
+): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
@@ -357,23 +374,36 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid, inQuestion = fals
     ...(equals(refundedAmount(refund), refund.amount)
       ? {}
       : { asked_amount: toWire(refund.amount) }),
-    ...(notPaid !== undefined && refund.status === 'REQUESTED' ? { not_paid: notPaid } : {}),
+    ...(notPaid !== undefined && refund.status === 'REQUESTED'
+      ? {
+          not_paid: notPaid,
+          ...(stillOwed === undefined || isZero(stillOwed) || equals(stillOwed, refund.amount)
+            ? {}
+            : { still_owed_amount: toWire(stillOwed) }),
+        }
+      : {}),
     ...(inQuestion && refund.status === 'COMPLETED' ? { in_question: true as const } : {}),
   });
 
+/** The payer reads what is left only while it is owed: nothing is promised for one that is closed. */
+export const toPayerRefundDto = (refund: Refund, words: RefundWords): RefundDto =>
+  toRefundDto(refund, words.notPaid === 'OWED' ? words : { ...words, stillOwed: undefined });
+
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
-export function toStaffRefundDto(
-  refund: Refund,
-  {
-    refundsNotPaid,
-    refundsCovered,
-    refundsInQuestion,
-  }: Pick<PaymentFacts, 'refundsNotPaid' | 'refundsCovered' | 'refundsInQuestion'>,
-): RefundDto {
+export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
   return covered
-    ? Object.freeze({ ...toRefundDto(refund, 'CLOSED'), covered: true })
-    : toRefundDto(refund, refundsNotPaid.get(refund.id), refundsInQuestion.has(refund.id));
+    ? Object.freeze({
+        ...toRefundDto(refund, { notPaid: 'CLOSED' }),
+        covered: true,
+        ...(refundsGivenBack.has(refund.id) ? { given_back: true } : {}),
+      })
+    : toRefundDto(refund, {
+        notPaid: refundsNotPaid.get(refund.id),
+        stillOwed: refundsStillOwed.get(refund.id),
+        inQuestion: facts.refundsInQuestion.has(refund.id),
+      });
 }
 
 /**
@@ -386,6 +416,7 @@ function refundsForPayer({
   refunds,
   refundsNotPaid,
   refundsCovered,
+  refundsStillOwed,
   refundsInQuestion,
 }: PaymentFacts): readonly RefundDto[] {
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
@@ -394,11 +425,11 @@ function refundsForPayer({
     shown
       .filter((r) => !notPaid(r) || !refundsCovered.has(r.id))
       .map((r) =>
-        toRefundDto(
-          r,
-          payment.state === 'DISPUTED' && notPaid(r) ? 'CLOSED' : refundsNotPaid.get(r.id),
-          refundsInQuestion.has(r.id),
-        ),
+        toPayerRefundDto(r, {
+          notPaid: payment.state === 'DISPUTED' && notPaid(r) ? 'CLOSED' : refundsNotPaid.get(r.id),
+          stillOwed: refundsStillOwed.get(r.id),
+          inQuestion: refundsInQuestion.has(r.id),
+        }),
       ),
   );
 }

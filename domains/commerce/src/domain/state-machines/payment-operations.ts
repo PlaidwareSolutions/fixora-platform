@@ -942,15 +942,16 @@ export function replacedRefunds(refunds: readonly Refund[], refundId: string): r
 /**
  * `RetryDeclinedRefund` (OD-COM-003-03, test money only): a person, never the payer and never a job,
  * sends a refund again that the provider proved it declined. The declined refund fails and stops
- * counting, and one for the same amount replaces it, checked as every other refund request.
+ * counting, and one for the same amount replaces it, checked as every other refund request. Not once others
+ * gave back a part of it: then staff ask for a refund of the rest.
  */
 export function retryDeclinedRefund(
   payment: Payment,
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
-    /** Later refunds give this money back already (`isRefundCovered`). */
-    readonly isCovered: boolean;
+    /** What others did not give back since (`amountsStillOwed`); `null` when nobody can say that it is owed. */
+    readonly stillOwed: Money | null;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
@@ -965,7 +966,11 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
-  if (input.isCovered) throw precondition('REFUND_COVERED');
+  const { stillOwed } = input;
+  if (stillOwed !== null && isZero(stillOwed)) throw precondition('REFUND_COVERED');
+  if (stillOwed !== null && !equals(stillOwed, declined.amount)) {
+    throw precondition('REFUND_PARTLY_COVERED');
+  }
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');

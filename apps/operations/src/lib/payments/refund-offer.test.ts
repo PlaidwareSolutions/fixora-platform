@@ -181,6 +181,16 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   expect(refundInWords(refund({ not_paid: 'CLOSED' }), at)).toBe(
     'did not go through, and a staff member closed it',
   );
+  // it promises no more than the other refund does
+  expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true }), at)).toBe(
+    'did not go through, and was asked for again: see the newer refund',
+  );
+  expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true, given_back: true }), at)).toBe(
+    'did not go through, and another refund gave this money back',
+  );
+  expect(refundInWords(refund({ not_paid: 'OWED', still_owed_amount: usd(3000) }), at)).toBe(
+    'did not go through. Another refund gave back a part, and the customer still has to get $30.00: ask for a new refund of that amount',
+  );
 });
 
 it('names the refunds the payment already lists; the one sent again and one given up are left out', () => {

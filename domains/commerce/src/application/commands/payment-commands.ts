@@ -33,8 +33,8 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
-import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
-import { isDisputeOnlyReported } from './refund-attempts.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
@@ -602,12 +602,16 @@ export async function refundPaymentCommand(
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
-    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    // RS-16: nor does a declined one that paid ones gave back, or give back together with this one
+    const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds, {
+      asking: amount.amountMinor,
+      userId: actor.userId,
+    });
     const now = runtime.clock();
     const asked = prepareRefund(payment, {
       actor: personOf(actor),
       captures,
-      refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
+      refunds: refunds.filter(({ id }) => !tookNothing.has(id) && !givenBack.has(id)),
       amount,
       requestedAt: now,
     });
@@ -619,7 +623,7 @@ export async function refundPaymentCommand(
       runtime,
       tx,
       paymentId,
-      (owed) => isRefundCovered(owed, { refunds, notPaid }, amount.amountMinor),
+      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);
@@ -654,6 +658,7 @@ export async function refundPaymentCommand(
         ...(tookNothing.size === 0
           ? {}
           : { refunds_that_took_nothing: [...tookNothing].join(',') }),
+        ...(givenBack.size === 0 ? {} : { declined_refunds_given_back: [...givenBack].join(',') }),
         ...(covered.length === 0 ? {} : { closed_reconciliation_item_ids: covered.join(',') }),
       },
     });

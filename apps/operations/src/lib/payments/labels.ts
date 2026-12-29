@@ -206,9 +206,15 @@ export const REFUND_IN_QUESTION_ITEM: ItemKindText = kind(
   'Do not close it yet. Check this refund with the provider on this page. If the provider shows that it failed, another staff member confirms that: the refund then counts as not paid, and it can be asked for again. If the provider shows it as paid, this item can be closed.',
 );
 
-/** The same, once another refund gives the money back: nothing is left to send. */
+/** The same as the owed one, once it was asked for again: that one is on its way, or owed itself. */
+export const REPLACED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through, and it was asked for again',
+  'See the newer refund on this page: it tells whether the customer got the money. This item can be closed.',
+);
+
+/** The same, once another refund gave the money back: nothing is left to send. */
 export const COVERED_REFUND_ITEM: ItemKindText = kind(
-  'A refund did not go through, and another refund gives the money back',
+  'A refund did not go through, and another refund gave the money back',
   'Nothing is owed for this refund any more. Close the item.',
 );
 
