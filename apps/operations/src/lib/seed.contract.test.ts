@@ -276,6 +276,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       ['listOpenDispatchExceptions', 'get', `${base}/dispatch-exceptions:`],
       ['getDispatchRequest', 'get', `${base}/service-requests/{requestId}:`],
       ['getMatchCandidates', 'get', `${base}/service-requests/{requestId}/candidates:`],
+      ['listTechniciansForRequest', 'get', `${base}/service-requests/{requestId}/technicians:`],
       [
         'listWorkOrdersForServiceRequestAsStaff',
         'get',
@@ -313,6 +314,7 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('offerJob')).toBe('dispatch.match');
     expect(permissionOf('escalateManualDispatch')).toBe('dispatch.escalate');
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
+    expect(permissionOf('listTechniciansForRequest')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
   });

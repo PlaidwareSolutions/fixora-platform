@@ -94,6 +94,7 @@ import {
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
 import { composeCustomerDisclosure } from './composition/customer-disclosure.js';
+import { createAreaTechniciansAdapter } from './composition/area-technicians.js';
 import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
@@ -581,6 +582,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ),
       // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
       jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+      // who works in the trade and area of a request, for the staff list. API-only wiring
+      areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
       // G-FUL-002-1, Q7a: a sample rule for an unreached homeowner acts outside production only
       acceptPlaceholderValues: acceptPlaceholderValues(config.runtime.APP_ENV),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
