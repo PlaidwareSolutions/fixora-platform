@@ -90,7 +90,7 @@ test('the queue page sends the filters to the server and mirrors them in the URL
   const filters = page.getByTestId('queue-filters');
   // the order the server uses when none is chosen is said, not "Any"
   await expect(filters.locator('[data-filter="order"] [aria-current="true"]')).toHaveText(
-    'Oldest first',
+    'Oldest first (chosen)',
   );
   await expect(
     filters.locator('[data-filter="order"]').getByRole('link', { name: 'Any' }),
@@ -131,6 +131,10 @@ test('Take states what changes, assigns to me at the version read, and reads aga
   await enter(page, qs, `/ops/queues/${queueId(0)}`);
   await expect(row(page, 4)).toBeVisible();
   await expect(row(page, 4).getByRole('button', { name: 'Take' })).toHaveCount(0);
+  // heard alone, each link and button says which case it is for
+  const ref = caseId(1).slice(0, 8);
+  await expect(page.getByRole('link', { name: `Open case ${ref}`, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Take: case ${ref}`, exact: true })).toBeVisible();
   await row(page, 1).getByRole('button', { name: 'Take' }).click();
   await expect(row(page, 1)).toContainText(
     `Assign case ${caseId(1).slice(0, 8)} to you. If another person holds it, it moves to you.`,

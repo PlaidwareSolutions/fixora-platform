@@ -125,7 +125,7 @@ test('assigning to another staff member picks from the server’s staff list', a
     },
   ];
   await enter(page, cs);
-  const select = panel(page, 'assign').getByLabel('Staff member');
+  const select = panel(page, 'assign').getByLabel('Staff member', { exact: true });
   // the current holder is not offered
   await expect(select.locator('option')).toHaveText([
     'Choose a staff member',
@@ -355,7 +355,7 @@ test('a confirmation started before a re-read that changed the case is dropped, 
   await expect(page.getByTestId('case-assignee')).toHaveText(ADMIN_ID.slice(0, 8));
   await expect(page.getByTestId('resolve-statement')).toHaveCount(0);
   await expect(
-    panel(page, 'resolve').getByRole('button', { name: 'Confirm: Resolve' }),
+    panel(page, 'resolve').getByRole('button', { name: /^Confirm: Resolve/ }),
   ).toHaveCount(0);
   expect(posts(cs)).toHaveLength(0);
   expect(cs.violations).toEqual([]);

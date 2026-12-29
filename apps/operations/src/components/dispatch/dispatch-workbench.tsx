@@ -170,7 +170,7 @@ export function DispatchWorkbenchBody({
               </p>
             ) : (
               <Records
-                label="Candidates"
+                label="Candidates (list)"
                 caption="In the order they would be offered the job"
                 columns={['Technician', 'Rank', 'Eligibility when listed', 'Withdrawn']}
               >

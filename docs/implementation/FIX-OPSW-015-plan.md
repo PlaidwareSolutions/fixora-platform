@@ -199,7 +199,7 @@ Second review of #775 (2026-12-24) corrected two points:
 | Item 5: actions seen in the audit history | yes |
 | Item 6: correlation ids seen in the logs | yes |
 | The content security policy seen through the edge | yes |
-| Item 7: the recorded keyboard and screen-reader pass | yes, and a person |
+| Item 7: the recorded keyboard and screen-reader pass, with `docs/runbooks/staff-screen-reader-check.md` (seven parts of 20 to 30 minutes) | yes, and a person |
 | The dependencies: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS | theirs |
 | `/security-review` on the completing change (G-OPSW-015-1) | no |
 
@@ -242,3 +242,16 @@ G-OPSW-015-2 and G-OPSW-015-5 are done (section 9), and G-OPSW-015-3 (section 10
 - **It is kept in the browser's history.** So it holds the page's name and at most the short reference that its address already has. In Management a campaign's own name stays out of it: the title is "Campaign".
 - **It is said when the page changes.** Next.js reads the title to a screen reader after a move between pages. With one title for all pages it had nothing new to say.
 - **Checked** wherever the browser suites check accessibility: exactly one title, equal to the heading and the app's name (the two home pages are "Home"). A source test in each app holds every `h1` to a title beside it. The same holds for Management (FIX-MGMT-015).
+
+## 11. What a screen reader is given, gone through before the person's pass (2026-12-29)
+
+Every page of both staff apps was read as its accessibility tree: headings, landmarks, names and messages, with everything opened. No screen reader was used; that stays the person's part (item 7). Fixed in both apps where it applied:
+
+- **Buttons and links that say what they are for when heard alone.** "Review and confirm" also names its action, "Take" and "Send to review" the case, and a link that is only a short reference says what it opens. The visible words are the same and come first (WCAG 2.5.3).
+- **Search said the wrong place.** Every result that was not a case said "Open the dispatch workbench", also a payment. Each link now says where it goes.
+- **An answer is heard.** The message of an accepted command came onto the page with its words already in it, which a screen reader may not say. The status now comes first and its words a moment later (`useAnnounced`).
+- **Nobody is left at the top of the page.** When an accepted command takes its own button away, for example the last step of a claim, the message takes the focus. It takes it from nobody.
+- **Headings without a gap** on the account and partner pages of Management. The Management browser suite now holds every screen to the structure check that Operations had.
+- **Smaller:** the chosen filter says so; two tables got a caption; a list no longer has the same name as the part around it; "Open by reference" says that a link follows; an empty cell says "None" once.
+
+Not changed: the payment pages write dates as "2026-12-21 10:00 UTC", the others as "21 Dec 2026, 10:00 UTC".

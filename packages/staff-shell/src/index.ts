@@ -55,3 +55,4 @@ export { SignInForm } from './sign-in-form.js';
 export { SignOutButton } from './sign-out-button.js';
 export { PageTitle } from './page-title.js';
 export { StateView } from './state-view.js';
+export { useAnnounced } from './use-announced.js';

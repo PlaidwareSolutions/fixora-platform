@@ -1,10 +1,11 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
-import type { ReactNode } from 'react';
+import { StateView, useAnnounced } from '@fixora/staff-shell';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import { readableCode, whenText } from '../lib/words';
 import { useShell } from '../lib/shell-context';
+import { takeFocus } from '../lib/use-confirm-focus';
 
 /** The blocks the Operations screens are composed of. Presentation only: no block reads or decides. */
 
@@ -19,10 +20,44 @@ export function Loading({ children }: { readonly children: ReactNode }) {
 
 /** What the last command did, announced. */
 export function Done({ children }: { readonly children: string }) {
+  const words = useAnnounced();
   return (
     <p role="status" className="done" data-testid="done">
-      {children}
+      <span style={words}>{children}</span>
     </p>
+  );
+}
+
+/** What the last command did, in a new object each time, so the same words twice are two answers. */
+export interface DoneMessage {
+  readonly text: string;
+}
+
+/**
+ * `Done` on the page of one record. The command may have taken its own button away (a closed case
+ * has none), and a person who works by keyboard would be left at the top of the document. So once the
+ * record is read again and nothing has the focus, the message takes it. A button that is still there
+ * has taken it back by then (`useConfirmFocus`), and nobody is moved away from where they are.
+ */
+export function DoneHere({
+  message,
+  settled,
+}: {
+  readonly message: DoneMessage;
+  /** The record was read again after the command. */
+  readonly settled: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const answered = useRef<DoneMessage | undefined>(undefined);
+  useEffect(() => {
+    if (!settled || answered.current === message) return;
+    answered.current = message;
+    takeFocus(box.current);
+  }, [message, settled]);
+  return (
+    <div ref={box} tabIndex={-1}>
+      <Done>{message.text}</Done>
+    </div>
   );
 }
 

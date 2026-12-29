@@ -207,6 +207,42 @@ test('withdraw a claim opened in error: closed with no outcome', async ({ page }
   noViolations(cs);
 });
 
+test('after the last step the message is heard, and a person on the keyboard is left at it', async ({
+  page,
+}) => {
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 2 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('Gathering evidence');
+  const review = panel(page, 'claim-withdraw').getByRole('button', {
+    name: 'Review and confirm: Withdraw the claim (opened in error)',
+    exact: true,
+  });
+  await expect(review).toHaveText('Review and confirm');
+  // a screen reader says what changes in a status that is there: it comes first, its words after
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      const words = document.querySelector('[data-testid="done"] > *');
+      if (words !== null) seen.push(getComputedStyle(words).visibility);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Closed');
+  await expect(page.getByRole('status').filter({ hasText: 'withdrawn' })).toBeVisible();
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen[0]).toBe('hidden');
+  expect(seen.at(-1)).toBe('visible');
+  // the closed claim has no action left, so the pressed button is gone
+  await expect(panel(page, 'claim-withdraw')).toHaveCount(0);
+  await expect(page.locator('div:has(> [data-testid="done"])')).toBeFocused();
+  noViolations(cs);
+});
+
 test('the payout hold is stated while open and no money control exists (AC-2)', async ({
   page,
 }) => {

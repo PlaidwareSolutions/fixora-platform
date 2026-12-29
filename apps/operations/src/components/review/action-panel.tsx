@@ -98,6 +98,7 @@ export function ActionPanel({
           ref={trigger}
           type="button"
           disabled={disabled || !valid}
+          aria-label={`Review and confirm: ${title}`}
           onClick={() => {
             onReview?.();
             action.clearRefusal();

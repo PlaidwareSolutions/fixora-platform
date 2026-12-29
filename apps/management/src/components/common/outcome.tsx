@@ -3,6 +3,7 @@
 import {
   type ReadSince,
   type ScreenReads,
+  useAnnounced,
   useReadSince,
   withEarlier,
   withReadAgain,
@@ -23,6 +24,16 @@ function saidOf<R extends Refusal<string>>(
     ...copy,
     body: withReadAgain(withEarlier(copy.body, refusal.earlierUnknown), read),
   };
+}
+
+function Good({ outcome }: { readonly outcome: Extract<Outcome<never>, { kind: 'done' }> }) {
+  const words = useAnnounced();
+  return (
+    <div style={words}>
+      <h2>{outcome.title}</h2>
+      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
+    </div>
+  );
 }
 
 /**
@@ -63,8 +74,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
         />
       ) : (
         <section className="notice-box" role="status" data-tone="good" data-testid="outcome">
-          <h2>{outcome.title}</h2>
-          {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
+          <Good outcome={outcome} />
         </section>
       )}
     </div>

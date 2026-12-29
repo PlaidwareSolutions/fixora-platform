@@ -79,6 +79,7 @@ function TakeAction({
     <span data-action="take">
       <ConfirmButton
         label="Take"
+        about={`case ${ref}`}
         statement={`Assign case ${ref} to you. If another person holds it, it moves to you.`}
         busy={action.busy}
         onConfirm={() => {
@@ -110,7 +111,9 @@ function Row({
   return (
     <tr role="row" data-case={entry.id}>
       <RowHead>
-        <Link href={`/ops/cases/${entry.id}`}>{shortRef(entry.id)}</Link>
+        <Link href={`/ops/cases/${entry.id}`} aria-label={`Open case ${shortRef(entry.id)}`}>
+          {shortRef(entry.id)}
+        </Link>
         <span className="row-note">{readableCode(entry.case_kind)}</span>
         {isUrgent(entry) ? <UrgentMark /> : null}
       </RowHead>
@@ -190,7 +193,10 @@ function FilterLinks<K extends keyof QueueFilters>({
       {choices.map((choice) => (
         <Fragment key={choice.key}>
           {choice.on ? (
-            <strong aria-current="true">{choice.text}</strong>
+            <strong aria-current="true">
+              {choice.text}
+              <span className="heard-only"> (chosen)</span>
+            </strong>
           ) : (
             <Link href={choice.href}>{choice.text}</Link>
           )}{' '}
@@ -272,7 +278,8 @@ export function QueuePageBody({
         </Empty>
       ) : (
         <Records
-          label="Cases of the queue"
+          label="Cases of the queue (list)"
+          caption="Cases that are not closed, in this queue"
           columns={['Case', 'About', 'State', 'Opened', 'Last change', 'Action']}
         >
           {page.cases.map((entry) => (
