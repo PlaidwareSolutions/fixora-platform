@@ -34,7 +34,7 @@ describe('the to-do list view', () => {
 
   it('says only what was checked, and where to see whether a technician can take jobs', () => {
     const markup = view('complete');
-    expect(markup.replace(/<[^>]+>/g, '')).toContain(
+    expect(markup).toContain(
       'agreement, credentials, insurance or service areas. Open a technician to see whether they can take jobs.',
     );
     expect(markup).toContain('href="/technicians"');

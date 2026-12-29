@@ -48,15 +48,15 @@ export function ToDoView({
             ? 'Checking what is waiting for you.'
             : phase === 'incomplete'
               ? 'We could not check everything just now.'
-              : ''}
-          {phase === 'complete' && items.length === 0 ? (
-            <>
-              Nothing is waiting for your company&apos;s agreement, credentials, insurance or
-              service areas. <Link href={ROUTES.technicians}>Open a technician</Link> to see whether
-              they can take jobs.
-            </>
-          ) : null}
+              : items.length === 0
+                ? "Nothing is waiting for your company's agreement, credentials, insurance or service areas. Open a technician to see whether they can take jobs."
+                : ''}
         </p>
+        {phase === 'complete' && items.length === 0 ? (
+          <p>
+            <Link href={ROUTES.technicians}>See your technicians</Link>
+          </p>
+        ) : null}
         {phase === 'incomplete' ? (
           <button type="button" className="secondary" onClick={onRetry}>
             Try again

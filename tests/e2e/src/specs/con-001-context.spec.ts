@@ -226,7 +226,7 @@ test('the to-do list never says that nothing is waiting while a read failed, and
   await list.getByRole('button', { name: 'Try again' }).click();
   await expect(list).toHaveAttribute('data-phase', 'complete');
   await expect(list).toContainText('Nothing is waiting for your company');
-  await expect(list.getByRole('link', { name: 'Open a technician' })).toHaveAttribute(
+  await expect(list.getByRole('link', { name: 'See your technicians' })).toHaveAttribute(
     'href',
     '/technicians',
   );
