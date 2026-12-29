@@ -78,8 +78,8 @@ function ScopeScreen({ requestId }: { readonly requestId: string }) {
 export function ServiceScopePage({ requestId }: { readonly requestId: string }) {
   return (
     <Protected>
-      <h1>Scope of work</h1>
-      <p className="lead">What your technician is to do at this visit.</p>
+      <h1>The work</h1>
+      <p className="lead">What your technician confirmed for this visit, in their own words.</p>
       {isUuid(requestId) ? (
         <>
           <ScopeScreen key={requestId} requestId={requestId} />

@@ -8,7 +8,8 @@ import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
-import { workCompleted } from '../../lib/service-work/work-status';
+import { signoffWordingShown } from '../../lib/service-work/completion-actions';
+import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -18,13 +19,15 @@ import { type AppointmentView, readAppointment } from '../../lib/tracking/appoin
 import { readTechnician } from '../../lib/tracking/technician';
 import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
 import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
+import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
-import { RequestOutcomeView } from '../booking/booking-views';
+import { RequestFootLinks, RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import { CancelRequest } from './cancel-request';
+import { RequestSteps } from './request-steps';
 import {
   ActionRefusalView,
   AppointmentPanelView,
@@ -185,6 +188,11 @@ function AppointmentPanel({
   );
 }
 
+interface WorkRead {
+  readonly stage: WorkStage;
+  readonly outcome: WorkOutcome | undefined;
+}
+
 /**
  * The work on the request's current work order (FIX-HO-011 D-1, D-2; OD-W5-10 option A): one read
  * per refresh (the work-order list). `children` renders the appointment panel and is told whether
@@ -199,7 +207,8 @@ function ServiceWork({
 }: {
   readonly requestId: string;
   readonly tick: number;
-  readonly onWork: (work: WorkStage) => void;
+  /** The stage, and the state it was read from when the work order was read. */
+  readonly onWork: (work: WorkRead) => void;
   readonly children: (started: boolean) => ReactNode;
 }) {
   const { api, session } = useServices();
@@ -235,9 +244,10 @@ function ServiceWork({
           : started
             ? 'in_progress'
             : 'none';
+  const outcome = work?.kind === 'work' ? work.outcome : undefined;
   useEffect(() => {
-    onWork(stage);
-  }, [stage, onWork]);
+    onWork({ stage, outcome });
+  }, [stage, outcome, onWork]);
   return (
     <>
       {children(started)}
@@ -264,7 +274,7 @@ function ServiceWork({
  * one taken from the address.
  */
 function RequestScreen({ requestId }: { readonly requestId: string }) {
-  const { api, reporter } = useServices();
+  const { api, reporter, settings } = useServices();
   const { state, retry } = useRevalidatingLoad(async (correlationId) => {
     const answer = await api.call('getServiceRequest', {
       params: { requestId },
@@ -297,7 +307,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     setForm((now) => (open ? which : now === which ? undefined : now));
   };
   const [visit, setVisit] = useState<VisitRead | undefined>(undefined);
-  const [work, setWork] = useState<WorkStage>('none');
+  const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -352,8 +362,22 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     request: state.data.outcome,
     currentAppointmentId: appointmentId,
     visit,
-    work,
+    work: work.stage,
   });
+  const steps = (
+    <RequestSteps
+      steps={requestSteps(
+        {
+          request: state.data.outcome,
+          currentAppointmentId: appointmentId,
+          visit,
+          work: work.outcome,
+          stage: work.stage,
+        },
+        signoffWordingShown(settings.appEnv),
+      )}
+    />
+  );
   return (
     <>
       <RequestOutcomeView
@@ -373,23 +397,28 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       />
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick} onWork={setWork}>
-          {(workStarted) =>
-            appointmentId === undefined || workStarted ? null : (
-              <AppointmentPanel
-                requestId={requestId}
-                appointmentId={appointmentId}
-                tick={tick}
-                onChanged={retry}
-                yields={form === 'request'}
-                onForm={(open) => {
-                  onForm('visit', open);
-                }}
-                onOutcome={setVisit}
-              />
-            )
-          }
+          {(workStarted) => (
+            <>
+              {appointmentId === undefined || workStarted ? null : (
+                <AppointmentPanel
+                  requestId={requestId}
+                  appointmentId={appointmentId}
+                  tick={tick}
+                  onChanged={retry}
+                  yields={form === 'request'}
+                  onForm={(open) => {
+                    onForm('visit', open);
+                  }}
+                  onOutcome={setVisit}
+                />
+              )}
+              {steps}
+            </>
+          )}
         </ServiceWork>
-      ) : null}
+      ) : (
+        steps
+      )}
       {/* in every other state, not only where it is offered: a refusal is read after the request moved on */}
       {state.data.outcome === 'cancelled' ? null : (
         <CancelRequest
@@ -421,6 +450,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       )}
+      <RequestFootLinks />
     </>
   );
 }

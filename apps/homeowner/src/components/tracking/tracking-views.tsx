@@ -243,6 +243,11 @@ export function AppointmentPanelView({
           ) : null}
         </p>
       ) : null}
+      {mode === 'view' && hasCancel ? (
+        <p className="help cancel-means" data-testid="cancel-means">
+          Cancelling the appointment ends this visit only. Your request stays open.
+        </p>
+      ) : null}
       {mode === 'reschedule' && hasReschedule ? (
         <RescheduleForm
           windows={model.allowance.reschedule}

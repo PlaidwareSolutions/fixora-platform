@@ -226,7 +226,7 @@ export const ACTION_WORDS = Object.freeze({
     concern: 'Fixora recorded what you sent. A person at Fixora reads it.',
   }),
   conflict:
-    'Nothing was recorded. The work changed in the meantime, so this page now shows what Fixora holds. Check it, then try again.',
+    'Nothing was recorded. The work changed in the meantime, so this page now shows what Fixora has on record. Check it, then try again.',
   confirmClosed:
     'The work changed before you confirmed, so nothing was sent. Check the page, then try again.',
   notApproved: 'Sign-off is not available in this app yet. Nothing was recorded.',

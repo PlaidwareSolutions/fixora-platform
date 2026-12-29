@@ -1220,15 +1220,67 @@ test('the focus is not taken once the form of the visit is done with', async ({
   await page.getByTestId('cancel-reason').first().check();
   await page.getByTestId('cancel-send').click();
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
-  const support = page
-    .getByTestId('request-outcome')
-    .getByRole('link', { name: 'Contact support' });
+  const support = page.getByTestId('request-foot').getByRole('link', { name: 'Contact support' });
   await support.focus();
   stub.requestState = 'CANCELLED';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(support).toBeFocused();
 });
+
+const presentStep = (page: Page) =>
+  page.getByTestId('request-steps').locator('[aria-current="step"]');
+
+test('what happens next: the present step follows the visit, below the visit itself', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await expect(presentStep(page)).toHaveText('Visit planned Now');
+  await expect(page.getByTestId('request-step').first()).toHaveText('Technician assigned Done');
+  const visit = await page.getByTestId('appointment').boundingBox();
+  const steps = await page.getByTestId('request-steps').boundingBox();
+  const foot = await page.getByTestId('request-foot').boundingBox();
+  expect((visit?.y ?? 0) + (visit?.height ?? 0)).toBeLessThanOrEqual(steps?.y ?? 0);
+  expect((steps?.y ?? 0) + (steps?.height ?? 0)).toBeLessThanOrEqual(foot?.y ?? 0);
+  await checkAccessibility();
+  for (const [state, step] of [
+    ['EN_ROUTE', 'Technician on the way Now'],
+    ['ARRIVED', 'Technician arrived Now'],
+  ] as const) {
+    stub.appointments[APPT] = appointment({ state });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(presentStep(page)).toHaveText(step);
+  }
+});
+
+for (const [requestState, visitState] of [
+  ['MANUAL_DISPATCH', undefined],
+  ['UNFULFILLED', undefined],
+  ['CANCELLED', undefined],
+  ['SCHEDULED', 'CANCELLED'],
+] as const) {
+  test(`no steps are listed when none follow: ${requestState}, visit ${visitState ?? 'none'}`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, {
+      requestState,
+      ...(visitState === undefined
+        ? { current: null }
+        : { appointments: { [APPT]: appointment({ state: visitState }) } }),
+    });
+    await open(page);
+    if (visitState !== undefined)
+      await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+    await expect(page.getByTestId('request-foot')).toBeVisible();
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+  });
+}
 
 test('no screen of the flow shows a price, an estimate or a payment word', async ({
   page,

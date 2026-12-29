@@ -226,7 +226,7 @@ export const FEEDBACK_WORDS = Object.freeze({
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
   conflict:
-    'Nothing new was recorded. This page now shows what Fixora holds. Check it, then try again.',
+    'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
   refused: 'You do not have access to do this. Nothing was recorded.',
   empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',

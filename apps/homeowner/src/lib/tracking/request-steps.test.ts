@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+
+import { type StepFacts, requestSteps } from './request-steps';
+
+const ID = '44444444-4444-4444-8444-444444444444';
+const facts = (over: Partial<StepFacts> = {}): StepFacts => ({
+  request: 'scheduled',
+  currentAppointmentId: ID,
+  visit: { appointmentId: ID, outcome: 'scheduled' },
+  work: undefined,
+  stage: 'none',
+  ...over,
+});
+const now = (over: Partial<StepFacts> = {}) =>
+  requestSteps(facts(over), true).find(({ status }) => status === 'now')?.key;
+
+describe('requestSteps', () => {
+  it('lists the last step done, the present one and those after it', () => {
+    expect(requestSteps(facts(), true)).toEqual([
+      { key: 'assigned', label: 'Technician assigned', status: 'done' },
+      { key: 'planned', label: 'Visit planned', status: 'now' },
+      { key: 'en_route', label: 'Technician on the way', status: 'later' },
+      { key: 'arrived', label: 'Technician arrived', status: 'later' },
+      { key: 'confirmed', label: 'Work confirmed', status: 'later' },
+      { key: 'started', label: 'Work started', status: 'later' },
+      { key: 'finished', label: 'Work finished', status: 'later' },
+      { key: 'signed_off', label: 'Sign-off by your household', status: 'later' },
+    ]);
+  });
+
+  it('starts with the search, with nothing before it', () => {
+    const steps = requestSteps(
+      facts({ request: 'matching', currentAppointmentId: undefined }),
+      true,
+    );
+    expect(steps[0]).toMatchObject({ key: 'looking', status: 'now' });
+  });
+
+  it('leaves the sign-off out where the app does not show it', () => {
+    const keys = requestSteps(facts(), false).map(({ key }) => key);
+    expect(keys).not.toContain('signed_off');
+    expect(keys.at(-1)).toBe('finished');
+  });
+
+  it('follows the visit and the work the server names', () => {
+    expect(now({ request: 'assigned', currentAppointmentId: undefined, visit: undefined })).toBe(
+      'assigned',
+    );
+    expect(now({ visit: { appointmentId: ID, outcome: 'enroute' } })).toBe('en_route');
+    expect(now({ visit: { appointmentId: ID, outcome: 'arrived' } })).toBe('arrived');
+    expect(now({ visit: { appointmentId: ID, outcome: 'arrived' }, work: 'confirmed' })).toBe(
+      'confirmed',
+    );
+    expect(now({ work: 'in_progress', stage: 'in_progress' })).toBe('started');
+    expect(now({ work: 'completed', stage: 'done' })).toBe('finished');
+  });
+
+  it('shows work confirmed before the visit as done, once, and never as still to come', () => {
+    const confirmed = requestSteps(facts({ work: 'confirmed' }), true).filter(
+      ({ key }) => key === 'confirmed',
+    );
+    expect(confirmed).toEqual([{ key: 'confirmed', label: 'Work confirmed', status: 'done' }]);
+  });
+
+  it('lists nothing where no usual step follows or none is proven', () => {
+    for (const request of ['manual', 'none', 'cancelled', 'neutral'] as const)
+      expect(requestSteps(facts({ request }), true), request).toEqual([]);
+    const cases: Partial<StepFacts>[] = [
+      { visit: undefined },
+      { visit: { appointmentId: 'another', outcome: 'scheduled' } },
+      { visit: { appointmentId: ID, outcome: 'cancelled' } },
+      { visit: { appointmentId: ID, outcome: 'neutral' } },
+      { currentAppointmentId: undefined },
+      // a start that is only remembered
+      { stage: 'started' },
+      { work: 'change_declined', stage: 'in_progress' },
+      { work: 'cancelled', stage: 'cancelled' },
+      { work: 'neutral', stage: 'in_progress' },
+    ];
+    for (const over of cases)
+      expect(requestSteps(facts(over), true), JSON.stringify(over)).toEqual([]);
+  });
+});
