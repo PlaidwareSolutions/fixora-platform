@@ -217,8 +217,8 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'It was cleared or expired. The blocks were read again.',
   },
   clear_reason_mismatch: {
-    title: 'That clear reason does not fit this block',
-    body: 'Fixora refused the clear reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
+    title: 'That reason for clearing does not fit this block',
+    body: 'Fixora refused the reason for clearing for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
   },
   override_company_person: {
     title: 'Someone independent of this company must clear this block',

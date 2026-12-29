@@ -22,8 +22,9 @@ import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
 import { SafetyAnswersPanel } from './safety-answers';
-import { Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { Done, Empty, Fact, Loading, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The workbench of one review (FIX-OPSW-005 D3). There is no single-review read, so the review is
@@ -52,8 +53,11 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const shell = useShell();
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
-  const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
+  const code = useSecondFactor(() => {
+    setNotice(undefined);
+    refresh();
+  });
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });
@@ -62,11 +66,8 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   // the missing second factor shows its own screen, from the first read or from a re-read (AC-13)
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const entry =
     state.phase === 'ready'
@@ -133,7 +134,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
               refresh();
             }}
             onRefetch={refresh}
-            onBlock={setBlocked}
+            onBlock={code.onBlock}
             onNotice={setNotice}
             notice={notice}
             deps={deps}

@@ -257,7 +257,7 @@ export function DispatchDecision({
           readBack
           reportAs="start_matching"
           title="Start matching"
-          statement="This moves the request from created to matching, so candidates can be generated. It offers the job to nobody yet."
+          statement="This moves the request from created to matching, so the candidates can be listed. It offers the job to nobody yet."
           send={() => startMatching(deps, scope, requestId)}
           done={(data) =>
             `Matching started (the request is ${requestStateLabel(data.request.state).toLowerCase()}).`
@@ -271,10 +271,10 @@ export function DispatchDecision({
           id="generate-candidates"
           readBack
           reportAs="generate_candidates"
-          title="Generate candidates"
-          statement="This asks Fixora to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician Fixora sends the request to manual dispatch and records why."
+          title="List the candidates"
+          statement="This asks Fixora to list the technicians who are eligible for the job, the one available soonest first. With no active policy or no eligible technician Fixora sends the request to manual dispatch and records why."
           send={() => generateCandidates(deps, scope, requestId)}
-          done={(data) => matchingOutcome(data, 'Candidates generated')}
+          done={(data) => matchingOutcome(data, 'Candidates listed')}
         />
       );
     case 'offer':
@@ -285,7 +285,7 @@ export function DispatchDecision({
           readBack
           reportAs="offer"
           title="Offer the job"
-          statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers Fixora sends the request to manual dispatch instead."
+          statement="This offers the job to the next candidate in rank order, one at a time. After the policy’s count of offers Fixora sends the request to manual dispatch instead."
           send={() => offerJob(deps, scope, requestId)}
           done={(data) => matchingOutcome(data, 'Offer')}
         />

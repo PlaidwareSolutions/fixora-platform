@@ -32,9 +32,10 @@ import type { ListStatus } from '../exceptions/list-section';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
 import { ReportedProblems } from './reported-problems';
 import { WorkOrderField, workOrderOf } from './work-order-field';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The complaints (FIX-OPSW-009 Part 2 D-13): the complaints of one work order, newest first, as
@@ -222,7 +223,6 @@ export function ComplaintList() {
   const { state, refresh, busy, offline } = useComplaintList(workOrderId);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<{ readonly reference: string } | undefined>(undefined);
   const permissions = shell.permissions ?? [];
   const mayOpen = holdsAny(permissions, COMPLAINT_OPEN_PERMISSION);
   const mayReadProblems = holdsAny(permissions, WORK_ORDER_STAFF_READ_PERMISSION);
@@ -250,6 +250,15 @@ export function ComplaintList() {
 
   const waiting = useWaitingQueue('/ops/complaints');
   const shown = workOrderId !== undefined;
+  const code = useSecondFactor(() => {
+    // the problems are not on the screen now: without this nothing would ever read them again
+    setProblems({ busy: false });
+    if (shown) refresh();
+  });
+  const problemsRefusal =
+    problems.secondFactor === undefined
+      ? undefined
+      : { ...problems.secondFactor, effect: 'second_factor' };
   const listRefusal = !shown
     ? undefined
     : state.phase === 'failed'
@@ -257,23 +266,8 @@ export function ComplaintList() {
       : state.phase === 'ready'
         ? state.stale
         : undefined;
-  const secondFactor =
-    blocked ??
-    problems.secondFactor ??
-    (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return (
-      <SecondFactorNeeded
-        reference={secondFactor.reference}
-        onRetry={() => {
-          // the lists are not on the screen now: without this nothing would ever read them again
-          setBlocked(undefined);
-          setProblems({ busy: false });
-          if (shown) refresh();
-        }}
-      />
-    );
-  }
+  const codeNeeded = code.needed(problemsRefusal, listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead title="Complaints" lead="What a customer said went wrong with a job.">
@@ -382,7 +376,7 @@ export function ComplaintList() {
             <OpenComplaintForm
               draft={draft}
               onHeld={setHeld}
-              onBlock={setBlocked}
+              onBlock={code.onBlock}
               onOpened={(opened) => {
                 // the list shows the work order of the new complaint, read again
                 if (opened === workOrderId) refresh();

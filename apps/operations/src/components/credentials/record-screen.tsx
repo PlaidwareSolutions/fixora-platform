@@ -8,9 +8,10 @@ import { type ReadState, useCredentialDeps } from '../../lib/credentials/use-cre
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
-import { Done, Empty, SecondFactorNeeded, Loading } from '../blocks';
+import { Done, Empty, Loading } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /** What a record's page hands its body. */
 export interface RecordBody<T> {
@@ -54,9 +55,12 @@ export function RecordScreen<T>({
   const deps = useCredentialDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<CredentialRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  const code = useSecondFactor(() => {
+    setNotice(undefined);
+    refresh();
+  });
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/credentials' });
@@ -64,11 +68,8 @@ export function RecordScreen<T>({
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: DecisionContext | undefined =
     deps === undefined
@@ -81,7 +82,7 @@ export function RecordScreen<T>({
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -129,7 +130,7 @@ export function RecordScreen<T>({
             data: state.data,
             context,
             userId: shell.userId,
-            onBlock: setBlocked,
+            onBlock: code.onBlock,
             notice,
           })}
         </ShellContext.Provider>
