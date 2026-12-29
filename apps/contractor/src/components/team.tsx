@@ -101,8 +101,8 @@ export function RoleEditor({
       </fieldset>
       {selection.length === 0 ? (
         <p className="help" data-testid="role-needed">
-          Choose at least one role. To take a person out of the company, use Remove someone on the
-          Team and roles page instead.
+          Choose at least one role. To take a person out of the company, use Remove someone at the
+          top of this page instead.
         </p>
       ) : null}
       <div className="actions">
@@ -228,6 +228,7 @@ function Review({
   identity,
   after,
   onBack,
+  onSend,
   onDone,
 }: {
   readonly organizationId: string;
@@ -235,7 +236,10 @@ function Review({
   readonly identity: Identity;
   readonly after: readonly PartnerRole[];
   readonly onBack: () => void;
-  readonly onDone: (reload: boolean) => void;
+  /** The change is sent: what was said of an earlier one is over. */
+  readonly onSend: () => void;
+  /** `changed`: the server confirmed the change. */
+  readonly onDone: (changed: boolean) => void;
 }) {
   const { api, reporter } = useServices();
   const command = useCommand<ChangedOrganizationMemberRolesResponse>();
@@ -258,6 +262,7 @@ function Review({
       refusal={refusal}
       onBack={onBack}
       onConfirm={() => {
+        onSend();
         void command
           .submit((intent) =>
             api.call('changeOrganizationMemberRoles', {
@@ -277,7 +282,7 @@ function Review({
             }
             // the list is what the server says now after a change or when the member is already
             // gone; any other refusal keeps the review open, so its message stays beside it
-            if (reloadsAfter(outcome)) onDone(true);
+            if (reloadsAfter(outcome)) onDone(outcome.ok);
           });
       }}
     />
@@ -288,12 +293,15 @@ function Row({
   organizationId,
   member,
   identity,
+  onSend,
   reload,
 }: {
   readonly organizationId: string;
   readonly member: Member;
   readonly identity: Identity;
-  readonly reload: () => void;
+  readonly onSend: () => void;
+  /** `now`: the roles the server confirmed. */
+  readonly reload: (now: readonly PartnerRole[] | undefined) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: 'view' });
   const [opened, setOpened] = useState(false);
@@ -338,9 +346,10 @@ function Row({
           onBack={() => {
             setStep({ kind: 'edit' });
           }}
-          onDone={(reloadNow) => {
+          onSend={onSend}
+          onDone={(changed) => {
             setStep({ kind: 'view' });
-            if (reloadNow) reload();
+            reload(changed ? selection : undefined);
           }}
         />
       ) : null}
@@ -359,14 +368,23 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
     (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
     'team-me',
   );
+  // the last change was confirmed: said above the list, also while the list cannot be read
+  const [changed, setChanged] = useState<string | undefined>(undefined);
   if (members.result.phase === 'loading') return <StateView state="loading" />;
   if (members.result.phase === 'error') {
     return (
-      <StateView
-        state={members.result.state}
-        reference={members.result.failure.correlationId}
-        onRetry={members.retry}
-      />
+      <>
+        {changed === undefined ? null : (
+          <p className="done" role="status" data-testid="roles-changed">
+            {changed} The list could not be read again just now.
+          </p>
+        )}
+        <StateView
+          state={members.result.state}
+          reference={members.result.failure.correlationId}
+          onRetry={members.retry}
+        />
+      </>
     );
   }
   const self = me.result.phase === 'success' ? me.result.data.user_id : undefined;
@@ -379,18 +397,35 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
     );
   }
   return (
-    <ul className="rows roster" aria-label="Company members">
-      {list.map((member) => (
-        <Row
-          // keyed by the roles too: a reload that changed them starts the row afresh
-          key={`${member.organization_membership_id}:${member.role_keys.join(',')}`}
-          organizationId={organizationId}
-          member={member}
-          identity={identityOf(member.user_id, self)}
-          reload={members.retry}
-        />
-      ))}
-    </ul>
+    <>
+      {changed === undefined ? null : (
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="roles-changed">
+          {changed}
+        </p>
+      )}
+      <ul className="rows roster" aria-label="Company members">
+        {list.map((member) => (
+          <Row
+            // keyed by the roles too: a reload that changed them starts the row afresh
+            key={`${member.organization_membership_id}:${member.role_keys.join(',')}`}
+            organizationId={organizationId}
+            member={member}
+            identity={identityOf(member.user_id, self)}
+            onSend={() => {
+              setChanged(undefined);
+            }}
+            reload={(now) => {
+              setChanged(
+                now === undefined
+                  ? undefined
+                  : `Member ${memberRef(member.user_id)}${member.user_id === self ? ' (you)' : ''} was changed to: ${wordsOf(now)}.`,
+              );
+              members.retry();
+            }}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 

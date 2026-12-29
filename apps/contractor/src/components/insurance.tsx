@@ -27,7 +27,8 @@ import { ROUTES } from '../lib/routes';
 import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf, toneOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
-import { CommandFailure, UPLOADABLE, type UploadState, UploadControl } from './credentials';
+import { CommandFailure } from './command-failure';
+import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
 import {
   AddPanel,
