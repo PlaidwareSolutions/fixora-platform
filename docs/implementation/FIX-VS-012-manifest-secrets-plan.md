@@ -14,7 +14,7 @@ The manifest check holds that rule for every secret the programs declare, by the
 | S-3 | Exception | The database and Redis addresses, which are fixed Railway references and have their own rule | None |
 | S-4 | What it says | The service and the key's name, never the value (`RAILWAY_VARIABLE_SECRET`) | Repeating the value |
 
-**Also in this change:** a test asked for by the review of FIX-PROD-005 Part 3. A copy that was already cleaned goes to the back of the clean-up queue when it is looked at again, so a full round reaches every copy. The program does this already; only the test is new.
+**Also in this change:** a test asked for by the review of FIX-PROD-005 Part 3. A copy that was already cleaned goes to the back of the clean-up queue when it is looked at again, so a full round reaches every copy. The program does this already; only the test is new. One outdated sentence about Part 3 is taken out of that plan.
 
 **Not in this change:** the manifests' values, any sealed variable, anything on Railway or Staging, any program's behaviour.
 
