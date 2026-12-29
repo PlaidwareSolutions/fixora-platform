@@ -51,7 +51,8 @@ One of two shapes:
    On Development and Staging `r2.mjs prove` confirms the round trip after the fix.
 5. **Origin certificate or TLS errors between the edge and Railway:** check the Railway custom
    domain still shows its certificate as issued. Changing SSL mode or the custom domain is
-   **[owner]**.
+   **[owner]**. For a staff host behind Access see `staff-edge-access.md`, "The certificate of a staff
+   host".
 6. **Turning the proxy off, or pointing DNS straight at Railway, to get around the edge:** never
    without the owner. It removes every edge control the baseline counts on (`deploy/cloudflare`
    "The rules"). **[owner]**.
