@@ -253,7 +253,8 @@ describe('the comparison with the fixtures', () => {
           ...standIn,
           // only the direct request of that check asks for the fee without an idempotency key
           fetch: (url, init) =>
-            typeof init.body === 'string' && init.body.includes('refund_application_fee') &&
+            typeof init.body === 'string' &&
+            init.body.includes('refund_application_fee') &&
             new Headers(init.headers).get('idempotency-key')?.startsWith('fixora.') !== true
               ? broken()
               : standIn.fetch(url, init),
