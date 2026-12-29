@@ -362,7 +362,7 @@ test('choices that cannot be read again: every press of Try again is answered, a
   await signInAs('homeowner');
   const stub = await install(page);
   await open(page);
-  await expect(page.getByTestId('preference-choice')).toHaveCount(2);
+  await expect(page.getByTestId('preference-choice')).toHaveCount(3);
   stub.readFailure = { status: 503, code: 'DATABASE_UNAVAILABLE' };
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   const note = page.getByTestId('preferences-stale');
