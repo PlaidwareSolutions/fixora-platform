@@ -218,7 +218,7 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
     const before = await lastCall();
     const got = await read();
     expect([got.status, got.code]).toEqual([429, 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED']);
-    expect(JSON.stringify(got.body)).toContain('Type the details, or try again tomorrow.');
+    expect(JSON.stringify(got.body)).toContain('Type the details, or try again in a day.');
     expect(sent).toHaveLength(0);
     expect(await lastCall()).toEqual(before);
     expect(leaks(got.body)).toEqual([]);
@@ -299,6 +299,29 @@ describe("FIX-DIAG-013: a person's and a home's reads of one day, counted in Red
     expect(answers.filter((answer) => answer === 'ALLOWED')).toHaveLength(HOME);
     expect(answers.filter((answer) => answer === 'LIMIT_HOME')).toHaveLength(8 - HOME);
     expect(await day.take({ userId: randomUUID(), propertyId: randomUUID() })).toBe('ALLOWED');
+  });
+
+  test('a home whose day is over takes no place of the person who asks, and the other way round (D-44)', async () => {
+    const day = allowance();
+    const fullHome = randomUUID();
+    for (let n = 0; n < HOME; n += 1) {
+      expect(await day.take({ userId: randomUUID(), propertyId: fullHome })).toBe('ALLOWED');
+    }
+    const userId = randomUUID();
+    for (let n = 0; n < PERSON + 1; n += 1) {
+      expect(await day.take({ userId, propertyId: fullHome })).toBe('LIMIT_HOME');
+    }
+    // the whole day of the person is still there for another home
+    const home = randomUUID();
+    for (let n = 0; n < PERSON; n += 1) {
+      expect(await day.take({ userId, propertyId: home })).toBe('ALLOWED');
+    }
+    for (let n = 0; n < HOME; n += 1) {
+      expect(await day.take({ userId, propertyId: home })).toBe('LIMIT_PERSON');
+    }
+    for (let n = 0; n < HOME - PERSON; n += 1) {
+      expect(await day.take({ userId: randomUUID(), propertyId: home })).toBe('ALLOWED');
+    }
   });
 
   test('with no Redis to count in there is no answer, so nothing is let through (D-49)', async () => {

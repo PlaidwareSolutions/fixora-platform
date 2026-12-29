@@ -313,7 +313,7 @@ test('D-6: refused as out of date and the list cannot be read again: the page do
   // what it says to do works: the next press reads the list again
   stub.list = undefined;
   await button.click();
-  await expect(said).toContainText('This page now shows what Fixora holds.');
+  await expect(said).toContainText('This page now shows what Fixora has on record.');
 });
 
 test('D-10: after a refusal the focus is back on the button, or on the notice when the button is gone', async ({

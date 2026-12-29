@@ -362,7 +362,7 @@ export function ChangeNoWorkOrder() {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="change-no-work-order-heading">No scope of work yet</h2>
+      <h2 id="change-no-work-order-heading">Nothing to show yet</h2>
       <p data-testid="change-none">{DECISION_WORDS.none}</p>
     </section>
   );

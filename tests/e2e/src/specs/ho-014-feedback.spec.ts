@@ -374,7 +374,7 @@ test('feedback refused as out of date and not read again: the page does not say 
   // what it says to do works: the next press reads the request again
   delete stub.reviewDown;
   await send.click();
-  await expect(notice).toContainText('This page now shows what Fixora holds.');
+  await expect(notice).toContainText('This page now shows what Fixora has on record.');
   await expect(page.getByTestId('completion-feedback-would_book_again-YES')).toBeChecked();
 });
 
