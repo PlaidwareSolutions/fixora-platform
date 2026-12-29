@@ -201,6 +201,12 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import {
+  RELEASE_HOLDS_SETTINGS,
+  type ReleaseHoldsRun,
+  type ReleaseHoldsSummary,
+  createReleaseHoldsSweep,
+} from '../application/commands/ended-jobs.js';
 import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
@@ -355,6 +361,7 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
   // G-COM-002-31: when a check that keeps failing is told to staff
   CHECK_ALERT_SETTINGS,
   // G-COM-002-6: the payout creation sweep's settings
@@ -730,6 +737,12 @@ export interface CommerceApplication {
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
     /**
+     * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
+     * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
+     * `approvedScope` and `parties` ports; it is the one job that sends a call, and only that call.
+     */
+    readonly releaseHolds: (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary>;
+    /**
      * G-COM-002-31: notes how one run of a check ended. The fifth counted failure in a row opens one
      * record for staff through `checkAlerts`; the first run that works closes it. It moves no money.
      */
@@ -978,6 +991,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
+      releaseHolds: createReleaseHoldsSweep(runtime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
