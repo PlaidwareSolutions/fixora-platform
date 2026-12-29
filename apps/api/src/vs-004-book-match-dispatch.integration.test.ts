@@ -1248,7 +1248,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     expect(await fingerprint(requestId)).toBe(before);
     expect(
       await words('homeowner reads the visit', homeowner1(), 'getAppointment', '/appointments'),
-    ).toMatchObject({ CANCEL: true });
+    ).toHaveProperty('cancel.reason_codes.0');
     await visitDayHasCome(sql, journeyAppointment);
     expect(
       await words(

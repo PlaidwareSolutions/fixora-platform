@@ -569,7 +569,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
-    await visitDayHasCome(sql, appointmentId);
+    // the journey's own `sql` only reads
+    await visitDayHasCome((text, values) => world.sql(text, values), appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],
