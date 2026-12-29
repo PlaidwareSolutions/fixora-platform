@@ -10,6 +10,10 @@ import {
   schedulingContextSchema,
 } from '../../contracts/application.js';
 import { bookingBlocksPolicy } from '../../policies/booking-blocks.js';
+import {
+  contextSchema as unreachedHomeownerContextSchema,
+  unreachedHomeownerPolicy,
+} from '../../policies/unreached-homeowner.js';
 import { eligibilityFreshnessPolicy } from '../../policies/eligibility-freshness.js';
 import { matchingPolicy } from '../../policies/matching.js';
 import { schedulingPolicy } from '../../policies/scheduling.js';
@@ -53,6 +57,13 @@ export const FIXTURE = {
     afternoonEndMinute: 1020,
     offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
   },
+  // G-FUL-002-1, Q7a: TEST DATA; nobody has decided these numbers
+  'fulfillment.unreached-homeowner': {
+    minimumAttempts: 2,
+    minimumMinutesBetween: 30,
+    minimumHoursSinceFirst: 24,
+    placeholder: true,
+  },
 } as const;
 
 export type Active = Partial<Record<keyof typeof FIXTURE, Record<string, unknown>>>;
@@ -62,6 +73,7 @@ export const DEFINITIONS = {
   'fulfillment.scheduling': schedulingPolicy,
   'fulfillment.eligibility-freshness': eligibilityFreshnessPolicy,
   'fulfillment.booking-blocks': bookingBlocksPolicy,
+  'fulfillment.unreached-homeowner': unreachedHomeownerPolicy,
 } as const;
 
 export const CONTEXT_SCHEMAS = {
@@ -69,6 +81,7 @@ export const CONTEXT_SCHEMAS = {
   'fulfillment.scheduling': schedulingContextSchema,
   'fulfillment.eligibility-freshness': eligibilityFreshnessContextSchema,
   'fulfillment.booking-blocks': bookingBlocksContextSchema,
+  'fulfillment.unreached-homeowner': unreachedHomeownerContextSchema,
 } as const;
 
 /** The closed JSON Schema subset of the committed context schemas: the real source refuses a context outside it. */

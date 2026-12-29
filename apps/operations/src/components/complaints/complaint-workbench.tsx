@@ -149,10 +149,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
   const { reporter } = useServices();
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/complaints' });

@@ -174,7 +174,7 @@ function matchingOutcome(data: MatchingResponse, what: string): string {
   const listed =
     data.admitted === 0
       ? undefined
-      : `${count(data.admitted, 'technician')} can be offered the job.`;
+      : `${count(data.admitted, 'candidate')} can be offered the job.`;
   const offer =
     data.offer === undefined ? undefined : `An offer was sent (offer ${shortRef(data.offer.id)}).`;
   const told = [listed, offer].filter((part) => part !== undefined);

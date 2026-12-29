@@ -65,6 +65,8 @@ publishes:
 consumes:
   - HUMAN_REVIEW_REQUESTED
   - MANUAL_DISPATCH_REQUIRED
+  # G-FUL-002-1 (Q7a): staff closed a request before its work started; a timeline source only
+  - REQUEST_CLOSED_BEFORE_WORK
   - PAYMENT_CAPTURE_FAILED
   - PAYOUT_FAILED
   - CREDENTIAL_REJECTED

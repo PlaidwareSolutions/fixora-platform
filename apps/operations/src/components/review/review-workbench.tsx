@@ -54,10 +54,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });

@@ -57,10 +57,7 @@ export function RecordScreen<T>({
   const { reporter } = useServices();
   const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/credentials' });

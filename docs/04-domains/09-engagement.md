@@ -460,3 +460,10 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 - **Section 10, Events consumed.** `USER_REGISTERED` (Customer & Identity, versions 1 and 2), by the consumer `engagement.user-registered` under its own registered system actor. A sign-up that carried a referral reference runs `AttributeReferral` with the event's id and instant; a sign-up without one, and a version 1 event, are settled without a read. Every outcome that is not an attribution (a malformed or unknown reference, the person's own, a person or event already attributed, a person under erasure) is settled as skipped and never retried or refused: the sign-up was answered before the event was consumed, so no reference can change it or reveal whether a reference exists. The log line carries the closed outcome code only.
 - **Section 11, Dependencies.** None added: no synchronous call in either direction.
+
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (a job that staff closed before its work)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03; `docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The text above is unchanged and reads together with this note. It adds no command, state, route, permission or migration.
+
+- **Section 10, Events consumed.** `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment, version 1), by the consumer `engagement.request-closed-before-work` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request. The recipient is read from Fulfillment by the request, as for the other notices.
+- **The wording is a template** under the same key, written and activated by staff. None is in the code, and without one no notice is made.

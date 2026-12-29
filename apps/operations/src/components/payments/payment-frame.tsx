@@ -33,10 +33,7 @@ export function useAnswers(
 } {
   const [notice, setNotice] = useState<PaymentRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    readAgain();
-  });
+  const code = useSecondFactor(readAgain, setNotice);
   /** Counts the server's answers, also two with the same words. */
   const [answers, setAnswers] = useState(0);
   const answer = useRef<HTMLDivElement>(null);

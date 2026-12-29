@@ -239,10 +239,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const [told, setTold] = useState(NOTHING_TOLD);
   const scope = dispatchScope(requestId);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/dispatch' });

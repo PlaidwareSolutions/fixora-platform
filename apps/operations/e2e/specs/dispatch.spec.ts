@@ -180,7 +180,7 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await expect(page.getByTestId('request-state')).toHaveText('Matching');
   await confirm(page, 'generate-candidates');
   await decided(page, 'Candidates listed');
-  await decided(page, '2 technicians can be offered the job');
+  await decided(page, '2 candidates can be offered the job');
   await expect(page.locator('[data-section="candidates"] tbody tr')).toHaveCount(2);
   await confirm(page, 'offer');
   await decided(page, 'An offer was sent');

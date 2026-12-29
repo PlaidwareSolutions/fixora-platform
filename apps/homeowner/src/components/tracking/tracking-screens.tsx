@@ -240,6 +240,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         currentAppointmentId: undefined,
         noAppointment: false,
         cancelReasons: [],
+        closedByFixora: undefined,
       },
     } as const;
   }, `request:${requestId}`);
@@ -300,6 +301,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     <>
       <RequestOutcomeView
         outcome={state.data.outcome}
+        closedByFixora={state.data.closedByFixora}
         noVisit={state.data.noAppointment}
         stale={state.stale}
         onRetry={retry}
