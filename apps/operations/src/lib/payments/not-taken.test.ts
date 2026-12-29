@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+
+import { chargeNotMade } from './charge-again';
+import { intent, payment } from './fixtures';
+import { isNotTaken, notTakenOf, notTakenStep, notTakenWords } from './not-taken';
+
+const FROM = '2026-12-21T10:00:00.000Z';
+const read = (nothing_taken: boolean) => ({
+  id: 'read-1',
+  nothing_taken,
+  hold_gone: false,
+  read_at: '2026-12-21T12:00:00.000Z',
+  read_by_user_id: 'reader',
+});
+
+describe('a request that may never have arrived (G-COM-002-16)', () => {
+  it('is ended by another person than the one who asked, and only on proof', () => {
+    const step = (of: ReturnType<typeof read> | null, userId?: string) =>
+      notTakenStep({ possible_from: FROM, read: of }, userId);
+    expect(step(null, 'other')).toBe('ASK');
+    expect(step(read(false), 'other')).toBe('NO_PROOF');
+    expect(step(read(true), 'reader')).toBe('ANOTHER_PERSON');
+    expect(step(read(true), 'other')).toBe('CONFIRM');
+  });
+
+  it('an older API that leaves the fields out offers nothing', () => {
+    expect(notTakenOf({})).toBeNull();
+    expect(isNotTaken({})).toBe(false);
+  });
+
+  it.each([
+    ['AuthorizePayment', 'the customer can enter a card again'],
+    ['AdjustAuthorization', 'the customer can agree to the higher hold again'],
+    ['CapturePayment', 'a staff member can charge it again'],
+    ['RefundPayment', 'a staff member can ask for the refund again'],
+  ] as const)('%s: says what happens next, and what the proof is', (command, next) => {
+    const words = notTakenWords(
+      intent({ command }),
+      { possible_from: FROM, read: read(true) },
+      (at) => at,
+    );
+    expect(words.ask).toContain(`until ${FROM}`);
+    expect(words.found).toContain('never arrived');
+    expect(words.effect).toContain(next);
+    expect(words.applied).toContain(next);
+    expect(words.noProof).toContain('did not prove');
+    expect(words.noProof.includes('already shows the higher hold')).toBe(
+      command === 'AdjustAuthorization',
+    );
+  });
+
+  it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
+    const words = notTakenWords(
+      intent({ command: 'AdjustAuthorization' }),
+      { possible_from: FROM, read: { ...read(true), hold_gone: true } },
+      (at) => at,
+    );
+    expect(words.title).toContain('the hold is gone');
+    expect(words.found).toContain('the hold is gone from the card and was never charged');
+    expect(words.effect).toContain('the customer can enter a card again');
+    for (const said of Object.values(words)) expect(said).not.toContain('The hold stays');
+  });
+
+  it('once two people ended a charge that never arrived, it can be tried again', () => {
+    const ended = (not_taken_at: string | null) =>
+      payment({
+        state: 'CAPTURE_PENDING',
+        intents: [intent({ resolution: 'RECONCILIATION', not_taken_at })],
+      });
+    expect(chargeNotMade(ended(null))).toBeUndefined();
+    expect(chargeNotMade(ended(FROM))).toBeDefined();
+  });
+});

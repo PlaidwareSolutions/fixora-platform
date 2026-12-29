@@ -194,6 +194,12 @@ const PAYOUT_STEP_FAILED = kind(
   'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
 );
 
+/** A refund that ended without paying anything: two people have looked at the provider already (G-COM-002-16). */
+export const OWED_REFUND_ITEM: ItemKindText = kind(
+  'A refund did not go through and is still owed to the customer',
+  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
+);
+
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
 export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
   (aboutPayout && code === 'SWEEP_ADVANCE_FAILED' ? PAYOUT_STEP_FAILED : undefined) ??

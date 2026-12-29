@@ -128,11 +128,14 @@ function listSeenRightBy(
 ): readonly string[] | undefined {
   const different = checks.filter((check) => check.refundsShown === 'DIFFERENT');
   if (different.length === 0) return undefined;
-  const since = lastKept(different);
-  return checks
-    .filter((c) => c.refundsShown === 'AS_RECORDED' && beganAfter(c, [since, reported]))
-    .map((c) => c.readByUserId);
+  return listAgreedBy(checks, [lastKept(different), reported]);
 }
+
+/** Who saw the provider's list agree with Fixora's records, asked after all of this. */
+const listAgreedBy = (checks: readonly RefundCheck[], since: readonly (Date | null)[]) =>
+  checks
+    .filter((check) => check.refundsShown === 'AS_RECORDED' && beganAfter(check, since))
+    .map((check) => check.readByUserId);
 
 /** Whether the provider's list did not agree with Fixora's records, and nobody saw it agree since. */
 export async function isRefundListInDoubt(
@@ -146,31 +149,45 @@ export async function isRefundListInDoubt(
 }
 
 /**
- * The request to ask about when the provider's list did not agree with Fixora's records; `undefined` when it
- * never disagreed, or two different people saw it agree since. One is not enough to stop asking: that may be
- * the person who asked for the refund that waits, and then somebody else has to look.
+ * The request to ask about when the provider's list has to be seen again: it did not agree with Fixora's
+ * records, or a refund that no request is known for was reported after two people ended this one. `undefined`
+ * when there is nothing of the kind, or two different people saw the list agree since. One is not enough to
+ * stop asking: that may be the person who asked for the refund that waits, and then somebody else has to look.
  */
 export async function refundListToCheck(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
 ): Promise<string | undefined> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  const isSeen = (seenBy: readonly string[]) => new Set(seenBy).size >= 2;
   const seenBy = listSeenRightBy(checks, reported);
-  if (seenBy === undefined || new Set(seenBy).size >= 2) return undefined;
-  return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
+  if (seenBy !== undefined && !isSeen(seenBy)) {
+    return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
+  }
+  if (reported === null || isSeen(listAgreedBy(checks, [reported]))) return undefined;
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  return intents.find(
+    (i) => i.providerOperation === 'refund' && i.notTakenAt !== null && i.notTakenAt <= reported,
+  )?.operationId;
 }
 
-/** Whether a question about this refund, recorded as paid, reads the provider's list again. */
+/**
+ * Whether a question about this refund reads the provider's list again: nothing else is left to ask about it,
+ * because it is recorded as paid or two people saw that it never arrived.
+ */
 export async function isRefundListAsked(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'paymentId' | 'providerOperation' | 'refundId'>,
+  intent: Pick<ProviderCallIntent, 'paymentId' | 'providerOperation' | 'refundId' | 'notTakenAt'>,
 ): Promise<boolean> {
   if (intent.providerOperation !== 'refund') return false;
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
-  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'COMPLETED') return false;
+  const settled =
+    intent.notTakenAt !== null ||
+    refunds.find((r) => r.id === intent.refundId)?.status === 'COMPLETED';
+  if (!settled) return false;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('isRefundListAsked: the intent names no payment');
   return (await refundListToCheck(runtime, tx, payment)) !== undefined;
@@ -221,7 +238,7 @@ async function refundCheckInTheWay(
   tx: Transaction,
   refund: Pick<Refund, 'status'>,
   intent: ProviderCallIntent,
-  checks: readonly RefundCheck[],
+  ofPayment: readonly RefundCheck[],
   reported: Date | null,
   askedBy: string | null,
 ): Promise<InTheWay | undefined> {
@@ -229,6 +246,14 @@ async function refundCheckInTheWay(
   const call = await readPaymentCallStanding(tx, intent.operationId);
   // never sent: it cannot have been paid
   if (call === undefined) return undefined;
+  // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said since
+  const { notTakenAt } = intent;
+  if (notTakenAt !== null && !(await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
+    if (reported === null || reported < notTakenAt) return undefined;
+    // nothing is left to ask about it, so the provider's list answers for it
+    return seenByAnother(listAgreedBy(ofPayment, [reported]), askedBy);
+  }
+  const checks = ofPayment.filter((check) => check.operationId === intent.operationId);
   const since = [call.answerPossibleUntil, lastKept(checks.filter((c) => !c.clear)), reported];
   const clearBy = checks.filter((c) => c.clear && beganAfter(c, since)).map((c) => c.readByUserId);
   if (clearBy.length > 0 && (await wasPlainlyRefused(runtime, tx, intent, checks, reported))) {
@@ -267,7 +292,7 @@ export async function uncheckedRefundInTheWay(
       tx,
       refund,
       intent,
-      checks.filter((check) => check.operationId === intent.operationId),
+      checks,
       reported,
       by.askedBy,
     );
