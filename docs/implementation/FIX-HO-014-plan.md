@@ -426,7 +426,7 @@ Each rule was broken once in the source, the named tests run, and the change rev
 | S-1 | Where | `/ops/complaints`, above the lookup by work order: the page for "what a customer said went wrong with a job", the only page that can answer it with a complaint | A page of its own; `/ops/exceptions`, whose lists hold no personal data |
 | S-2 | Who | A holder of the page's key and of `work-order.staff-read`. Anyone else is told that their account cannot read it, and nothing is asked of the server | Hiding the section, which would read as "no problems" |
 | S-3 | The words | In full, as plain text with the customer's line breaks (OD-HO-014-01, founder round 31: full text, each read audited, as built) | A mask with a reveal: the founder chose otherwise |
-| S-4 | A refused read | What was shown leaves the screen at once. A lost connection or an unavailable service keeps it, marked, as on every list | Keeping a person's words after access ended |
+| S-4 | A refused read | What was shown leaves the screen at once and is no longer held, so only a new successful read shows words again. A lost connection or an unavailable service before any refusal keeps it, marked, as on every list | Keeping a person's words after access ended |
 | S-5 | Opening a complaint | "Open a complaint" fills only the work order reference, clears what was chosen for another job, shows the complaints the job already has and moves the focus to the form. It is off while the form is being confirmed or sent, so the job cannot change under a confirmation | Copying the words into the complaint (a complaint takes no text); opening it in one press |
 | S-6 | When does an entry go | When the job is closed, and only then (G-HO-014-1 points 1 and 2). The page says so, and says that opening a complaint does not take it off | A "handled" mark, which no source names |
 | S-7 | A count on the home | None: the home reads no audited list (FIX-OPSW-011 D-12). The home's entry for the page names the problems | Counting by reading the statements |
@@ -437,6 +437,8 @@ Each rule was broken once in the source, the named tests run, and the change rev
 **Limits.** Nothing alerts staff to a new statement: it is seen when someone opens the page or refreshes it. Each time the page is opened, comes back into view or is refreshed, one audited read is recorded. Only `platform_admin` holds both keys in the seed today.
 
 **Tests.** Unit: `reported-problems.test.tsx`, `exceptions-api.test.ts` (path, cursor, GET, no key), `seed.contract.test.ts` (the key in the contract), `source-scan.test.ts` and the forwarded list. Browser: `complaints.spec.ts` (4 new), and the baseline of the page with its read refused. Unmocked: the H-8 test of `ho-014-completion-live.spec.ts` goes on to the real Operations screen, where a staff member finds the statement the homeowner has just sent.
+
+**Review round 1** (2026-12-28). (1) A refusal hid the words but still held them; now they are dropped (`afterFailure` in `use-read.ts`, asked for only by a confidential list). (2) "Enter the code" asked the server for access again but left the old refusal on the page, so a code entered in another tab did not bring the page back; the button now also reads the lists again, here and on the service exceptions. (3) Unit guards for the rules only the browser held. That the page passes "in use" from the form to the list is still held by the browser suite alone. Tests: `use-read.test.ts` (new), 3 more in `reported-problems.test.tsx`, 3 more in `complaints.spec.ts`, 1 more in `exceptions.spec.ts`.
 
 **Break by hand** (each broken once in the source, the named tests run, the change taken back):
 
@@ -451,3 +453,8 @@ Each rule was broken once in the source, the named tests run, and the change rev
 | SL-7 | The cursor is not sent | unit "customer-concerns: the first page has no cursor ..."; browser "... paged by the server's cursor" |
 | SL-8 | A missing second factor is not asked for | browser "what customers reported leaves the screen ..." |
 | SL-9 | The focus stays on the list | browser "a complaint from a reported problem ..." |
+| SL-10 | A refused list is still held, and a later lost answer shows it again | unit "drops a confidential list on a refusal ..."; browser "words the server refused do not come back ..." |
+| SL-11 | The reported problems are not read as a confidential list | browser "words the server refused do not come back ..." |
+| SL-12 | "Enter the code" leaves the refusal of the problems, of an opening or of the lookup in place (three breaks) | browser "a code entered in another tab ..." (2 tests) |
+| SL-13 | "Enter the code" on the service exceptions reads nothing again | browser "a code entered in another tab ..." of `exceptions.spec.ts` |
+| SL-14 | SL-2, SL-3 (what counts as in use) and SL-5 again, now also in unit tests | unit "fills the form with the job alone ...", "counts the form as in use ...", "leaves Refresh to a person without the queue key ..." |
