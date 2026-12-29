@@ -41564,7 +41564,8 @@ components:
           type: array
           items:
             type: object
-            required: [id, technician_id, eligibility_result, rank, withdrawn]
+            required:
+              [id, technician_id, eligibility_result, rank, withdrawn, assignment_ended_by_takeover]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
@@ -41572,6 +41573,9 @@ components:
               eligibility_result: { type: string }
               rank: { type: [integer, 'null'] }
               withdrawn: { type: boolean }
+              assignment_ended_by_takeover:
+                description: "The technician's latest assignment to this request was ended by a staff takeover."
+                type: boolean
     DispatchExceptionsResponse:
       description: 'Requests that automation could not place, oldest first.'
       type: object

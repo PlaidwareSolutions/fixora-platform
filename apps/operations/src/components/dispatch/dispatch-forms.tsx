@@ -50,15 +50,13 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
-/** What the server's answers to an assign or a takeover on this screen told; no read tells it again. */
+/** What the server's answer to an assign on this screen told; no read tells it again. */
 export interface ToldHere {
   /** The last assign; it holds while the request is at the version of that answer. */
   readonly assigned?: { readonly technicianId: string; readonly version: number };
-  /** The candidates whose assignment a takeover ended. */
-  readonly takenOff: readonly string[];
 }
 
-export const NOTHING_TOLD: ToldHere = Object.freeze({ takenOff: Object.freeze([]) });
+export const NOTHING_TOLD: ToldHere = Object.freeze({});
 
 export interface DispatchContext {
   readonly deps: DispatchDeps;
@@ -76,7 +74,7 @@ export interface DispatchContext {
   /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
   readonly caseLink?: DispatchCaseLink | undefined;
   readonly told?: ToldHere | undefined;
-  readonly onTold?: ((change: (told: ToldHere) => ToldHere) => void) | undefined;
+  readonly onTold?: ((told: ToldHere) => void) | undefined;
   /** The server answered the case command: keep the link. */
   readonly onCaseLink?: ((link: DispatchCaseLink) => void) | undefined;
 }
@@ -197,12 +195,13 @@ function AssignDecision({
   const [typed, setTyped] = useDraft(`${scope}:assign-typed`);
   // what is sent is what the select shows: a kept choice that is no longer offered falls back
   const offered = picked === OTHER || open.some((c) => c.technician_id === picked);
-  const takenOff = (c: MatchCandidate): boolean => context.told?.takenOff.includes(c.id) === true;
   // somebody just taken off is still offered, but never chosen for the person
-  const first = open.find((c) => !takenOff(c));
+  const first = open.find((c) => !c.assignment_ended_by_takeover);
   const choice = offered ? picked : (first?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
-  const again = candidates.some((c) => c.technician_id === technicianId && takenOff(c));
+  const again = candidates.some(
+    (c) => c.technician_id === technicianId && c.assignment_ended_by_takeover,
+  );
   return (
     <Decision
       context={context}
@@ -215,10 +214,7 @@ function AssignDecision({
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={() => `Technician ${shortRef(technicianId)} was assigned.`}
       learned={(data) => {
-        context.onTold?.((told) => ({
-          ...told,
-          assigned: { technicianId, version: data.request.version },
-        }));
+        context.onTold?.({ assigned: { technicianId, version: data.request.version } });
       }}
     >
       <div className="field">
@@ -232,7 +228,7 @@ function AssignDecision({
         >
           {open.map((c) => (
             <option key={c.id} value={c.technician_id}>
-              {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${takenOff(c) ? ', taken off this request' : ''}`}
+              {`Candidate ${shortRef(c.technician_id)}: ${c.rank === null ? 'not ranked' : `rank ${String(c.rank)}`}, ${readableCode(c.eligibility_result).toLowerCase()}${c.assignment_ended_by_takeover ? ', taken off this request' : ''}`}
             </option>
           ))}
           <option value={OTHER}>Another technician, by reference</option>
@@ -362,14 +358,12 @@ export function DispatchDecision({
           done={(data) =>
             `The request was taken over from its technician${data.cancelled_appointment_ids.length === 0 ? '' : `, and ${count(data.cancelled_appointment_ids.length, 'visit')} cancelled`}. Assign another technician below.`
           }
-          learned={(data) => {
+          learned={() => {
             // the technician just taken off is not kept as the next choice, neither picked nor typed
             for (const field of ['assign-pick', 'assign-typed']) {
               deps.drafts.set(`${scope}:${field}`, '');
             }
-            context.onTold?.((told) => ({
-              takenOff: [...told.takenOff, data.ended_assignment.match_candidate_id],
-            }));
+            context.onTold?.(NOTHING_TOLD);
           }}
         >
           <ReasonSelect

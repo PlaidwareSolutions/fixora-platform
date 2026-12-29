@@ -33,9 +33,10 @@ import { startWorker } from './bootstrap.js';
 /**
  * FIX-PROD-005: the real worker, real PostgreSQL and real Redis, with the switch
  * `ACCOUNT_ERASURE_DECISIONS_ENABLED` off and on. A request that is due and a person under a hold:
- * off, the request waits and nobody decides; on, the hold vetoes it, a released hold re-opens it,
- * and in both cases nothing is erased, because no erasure pass is scheduled. The rules themselves
- * are `identity-deletion.integration.test.ts`'s.
+ * off, the request is recorded and nobody decides, and it stays undecided until engineering
+ * publishes it again; on, the hold vetoes it and a released hold re-opens it. In both cases nothing
+ * is erased, because no erasure pass is scheduled. The rules themselves are
+ * `identity-deletion.integration.test.ts`'s.
  */
 
 function required(name: 'DATABASE_URL' | 'REDIS_URL'): string {
