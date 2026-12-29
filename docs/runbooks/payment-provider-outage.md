@@ -4,7 +4,9 @@
 section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
 environment is set to `unselected`, no live provider is connected, live keys are refused in every
 environment, and paying contractors is withheld by code (`DEPLOYED_PAYOUTS`). This guide says what the
-merged code would do. **Last drilled:** never (FIX-PROD-004). **Escalation:** the commerce on-call role;
+merged code would do. **Last drilled:** never (FIX-PROD-004).
+**Rehearsed:** locally and in CI with a stand-in for the provider (drills 12 to 16 of
+`docs/implementation/FIX-PROD-004-plan.md`). **Escalation:** the commerce on-call role;
 person not named (FD-15, OD-W11-09).
 
 Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
@@ -78,7 +80,11 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 | Payout | A second staff member may send the same payout again within 23 hours of the first request (`repeatPayoutRelease`). See `payment-dispute-item.md` | `reconcilePayout`, `READ`, then `CONFIRM`. Never pay the contractor another way |
 
 5. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
-   the provider and tell the commerce lead.
+   the provider and tell the commerce lead. Two cases to know:
+   - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the
+     provider shows it as paid.
+   - **The provider never got the request** (for example an error page answered in its place). Fixora cannot
+     close this item yet (G-COM-002-16), and the homeowner cannot enter another card for that job.
 6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 

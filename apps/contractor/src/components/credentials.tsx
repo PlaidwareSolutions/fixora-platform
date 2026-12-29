@@ -203,7 +203,7 @@ export function AddCredentialForm({
       {hint}
     </div>
   );
-  const licence = form.kind === 'LICENSE';
+  const license = form.kind === 'LICENSE';
   const title = renewal === undefined ? 'Add a credential' : `Renew ${codeWords(renewal.code)}`;
   const Panel = renewal === undefined ? AddPanel : RenewPanel;
   // a renewal starts at its first empty field
@@ -256,13 +256,13 @@ export function AddCredentialForm({
               )}
             </>
           ) : null}
-          {licence
-            ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128, ...first })
+          {license
+            ? text('licenseNumber', 'License number', 'licenseNumber', { maxLength: 128, ...first })
             : null}
-          {licence
+          {license
             ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
             : null}
-          {licence
+          {license
             ? text(
                 'jurisdiction',
                 'Country and state, as letters (for example US-TX)',
@@ -274,7 +274,7 @@ export function AddCredentialForm({
             : null}
           {text('issuedOn', 'Issued on (optional)', 'issuedOn', {
             type: 'date',
-            ...(licence ? {} : first),
+            ...(license ? {} : first),
           })}
           {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
         </div>
@@ -725,7 +725,7 @@ export function CredentialsScreen() {
     <>
       <PageHead
         title="Credentials"
-        lead="Your company's licences and certificates, and where each one stands."
+        lead="Your company's licenses and certificates, and where each one stands."
       />
       <CredentialsPanel
         key={view.organizationId}

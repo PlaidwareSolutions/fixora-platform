@@ -15,6 +15,7 @@
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",

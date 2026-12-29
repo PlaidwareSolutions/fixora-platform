@@ -119,7 +119,7 @@ describe('what is kept (D-2)', () => {
         items: [
           { label: 'Address', text: '1 Test Lane, Testville, ZZ 00000' },
           { label: 'Area', text: 'Test Market' },
-          { label: 'Service region', text: 'Test Region' },
+          { label: 'Service area', text: 'Test Region' },
           { label: 'Community', text: 'Test Community' },
         ],
       },
