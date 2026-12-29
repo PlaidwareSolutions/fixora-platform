@@ -125,6 +125,16 @@ main dd > code,
   font-weight: 500;
 }
 
+/* codes and versions a support person asks for, out of the way of everybody else */
+details.support {
+  margin-top: 0.75rem;
+}
+details.support > summary {
+  color: var(--muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
 /* fields: name, control, and what it is for */
 .field {
   min-width: 0;

@@ -333,13 +333,13 @@ test.describe
     await expect(adminPage.getByTestId('eligibility')).toBeVisible();
     await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Credential code').fill(LICENCE_CODE);
-    await adminPage.getByLabel('Licence number').fill('FIXTURE-0001');
+    await adminPage.getByLabel('License number').fill('FIXTURE-0001');
     await adminPage.getByLabel('Issued by').fill('Fixture Authority');
     await adminPage.getByLabel(/Country and state/).fill('US-TX');
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Submit credential' }).click();
     await expect(adminPage.getByTestId('credential-row')).toHaveCount(1);
-    await adminPage.getByLabel('Upload a document for Fixture trade licence').setInputFiles(FILE);
+    await adminPage.getByLabel('Upload a document for Fixture trade license').setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toHaveText(
       'Document received. It has not been reviewed.',
     );

@@ -429,7 +429,7 @@ export const SCREENS: readonly ScreenRow[] = [
     checkedFields: ['open-request'],
     recordText: [
       { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
-      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible technician was found' },
     ],
   },
   {
@@ -448,7 +448,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ],
     recordText: [
       { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
-      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible technician was found' },
       '00000501',
     ],
   },
