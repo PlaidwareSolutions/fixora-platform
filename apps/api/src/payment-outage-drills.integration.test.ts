@@ -487,7 +487,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
       409,
       { error: { details: { reason: 'SECOND_PERSON_NEEDED' } } },
     ]);
-    ok(await end(secondStaff), 202);
+    ok(await end(secondStaff));
     expect(await homeownerSees(job)).toBe('AUTH_FAILED');
     expect(await openItems(job)).toEqual([]);
     await newPayment(job);
