@@ -21,7 +21,11 @@ import {
   COMMERCE_PAYEE_SETUP_FINISHED,
 } from '../../domain/errors/commerce-application-errors.js';
 import { hasDifferentAnswers, heldItemOf } from './held-asks.js';
-import { type PayeeOnboardingRuntime, requireOutsider } from './payee-onboarding.js';
+import {
+  type PayeeOnboardingRuntime,
+  recordSetupPerson,
+  requireOutsider,
+} from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import { observed, readId, requireDatabase, requireProviders, userActor } from './runtime.js';
 
@@ -130,6 +134,7 @@ export async function renewPayeeOnboardingAddressCommand(
     // written and committed before the request goes out, and only if the account still stands alone
     await database.transaction(async (tx) => {
       await account(tx);
+      await recordSetupPerson(runtime, tx, actor, { payeeOrganizationId, provider });
       await audit(tx, 'payee.onboarding.address', {}, reason);
     });
     const address: OnboardingAddress | undefined = await ask(() =>

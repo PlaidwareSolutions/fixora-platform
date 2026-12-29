@@ -151,6 +151,27 @@ export async function requireOutsider(
 }
 
 /**
+ * OD-COM-002-06: written before the provider is asked, because this person may read the setup address from the
+ * answer. They never release a payout of this company from then on.
+ */
+export async function recordSetupPerson(
+  runtime: PayeeOnboardingRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  {
+    payeeOrganizationId,
+    provider,
+  }: Pick<PayeeOnboardingIntent, 'payeeOrganizationId' | 'provider'>,
+): Promise<void> {
+  await runtime.payeeReferences.recordPayeeSetupPerson(tx, {
+    payeeOrganizationId,
+    provider,
+    userId: actor.userId,
+    at: runtime.clock(),
+  });
+}
+
+/**
  * The open ask of the company at this provider, recorded now if none is open, committed before any
  * call (ADR-0019 PC-4). A company whose reference is recorded is refused before anything is written.
  */
@@ -174,6 +195,7 @@ async function openAsk(
     // a person already has this ask (P15-D2): nothing is sent; only the call's own late answer is
     // recorded meanwhile
     if ((await heldItemOf(runtime, tx, open.operationId)) !== undefined) throw held();
+    await recordSetupPerson(runtime, tx, actor, open);
     return open;
   }
   const recorded = await runtime.payeeReferences.loadPayeeReference(
@@ -191,6 +213,7 @@ async function openAsk(
   if (last !== undefined && (await heldItemOf(runtime, tx, last.operationId)) !== undefined) {
     throw held();
   }
+  await recordSetupPerson(runtime, tx, actor, { payeeOrganizationId, provider });
   const intent = await runtime.onboardingIntents.recordOnboardingIntent(tx, {
     operationId: runtime.newId(),
     payeeOrganizationId,

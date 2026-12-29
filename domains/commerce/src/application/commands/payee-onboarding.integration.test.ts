@@ -189,6 +189,33 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     expect(kept).not.toContain(ADDRESS);
   });
 
+  test('whoever asks is kept as a person who set it up, also one who goes on with an open ask (OD-COM-002-06)', async () => {
+    const id = company();
+    const people = async () =>
+      (
+        await rows<{ user_id: string }>(
+          'SELECT user_id FROM commerce.payee_setup_people WHERE payee_organization_id = $1',
+          [id],
+        )
+      ).map((row) => row.user_id);
+    let atCall: string[] = [];
+    duringCall = async () => {
+      atCall = await people();
+    };
+    fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
+    await appRejection(start(id));
+    // kept before the provider was asked: it may answer with the setup address
+    expect(atCall).toEqual([staff]);
+    const other = randomUUID();
+    fake.scripts.onboardPayee.script(account('acct_two_people'));
+    await start(id, { as: other });
+    expect((await people()).sort()).toEqual([staff, other].sort());
+    // refused: this person never got near the account
+    const late = randomUUID();
+    await appRejection(start(id, { as: late }));
+    expect(await people()).not.toContain(late);
+  });
+
   test('a company with its account is refused before any write or call', async () => {
     const id = company();
     fake.scripts.onboardPayee.script(account('acct_two'));

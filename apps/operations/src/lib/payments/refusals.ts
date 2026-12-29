@@ -283,6 +283,11 @@ const BY_DETAIL: Readonly<
         'Another staff member must do this',
         'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
+      PAYEE_SET_UP_BY_YOU: entry(
+        'keep',
+        'Another staff member must send this payout',
+        'You helped to set up this company’s bank account with the payment provider: you started it, asked for a new setup link, or repaired it. So that no one person can both set up an account and send money to it, ask a staff member who did none of these. Nothing was sent.',
+      ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
         'The provider gave two different answers about an earlier request',

@@ -7,6 +7,7 @@ import type {
   NewPayoutReleaseIntent,
   PayeeProviderReference,
   PayeeReferenceRepository,
+  PayeeSetupPerson,
   PayoutReleaseIntent,
   PayoutReleaseIntentRepository,
 } from '../../domain/aggregates/model.js';
@@ -141,7 +142,43 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       ).rows[0];
       return row === undefined ? undefined : toReference(row);
     },
+
+    async recordPayeeSetupPerson(tx: Transaction, input) {
+      const operation = 'recordPayeeSetupPerson';
+      requireSetupPerson(tx, operation, input);
+      assertThat(isDate(input.at), operation, 'at', 'a valid Date');
+      await write(
+        tx,
+        `INSERT INTO commerce.payee_setup_people
+           (payee_organization_id, provider, user_id, first_at)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+        [input.payeeOrganizationId, input.provider, input.userId, input.at],
+      );
+    },
+
+    async isPayeeSetupPerson(tx: Transaction, input) {
+      requireSetupPerson(tx, 'isPayeeSetupPerson', input);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 AND user_id = $3`,
+        [input.payeeOrganizationId, input.provider, input.userId],
+      );
+      return rows.length > 0;
+    },
   });
+}
+
+function requireSetupPerson(
+  tx: Transaction,
+  operation: string,
+  input: Omit<PayeeSetupPerson, 'at'>,
+): void {
+  assertTransaction(tx, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  for (const field of ['payeeOrganizationId', 'userId'] as const) {
+    assertThat(isUuid(input[field]), operation, field, 'a lowercase uuid');
+  }
+  assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
 }
 
 // the release intent ------------------------------------------------------------------------------

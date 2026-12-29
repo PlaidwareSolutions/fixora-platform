@@ -838,7 +838,7 @@ Not a founder decision. Example: Stripe's answer about Ana's customer record is 
 
 ### OD-COM-002-06 May one person both set up a company's account and release its payouts (owner; raised by the review of #885; beside OD-W6-08's second-person question). **To be answered before live keys.**
 
-**Open.** Nothing is decided here.
+**For test money, 2026-12-29: option B, built** (FIX-COM-005 plan, last part, PP-1 to PP-7). Not an answer of the owner: the recommended option under the part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). **The question stays open for real money.** The text below describes the state before.
 
 - **Question.** Must the staff member who starts or recovers a company's account be another person than the one who releases that company's payouts?
 - **Why.** Example: Sam is a platform administrator. Sam starts the setup of Ali's Plumbing and receives the setup address at Stripe. Whoever has that address enters the bank account. If Sam keeps it, enters another bank account and later releases the payouts, the money goes to the wrong place, and nobody else had to look.
@@ -1516,6 +1516,14 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 **Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **The same order for a request sent once (reproduced 2026-12-27):** the retry works there, but when that retry is refused or withheld, "start again" refuses for good, because the answer that came second is only kept beside the request. **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
 
 **Built 2026-12-28 (test money).** The strict rule holds only when the last kept answer is a "no". After a last "pending" or "succeeded" the request is judged as any other: every attempt answered, and every payout that was made failed. The same for a request sent once, when staff start the payout again.
+
+### G-COM-005-35 What Fixora learns when a company's bank account changes later (lead item, 2026-12-29)
+
+Not a founder decision yet. The bank account of a company is kept by the payment provider, not by Fixora. **Now:** payouts and setup are off for the real provider. **Remedy:** before they are switched on, decide with the sandbox run what the provider reports about such a change and what a payout then waits for. Beside TM-A-54 and OD-COM-002-06.
+
+### G-COM-005-36 How many card setups and refused cards one person may have (lead item, 2026-12-29)
+
+Waits for a number: OD-SEC-002-01. **Now:** no such limit is set, and none is assumed. **Remedy:** count them per person where the card page is asked for, with a configured limit, once the owner gives the numbers. Beside TM-A-56.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

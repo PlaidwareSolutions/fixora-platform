@@ -449,6 +449,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payee-setup-person',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_setup_people',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-check-failure',
         'deferred',
         '@fixora/domain-commerce',

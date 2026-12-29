@@ -63,6 +63,8 @@ const COMMERCE_TABLES = [
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
   // FIX-COM-002 Part 11 (migration 0146)
   ['commerce.payee_onboarding_intents', 'commerce-payee-onboarding-intent'],
+  // OD-COM-002-06 (migration 0175)
+  ['commerce.payee_setup_people', 'commerce-payee-setup-person'],
   // G-COM-002-31 (migration 0162)
   ['commerce.check_failures', 'commerce-check-failure'],
   ['commerce.kept_hold_charges', 'commerce-kept-hold-charge'],

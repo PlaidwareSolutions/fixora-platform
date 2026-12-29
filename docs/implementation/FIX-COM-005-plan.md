@@ -1282,3 +1282,29 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 - The other part of G-COM-005-20, a charge, and a fee that is not known (G-COM-005-21) have rules of their own.
 
 Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`.
+
+## Whoever sets up a company's account does not pay it (2026-12-29, its own pull request)
+
+**Test money only.** OD-COM-002-06, option B, taken as the recommended option under the part-owner's standing instruction. The final rule stays the owner's, before live keys.
+
+**The rule in one line.** No one person both has a hand in where a company's money goes and sends it there.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| PP-1 | A staff member who starts a company's setup, goes on with an open one, repairs a lost one (confirms or asks again) or asks for another setup address never releases a payout of that company: not the first time, not after a failure, not again. The refusal is `PAYEE_SET_UP_BY_YOU`; any other permitted person can do it | Whoever has the setup address enters the bank account |
+| PP-2 | The person is recorded before the provider is asked, in the same transaction as the request | The answer may carry the address, and a lost answer may still have reached them |
+| PP-3 | Looking for a lost account does not count | It is a question only and shows no address |
+| PP-4 | The database refuses it as well, for a release and for a repeat, as it already does when one person releases and repeats | The rule holds whatever command comes later |
+| PP-5 | It holds for good and for this one company; there is no command to lift it | An address may work longer than anybody remembers it |
+| PP-6 | The homeowner who pays for the job, should they also be staff, releases and retries no payout of it. Starting again and repeating refused that already | One rule for all four commands |
+| PP-7 | Staff read it before they press: each of these forms says that another person will have to send the payouts | Nobody should find out only when a payout waits |
+
+**Already there before this rule.** The migration counts everybody who asked for an account. Who only asked for another address before it is in the audit record, not in the new list. No real account exists.
+
+**Open, by area.** No number is invented here.
+
+- **G-COM-005-35:** what Fixora learns when a company's bank account changes later, and what then happens to its payouts.
+- **G-COM-005-36:** how many card setups and refused cards one person may have. No decision gives a number (OD-SEC-002-01).
+- With one person only on duty who also set up the company, its payouts wait for a second one.
+
+Tests: PP = `payouts.integration.test.ts`, `payee-onboarding.integration.test.ts`, `payee-account.integration.test.ts`, `payee-setup-address.integration.test.ts`.

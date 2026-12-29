@@ -774,6 +774,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
   ),
+  commerceRecord(
+    'commerce-payee-setup-person',
+    'commerce.payee_setup_people',
+    'CONFIDENTIAL',
+    "Which staff members had a hand in setting up a payee company's account at the payment provider, and since when, so that none of them releases its payouts (no row deleted).",
+  ),
   // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
   commerceRecord(
     'commerce-check-failure',

@@ -213,6 +213,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         recordedAt: world.now,
       }),
     );
+  /** This person had a hand in setting up the company's account at the provider (OD-COM-002-06). */
+  const setUpBy = (seeded: Seeded, userId: string) =>
+    inTx((tx) =>
+      payeeReferenceRepository.recordPayeeSetupPerson(tx, {
+        payeeOrganizationId: seeded.payeeOrganizationId,
+        provider: fake.providers.provider,
+        userId,
+        at: world.now,
+      }),
+    );
+  const payerOf = async (seeded: Seeded): Promise<string> => {
+    const payment = await inTx((tx) => paymentRepository.loadPayment(tx, seeded.payout.paymentId));
+    return String(payment?.payerUserId);
+  };
   const openClaim = (seeded: Seeded) =>
     inTx((tx) =>
       consumedFactRepository.placeClaimHold(tx, {
@@ -1050,6 +1064,61 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       const error = await appRejection(release(s.payout.id, member));
       expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
       expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('the homeowner who pays for the job, also a staff member, cannot release its payout', async () => {
+      const s = await held();
+      const error = await appRejection(release(s.payout.id, await payerOf(s)));
+      expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('whoever set up the company’s account cannot release its payout; another person can (OD-COM-002-06)', async () => {
+      const s = await held();
+      await setUpBy(s, OTHER_STAFF);
+      // twice is as once
+      await setUpBy(s, OTHER_STAFF);
+      const error = await appRejection(release(s.payout.id, OTHER_STAFF));
+      expect(error).toMatchObject({
+        code: 'COMMERCE_PRECONDITION_NOT_MET',
+        details: { precondition: 'PAYEE_SET_UP_BY_YOU' },
+      });
+      expect(await intents(s.payout.id)).toEqual([]);
+      expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+      // another company's account does not count
+      await setUpBy({ ...s, payeeOrganizationId: randomUUID() }, STAFF);
+      expect((await release(s.payout.id, STAFF)).outcome).toBe('changed');
+      expect(await intents(s.payout.id)).toHaveLength(1);
+    });
+
+    test('the database itself refuses such a release and such a repeat, and keeps who set it up for good', async () => {
+      const s = await held();
+      await setUpBy(s, OTHER_STAFF);
+      const asked = followUpOf(await release(s.payout.id, STAFF));
+      const refused = async (sql: string, params: readonly string[] = []) => {
+        const error: unknown = await inTx((tx) => tx.query(sql, params)).catch((e: unknown) => e);
+        return String((error as { constraint?: string }).constraint ?? error);
+      };
+      expect(
+        await refused(
+          `INSERT INTO commerce.payout_release_intents
+             (operation_id, payout_id, currency, amount_minor, payee_organization_id, provider,
+              payee_provider_reference_id, rule_policy_name, rule_policy_version, asked_by_user_id,
+              asked_at, resolution, resolved_at)
+           SELECT gen_random_uuid(), payout_id, currency, amount_minor, payee_organization_id, provider,
+                  payee_provider_reference_id, rule_policy_name, rule_policy_version, $2, asked_at,
+                  'APPLIED', asked_at
+             FROM commerce.payout_release_intents WHERE operation_id = $1`,
+          [asked.operationId, OTHER_STAFF],
+        ),
+      ).toContain('payout_release_by_another_person');
+      for (const change of [
+        'DELETE FROM commerce.payee_setup_people',
+        'UPDATE commerce.payee_setup_people SET first_at = now()',
+        'TRUNCATE commerce.payee_setup_people',
+      ]) {
+        expect(await refused(change)).toMatch(/append|constraint|reject/i);
+      }
     });
 
     test('a system actor is refused: only a person asks', async () => {
@@ -1992,6 +2061,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await refusal(repeat(s.payout.id, payment?.payerUserId))).toBe(
           'COMMERCE_ACTOR_NOT_PERMITTED',
         );
+      });
+
+      test('whoever set up the company’s account does not send it again either', async () => {
+        const { s } = await notTaken();
+        await setUpBy(s, STAFF);
+        expect(await refusal(press(s.payout.id))).toBe('PAYEE_SET_UP_BY_YOU');
+        expect(calls()).toBe(1);
       });
 
       // that a repeat does not restart the window is held by the payments package's own suite
@@ -3727,6 +3803,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         world.memberships.set(member, [s.payeeOrganizationId]);
         await expect(retry(s.payout.id, member)).rejects.toMatchObject({
           code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+        });
+        await expect(retry(s.payout.id, await payerOf(s))).rejects.toMatchObject({
+          code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+        });
+        const setUp = randomUUID();
+        await setUpBy(s, setUp);
+        await expect(retry(s.payout.id, setUp)).rejects.toMatchObject({
+          details: { precondition: 'PAYEE_SET_UP_BY_YOU' },
         });
         const current = await payoutNow(s.payout.id);
         const ask = (input: Record<string, unknown>) =>
@@ -5832,6 +5916,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         // the homeowner who pays for the job, should they also be staff
         const payment = await inTx((tx) => paymentRepository.loadPayment(tx, s.payout.paymentId));
         await refuses(s, { code: 'COMMERCE_ACTOR_NOT_PERMITTED' }, payment?.payerUserId);
+        const setUp = randomUUID();
+        await setUpBy(s, setUp);
+        await refuses(s, precondition('PAYEE_SET_UP_BY_YOU'), setUp);
         const current = await payoutNow(s.payout.id);
         const ask = (input: Record<string, unknown>) =>
           inTx((tx) =>

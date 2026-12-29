@@ -658,6 +658,23 @@ const START_AGAIN: ReleaseAsk = Object.freeze({
   action: 'payout.release.start-again',
 });
 
+/**
+ * OD-COM-002-06 (test money; the safe answer): whoever had a hand in setting up the company's account may have
+ * entered its bank account, so another person sends the money. The schema refuses it too.
+ */
+export async function requireNotSetUpBy(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  { payeeOrganizationId, provider }: Payout,
+  { userId }: UserActor,
+): Promise<void> {
+  if (
+    await runtime.payeeReferences.isPayeeSetupPerson(tx, { payeeOrganizationId, provider, userId })
+  ) {
+    throw precondition('PAYEE_SET_UP_BY_YOU');
+  }
+}
+
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
@@ -676,13 +693,11 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
-    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
-    if (
-      ask === START_AGAIN &&
-      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
-    ) {
+    // nor the homeowner who pays for the job, as in ReconcilePayout
+    if ((await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId) {
       throw notParticipant();
     }
+    await requireNotSetUpBy(runtime, tx, payout, actor);
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }

@@ -325,6 +325,30 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
   });
 
+  test('who confirms or asks again is kept as a person who set the company up; who only looks is not (OD-COM-002-06)', async () => {
+    const isKept = async (company: string, userId: string) =>
+      (
+        await rows(
+          'SELECT 1 FROM commerce.payee_setup_people WHERE payee_organization_id = $1 AND user_id = $2',
+          [company, userId],
+        )
+      ).length === 1;
+    const one = await held();
+    const [looks, confirms, asksAgain] = [randomUUID(), randomUUID(), randomUUID()];
+    fake.scripts.findPayees.script(listed(one.reference), listed(one.reference));
+    const looked = await one.recover('LOOK', { actor: person(looks) });
+    await one.recover('CONFIRM', {
+      actor: person(confirms),
+      providerCreatedAt: looked.provider_created_at,
+    });
+    expect(await isKept(one.company, looks)).toBe(false);
+    expect(await isKept(one.company, confirms)).toBe(true);
+    const two = await held();
+    fake.scripts.onboardPayee.script(account(two.reference));
+    await two.recover('REPEAT', { actor: person(asksAgain) });
+    expect(await isKept(two.company, asksAgain)).toBe(true);
+  });
+
   test('ask again is refused after 23 hours, and nothing is sent', async () => {
     const one = await held();
     await inTx((tx) => ageTestPaymentCall(tx, one.operationId, 23 * HOUR + 1));
