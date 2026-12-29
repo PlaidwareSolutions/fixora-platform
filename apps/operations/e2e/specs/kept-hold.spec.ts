@@ -211,9 +211,8 @@ test('an amount above the limit is refused in words, and what was typed is kept'
   expect(ps.payment(1).kept_hold_decisions).toEqual([]);
 });
 
-test('a hold that was charged instead of freed: read, then recorded, so that it can be refunded', async ({
-  page,
-}) => {
+/** Fixora asked to free the hold, and the provider answered that it had been charged. */
+function releaseSaysCharged(): PaymentStub {
   const ps = kept();
   Object.assign(ps.payment(1), {
     version: 6,
@@ -230,6 +229,13 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
     },
   });
   ps.keptHold = { release_refusal: 'HOLD_NOT_KEPT', charge_refusal: 'HOLD_NOT_KEPT' };
+  return ps;
+}
+
+test('a hold that was charged instead of freed: read, then recorded, so that it can be refunded', async ({
+  page,
+}) => {
+  const ps = releaseSaysCharged();
   ps.requestRead = 'SUCCEEDED';
   await open(page, ps);
   const check = `release-check-${operationId(1)}`;
@@ -246,6 +252,42 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
   await expect(panel(page, 'payment-refund')).toBeVisible();
   expect(ps.violations).toEqual([]);
 });
+
+for (const shows of ['CHARGED', 'GONE'] as const) {
+  test(`a hold to free that the provider had said was charged, and its record shows ${shows === 'GONE' ? 'gone' : 'charged with another amount'}: two people`, async ({
+    page,
+  }) => {
+    const ps = releaseSaysCharged();
+    ps.requestRead = shows === 'GONE' ? 'DECLINED' : 'NOTHING';
+    ps.releaseShows = shows;
+    await open(page, ps);
+    await review(page, `release-check-${operationId(1)}`);
+    await press(page, `release-check-${operationId(1)}`);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId(`reported-second-person-${operationId(1)}`)).toContainText(
+      shows === 'CHARGED' ? 'this hold was charged: $45.00' : 'gone and was not charged',
+    );
+    const confirm = `reported-confirm-${operationId(1)}`;
+    await expect(panel(page, confirm)).toHaveCount(0);
+    await axe(page);
+    // a colleague had asked instead
+    const { reported_charge } = ps.payment(1);
+    if (reported_charge === null) throw new Error('no doubt');
+    ps.payment(1).reported_charge = { ...reported_charge, read_by_user_id: OTHER_STAFF_ID };
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const statement = await review(page, confirm);
+    await expect(statement).toContainText(
+      shows === 'CHARGED' ? 'It does not give the money back' : 'records the hold as freed',
+    );
+    await press(page, confirm);
+    await expect(page.getByTestId('done')).toContainText(
+      shows === 'CHARGED' ? 'The charge is recorded' : 'The hold is recorded as freed',
+    );
+    if (shows === 'CHARGED') await expect(page.getByTestId('charged')).toContainText('$45.00');
+    await expect(page.locator('[data-action^="reported-"]')).toHaveCount(0);
+    expect(ps.violations).toEqual([]);
+  });
+}
 
 test('a reported charge that was false: one person asks, and another one confirms', async ({
   page,

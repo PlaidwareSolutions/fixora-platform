@@ -374,7 +374,9 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
     const { rows } = await tx.query(
       `SELECT 1 FROM commerce.false_charge_reviews
-        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL`,
+        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
+          -- with a fee it is the charge that Fixora asked for, which only a second person could confirm
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = $1)`,
       [paymentId],
     );
     return rows.length > 0;
@@ -403,6 +405,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
          JOIN commerce.payments p ON p.id = r.payment_id
          JOIN commerce.payment_captures c ON c.payment_id = p.id
         WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
+          -- staff had decided to free the hold: the list of decisions tells of that job, with the charge
+          AND NOT EXISTS (
+            SELECT 1 FROM commerce.kept_hold_decisions d
+             WHERE d.payment_id = p.id AND d.status = 'DECIDED')
         ORDER BY c.captured_at DESC, c.id DESC LIMIT $2`,
       [payeeOrganizationId, limit],
     );

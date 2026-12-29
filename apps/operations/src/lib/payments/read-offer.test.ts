@@ -200,7 +200,53 @@ describe('the hold of an ended job that the provider refused to free (G-COM-004-
   ])('%s', (_name, data, expected) => {
     expect(offered(data)).toBe(expected);
   });
+
+  it('what does not fit together goes to a second person, by the same request', () => {
+    const doubt = (shown: 'GONE' | 'CHARGED') => ({
+      ...freeing({
+        provider_answer: answer('DECLINED'),
+        provider_read: read(shown === 'GONE' ? 'DECLINED' : 'NOTHING'),
+      }),
+      reported_charge: {
+        operation_id: OPERATION_ID,
+        read_by_user_id: PERSON_ID,
+        shown,
+        charged_amount: shown === 'CHARGED' ? usd(700) : null,
+      },
+    });
+    expect(offered(doubt('GONE'))).toBe('reported check confirm');
+    expect(offered(doubt('CHARGED'))).toBe('reported check confirm');
+    expect(readOffer(doubt('CHARGED'))?.request.command).toBe('ReleaseAuthorization');
+  });
 });
+
+it.each([
+  ['a charge', 'CAPTURE_PENDING', 'CapturePayment'],
+  ['a hold of another amount', 'AUTHORIZATION_PENDING', 'AuthorizePayment'],
+] as const)(
+  '%s that waits, reported as charged and shown as gone, goes to a second person by its own request',
+  (_name, state, command) => {
+    const data = payment({
+      state,
+      intents: [
+        intent({
+          ...closed,
+          command,
+          provider_answer: answer('DECLINED'),
+          provider_read: read('DECLINED'),
+        }),
+      ],
+      reported_charge: {
+        operation_id: OPERATION_ID,
+        read_by_user_id: PERSON_ID,
+        shown: 'GONE',
+        charged_amount: null,
+      },
+    });
+    expect(offered(data)).toBe('reported check confirm');
+    expect(readOffer(data)?.request.command).toBe(command);
+  },
+);
 
 describe('a charge that was reported after the payment had ended (FIX-COM-005)', () => {
   const ended = (

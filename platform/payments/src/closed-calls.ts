@@ -44,6 +44,7 @@ import {
  *
  * The same, 2026-12-28 (FIX-COM-005 box 4): for a hold that was reported as charged. The read also keeps that
  * the hold is still on the card, or that it was charged and with which amount, which may be less than the hold.
+ * For the request of a charge, or to free a hold, it keeps a charge of another amount than asked in the same way.
  *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
  * calls this. A raise is never read here.
@@ -60,8 +61,9 @@ export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
 /**
  * An answer that establishes nothing, and is not "not done": done, but for another amount or under
  * another reference; not over yet; or one that cannot be read, or is about something else, which says
- * nothing about the call either way. For the request of a hold only: `CHARGED`, that hold was charged, whatever
- * the amount; `HELD`, it is still on the card and was not charged.
+ * nothing about the call either way. `CHARGED`: that hold was charged; for the request of a hold whatever the
+ * amount, for a charge or a release another amount than asked. For the request of a hold only: `HELD`, it is
+ * still on the card and was not charged.
  */
 export type ClosedCallShown = 'PAID_OTHERWISE' | 'PENDING' | 'UNREADABLE' | 'CHARGED' | 'HELD';
 
@@ -159,7 +161,7 @@ function shownOtherwise(
   return answer.status === 'PENDING' ? 'PENDING' : 'PAID_OTHERWISE';
 }
 
-/** What an answer about the request of a hold showed of that very hold, or `null`. */
+/** What an answer read by the reference of a hold showed of that very hold, or `null`. */
 function shownOfHold(answer: StatusAnswer, readBy: string | null): 'CHARGED' | 'HELD' | null {
   if (!answer.found) return answer.holdStands === true ? 'HELD' : null;
   return answer.subject === 'CAPTURE' &&
@@ -245,7 +247,10 @@ export async function readClosedCall(
   // a hold that was charged is not gone, whatever the amount
   const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
-  const ofHold = isReadForGone(operation) ? shownOfHold(answer, readBy) : null;
+  const held = shownOfHold(answer, readBy);
+  // for a charge and a release, a charge of exactly the asked amount is a finding: only another one is shown
+  const otherCharge = found === null && held === 'CHARGED';
+  const ofHold = isReadForGone(operation) || otherCharge ? held : null;
   const showed = ofHold ?? (found === null ? shownOtherwise(answer, subject, failureCode) : null);
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
@@ -294,7 +299,7 @@ export interface ClosedCallRead {
    * to be freed: that is no fact about what was asked, so the owning domain goes by `finding`.
    */
   readonly fact: PaymentProviderFact | null;
-  /** What it showed of the hold whose request was asked about; `null` for every other read. */
+  /** What it showed of the hold (`ClosedCallShown`); `null` when it showed neither, or was about something else. */
   readonly ofHold: 'CHARGED' | 'HELD' | null;
   /** The charge of that hold, with the amount the provider showed, for a person to confirm. */
   readonly holdCharge: PaymentProviderFact | null;

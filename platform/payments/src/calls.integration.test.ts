@@ -2772,13 +2772,17 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         operation: 'releaseAuthorization',
         input: { operationId, authorizationReference: 'pi_held', amount },
       });
-      for (const [answered, finding] of [
+      const other = USD(ASKED - 1n);
+      for (const [answered, finding, charged] of [
         // FIX-COM-005 box 4: the provider refuses a release because the hold was charged
-        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED'],
-        [shows('SUCCEEDED', 'pi_held', USD(ASKED - 1n), 'CAPTURE'), 'NOTHING'],
-        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING'],
-        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
-        [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED'],
+        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'SUCCEEDED', null],
+        // another amount is no finding, and it is kept as the provider showed it, for two people
+        [shows('SUCCEEDED', 'pi_held', other, 'CAPTURE'), 'NOTHING', other],
+        [shows('SUCCEEDED', 'pi_other', other, 'CAPTURE'), 'NOTHING', null],
+        [shows('SUCCEEDED', 'pi_other', amount, 'CAPTURE'), 'NOTHING', null],
+        [succeed({ found: false as const, holdStands: true as const }), 'NOTHING', null],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING', null],
+        [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED', null],
       ] as const) {
         fake.scripts.getPaymentStatus.script(answered);
         expect(
@@ -2788,6 +2792,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         ).toMatchObject({ finding });
         expect(await latest(operationId)).toMatchObject({
           finding,
+          ofHold: charged === null ? null : 'CHARGED',
+          holdCharge: charged === null ? null : { providerReference: 'pi_held', amount: charged },
           fact:
             finding === 'SUCCEEDED'
               ? { subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference: 'pi_held', amount }

@@ -2,7 +2,7 @@ import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
-import type { PayoutRepository } from '../../domain/aggregates/model.js';
+import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -37,29 +37,38 @@ export async function readPaymentFacts(
   });
 }
 
-/** A charge that only a report tells of, on an ended payment or a kept hold, and how staff can look into it. */
+/** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   { payment, intents }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
-  if (!(await isReportToCheck(runtime, tx, payment))) return null;
+  const toCheck = await isReportToCheck(runtime, tx, payment);
   let asked: string | null = null;
+  let read: ClosedCallRead | undefined;
+  let kept: FalseChargeRead | undefined;
   for (const intent of intents) {
-    if (intent.providerOperation !== 'authorize') continue;
-    if ((await readStandingOf(runtime, tx, intent)) === 'ASK') asked = intent.operationId;
+    if (toCheck && intent.providerOperation !== 'authorize') continue;
+    const latest = reads.get(intent.operationId);
+    const forTwo =
+      latest === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, latest.id);
+    // while the payment waits, one person confirms what a read shows, unless it was kept for two
+    if (!toCheck && (forTwo === undefined || forTwo.confirmed)) continue;
+    if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
+    asked = intent.operationId;
+    read = latest;
+    kept = forTwo;
   }
-  const read = asked === null ? undefined : reads.get(asked);
-  const kept =
-    read === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
-  const shown = kept === undefined ? null : (read?.ofHold ?? 'GONE');
-  const charged = shown === 'CHARGED' ? (read?.holdCharge?.amount ?? null) : null;
+  if (!toCheck && asked === null) return null;
+  const shown =
+    kept === undefined ? null : kept.result === 'CHARGED' ? 'CHARGED' : (read?.ofHold ?? 'GONE');
+  const charged = shown === 'CHARGED' ? (read?.holdCharge ?? read?.fact)?.amount : undefined;
   return Object.freeze({
     operation_id: asked,
     read_by_user_id: kept?.readByUserId ?? null,
     shown,
-    charged_amount: charged === null ? null : toWire(charged),
+    charged_amount: charged === undefined || charged === null ? null : toWire(charged),
   });
 }
 

@@ -3,8 +3,8 @@
 --
 -- A staff member asks the provider about a card hold that was reported as charged. Two answers were lost
 -- until now: that the hold was charged, with the amount, and that it is still on the card, uncharged. Both stay
--- finding NOTHING, because they say nothing about the request of the hold itself. CHARGED and HELD are
--- written for the request of a hold only. Expand only: two more allowed words and one new table; no row is
+-- finding NOTHING, because they say nothing about the request of the hold itself. HELD is written for the
+-- request of a hold only; CHARGED also for a charge, or a request to free a hold, when another amount was charged. Expand only: two more allowed words and one new table; no row is
 -- changed. Only SQL valid on PostgreSQL 16 and 18.
 
 ALTER TABLE platform.payment_closed_call_reads

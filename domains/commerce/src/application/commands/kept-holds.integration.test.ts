@@ -81,7 +81,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       return input;
     },
   };
-  beforeEach(async () => {
+  const fresh = async () => {
     world = newWorld();
     world.policies.set('commerce.platform-fee', {
       version: 1,
@@ -98,7 +98,8 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         "UPDATE commerce.payments SET state = 'AUTH_FAILED' WHERE state IN ('AUTHORIZED', 'CAPTURE_PENDING', 'VOID_PENDING')",
       );
     });
-  });
+  };
+  beforeEach(fresh);
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
@@ -1492,12 +1493,10 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     });
 
     test.each([
-      ['a report of another amount that names only the hold, before the read', 'BEFORE'],
-      ['the same, after the read', 'AFTER'],
+      ['a report of another amount that names only the hold, after the read', 'AFTER'],
       ['a report since the read that nothing was charged', 'DECLINED'],
     ] as const)('%s: not booked', async (_name, which) => {
       const { of, operationId } = await releaseSaysCharged();
-      if (which === 'BEFORE') await chargeReported(of, usd(1n));
       fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED'));
       await look(of.paymentId, operationId);
       const readId = await latestRead(operationId);
@@ -1526,21 +1525,197 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
     });
 
-    test('another amount is not booked', async () => {
-      const less = await releaseSaysCharged();
-      fake.scripts.getPaymentStatus.script(holdReads(less.of, 'SUCCEEDED', usd(1n)));
-      await look(less.of.paymentId, less.operationId);
-      await expect(
-        reconcile(
-          less.of.paymentId,
-          less.operationId,
-          'CONFIRM',
-          STAFF,
-          await latestRead(less.operationId),
-        ),
-      ).rejects.toThrow();
-      expect(await stateOf(less.of.paymentId)).toBe('VOID_PENDING');
-      expect((await itemsOf(less.of.paymentId)).length).toBeGreaterThan(0);
+    describe('what does not fit together needs a second person', () => {
+      const wire = (amount: Money) => ({
+        amount_minor: Number(amount.amountMinor),
+        currency: amount.currency,
+      });
+      const reported = async (of: Kept) => (await view(of.paymentId)).reported_charge;
+      /** One person asks about the release, and the provider shows this. */
+      const shows = async (
+        { of, operationId }: Awaited<ReturnType<typeof releaseSaysCharged>>,
+        shown: Money | 'GONE',
+        actor = STAFF,
+      ) => {
+        fake.scripts.getPaymentStatus.script(
+          shown === 'GONE' ? holdReads(of, 'DECLINED') : holdReads(of, 'SUCCEEDED', shown),
+        );
+        await look(of.paymentId, operationId, actor);
+        return latestRead(operationId);
+      };
+      const settle = (
+        { of, operationId }: Awaited<ReturnType<typeof releaseSaysCharged>>,
+        readId: string | undefined,
+        actor = OTHER_STAFF,
+      ) => reconcile(of.paymentId, operationId, 'CONFIRM', actor, readId);
+      const releaseReport = (
+        { of, operationId }: Awaited<ReturnType<typeof releaseSaysCharged>>,
+        outcome: 'CONFIRMED' | 'DECLINED',
+      ) =>
+        report({
+          subject: 'AUTHORIZATION_RELEASE',
+          operationId,
+          outcome,
+          providerReference: of.hold,
+          ...(outcome === 'CONFIRMED' ? { amount: usd(1n) } : {}),
+          occurredAt: AT,
+        });
+
+      test('less than the hold was charged: one asks, another confirms, and it is recorded as it is, then refunded', async () => {
+        const said = await releaseSaysCharged();
+        const { of, operationId } = said;
+        expect(await reported(of)).toBeNull();
+        const readId = await shows(said, usd(700n));
+        expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+        expect(await reported(of)).toEqual({
+          operation_id: operationId,
+          read_by_user_id: STAFF,
+          shown: 'CHARGED',
+          charged_amount: wire(usd(700n)),
+        });
+        const alone = await appRejection(settle(said, readId, STAFF));
+        expect(alone.details).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+        const member = randomUUID();
+        world.memberships.set(member, [of.job.payeeOrganizationId]);
+        for (const party of [of.job.payerUserId, member]) {
+          await appRejection(settle(said, readId, party));
+        }
+        expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+
+        await settle(said, readId);
+        const after = await view(of.paymentId);
+        expect(after.state).toBe('CAPTURED');
+        expect(after.capture?.amount).toEqual(wire(usd(700n)));
+        expect(after.reported_charge).toBeNull();
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(await fees(of.paymentId)).toEqual([]);
+        await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+        await app.jobs.evaluatePayouts();
+        expect(
+          await rows('SELECT 1 FROM commerce.payouts WHERE payment_id = $1', [of.paymentId]),
+        ).toEqual([]);
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+        expect(events().filter((e) => e === 'payment_captured')).toHaveLength(1);
+        const charge = { amount: wire(usd(700n)), decided_at: after.capture?.captured_at };
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        expect((await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge).toEqual({
+          ...charge,
+          charged_for: null,
+        });
+        expect(
+          (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
+        ).toEqual([{ work_order_id: of.job.workOrderId, outcome: 'CHARGED', ...charge }]);
+        expect(await audited(of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
+          {
+            before_summary: { state: 'VOID_PENDING' },
+            after_summary: {
+              state: 'CAPTURED',
+              read_by_user_id: STAFF,
+              confirmed_by_user_id: OTHER_STAFF,
+              provider_showed: 'CHARGED',
+            },
+          },
+        ]);
+        await refund(of.paymentId, 100n);
+        await refund(of.paymentId, 600n);
+        expect(await stateOf(of.paymentId)).toBe('REFUNDED');
+      });
+
+      test('staff had decided to free the hold: the decision stays, and the company sees the job once', async () => {
+        const of = await kept();
+        fake.scripts.releaseAuthorization.script(answer('DECLINED', of.hold, null));
+        await app.providerCalls.advance(followUpOf(await free(of.paymentId)));
+        const operationId = (await view(of.paymentId)).hold_release_request?.operation_id;
+        if (operationId === undefined) throw new Error('no release');
+        const said = { of, operationId };
+        await settle(said, await shows(said, usd(700n)));
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect(await statuses(of.paymentId)).toEqual(['RELEASE:DECIDED']);
+        expect(
+          (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
+        ).toMatchObject([
+          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', amount: wire(usd(700n)) },
+        ]);
+      });
+
+      test('exactly the hold, and an earlier report of another amount: a second person confirms what the provider shows', async () => {
+        const said = await releaseSaysCharged();
+        await chargeReported(said.of, usd(1n));
+        const readId = await shows(said, said.of.job.price);
+        expect(await reported(said.of)).toMatchObject({
+          shown: 'CHARGED',
+          charged_amount: wire(said.of.job.price),
+        });
+        expect((await appRejection(settle(said, readId, STAFF))).details).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await settle(said, readId);
+        expect((await view(said.of.paymentId)).capture?.amount).toEqual(wire(said.of.job.price));
+        expect(await itemsOf(said.of.paymentId)).toEqual([]);
+      });
+
+      test('the provider said "charged", and its record shows the hold gone: a second person confirms, and it is freed', async () => {
+        const said = await releaseSaysCharged();
+        await chargeReported(said.of);
+        const readId = await shows(said, 'GONE');
+        expect(await reported(said.of)).toMatchObject({ shown: 'GONE', charged_amount: null });
+        expect((await appRejection(settle(said, readId, STAFF))).details).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await settle(said, readId);
+        expect(await stateOf(said.of.paymentId)).toBe('VOIDED');
+        expect(await itemsOf(said.of.paymentId)).toEqual([]);
+        expect(events().filter((e) => e === 'payment_authorization_voided')).toHaveLength(1);
+        expect(
+          await rows('SELECT 1 FROM commerce.payment_captures WHERE payment_id = $1', [
+            said.of.paymentId,
+          ]),
+        ).toEqual([]);
+        expect(await audited(said.of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
+          { after_summary: { state: 'VOIDED', read_by_user_id: STAFF } },
+        ]);
+      });
+
+      test.each([
+        ['a charge of another amount', 'a report of yet another amount', 'CHARGE', usd(700n)],
+        ['a charge of another amount', 'a report that the hold was freed', 'CONFIRMED', usd(700n)],
+        ['the hold gone', 'a report of a charge', 'CHARGE', 'GONE'],
+        ['the hold gone', 'a report that the release met a charge', 'DECLINED', 'GONE'],
+      ] as const)(
+        'the read shows %s, and since then came %s: read again first',
+        async (_shown, _news, news, shown) => {
+          const said = await releaseSaysCharged();
+          const readId = await shows(said, shown);
+          if (news === 'CHARGE') await chargeReported(said.of, usd(5n));
+          else await releaseReport(said, news);
+          const refusal = await appRejection(settle(said, readId));
+          expect(refusal.details).toMatchObject({ reason: 'REPORT_DISAGREES' });
+          expect(await stateOf(said.of.paymentId)).toBe('VOID_PENDING');
+          expect((await itemsOf(said.of.paymentId)).length).toBeGreaterThan(0);
+          // the way out stays: a newer read, and another person
+          await settle(said, await shows(said, shown));
+          expect(await stateOf(said.of.paymentId)).toBe(shown === 'GONE' ? 'VOIDED' : 'CAPTURED');
+        },
+      );
+
+      test('a dispute is never set aside: the hold is not recorded as gone, but its charge can be recorded', async () => {
+        const said = await releaseSaysCharged();
+        await disputeReported(said.of);
+        const gone = await appRejection(settle(said, await shows(said, 'GONE')));
+        expect(gone.details).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(said.of.paymentId)).toBe('VOID_PENDING');
+        await settle(said, await shows(said, usd(700n)));
+        expect(await stateOf(said.of.paymentId)).toBe('CAPTURED');
+      });
+
+      test('more than the hold is never recorded', async () => {
+        const said = await releaseSaysCharged();
+        const more = usd(said.of.job.price.amountMinor + 1n);
+        await expect(settle(said, await shows(said, more))).rejects.toThrow();
+        expect(await stateOf(said.of.paymentId)).toBe('VOID_PENDING');
+        expect((await itemsOf(said.of.paymentId)).length).toBeGreaterThan(0);
+      });
     });
 
     test('a read from before is not confirmed once a newer one shows nothing', async () => {
@@ -2107,5 +2282,271 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       await chargeReported(of, usd(1_000n));
       expect(await reported(of)).toBeNull();
     });
+  });
+
+  describe('every payment that waits, by what the provider shows and what it said before (the table in the plan)', () => {
+    type Shown = 'HELD' | 'GONE' | 'EXACT' | 'LESS' | 'MORE' | 'NOTHING';
+    type News = 'none' | 'charge' | 'other' | 'dispute';
+    const SHOWN = ['HELD', 'GONE', 'EXACT', 'LESS', 'MORE', 'NOTHING'] as const;
+    const NEWS = ['none', 'charge', 'other', 'dispute'] as const;
+    const lost = (operation: 'capture' | 'releaseAuthorization') =>
+      scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, operation);
+    const charging = async (of: Kept, result: 'DECLINED' | 'LOST') => {
+      const ask = followUpOf(await captureAsk(of.paymentId));
+      fake.scripts.capture.script(
+        result === 'LOST' ? lost('capture') : answer('DECLINED', of.hold, null),
+      );
+      await app.providerCalls.advance(ask);
+      return of;
+    };
+    const decided = async (result: 'DECLINED' | 'LOST') => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const ask = followUpOf(await confirm(of));
+      fake.scripts.capture.script(
+        result === 'LOST' ? lost('capture') : answer('DECLINED', of.hold, null),
+      );
+      await app.providerCalls.advance(ask);
+      return of;
+    };
+    const freeing = async (result: 'REFUSED' | 'CHARGED' | 'LOST') => {
+      const of = await held();
+      scope(of.job, { workOrderState: 'CANCELLED' });
+      fake.scripts.releaseAuthorization.script(
+        result === 'CHARGED'
+          ? answer('DECLINED', of.hold, null)
+          : result === 'LOST'
+            ? lost('releaseAuthorization')
+            : scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      await check();
+      expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+      return of;
+    };
+    const wrong = async () => {
+      const job = seedJob(world);
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const paymentId = await newPayment(job);
+      const hold = `pi_${randomUUID().slice(0, 12)}`;
+      const { version } = await view(paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId,
+          expectedVersion: version,
+          paymentMethodReference: 'pm_test',
+        }),
+      );
+      fake.scripts.authorize.script(answer('SUCCEEDED', hold, usd(job.price.amountMinor + 1n)));
+      await app.providerCalls.advance(followUpOf(asked));
+      return { job, paymentId, hold, photo: '' };
+    };
+    const ended = async () => {
+      const of = await charging(await held(), 'DECLINED');
+      await settleAs(of, 'GONE');
+      expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+      return of;
+    };
+    /** The job was called off before a start, and the regular check finds what was said before it asks. */
+    const calledOff = async (news: Exclude<News, 'none'>) => {
+      const of = await held();
+      await say(of, news, of.job.price);
+      scope(of.job, { workOrderState: 'CANCELLED' });
+      // past the minutes in which a request may still settle by itself
+      await app.jobs.releaseHolds({ now: new Date(Date.now() + 11 * 60_000) });
+      expect(await stateOf(of.paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(of.paymentId)).toContain('HOLD_NOT_RELEASED');
+      return of;
+    };
+    const shownAs = (of: Kept, shown: Shown, asked: Money) => {
+      const { amountMinor } = asked;
+      if (shown === 'NOTHING') return succeed({ found: false as const });
+      if (shown === 'HELD') return succeed({ found: false as const, holdStands: true as const });
+      if (shown === 'GONE') return holdReads(of, 'DECLINED');
+      return holdReads(
+        of,
+        'SUCCEEDED',
+        usd(shown === 'EXACT' ? amountMinor : amountMinor + (shown === 'LESS' ? -700n : 700n)),
+      );
+    };
+    /** What the provider says about an open request to free the hold. */
+    const releaseShownAs = (of: Kept, shown: Shown) =>
+      shown === 'HELD' || shown === 'NOTHING'
+        ? succeed({ found: false as const })
+        : succeed({
+            found: true as const,
+            subject: 'AUTHORIZATION_RELEASE' as const,
+            status: shown === 'GONE' ? ('SUCCEEDED' as const) : ('DECLINED' as const),
+            providerReference: of.hold,
+            amount: shown === 'GONE' ? of.job.price : null,
+            occurredAt: AT,
+          });
+    /** One person asks about every request that can be asked about, and another confirms what it showed. */
+    async function settleAs(of: Kept, shown: Shown, asked_ = of.job.price) {
+      const { intents, hold_release_request } = await view(of.paymentId);
+      const asked = [...intents, ...(hold_release_request ? [hold_release_request] : [])];
+      for (const { operation_id, resolution } of asked) {
+        // a request that cannot be asked about leaves no answer behind for the next one
+        fake = createScriptedPaymentProvider();
+        app = composeFor(db(), world, fake.providers, { outbox });
+        try {
+          if (operation_id === hold_release_request?.operation_id && resolution === null) {
+            fake.scripts.getPaymentStatus.script(releaseShownAs(of, shown));
+          } else {
+            // an open request is asked about first, then the hold is read
+            if (resolution === null) {
+              fake.scripts.getPaymentStatus.script(succeed({ found: false as const }));
+            }
+            fake.scripts.getPaymentStatus.script(shownAs(of, shown, asked_));
+          }
+          await look(of.paymentId, operation_id);
+          await reconcile(
+            of.paymentId,
+            operation_id,
+            'CONFIRM',
+            OTHER_STAFF,
+            await latestRead(operation_id),
+          );
+        } catch {
+          // refused: this request has nothing to ask or to confirm
+        }
+      }
+    }
+    /** Staff close what they may and decide where they can; what is left then waits, with an open item. */
+    async function outcome(of: Kept) {
+      for (const item of (await view(of.paymentId)).reconciliation_items) {
+        if (item.status !== 'OPEN') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            expectedVersion: item.version,
+            reason: 'looked at it',
+          }),
+        ).catch(() => undefined); // it stays
+      }
+      const decided_ = await free(of.paymentId).then(
+        () => true,
+        () => false,
+      );
+      if ((await itemsOf(of.paymentId)).length > 0) return 'WAITS';
+      return decided_ ? 'DECIDED' : stateOf(of.paymentId);
+    }
+    async function say(of: Kept, news: News, asked: Money) {
+      if (news === 'charge') await chargeReported(of, asked);
+      if (news === 'other') await chargeReported(of, usd(5n));
+      if (news === 'dispute') await disputeReported(of);
+    }
+    /**
+     * In the order of `SHOWN`: still held (and later lapsed), gone, charged as asked, for less, for more, and
+     * nothing at all. `WAITS` is a payment that nobody can settle, and it always has an open item. A dispute is
+     * never set aside. Nobody has decided what the company is paid for a charge of another amount while the job
+     * goes on or was completed.
+     */
+    type Row = readonly [string, string, string, string, string, string];
+    interface Case {
+      readonly name: string;
+      readonly make: (news: News) => Promise<Kept>;
+      /** What the provider was asked to charge, when it is not the price. */
+      readonly asked?: Money;
+      /** Without news; none where the payment is another case then. */
+      readonly none?: Row;
+      /** Something said that the hold was charged, for the asked amount or another one. */
+      readonly said: Row;
+      readonly dispute: Row;
+    }
+    const ALL = (value: string): Row => [value, value, value, value, value, value];
+    const FREED: Row = ['VOIDED', 'VOIDED', 'CAPTURED', 'CAPTURED', 'WAITS', 'WAITS'];
+    const ORDINARY: Row = ['AUTH_FAILED', 'AUTH_FAILED', 'CAPTURED', 'WAITS', 'WAITS', 'WAITS'];
+    const DECIDED: Row = ['DECIDED', 'DECIDED', 'CAPTURED', 'CAPTURED', 'CAPTURED', 'WAITS'];
+    const KEPT: Row = ['DECIDED', 'DECIDED', 'CAPTURED', 'CAPTURED', 'WAITS', 'WAITS'];
+    const NO_CHARGE: Row = ['AUTH_FAILED', 'AUTH_FAILED', 'WAITS', 'WAITS', 'WAITS', 'WAITS'];
+    /** The same with a dispute: only a charge that the provider shows settles it. */
+    const disputed = (row: Row): Row => ['WAITS', 'WAITS', row[2], row[3], row[4], row[5]];
+    const CASES: readonly Case[] = [
+      {
+        name: 'a hold of another amount than asked',
+        make: wrong,
+        none: NO_CHARGE,
+        said: NO_CHARGE,
+        dispute: ALL('WAITS'),
+      },
+      {
+        name: 'a kept hold, the job ended after a start',
+        make: () => kept(),
+        // nothing is in question: staff decide
+        none: ALL('DECIDED'),
+        said: KEPT,
+        dispute: disputed(KEPT),
+      },
+      {
+        name: 'a hold said to be charged before the job was called off',
+        make: (news) => calledOff(news as Exclude<News, 'none'>),
+        said: KEPT,
+        dispute: disputed(KEPT),
+      },
+      ...(['DECLINED', 'LOST'] as const).flatMap((result): readonly Case[] => [
+        {
+          name: `a charge for completed work, ${result}`,
+          make: async () => charging(await held(), result),
+          none: ORDINARY,
+          said: ORDINARY,
+          dispute: disputed(ORDINARY),
+        },
+        {
+          name: `a charge that staff decided, ${result}`,
+          make: () => decided(result),
+          asked: usd(1_000n),
+          none: DECIDED,
+          said: DECIDED,
+          dispute: disputed(DECIDED),
+        },
+      ]),
+      ...(['REFUSED', 'CHARGED', 'LOST'] as const).map((result): Case => ({
+        name: `a hold that Fixora asked to free, ${result}`,
+        make: () => freeing(result),
+        none: FREED,
+        said: FREED,
+        dispute: disputed(FREED),
+      })),
+      {
+        name: 'a payment that ended without a charge',
+        make: ended,
+        // nothing is in question
+        none: ALL('AUTH_FAILED'),
+        said: NO_CHARGE,
+        dispute: ALL('WAITS'),
+      },
+    ];
+    const named = CASES.map((each) => [each.name, each] as const);
+    test.each(named)(
+      '%s',
+      async (name, { make, asked: asks, none, said, dispute }) => {
+        const found: Record<string, string[]> = {};
+        for (const news of NEWS) {
+          if (news === 'none' && none === undefined) continue;
+          const outcomes: string[] = [];
+          for (const shown of SHOWN) {
+            await fresh();
+            const of = await make(news);
+            const asked = asks ?? of.job.price;
+            if (none !== undefined) await say(of, news, asked);
+            // one round for each answer that an earlier one can change
+            const lapsed = shown === 'HELD' ? (['GONE', 'GONE'] as const) : [];
+            for (const now of [shown, shown, ...lapsed]) await settleAs(of, now, asked);
+            outcomes.push(await outcome(of));
+          }
+          found[news] = outcomes;
+        }
+        expect(found, name).toEqual({
+          ...(none === undefined ? {} : { none }),
+          charge: said,
+          other: said,
+          dispute,
+        });
+      },
+      120_000,
+    );
   });
 });
