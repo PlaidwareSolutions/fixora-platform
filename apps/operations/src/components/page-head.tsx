@@ -1,5 +1,6 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -33,6 +34,7 @@ export function PageHead({
           </p>
         )}
         <div className="title-line">
+          <PageTitle name={title} />
           <h1>{title}</h1>
           {state === undefined ? null : <span className="chip">{state}</span>}
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
@@ -31,6 +32,7 @@ export default function UserPage() {
       {userId === undefined ? (
         <section className="empty">
           <span className="icon-chip" data-icon="search" aria-hidden="true" />
+          <PageTitle name="That is not an account link" />
           <h1>That is not an account link</h1>
           <p>The address may be mistyped or cut short.</p>
           <div className="actions">

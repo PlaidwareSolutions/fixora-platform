@@ -8,6 +8,8 @@ import {
   field,
 } from '@fixora/platform-config';
 
+import { PAYMENT_ENVIRONMENTS } from './environments.js';
+
 const OWNER = 'FIX-COM-006';
 const SECTION = 'payments';
 
@@ -67,7 +69,8 @@ export type PaymentsConfig = SectionValues<typeof paymentsSection.fields>;
  * Where a live key may be loaded (ADR-0021 SC-10; OD-W6-09): nowhere. Development and Staging refuse
  * a live key for good; OD-W6-09 extends the refusal to every environment until Wave 11, the vendor
  * confirmations (P2-O4) and counsel allow live money. Allowing Production is a reviewed code change
- * to this list, never configuration.
+ * to this list, never configuration. It is a second lock beside `PAYMENT_ENVIRONMENTS`, whose row must
+ * take live keys too.
  */
 export const LIVE_KEY_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze([]);
 
@@ -106,7 +109,8 @@ function modeOf(pattern: RegExp, value: string): StripeKeyMode | 'malformed' {
 /**
  * Checks one key's shape and mode. A key of the wrong shape (for example a secret key pasted where
  * the publishable key goes, which the API would hand to a browser) is refused; a live key is refused
- * outside `LIVE_KEY_ENVIRONMENTS`. Findings name the key, never its value or any part of it.
+ * outside `LIVE_KEY_ENVIRONMENTS`, and a key of the kind the environment does not take is refused, so
+ * Production refuses a test key. Findings name the key, never its value or any part of it.
  */
 function checkKey(
   findings: ConfigFinding[],
@@ -127,8 +131,28 @@ function checkKey(
         `is a live-mode key, refused in ${appEnv} (test money only: OD-W6-09, ADR-0021 SC-10)`,
       ),
     );
+  } else if (mode !== PAYMENT_ENVIRONMENTS[appEnv].keys) {
+    findings.push(
+      finding(
+        'CONFIG_INVALID',
+        key,
+        `is a ${mode}-mode key, refused in ${appEnv} (ADR-0021 SC-10)`,
+      ),
+    );
   }
   return mode;
+}
+
+/** Whether this environment may select a provider at all: Production may not, whatever its keys are. */
+function requireAllowed(findings: ConfigFinding[], appEnv: AppEnvironment): void {
+  if (PAYMENT_ENVIRONMENTS[appEnv].provider === 'allowed') return;
+  findings.push(
+    finding(
+      'CONFIG_INVALID',
+      'PAYMENT_PROVIDER',
+      `must stay unselected in ${appEnv} until a reviewed change names the record that approves a provider there (ADR-0021 SC-10)`,
+    ),
+  );
 }
 
 function requireKey<T>(
@@ -161,8 +185,8 @@ function serverKey(
 }
 
 /**
- * The worker's selection (P2-D10): `unselected` composes nothing; `stripe` needs the server key, of
- * test mode outside `LIVE_KEY_ENVIRONMENTS`. Every problem is one finding of a thrown `ConfigError`,
+ * The worker's selection (P2-D10): `unselected` composes nothing; `stripe` needs an environment that may
+ * select a provider and the server key, of the kind that environment takes. Every problem is one finding of a thrown `ConfigError`,
  * so the process refuses to start.
  */
 export function paymentWorkerSettingsFrom(
@@ -171,13 +195,14 @@ export function paymentWorkerSettingsFrom(
 ): PaymentWorkerSettings {
   if (config.PAYMENT_PROVIDER !== 'stripe') return Object.freeze({ provider: 'unselected' });
   const findings: ConfigFinding[] = [];
+  requireAllowed(findings, appEnv);
   const { key } = serverKey(findings, config, appEnv);
   if (findings.length > 0 || key === undefined) throw new ConfigError(findings);
   return Object.freeze({ provider: 'stripe', secretKey: key });
 }
 
 /**
- * The API's selection (P2-D9, P2-D10): with `stripe`, the server key, the webhook signing secret and
+ * The API's selection (P2-D9, P2-D10): with `stripe`, an environment that may select a provider, the server key, the webhook signing secret and
  * the publishable key are required together; each is checked for its shape, a live key is refused
  * outside `LIVE_KEY_ENVIRONMENTS`, and the publishable key's mode must match the server key's.
  */
@@ -187,6 +212,7 @@ export function paymentApiSettingsFrom(
 ): PaymentApiSettings {
   if (config.PAYMENT_PROVIDER !== 'stripe') return Object.freeze({ provider: 'unselected' });
   const findings: ConfigFinding[] = [];
+  requireAllowed(findings, appEnv);
   const server = serverKey(findings, config, appEnv);
   const webhookSecret = requireKey(
     findings,

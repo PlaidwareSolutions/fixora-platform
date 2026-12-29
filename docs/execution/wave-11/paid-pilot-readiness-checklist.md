@@ -76,8 +76,8 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-18 | Warranty and maintenance screens are closed: interim wording (Paid pilot) | Counsel | blocking | `apps/homeowner/src/lib/records/` |
 | RG-19 | No approved terms of service, privacy or waitlist wording (Beta and pilot) | Counsel | blocking | The terms page itself says that its text is a draft and ends with "(Placeholder)". The approach is approved (`counsel-round-30.md`); no wording has come back |
 | RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/app/support/page.tsx`, `apps/contractor/src/app/support/page.tsx` |
-| RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty and the homeowner app offers no payment in Production |
-| RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `DEPLOYED_PAYOUTS` is withheld and no contractor payment sign-up is composed |
+| RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty, `PRODUCTION_PAYMENT_APPROVAL` is `null` (Production may select no provider, with any key), and the homeowner app offers no payment in Production |
+| RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `PRODUCTION_PAYOUTS` is withheld and no contractor payment sign-up is composed |
 | RG-23 | Price, payment and scope-change wording is placeholder text (Paid pilot) | Counsel | blocking | Homeowner and technician price and payment screens |
 | RG-24 | No amount set above which a second person approves money (Paid pilot) | Owner | blocking | `MONEY_SECOND_PERSON_AMOUNT` is `null` |
 | RG-25 | Email is switched off (Owner says (OD-W11-13)) | Counsel (wording and consent); owner (keys) | blocking | `EMAIL_SWITCH_ON` is `null`; the adapter exists (FIX-ENG-006 DONE) |
@@ -454,7 +454,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-98 | G-HO-CONSENT-1: a person whose photo, voice or privacy consent was given under an earlier wording is not asked again, and a second grant records no newer version | Engineering | blocking | Due before real consent wording is released. The version is recorded with a new consent and is in the consent history; renewing it needs a server change (`domains/customer-identity`). Not built |
 | Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Built for test money. Still needed: an end for a refund that is shown as pending and after that never clearly. Fails closed: no money goes out twice |
 | Z-100 | G-COM-004-1: staff can charge a part of a card hold for a job that ended after work was started | Owner and counsel; then engineering | blocking | "Blocks live keys". Built for test money 2026-12-28: two people, a reason, a record of the job, never more than the hold or the approved price, once. Still needed: the approved words for the homeowner and the legal side; a message to the homeowner; how the company is paid for it (the payout stays refused); an open support line for objections; and the sandbox run of a charge below the hold, which must free the rest |
-| Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Registered 2026-12-29; its own change comes next |
+| Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
 
 ## 14. Refusals that stay
 

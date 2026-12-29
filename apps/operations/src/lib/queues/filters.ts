@@ -72,9 +72,12 @@ const QUEUE_LABEL: Readonly<Record<string, string>> = Object.freeze({
   CAMPAIGN: 'Campaigns',
 });
 
+/** A queue's name in this app's own words, if it has any for the key. */
+export const ownQueueLabel = (key: string): string | undefined =>
+  Object.hasOwn(QUEUE_LABEL, key) ? QUEUE_LABEL[key] : undefined;
+
 /** A queue's name from a closed map; a key not listed (a later addition) is shown as sent. */
-export const queueLabel = (key: string): string =>
-  Object.hasOwn(QUEUE_LABEL, key) ? (QUEUE_LABEL[key] ?? key) : key;
+export const queueLabel = (key: string): string => ownQueueLabel(key) ?? key;
 
 const STATE_LABEL: Readonly<Record<string, string>> = Object.freeze({
   OPEN: 'Open',

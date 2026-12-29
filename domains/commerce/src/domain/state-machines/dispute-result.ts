@@ -1,4 +1,4 @@
-import { type Money, sum, zero } from '@fixora/money';
+import { type Money, isZero, sum, zero } from '@fixora/money';
 
 import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
@@ -142,6 +142,28 @@ function returnedByCheck(
   return allSeen ? check.returned : null;
 }
 
+/** The provider's words for: the bank took the money of the charge. */
+const TAKEN: readonly DisputeReport['stage'][] = ['CLOSED_LOST', 'FUNDS_WITHDRAWN'];
+
+/** Whether a report ever said that the bank took the money of the charge back. */
+export const isSaidTaken = (reports: readonly DisputeReport[]): boolean =>
+  reports.some((report) => TAKEN.includes(report.stage));
+
+/**
+ * G-COM-005-34: whether the latest staff check holds the payout of a payment back that does not read `DISPUTED`.
+ * Once staff asked, only the answer that the bank gave nothing back lets the payout go. Without a check this
+ * holds nothing, and a payment that reads `DISPUTED` has its own rule (`disputeStands`).
+ */
+export function isHeldByCheck(
+  payment: Payment,
+  reports: readonly DisputeReport[],
+  check: DisputeCheck | null,
+): boolean {
+  if (check === null || payment.state === 'DISPUTED') return false;
+  const returned = returnedByCheck(payment, check, reports);
+  return returned === null || !isZero(returned);
+}
+
 /**
  * G-COM-005-16: what the ended disputes of a charge gave back to the homeowner. The outcome is named from
  * Fixora's side: `LOST` means that the bank gave the disputed amount back, exactly that; `WON` that the charge
@@ -195,12 +217,17 @@ export function disputeCheckFinding(
   return 'ALL_WON';
 }
 
-/** What the bank gave back in all, by a list that shows exactly the known disputes and every one ended. */
+/**
+ * What the bank gave back in all, by a list that shows exactly the known disputes and every one ended.
+ * `noneIsNothing`: a list read to its end that shows no dispute at all says that the bank gave nothing back.
+ */
 export function returnedByList(
   payment: Pick<Payment, 'currency'>,
   listed: readonly ListedDispute[] | null,
   finding: DisputeCheckFinding,
+  noneIsNothing = false,
 ): Money | null {
+  if (noneIsNothing && listed?.length === 0) return zero(payment.currency);
   if (listed === null || !['ALL_WON', 'LOST', 'OTHER'].includes(finding)) return null;
   const lost = listed.filter((d) => d.standing === 'LOST').map((d) => d.amount);
   return lost.every((amount) => amount.currency === payment.currency)

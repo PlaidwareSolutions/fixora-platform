@@ -1393,7 +1393,7 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 
 Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
 
-**Sandbox run of 2026-12-29 (platform account, test money):** the account does not have it, and Stripe then refuses the hold itself when the hold asks for raises, also `if_available`. So no hold asks for them any more, and every raise is refused before any send (`DEPLOYED_HOLD_RAISES`, withheld). It is switched on by reviewed code once Stripe has switched the feature on for the accounts that charge; until then see G-HO-013-H5-1.
+**Sandbox run of 2026-12-29 (platform account, test money):** the account does not have it, and Stripe then refuses the hold itself when the hold asks for raises, also `if_available`. So no hold asks for them any more, and every raise is refused before any send (`holdRaises` in `PAYMENT_ENVIRONMENTS`, withheld). It is switched on by reviewed code once Stripe has switched the feature on for the accounts that charge; until then see G-HO-013-H5-1.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
@@ -1544,7 +1544,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stri
 
 ### G-COM-005-34 Disputes of a payment that was partly refunded (lead item; raised by the review of the G-COM-005-16 change, 2026-12-29). **Blocks live keys.**
 
-Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead.
+Area: ordinary payments, a dispute and a refund of the same charge. Test money only today, and no payment provider is composed. **Remedy:** a change of its own, next after the G-COM-005-16 change. The detail goes to the team privately. Owner: the lead. **Built 2026-12-29 (plan O-16, O-17; closed when its pull request merges):** the same rule as for a charge that two people recorded. The proof with the provider's sandbox stays open. **Left open by it, before live keys:** (a) how the item of a payout that a check holds back ends when the bank gave a part back and the rest was refunded (with G-COM-005-6); (b) a way for the commerce lead to end the wait when the provider's list never settles a dispute that Fixora knows: the screens send staff to the lead, and there is no command yet; (c) what a report alone, without a check, means for the payout (with G-COM-005-4).
 
 ### G-COM-005-37 What a refund recorded as paid becomes when it fails at the provider later (lead item; seen in the sandbox run of 2026-12-29). **Blocks live keys.**
 
@@ -1563,6 +1563,10 @@ Not a founder decision; adopted 2026-12-01 by the lead under the owner's standin
 ### G-COM-006-3 A verified Stripe event the verifier cannot read exactly reaches no person (lead item, with OD-W6-25; raised by the FIX-COM-006 Part 2 build, plan P2-7; narrowed by its independent review, 2026-12-02)
 
 Not a founder decision. **Acknowledged, not applied (built):** a refund event whose refund is still `pending` (or `requires_action`), `payout.created` with no Fixora key (Stripe's own payout schedule; since 2026-12-25 not a payout reversal, which tells a person), and since 2026-12-25 a hold Stripe ended by itself, are answered 2xx with the receipt marked, no business record and no state change, and logged by event type and id only; a 400 on every redelivery would have Stripe retry for about three days and could disable the endpoint, which would also stop capture, refund and dispute events. The final status of a refund and a scheduled payout's `payout.paid` or `payout.failed` arrive as their own events. **Still refused (`WEBHOOK_PAYLOAD_INVALID`, open):** a signed, current-version event of a subscribed type that cannot be read exactly (an unknown status, a malformed id, an echoed key of another operation). Stripe retries it and then stops; nothing is applied, and the call it is about stays unclear for the bound read or a person (OD-W6-25 A). **Remedy:** a path for such an event to reach a person (a receipt with a held record), decided with Commerce before any environment sets `PAYMENT_PROVIDER=stripe`. Owner: the lead.
+
+### G-COM-006-4 The payment rules of an environment go by the `APP_ENV` a service runs with (lead item; raised by the review of #1176, 2026-12-29)
+
+Not a founder decision. `PAYMENT_ENVIRONMENTS` says what each environment may do with the payment provider (ADR-0021 SC-10). A service picks its row by its own `APP_ENV`, so the rule for Production holds as far as that value is right on the running service. **Held today by:** the deployment rules, which refuse a manifest whose `APP_ENV` is not its environment's name, or that selects a payment provider or seals a payment secret in Production. **Remedy, with the first live key:** before a provider is selected in Production, compare the values on the running services with the manifest, as part of the change that opens it. Owner: the lead.
 
 ### G-CON-010-1 Who in a contractor company reads the payout report (lead item, with OD-W6-20; raised by the FIX-CON-010 plan, D-2)
 
