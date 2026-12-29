@@ -680,6 +680,15 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Engineering recommendation.** A, without price, scope or technician identity (OD-SVC-006-03 keeps the price with the creator).
 - **Placeholder until decided.** C: the calendar shows the caller's own visits and says that visits booked by others in the household are not shown.
 
+### G-HO-BOOKING-1 Two members of one household can each book the same problem unaware of the other (lead; found while building the rule for open requests, 2026-12-29)
+
+- **Question.** A booking is refused while the caller has an open request for the same problem that they were not shown. A request that another member of the household made is not counted, because no read shows it to them (G-HO-CALENDAR-1). May the refusal say that somebody else in the home has already asked for a technician?
+- **Why.** Two technicians could come for one problem. Saying so tells one member what another one did, the same privacy choice as G-HO-CALENDAR-1.
+- **Blocks.** Nothing.
+- **Options.** (A) Decide it together with G-HO-CALENDAR-1 and count every open request that the caller may read. (B) Say only that the home already has a request, without who made it. (C) Keep as it is.
+- **Engineering recommendation.** A.
+- **Placeholder until decided.** C.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

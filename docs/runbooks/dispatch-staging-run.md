@@ -167,7 +167,7 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 
 There is no script fallback for this step: the staff script refuses `createServiceRequest` (a homeowner command, not a staff operation), and its allowlist is not changed. If the screen does not offer booking, stop and check the conditions of step 1.
 
-This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that. One result may be booked more than once (founder round 20, D-9).
+This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that. One result may be booked more than once (founder round 20, D-9). While an earlier request for the result is open, the first "Send request" is refused and the page says "You already have a request for this problem": for F and R press "Ask for another one as well".
 
 ### 5. Matching and the offer (the worker, automatically)
 
@@ -212,7 +212,7 @@ Forced without any code change, by the decided expiry: an offer nobody answers. 
 
 | When | Who | Call or screen | Expected |
 | --- | --- | --- | --- |
-| right after phase 6 | Homeowner | book request **F** as in phase 4 (the result page, "Request a technician"), with the window of F's day that the phase 4 availability covers | request F, "Looking for a technician" |
+| right after phase 6 | Homeowner | book request **F** as in phase 4 (the result page, "Request a technician"), with the window of F's day that the phase 4 availability covers; M is still open, so press "Ask for another one as well" when the page names it | request F, "Looking for a technician" |
 | within about a minute | worker | job `fulfillment-match-service-request` (every minute) | an offer of F to the Technician, `expires_at` two hours on, as for M; nobody calls anything |
 | same | Technician | Job offers page: the F offer is the only open offer; **do not open or answer it** from now until it expires | |
 | `expires_at` + up to 1 minute | worker | job `fulfillment-expire-job-offers` (every minute) | offer `EXPIRED`; the Technician's offer page says "This offer has expired" |
@@ -227,7 +227,7 @@ Record actor, time and outcome of each row (checklist item 3). If the session ca
 
 ### 10. Two simultaneous accepts (see R-6)
 
-With one technician and the decided `maxSimultaneousOffers` 1, two technicians cannot race for one request on Staging. What can be shown: after phase 9's F is resolved, book a request **R** with a window inside the phase 4 availability on a day other than M's (so it cannot clash with M's appointment), let the worker offer it (as in phase 5), and have the Technician open the R offer in two tabs or devices and press "Accept this job" in both at the same moment. Expected: one assignment; both tabs settle on accepted (the second press is the same technician's replay, which writes nothing). Record honestly that this is one technician pressing twice, not two technicians competing. The two-technician race is proven server-side in Part 1 test 3 (three rounds, exactly one 200, the loser's offer `WITHDRAWN`, one `technician_assigned` event) and in the browser on the local stack by `tests/e2e/src/specs/tech-003-accept-decline.spec.ts`. Whether that suffices for the acceptance criterion "Two simultaneous accepts yield one assignment on Staging" is the owner's decision R-6.
+With one technician and the decided `maxSimultaneousOffers` 1, two technicians cannot race for one request on Staging. What can be shown: after phase 9's F is resolved, book a request **R** with a window inside the phase 4 availability on a day other than M's (so it cannot clash with M's appointment; press "Ask for another one as well" when the page names the open requests), let the worker offer it (as in phase 5), and have the Technician open the R offer in two tabs or devices and press "Accept this job" in both at the same moment. Expected: one assignment; both tabs settle on accepted (the second press is the same technician's replay, which writes nothing). Record honestly that this is one technician pressing twice, not two technicians competing. The two-technician race is proven server-side in Part 1 test 3 (three rounds, exactly one 200, the loser's offer `WITHDRAWN`, one `technician_assigned` event) and in the browser on the local stack by `tests/e2e/src/specs/tech-003-accept-decline.spec.ts`. Whether that suffices for the acceptance criterion "Two simultaneous accepts yield one assignment on Staging" is the owner's decision R-6.
 
 ### 11. The suspended technician and the staff takeover (GAP-1 and GAP-2, FIX-FUL-008; irreversible, runs last)
 
