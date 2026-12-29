@@ -67,7 +67,7 @@ const reader = createPolicyVersionReadRepository();
 export const ALLOCATE_VERSION_NUMBER_SQL =
   'UPDATE risk.policy_definitions SET last_version_number = last_version_number + 1, updated_at = now() WHERE id = $1 RETURNING last_version_number';
 export const INSERT_VERSION_SQL =
-  'INSERT INTO risk.policy_versions (id, policy_definition_id, version_number, scope_country, scope_state, scope_market_id, scope_service_region_id, effective_from, effective_to, created_by_actor_type, created_by_actor_id) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id';
+  'INSERT INTO risk.policy_versions (id, policy_definition_id, version_number, scope_country, scope_state, scope_market_id, scope_service_region_id, scope_trade_id, effective_from, effective_to, created_by_actor_type, created_by_actor_id) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id';
 export const INSERT_CONDITIONS_SQL =
   'INSERT INTO risk.policy_conditions (policy_version_id, parameter_name, value) SELECT $1::uuid, c.key, c.value FROM jsonb_each($2::jsonb) AS c';
 export const UPSERT_CONDITIONS_SQL =
@@ -198,6 +198,7 @@ export function createPolicyVersionRepository(
           geography.state ?? null,
           geography.market ?? null,
           geography.serviceRegion ?? null,
+          scope.trade ?? null,
           window.effectiveFrom,
           window.effectiveTo,
           actorType,

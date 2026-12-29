@@ -312,6 +312,8 @@ export interface RequestFacts {
   readonly requesterUserId: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /** The trade the request was booked for: Supply's code (C-10). */
+  readonly tradeCode: string;
   /** The policy scope stored at the booking (`{ geography }`); `null` when none was stored (G-SVC-006-1). */
   readonly geographyScope: Readonly<Record<string, unknown>> | null;
 }
@@ -819,6 +821,7 @@ export function composeFulfillmentApplication(
               requesterUserId: found.requesterUserId,
               serviceRegionId: found.serviceRegionId,
               postalCode: found.postalCode,
+              tradeCode: found.tradeCode,
               geographyScope: found.geographyScope,
             });
       });

@@ -161,7 +161,7 @@ export const SERVICE_MINIMUM_PRICE_NOT_USABLE = defineError({
   message: 'The minimum job price for this job cannot be read; the price is not accepted.',
   owner: OWNER,
   description:
-    'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',
+    'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or settles two minimums of which neither is the more specific (one narrower by area, one by trade); or the area of the job is not known while a minimum is in force somewhere, or its trade is not known while a minimum for a single trade is in force. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',
 });
 
 /** G-SVC-006-1 (owner decision of 2026-12-24): the price is below the minimum. Nothing is written. */

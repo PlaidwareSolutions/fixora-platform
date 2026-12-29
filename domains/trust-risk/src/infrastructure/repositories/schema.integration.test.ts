@@ -822,12 +822,6 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         }),
     },
     {
-      column: 'policy_versions.scope_trade_id (no trade node, PE-2)',
-      constraint: 'policy_versions_scope_trade_id_check',
-      rejected: () => version({ scope_trade_id: newId() }),
-      control: () => version({ scope_trade_id: null }),
-    },
-    {
       column: 'policy_versions.created_by_actor_type (user or system)',
       constraint: 'policy_versions_created_by_actor_type_check',
       rejected: () => version({ created_by_actor_type: 'anonymous' }),
