@@ -200,7 +200,7 @@ export async function noDisputeOfRefund(
 /**
  * Whether a refund stopped by a dispute stays open instead of being closed (G-COM-002-26): it was tried
  * before, and the payment does not read `DISPUTED`, so the report may be a mistake. Once closed, a tried
- * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `READ` sends
+ * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `SEND_AGAIN` sends
  * the same request again after the dispute's item is closed. The same for a recorded charge that reads
  * `DISPUTED`: what is owed may leave once the dispute has ended. The caller holds the intent's lock.
  */

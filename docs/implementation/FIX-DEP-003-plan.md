@@ -49,7 +49,7 @@ DONE only with Part 2.**
 
 | ID | To | What |
 | --- | --- | --- |
-| H-1 (part) | FIX-DEP-003 Part 2 | The Production smoke's read-only test against a provisioned manifest (FIX-DEP-008 D-4) |
+| H-1 (part) | FIX-DEP-003 Part 2 | The Production smoke's read-only test against a provisioned manifest (FIX-DEP-008 D-4). **Done 2026-12-28 on a made-up, filled manifest** (FIX-DEP-008 plan, section 6); the run against the real one stays with Part 2 |
 | H-2 | FIX-SEC-002 (security owner) | The edge baseline names Production, with Production's thresholds, before any Production host is bound (`EDGE_ENVIRONMENTS`, decision D1) |
 | H-3 | FIX-DEP-003 Part 2 with OD-W11-04 | Zone-wide writes on a Production zone (`dedicatedNonProduction: false`) need FIX-DEP-004 D5 amended under the owner's zone decision |
 | H-4 | OD-W11-05 | The Production recovery posture amends `RAILWAY_RECOVERY`; until then Production cannot be applied |

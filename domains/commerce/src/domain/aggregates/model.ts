@@ -290,6 +290,35 @@ export interface NewDisputeCheck extends DisputeCheck {
   readonly askedByUserId: string;
 }
 
+/**
+ * What the provider showed when a staff member asked about a refund that did not go through, and for every
+ * refund of its payment (G-COM-005-13; migration `0172`).
+ */
+export interface RefundCheck {
+  /** That refund was not paid, and the provider keeps no paid or pending one Fixora did not record. */
+  readonly clear: boolean;
+  readonly refundsShown: RefundsShown;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  /** Fixora's time (database clock) when the answer was kept. */
+  readonly keptAt: Date;
+  readonly readByUserId: string;
+  readonly operationId: string;
+}
+
+/**
+ * The provider's list of refunds beside Fixora's records, without the refund the read itself found:
+ * `DIFFERENT`: a paid or pending one Fixora did not record, or a recorded one that is not there as recorded.
+ * `NOT_WHOLE`: the list proves nothing.
+ */
+export type RefundsShown = 'AS_RECORDED' | 'DIFFERENT' | 'NOT_WHOLE';
+
+export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
+  /** `null`: only the list was read, for a refund that is recorded as paid. */
+  readonly providerReadId: string | null;
+  readonly paymentId: string;
+}
+
 export interface NewDispute {
   readonly id?: string;
   readonly amount: Money;
@@ -1028,6 +1057,12 @@ export interface ProviderEventRepository {
    * Fixora's is known for, and that no person has dealt with.
    */
   hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
+  /** When the newest report of such a refund was recorded, whoever dealt with it; `null` when none was. */
+  latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
+  /** Append only: what one check of a refund found. */
+  recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
+  /** The checks of every refund of this payment, in the order they were kept. */
+  listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,
@@ -1098,7 +1133,7 @@ export interface ProviderEventRepository {
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
   /** G-COM-005-5: the database clock, read just before the provider is asked for the disputes. */
-  disputeCheckStart(tx: Transaction): Promise<Date>;
+  providerAskStart(tx: Transaction): Promise<Date>;
   /** Append only: what one check found. */
   recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
   /** The check that started last, or `null` when nobody asked. */

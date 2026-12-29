@@ -146,7 +146,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(16);
+    expect(applicable).toHaveLength(17);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -156,6 +156,13 @@ describe('payment refusals (D-8)', () => {
     expect(body).toMatch(
       /Ask the provider again, then confirm the new answer.*tell the commerce lead/,
     );
+  });
+  it('an earlier refund nobody checked: check it first, and never a promise that nothing was paid', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', {
+      precondition: 'EARLIER_REFUND_NOT_CHECKED',
+    });
+    expect(body).toMatch(/Check with the provider.*tell the commerce lead/);
+    expect(body).toContain('may still have paid it');
   });
   it('a refund reported paid: the way out also where the page has no button to check it', () => {
     const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REFUND_REPORTED_PAID' });

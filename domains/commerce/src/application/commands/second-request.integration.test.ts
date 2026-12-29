@@ -42,6 +42,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 import { RECONCILE_PAYMENTS_SETTINGS } from './sweep.js';
 
@@ -167,6 +168,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
     }
     const expectedVersion = await versionOf(paymentId);
+    if (kind === 'refund') await inTx((tx) => seenUnpaid(tx, paymentId));
     return inTx((tx) =>
       kind === 'adjustAuthorization'
         ? app.commands.adjustAuthorization(tx, {

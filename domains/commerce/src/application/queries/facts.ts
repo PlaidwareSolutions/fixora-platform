@@ -12,6 +12,7 @@ import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js
 import { isAboutHold } from '../commands/capture-attempts.js';
 import { disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
@@ -158,8 +159,16 @@ export async function readStaffPaymentFacts(
       }),
     );
   }
+  // while its refund is not recorded as paid, the ordinary question about it reads the list too
+  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
+  const refundListToAsk =
+    aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
+      ? aboutList.operationId
+      : null;
   return Object.freeze({
     ...facts,
+    refundListToAsk,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

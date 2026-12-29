@@ -136,7 +136,7 @@ export async function runDisputeCheck(
       throw new TypeError('runDisputeCheck: the providers are not those of the payment');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
-    const startedAt = await runtime.providerEvents.disputeCheckStart(tx);
+    const startedAt = await runtime.providerEvents.providerAskStart(tx);
     return { charges: new Set(captures.map((c) => c.providerReference)), startedAt };
   });
   if (begun === undefined) return undefined;

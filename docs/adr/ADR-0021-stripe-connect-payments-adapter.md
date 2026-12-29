@@ -175,6 +175,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 
 **Note, 2026-12-24 (G-COM-005-5, G-COM-005-8, test money): `listDisputes`.** One read is added for a person's use only: every dispute of one charge, from Stripe's dispute list on the connected account. It is complete only when read to its end. A list of more than one page is read twice, and both readings must match. A dispute listed twice, more than ten pages, or a change between the readings makes it not complete; a page that fails is a failure (SC-8). `won` is `WON`, `lost` is `LOST`, `warning_closed` is `OTHER`, and every other status, also one unknown to the adapter, is `OPEN`.
 
+**Note, 2026-12-29 (G-COM-005-13 point 5, test money): `listRefunds`.** One read is added for a person's use only: every refund of one charge, from Stripe's refund list on the connected account, read under the same rules as `listDisputes`. It is compared with Fixora's own records. A refund that failed or was cancelled is `DECLINED`; every status that is not certainly over counts as money that may move.
+
 ### SC-8 Failure mapping to the port's outcome kinds
 
 | What Stripe answers | Port result | Why |
@@ -203,7 +205,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 

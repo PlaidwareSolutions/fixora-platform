@@ -121,6 +121,16 @@ export function callOffer(
   return settled && answer.needs_confirmation ? 'confirm' : 'ask';
 }
 
+/**
+ * A refund that was not sent yet, and that a person has an item about: nobody can ask the
+ * provider about it, but staff can order it to be sent (`SEND_AGAIN`). The server says what must happen first.
+ */
+export const isUnsentRefund = (intent: ProviderRequest): boolean =>
+  intent.command === 'RefundPayment' &&
+  intent.resolution === null &&
+  intent.reconciliation_item_id !== null &&
+  intent.provider_answer.status === 'NOT_ASKED';
+
 export interface ReleaseOffer {
   readonly ask: boolean;
   /** Confirm the recorded answer, or the read of a payout the provider never reported on. */

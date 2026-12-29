@@ -1164,29 +1164,28 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           await app.providerCalls.advance(asked);
           const tell = disputeOf(of);
           await tell('OPENED');
-          const again = async () => {
+          const again = async (actor = OTHER_STAFF) => {
             const now = await paymentOf(of.id);
             const sent = fake.scripts.refund.callCount;
-            fake.scripts.refund.script(
-              answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, usd(700n)),
-            );
             const follow = followUpOf(
               await inTx((tx) =>
                 app.commands.reconcilePayment(tx, {
-                  actor: person(STAFF),
+                  actor: person(actor),
                   paymentId: of.id,
                   operationId: asked.operationId,
-                  action: 'READ',
-                  reason: 'send it again',
+                  action: 'SEND_AGAIN',
+                  reason: 'it is still owed',
                   expectedVersion: now.version,
                 }),
               ),
             );
-            await app.providerCalls.advance(follow, { resolverUserId: STAFF });
+            await app.providerCalls.advance(follow, { resolverUserId: actor });
             return fake.scripts.refund.callCount - sent;
           };
+          const notSent = async (actor?: string) =>
+            (await refused(of, () => again(actor))).details?.precondition;
           // the bank has not decided: it waits, and it is not closed for good either
-          expect(await again()).toBe(0);
+          expect(await notSent()).toBe('DISPUTE_REPORTED');
           await tell(ending);
           for (const item of (await paymentOf(of.id)).reconciliation_items) {
             if (item.status !== 'OPEN' || !item.kind.startsWith('DISPUTE')) continue;
@@ -1200,12 +1199,94 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
               }),
             );
           }
+          // whoever closed the dispute's items is not the only one who looked
+          expect(await notSent(STAFF)).toBe('SECOND_PERSON_NEEDED');
+          fake.scripts.refund.script(
+            answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, usd(700n)),
+          );
           expect(await again()).toBe(more);
           expect((await differenceOf(of))?.owed_back.amount_minor).toBe(
             more === 0 ? 0 : Number(of.job.price.amountMinor) - 700,
           );
         },
       );
+
+      test('a refund failed before the dispute, and the dispute was won: the next one leaves only after a check of the first at the provider', async () => {
+        const { of, next } = await besideAnother();
+        const { version } = await paymentOf(of.id);
+        const first = followUpOf(
+          await inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(STAFF),
+              paymentId: of.id,
+              expectedVersion: version,
+              amount: { amount_minor: 700, currency: 'USD' },
+              reason: 'this charge is owed back',
+            }),
+          ),
+        );
+        const reference = `re_${randomUUID().slice(0, 12)}`;
+        fake.scripts.refund.script(answer('DECLINED', reference, null));
+        await app.providerCalls.advance(first);
+        const declined = (await paymentOf(of.id)).refunds[0];
+        const tell = disputeOf(of);
+        await tell('OPENED');
+        await closeAll(of);
+        // the bank decides: no refund at all, checked or not
+        expect((await refundRefusal(of, usd(1n))).code).toBe(NOT_NOW);
+        await tell('CLOSED_WON');
+        await closeAll(of);
+        const retry = async () => {
+          const now = await paymentOf(of.id);
+          return inTx((tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(STAFF),
+              paymentId: of.id,
+              refundId: declined?.id,
+              expectedVersion: now.version,
+              reason: 'the bank decided for the charge',
+            }),
+          );
+        };
+        // both rules hold together: the dispute lets it go, and the check of the earlier refund does not yet
+        const NOT_CHECKED = { precondition: 'EARLIER_REFUND_NOT_CHECKED' };
+        expect(await refundRefusal(of, usd(1n))).toMatchObject(NOT_CHECKED);
+        expect((await refused(of, retry)).details).toMatchObject(NOT_CHECKED);
+        expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'REFUND' as const,
+            status: 'DECLINED' as const,
+            providerReference: reference,
+            amount: null,
+            occurredAt: AT,
+          }),
+        );
+        fake.scripts.listRefunds.script(succeed({ complete: true as const, refunds: [] }));
+        const now = await paymentOf(of.id);
+        const looked = followUpOf(
+          await inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: of.id,
+              operationId: first.operationId,
+              action: 'READ',
+              reason: 'was it paid',
+              expectedVersion: now.version,
+            }),
+          ),
+        );
+        await app.providerCalls.advance(looked, { resolverUserId: OTHER_STAFF });
+        const sent = followUpOf(await retry());
+        fake.scripts.refund.script(
+          answer('SUCCEEDED', `re_${randomUUID().slice(0, 12)}`, usd(700n)),
+        );
+        expect(await app.providerCalls.advance(sent)).toMatchObject({ kind: 'APPLIED' });
+        const rest = usd(of.job.price.amountMinor - 700n);
+        await refund(of, rest, 'PAID');
+        expect((await differenceOf(of))?.owed_back.amount_minor).toBe(0);
+      });
 
       test('two endings that contradict each other: nobody knows what was given back, so nothing moves', async () => {
         const { of, next } = await besideAnother();

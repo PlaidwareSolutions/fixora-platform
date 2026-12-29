@@ -21,6 +21,8 @@ export const requestStateLabel = (state: string): string =>
   Object.hasOwn(REQUEST_STATE, state) ? (REQUEST_STATE[state] ?? state) : state;
 
 const REASON: Readonly<Record<string, string>> = Object.freeze({
+  NO_ELIGIBLE_CANDIDATE: 'No eligible technician was found',
+  STAFF_TAKEOVER: 'Staff took the request over from its technician',
   NO_WINDOWS: 'The booked times are over or missing',
   TECHNICIAN_OWN_HOUSEHOLD: 'The assigned technician is the customer or in their household',
 });

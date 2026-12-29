@@ -266,7 +266,10 @@ test('evidence refused once the case is no longer under review', async ({ page }
   await expect(panel(page, 'conclude')).toBeVisible();
   rs.reviews = [];
   await page.getByRole('button', { name: 'Show evidence' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'no longer under review' })).toBeVisible();
+  // the safety questions read again at any moment and may say the same in their own section
+  await expect(
+    page.getByRole('region', { name: 'Evidence', exact: true }).getByRole('alert'),
+  ).toContainText('no longer under review');
 });
 
 test('a written result for a case held for a person: the exact request, then the review leaves the queue', async ({

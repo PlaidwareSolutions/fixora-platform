@@ -73,7 +73,7 @@ export function OpenServices({
       )}
       {mayHaveOlder && open.length <= SHOWN ? (
         <p data-testid="services-older">
-          Only the newest cases of each home are shown here. Older ones may be missing.
+          Only the newest problems of each home are shown here. Older ones may be missing.
         </p>
       ) : null}
     </>
