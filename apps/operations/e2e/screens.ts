@@ -2,10 +2,12 @@ import { CASE_ADMIN_ME, CASE_ID, CaseStub, auditRow, timelineEntry } from './cas
 import { CLAIMS_ME, ClaimStub, claimId, stubClaim } from './claim-stub';
 import {
   COMPLAINTS_ME,
+  PROBLEMS_ME,
   ComplaintStub,
   complaintId,
   incidentId,
   stubComplaint,
+  stubProblem,
   stubIncident,
   workOrderId,
 } from './complaint-stub';
@@ -192,6 +194,7 @@ const complaints = (filled: boolean) => (): Handler => {
   const stub = new ComplaintStub();
   if (filled) {
     stub.complaints = [stubComplaint(1)];
+    stub.problems = [stubProblem(1)];
     stub.incidents = [stubIncident(1)];
   }
   return stub.handler;
@@ -505,12 +508,13 @@ export const SCREENS: readonly ScreenRow[] = [
     opened: 'queue_opened',
     path: '/ops/complaints',
     heading: 'Complaints',
-    me: COMPLAINTS_ME,
+    me: PROBLEMS_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: complaints(true),
     type: { field: '#complaint-lookup', text: workOrderId(1) },
     ready: '[data-section="complaint-list"] tbody tr',
     read: { match: /\/manage\/complaints$/, report: 'complaint_load_failed' },
+    otherReads: [{ match: /\/customer-concerns$/, report: 'reported_problems_load_failed' }],
     empty: { handler: complaints(false), marker: '[data-testid="complaint-list-empty"]' },
     checkedFields: [
       'complaint-category',
@@ -523,7 +527,10 @@ export const SCREENS: readonly ScreenRow[] = [
       { field: '#complaint-subject', text: 'WORK_ORDER' },
       { field: '#complaint-category', text: 'FIXTURE_LATE' },
     ],
-    recordText: [{ sent: 'FIXTURE_LATE', shown: 'Fixture late' }],
+    recordText: [
+      { sent: 'FIXTURE_LATE', shown: 'Fixture late' },
+      'The tap still drips after visit 1.',
+    ],
   },
   {
     page: '/ops/complaints/[complaintId]',

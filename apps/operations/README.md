@@ -280,6 +280,16 @@ Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.
 mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
 its workbench. Rule R-1 applies: on stubs only.
 
+The complaints page starts with what customers reported about completed work (`listOpenCustomerConcerns`,
+Service Execution's staff read of FIX-HO-014 Part 3), for a holder of `work-order.staff-read`; anyone
+else is told that their account cannot read it, and nothing is asked. It is oldest first, one page at a
+time, with the job's state and the customer's own words in full (OD-HO-014-01: each read is audited by
+the server). Once the server refuses the read, what was shown leaves the screen. "Open a complaint"
+fills only the work order reference into the form and shows the complaints that job already has; it is
+off while the form is being confirmed or sent. No statement can be marked as handled: it is listed until
+the job is closed (G-HO-014-1), and the page says so. No count of it is on the home, which reads no
+audited list (FIX-OPSW-011 D-12).
+
 ## The payment and payout workbenches (FIX-OPSW-008)
 
 `/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
@@ -497,6 +507,7 @@ kind, the route, the time or the state.
 | `claim_load_failed`               | error  | `/ops/claims`           | the claims or a claim could not be read                                                                                                           | the refusal                            |
 | `claim_action_completed`          | funnel | `/ops/claims`           | a claim command was accepted (section 15 `claim_state_changed`)                                                                                   | `<action>:ok`                          |
 | `claim_action`                    | error  | `/ops/claims`           | a claim command was refused or failed                                                                                                             | `<action>:refused` or `:failed`        |
+| `reported_problems_load_failed`   | error  | `/ops/complaints`       | the problems customers reported could not be read                                                                                                 | the refusal                            |
 | `complaint_load_failed`           | error  | `/ops/complaints`       | the complaints or a complaint could not be read                                                                                                   | the refusal                            |
 | `complaint_action_completed`      | funnel | `/ops/complaints`       | a complaint command was accepted                                                                                                                  | `<action>:ok`                          |
 | `complaint_action`                | error  | `/ops/complaints`       | a complaint command was refused or failed                                                                                                         | `<action>:refused` or `:failed`        |
