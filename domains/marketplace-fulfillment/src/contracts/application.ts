@@ -16,6 +16,7 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
 import type { JobPartiesPort } from '../application/ports/job-parties.js';
 import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 import type { ServiceAddressPort } from '../application/ports/service-address.js';
@@ -73,6 +74,10 @@ import {
   type EndVisitUnderWayInput,
   endVisitUnderWay,
 } from '../application/commands/end-visit-commands.js';
+import {
+  type TechniciansForRequestInput,
+  listTechniciansForRequest,
+} from '../application/queries/technicians-for-request.js';
 import {
   type VisitsForStaffInput,
   listVisitsForStaff,
@@ -285,6 +290,7 @@ export {
   type VisitAction,
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
+export type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
 export type { JobPartiesPort } from '../application/ports/job-parties.js';
 export type {
   EndVisitNextStep,
@@ -294,6 +300,7 @@ export type {
   HomeownerContactDto,
   HomeownerContactResult,
 } from '../application/commands/close-before-work-commands.js';
+export type { TechniciansForRequestDto } from '../application/queries/technicians-for-request.js';
 export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
 export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
@@ -410,6 +417,8 @@ export interface FulfillmentApplicationDeps {
    * nobody is shown to be independent and no technician's status is known.
    */
   readonly jobParties?: JobPartiesPort;
+  /** Who works in the trade and area of a request, for `ListTechniciansForRequest`. Absent: the list is unavailable. */
+  readonly areaTechnicians?: AreaTechniciansPort;
   /**
    * G-FUL-002-1, Q7a: `true` where a policy version marked as a placeholder may act (every environment
    * but Production). Absent: it never does.
@@ -548,6 +557,10 @@ export interface FulfillmentApplication {
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
     /** FIX-OPSW-006: one request in any state, the fields of an exceptions entry (G-OPSW-006-2). */
     readonly getDispatchRequest: (requestId: string) => ReturnType<typeof getDispatchRequest>;
+    /** The technicians staff can choose from for a request in `MANUAL_DISPATCH`; every page is audited. */
+    readonly listTechniciansForRequest: (
+      input: TechniciansForRequestInput,
+    ) => ReturnType<typeof listTechniciansForRequest>;
     /** G-FUL-002-1 step 1: the live jobs only staff can move on, and the ended visits not checked. */
     readonly listVisitsForStaff: (
       input: VisitsForStaffInput,
@@ -660,6 +673,7 @@ type RuntimeDeps = Pick<
   | 'systemActors'
   | 'regionTimeZones'
   | 'jobParties'
+  | 'areaTechnicians'
   | 'acceptPlaceholderValues'
 >;
 
@@ -684,6 +698,7 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
     jobParties: deps.jobParties,
+    areaTechnicians: deps.areaTechnicians,
     acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
     transitions: sink,
     refusals: deps.refusalDatabase,
@@ -763,6 +778,7 @@ export function composeFulfillmentApplication(
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getDispatchRequest: (requestId) => read((tx) => getDispatchRequest(runtime, tx, requestId)),
+    listTechniciansForRequest: (input) => listTechniciansForRequest(runtime, read, input),
     listVisitsForStaff: (input) => listVisitsForStaff(runtime, read, input),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {
