@@ -70,13 +70,14 @@ export async function repeatRefusal(
   if (payout.state !== 'RELEASE_PENDING' || item === undefined) return 'REPEAT_NOT_APPLICABLE';
   // a report of any kind about this request, also one that names only its payout (G-COM-002-20): the
   // provider may know the payout after all. One about an earlier request, whose failure let this one be
-  // asked, says nothing about it: `earlierRequestsRefuse` judges it below (G-COM-005-26)
+  // asked, says nothing about it: `earlierRequestsRefuse` judges it below (G-COM-005-26). One that names no
+  // request (`null`) is never an earlier one's
   const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
-  const earlier = new Set(
+  const earlier = new Set<string | null>(
     requests.map((one) => one.operationId).filter((id) => id !== operationId),
   );
   const reports = await reportsAboutPayout(runtime, tx, payout.id);
-  if (reports.some((one) => one.operationId === null || !earlier.has(one.operationId))) {
+  if (reports.some((one) => !earlier.has(one.operationId))) {
     return 'PROVIDER_REPORTED';
   }
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';

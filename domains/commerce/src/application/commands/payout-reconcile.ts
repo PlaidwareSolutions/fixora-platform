@@ -12,7 +12,11 @@ import {
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
 } from '../../domain/errors/commerce-application-errors.js';
-import type { AlreadyApplied, FactSource } from '../../domain/state-machines/common.js';
+import {
+  type AlreadyApplied,
+  type FactSource,
+  precondition,
+} from '../../domain/state-machines/common.js';
 import {
   type PayoutResult,
   type ProviderMoveInput,
@@ -176,7 +180,8 @@ async function moveOf(
   const ofState = (await requestOfState(runtime, tx, payout)) === intent.operationId;
   if (paid) {
     // only one request can have paid: any other one must be proven not to have. One that carries the
-    // payout now, or that may still be sent, is not: a second line, `undecidedRequests` says so too
+    // payout now is not, and only this line says so. One that may still be sent is not either:
+    // `undecidedRequests` says so too
     const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
     const carried = !ofState && (state === 'RELEASED' || state === 'PAID');
     const sendable = requests.some(
@@ -189,7 +194,13 @@ async function moveOf(
     if (carried || sendable || others.operationIds.size > 0 || others.unexplained) {
       throw notApplicable('OTHER_REQUEST_UNDECIDED');
     }
-    if (state === 'PAID') return undefined;
+    if (state === 'PAID') {
+      // the record names another payout than the one found paid: refused as for a released payout, so its
+      // item stays open for a person
+      if (move.fact.evidence.providerReference !== payout.providerPayoutReference)
+        throw precondition('PROVIDER_REFERENCE_MISMATCH');
+      return undefined;
+    }
     if (state === 'RELEASE_PENDING') return releasePaidPayout(payout, move);
     if (state === 'FAILED') return confirmFailedPayoutPaid(payout, move);
     return confirmPayoutPaid(payout, move);

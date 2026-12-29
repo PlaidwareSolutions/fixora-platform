@@ -113,7 +113,9 @@ BEGIN
          SELECT 1 FROM commerce.payout_outcome_reviews newer
           WHERE newer.payout_id = NEW.id
             AND newer.confirmed_at IS NOT NULL
-            AND newer.read_at > review.read_at
+            -- also one of the same moment that found something else
+            AND newer.read_at >= review.read_at
+            AND newer.paid_reference IS DISTINCT FROM review.paid_reference
        )
   ) THEN
     RAISE EXCEPTION 'commerce.payouts a failed payout is paid only as two people found it'
