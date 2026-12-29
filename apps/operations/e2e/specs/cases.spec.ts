@@ -77,8 +77,11 @@ test('a case is taken, escalated, noted, resolved and closed, each confirmed by 
   await confirm(page, 'escalate', 'Escalate');
   await expect(page.getByTestId('case-state')).toHaveText('Escalated');
   await expect(page.locator('[data-section="escalations"]')).toContainText(
-    'Customer complaint (CUSTOMER_COMPLAINT)',
+    'Customer complaint, by',
   );
+  // the code itself is one step away, for support
+  await page.getByTestId('case-support').locator('summary').click();
+  await expect(page.getByTestId('case-support')).toContainText('CUSTOMER_COMPLAINT');
 
   // a note, shown as text after the server has it; the draft is then empty
   await panel(page, 'note').getByLabel('Note (staff only)').fill('Called <b>them</b> back.');
