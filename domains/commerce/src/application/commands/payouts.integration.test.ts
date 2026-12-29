@@ -5610,7 +5610,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
           // two refusals are about the person who asks, not about the payout
           const person = ['SECOND_PERSON_NEEDED', 'PAYEE_SET_UP_BY_YOU'];
-          if (why !== undefined && !person.includes(String(why))) {
+          if (why !== undefined && !(typeof why === 'string' && person.includes(why))) {
             // read again: somebody else may have started it in between
             expect(await stuckStep(id)).not.toBe('START_NEW');
           }

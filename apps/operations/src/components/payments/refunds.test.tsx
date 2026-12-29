@@ -290,7 +290,12 @@ describe('the buttons on the page', () => {
       requested_at: '2026-12-29T10:00:00.000Z',
       completed_at: '2026-12-29T10:01:00.000Z',
     });
-    expect(ended(PERSON_ID, [refund({ not_paid: 'CLOSED' }), paid])).not.toContain(NOTE);
+    const covered = refund({ not_paid: 'CLOSED', covered: true });
+    expect(ended(PERSON_ID, [covered, paid])).not.toContain(NOTE);
+    // one that was paid beside it does not count, and one that is only on its way does not either
+    expect(ended(PERSON_ID, [refund({ not_paid: 'OWED' }), paid])).toContain(NOTE);
+    const asked = refund({ id: OTHER_REFUND, requested_at: '2026-12-29T10:00:00.000Z' });
+    expect(ended(PERSON_ID, [covered, asked])).toContain(NOTE);
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {
