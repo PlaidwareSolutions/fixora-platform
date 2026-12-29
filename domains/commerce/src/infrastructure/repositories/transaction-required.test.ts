@@ -70,7 +70,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-23: what became of the reports about a refund, and the request a refund belongs to (two)
     // G-COM-005-28: whether a report of a paid refund belongs to no request (one)
     // G-COM-005-28: who closed an item that held the payout because of a refund (one)
-    expect(entries).toHaveLength(112);
+    // G-COM-004-1 step 3: the open releases, and the payments that hold money (two)
+    expect(entries).toHaveLength(114);
   });
 
   test.each(entries)('$name', async ({ call }) => {

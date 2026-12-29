@@ -1123,7 +1123,7 @@ CAPTURE_PENDING -> AUTH_FAILED
 - **A report of such a charge that names only the hold, or a dispute that names it,** opens an item on the ended payment (`PROVIDER_ANSWER_CONFLICT`), so that staff see why the new payment is refused. All such reports share one open item. A report that names the request of the charge opens an item of its own, so two can stand side by side. The payment is locked for each.
 - **The last open item of such an ended payment cannot be closed** (`REQUEST_STUCK`), whatever it is about: no command moves the payment, and nothing else shows why no card is held. No staff command says yet that a report was wrong (register G-COM-005-24, before live keys).
 
-# Amendment 2026-12-25: the hold of an ended job is freed (sections 5, 7, 9 and 16; G-COM-004-1 step 3)
+# Amendment 2026-12-25: the hold of an ended job is freed (sections 5, 7 to 10 and 16; G-COM-004-1 step 3)
 
 Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`) and ADR-0023. **In force for test money only.** Section 5 above shows the five new arrows.
 
@@ -1139,3 +1139,5 @@ Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-dec
 - **A refused release, and nobody reports anything** (added 2026-12-28; FIX-COM-005 box 4; recommended option, test money): staff ask the provider about the hold (`ReconcilePayment`, `READ`). When that read shows it gone, because it lapsed or somebody cancelled it there, `CONFIRM` of exactly that read makes the payment `VOIDED` and closes its items. The read alone moves nothing. Refused with `CHARGE_REPORTED` once anything said that the hold was charged, also the answer to the release itself.
 - **Section 9, Events published.** `PAYMENT_AUTHORIZATION_VOIDED`, version 1: the payment, its work order, the amount that was held and the state. No fee, no reason and no provider reference.
 - **Section 8: what the API says.** A published list of states may not grow, so `state` keeps its known values and a new field `hold_release` tells the rest. While the hold is being freed, `state` is `AUTHORIZED` and `hold_release` is `PENDING`. Once it is gone, `state` is `CREATED` and `hold_release` is `RELEASED`. Otherwise `hold_release` is null. The commands refuse in both cases, whatever a reader makes of `state`.
+- **Section 10:** Commerce also consumes `WORK_ORDER_CANCELLED`, version 1. The ask for the release is recorded with the event. Nothing is sent there.
+- **Section 16, the regular check of the card holds:** on the `payments` queue, every five minutes. It sends the releases asked for, looks at every payment that holds money, frees the hold of each job that ended, and gives a person one item for a hold it cannot free.
