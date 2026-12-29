@@ -1,7 +1,8 @@
 'use client';
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
@@ -13,10 +14,12 @@ import { OfflineNotice } from '../offline-notice';
 import {
   CompleteAction,
   ConcludeAction,
+  type LastSend,
   SafetyCloseAction,
   SendBackAction,
   StartAction,
   TakeOverAction,
+  hasTyped,
 } from './action-forms';
 import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
@@ -46,6 +49,85 @@ const WHY_RESULT_NOT_OFFERED = {
     'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (Fixora refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
+/**
+ * What the person did here last, on a page whose forms are gone: a command still under way, and the
+ * answer it got, also when that comes after the forms went. Whether typed text was sent or recorded
+ * is not said: the page knows only of its last command, and nothing of one sent before it was opened.
+ */
+export function LastStep({
+  last,
+  notice,
+  typed,
+}: {
+  readonly last: LastSend | undefined;
+  readonly notice: Refusal | undefined;
+  readonly typed: boolean;
+}) {
+  // the button goes when it is pressed, so the focus stays on this part of the page
+  const part = useRef<HTMLDivElement>(null);
+  const running = last?.running === true;
+  if (!running && notice === undefined && !typed) return null;
+  return (
+    <div
+      ref={part}
+      role="group"
+      aria-label="What you did last"
+      tabIndex={-1}
+      data-testid="last-step"
+    >
+      {running ? <Loading>What you confirmed was sent. Waiting for the answer.</Loading> : null}
+      {running || notice === undefined ? null : <ReviewNotice refusal={notice} noForm="send" />}
+      {!running && last !== undefined && notice?.effect === 'retry' ? (
+        <p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              part.current?.focus();
+              last.again();
+            }}
+          >
+            Send the same again
+          </button>{' '}
+          If Fixora already has it, it is not recorded twice.
+        </p>
+      ) : null}
+      {typed && !running ? (
+        <p data-testid="typed-not-shown">What you typed is no longer shown here.</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The case left the review while a person looked at it: said once for the page, in place of its parts,
+ * with the way on. The button that found it out is gone, so the way on takes a focus that was lost.
+ */
+function LeftReview({
+  refusal,
+  children,
+}: {
+  readonly refusal: Refusal;
+  readonly children: ReactNode;
+}) {
+  const wayOn = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      wayOn.current?.focus();
+  }, []);
+  return (
+    <>
+      <ReviewNotice refusal={refusal} />
+      {children}
+      <p>
+        <Link ref={wayOn} href="/ops/ai-review" data-testid="left-review-way-on">
+          Back to the queue
+        </Link>
+      </p>
+    </>
+  );
+}
+
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { state, refresh, busy, offline } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
@@ -54,7 +136,21 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
+  const [left, setLeft] = useState<Refusal | undefined>(undefined);
+  const [last, setLast] = useState<LastSend | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
+  const blockedByCode = code.onBlock;
+  const onBlock = useCallback(
+    (refusal: Refusal) => {
+      if (refusal.id !== 'not_under_review') {
+        blockedByCode(refusal);
+        return;
+      }
+      setLeft(refusal);
+      refresh();
+    },
+    [blockedByCode, refresh],
+  );
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });
@@ -80,6 +176,9 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
     );
   }
 
+  const lastStep = <LastStep last={last} notice={notice} typed={hasTyped(drafts, reviewId)} />;
+  const readWithoutForm = entry === undefined || left !== undefined ? 'read' : undefined;
+
   return (
     <>
       <PageHead
@@ -87,34 +186,44 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         lead="Look at the evidence, then decide what happens to the case."
         back={{ href: '/ops/ai-review', label: 'Back to the queue' }}
         state={
-          entry === undefined ? undefined : entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'
+          entry === undefined || left !== undefined
+            ? undefined
+            : entry.status === 'REQUESTED'
+              ? 'Waiting'
+              : 'In progress'
         }
       >
         <RefreshButton
           busy={busy}
           onRefresh={() => {
             shell.retryAccess?.();
+            setLeft(undefined);
             refresh();
           }}
         />
       </PageHead>
       {offline ? (
         <OfflineNotice>
-          Actions are switched off; the review is read again when you are back online. What you
-          typed is kept.
+          {readWithoutForm === undefined
+            ? 'Actions are switched off; the review is read again when you are back online. What you typed is kept.'
+            : 'The review is read again when you are back online.'}
         </OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the review.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} noForm="read" /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ReviewNotice refusal={state.stale} />
+        <ReviewNotice refusal={state.stale} noForm={readWithoutForm} />
       ) : null}
-      {state.phase === 'ready' && entry === undefined ? (
-        <Empty icon="search" testId="not-in-queue" announced>
-          This review is not in the queue: it may be closed, or it does not exist.
-        </Empty>
+      {left !== undefined ? <LeftReview refusal={left}>{lastStep}</LeftReview> : null}
+      {state.phase === 'ready' && entry === undefined && left === undefined ? (
+        <>
+          <Empty icon="search" testId="not-in-queue" announced>
+            This review is not in the queue: it may be closed, or it does not exist.
+          </Empty>
+          {lastStep}
+        </>
       ) : null}
-      {entry !== undefined && deps !== undefined ? (
+      {entry !== undefined && deps !== undefined && left === undefined ? (
         <ShellContext.Provider
           value={{
             ...shell,
@@ -131,8 +240,9 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
               refresh();
             }}
             onRefetch={refresh}
-            onBlock={code.onBlock}
+            onBlock={onBlock}
             onNotice={setNotice}
+            onSend={setLast}
             notice={notice}
             deps={deps}
           />
@@ -159,6 +269,7 @@ export function WorkbenchBody({
   onRefetch,
   onBlock,
   onNotice,
+  onSend,
   notice,
 }: {
   readonly entry: HumanReviewQueueEntry;
@@ -168,10 +279,11 @@ export function WorkbenchBody({
   readonly onRefetch: () => void;
   readonly onBlock: (refusal: Refusal) => void;
   readonly onNotice: (refusal: Refusal | undefined) => void;
+  readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
 }) {
   const offer = reviewOffer(entry, userId);
-  const props = { entry, deps, onDone, onRefetch, onBlock, onNotice };
+  const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
   return (
     <>
       <SafetyAnswersPanel entry={entry} deps={deps} onBlock={onBlock} />

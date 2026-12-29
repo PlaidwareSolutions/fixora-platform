@@ -119,7 +119,7 @@ describe('the tables (D-11)', () => {
       />,
       {},
     );
-    expect(markup).toContain('No completion policy version is active');
+    expect(markup).toContain('No rule for finishing a job is in force');
     expect(markup).toContain('A_LATER_BASIS');
   });
 
@@ -165,7 +165,36 @@ describe('the tables (D-11)', () => {
       {},
     );
     expect(none).toContain('close-reasons-none');
+    // a reason that could not be read is not one that nobody recorded
+    expect(none).toContain('Not known');
+    expect(none).not.toContain('Not recorded');
+    expect(none).not.toContain('ended-support');
+    const ended = markupOf(
+      <EndedAssignmentTable
+        data={{
+          work_orders: [{ ...row, assignment_end_reason: 'STAFF_TAKEOVER' }],
+          reason_codes: null,
+          next_after: null,
+        }}
+      />,
+      {},
+    );
+    expect(ended).toContain('Staff takeover');
+    expect(ended).toMatch(/ended-support.*<code>STAFF_TAKEOVER<\/code>/s);
     expect(none).toContain('Not known: the assignment could not be read');
+    // the server's "closable" is not said as "now" while no close reason exists
+    const waiting = markupOf(
+      <EndedAssignmentTable
+        data={{
+          work_orders: [{ ...row, status: 'CLOSABLE' }],
+          reason_codes: null,
+          next_after: null,
+        }}
+      />,
+      {},
+    );
+    expect(waiting).toContain('Not yet: no close reason is set up');
+    expect(waiting).not.toContain('Can be closed now');
     const some = markupOf(
       <EndedAssignmentTable
         data={{
