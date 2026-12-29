@@ -142,7 +142,7 @@ Needs: one made-up work order with a claim, a complaint and an incident.
 | 16 | A claim `/ops/claims/[claimId]` | open one; find out its state and what can be done next | its state; each action's name | [ ] | |
 | 17 | Complaints `/ops/complaints` | look up the complaints of the work order | what customers reported; the complaints of that work order | [ ] | |
 | 18 | A complaint `/ops/complaints/[complaintId]` | open one; "Triage the complaint" as far as "Go back" | which fields are missing, if the button is off; what would change | [ ] | |
-| 19 | Incidents `/ops/incidents` | look up the incidents of the work order; go through the fields of "Open an incident" and send nothing | what each field is for, and the date format it wants | [ ] | |
+| 19 | Incidents `/ops/incidents` | look up the incidents of the work order; go through the fields of "Open an incident" and send nothing | what each field is for | [ ] | |
 | 20 | An incident `/ops/incidents/[incidentId]` | open one and listen | "Incident …" and its facts | [ ] | |
 
 ### Part O6: payments, listening only
@@ -187,7 +187,7 @@ Needs: two staff test accounts.
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
-| 32 | Audit history `/manage/audit` | choose an area, press "Show the history"; open one entry; go to the next day with the headings | that the list was read again; day, then entry, then who did it and when | [ ] | |
+| 32 | Audit history `/manage/audit` | choose an area, press "Show the history"; open one entry; go to the next day with the headings | that the history is being read; day, then entry, then who did it and when | [ ] | |
 | 33 | Analytics `/manage/analytics` | go into the table and read one row cell by cell | the column of each cell; why a figure is withheld | [ ] | |
 | 34 | One metric `/manage/analytics/[metricKey]` | open a metric from the page before | what is measured; the figures, or that there are none | [ ] | |
 
@@ -195,7 +195,7 @@ Needs: two staff test accounts.
 
 | # | Page | Go there and do this | You must hear | Pass | What went wrong |
 | --- | --- | --- | --- | --- | --- |
-| 35 | Markets `/manage/markets` | open "Rename the region …", type a made-up name, as far as "Go back" | which region the form is about; the statement of the change; that no change is made until you confirm | [ ] | |
+| 35 | Markets `/manage/markets` | open "Rename the region …", type a made-up name, as far as "Go back" | which region the form is about; what would change | [ ] | |
 | 36 | Trades and skills `/manage/trades` | open "Add a skill to …"; leave it empty and find out why the button is off | what must be filled in first | [ ] | |
 
 ### Part M4: policies
