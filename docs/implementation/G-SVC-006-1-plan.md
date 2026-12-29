@@ -40,7 +40,7 @@ Policy values; exact amount, one cent below, one cent above, two lines that reac
 
 ## Before live money (open)
 
-The amount, and whether it differs by trade or market (owner). Until an approved version is active, no minimum applies, so a job too small to cover the card fee is not blocked in Production.
+The amount (owner). It can differ by market, and by trade since C-10 (`docs/implementation/C-10-minimum-price-by-trade-plan.md`). Until an approved version is active, no minimum applies, so a job too small to cover the card fee is not blocked in Production.
 
 **A partly known area (gap).** A request that stores a country and a state but no market is not matched with a minimum of a market, so none applies to it. Booking needs a service region, so this needs older or damaged data.
 

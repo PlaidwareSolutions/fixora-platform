@@ -1,4 +1,4 @@
-import type { ScopeKind, ScopeText } from './scope';
+import { type ScopeKind, type ScopeText, TRADE_TO_CHOOSE } from './scope';
 import {
   DECISION_REFERENCE,
   EMPTY_FIELD,
@@ -27,6 +27,8 @@ export interface VersionSeed {
   readonly dropped: readonly string[];
   /** The stored market or region is not among those offered: left to choose. */
   readonly scopeToChoose: boolean;
+  /** The stored trade is not among those offered: left to choose, never read as every trade. */
+  readonly tradeToChoose: boolean;
 }
 
 const isText = (value: unknown, max: number): value is string =>
@@ -80,8 +82,8 @@ export function scopeFieldsOf(
 ): { readonly scope: ScopeText; readonly toChoose: boolean } {
   const of = (kind: ScopeKind, node: string, list: ReadonlySet<string>) =>
     list.has(node)
-      ? { scope: { kind, country: '', state: '', node }, toChoose: false }
-      : { scope: { kind, country: '', state: '', node: '' }, toChoose: true };
+      ? { scope: { kind, country: '', state: '', node, trade: '' }, toChoose: false }
+      : { scope: { kind, country: '', state: '', node: '', trade: '' }, toChoose: true };
   if (geography.service_region !== undefined) {
     return of('service_region', geography.service_region, offered.regions);
   }
@@ -93,26 +95,33 @@ export function scopeFieldsOf(
         country: geography.country ?? '',
         state: geography.state,
         node: '',
+        trade: '',
       },
       toChoose: false,
     };
   }
   if (geography.country !== undefined) {
     return {
-      scope: { kind: 'country', country: geography.country, state: '', node: '' },
+      scope: { kind: 'country', country: geography.country, state: '', node: '', trade: '' },
       toChoose: false,
     };
   }
-  return { scope: { kind: 'global', country: '', state: '', node: '' }, toChoose: false };
+  return {
+    scope: { kind: 'global', country: '', state: '', node: '', trade: '' },
+    toChoose: false,
+  };
 }
 
 export function seedFromVersion(
   parameters: Readonly<Record<string, ParameterKind>>,
   version: {
     readonly values: Readonly<Record<string, unknown>>;
-    readonly scope: { readonly geography: Parameters<typeof scopeFieldsOf>[0] };
+    readonly scope: {
+      readonly geography: Parameters<typeof scopeFieldsOf>[0];
+      readonly trade?: string;
+    };
   },
-  offered: Parameters<typeof scopeFieldsOf>[1],
+  offered: Parameters<typeof scopeFieldsOf>[1] & { readonly trades?: ReadonlySet<string> },
 ): VersionSeed {
   const fields: Record<string, FieldText> = {};
   const notCopied: string[] = [];
@@ -125,11 +134,14 @@ export function seedFromVersion(
   }
   const dropped = Object.keys(version.values).filter((name) => !Object.hasOwn(parameters, name));
   const { scope, toChoose } = scopeFieldsOf(version.scope.geography, offered);
+  const { trade } = version.scope;
+  const tradeToChoose = trade !== undefined && offered.trades?.has(trade) !== true;
   return Object.freeze({
-    scope,
+    scope: { ...scope, trade: tradeToChoose ? TRADE_TO_CHOOSE : (trade ?? '') },
     fields: Object.freeze(fields),
     notCopied: Object.freeze(notCopied),
     dropped: Object.freeze(dropped),
     scopeToChoose: toChoose,
+    tradeToChoose,
   });
 }

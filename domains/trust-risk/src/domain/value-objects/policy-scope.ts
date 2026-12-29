@@ -10,8 +10,8 @@ import { isUuid } from './identifiers.js';
  * creation. The geography dimension is Country (ISO 3166-1 alpha-2), State (ISO 3166-2, inside its
  * country), Market and Service Region (Home Intelligence identifiers); the path is the set of
  * ancestor levels, so every ancestor of the deepest present level is present. The trade dimension
- * exists in the input shape only to be refused: trade-scoped versions stay rejected until ADR-0010
- * is amended. No level present is the Global scope.
+ * is one Marketplace & Supply id or absent (any trade); which policies may carry one is the declaration's
+ * `tradeScopes` (PE-2 as amended 2026-12-28). No level present is the Global scope.
  *
  * "Malformed" is the code format only (step 5, AC-07). Whether a well-formed code is in the ISO
  * 3166 lists is checked by no Wave 1 requirement (hand-off H-1), and whether a Market or Service
@@ -41,7 +41,7 @@ export const POLICY_SCOPE_INVALID_REASONS = Object.freeze([
   'state-outside-country',
   /** A Market or Service Region identifier is not a uuid. */
   'malformed-identifier',
-  /** Any trade node: refused until ADR-0010 is amended (PE-2). */
+  /** A trade node on a policy that is not declared with trade scopes (PE-2 as amended 2026-12-28). */
   'trade-not-supported',
   /** The input is not a scope object, or names a level or dimension that does not exist. */
   'unknown-level',
@@ -59,10 +59,11 @@ export interface ScopeGeography {
 
 /**
  * A validated scope. Its shape is the input shape, so `PolicyScope.create` of a scope returns an
- * equal scope. `trade` is never present.
+ * equal scope. `trade` is present only on a trade-scoped version: its Marketplace & Supply id.
  */
 export interface PolicyScope {
   readonly geography: ScopeGeography;
+  readonly trade?: string;
 }
 
 /** What `PolicyScope.create` reads: absent, `undefined` and `null` all mean "level not present". */
@@ -97,8 +98,8 @@ function present(value: unknown): boolean {
 /**
  * Validates a scope input and returns a frozen `PolicyScope`, or throws `POLICY_SCOPE_INVALID` with
  * `details.reason` and no input value. The checks run in a fixed order, so an input with several
- * faults always reports the first: the shape (`unknown-level`), any trade node, the format of each
- * present level (country, state, then the two identifiers), the ancestor chain, and last the
+ * faults always reports the first: the shape (`unknown-level`), the format of each present level
+ * (country, state, then the two identifiers and the trade's), the ancestor chain, and last the
  * state's country prefix. Market and Service Region ids are stored lower-cased.
  */
 function create(input: unknown): PolicyScope {
@@ -115,17 +116,17 @@ function create(input: unknown): PolicyScope {
   ) {
     throw invalid('unknown-level');
   }
-  if (present(input.trade)) throw invalid('trade-not-supported');
 
   const levels = isRecord(geographyInput) ? geographyInput : {};
   const { country, state, market, serviceRegion } = levels;
+  const { trade } = input;
   if (present(country) && (typeof country !== 'string' || !COUNTRY.test(country))) {
     throw invalid('malformed-country');
   }
   if (present(state) && (typeof state !== 'string' || !STATE.test(state))) {
     throw invalid('malformed-state');
   }
-  for (const identifier of [market, serviceRegion]) {
+  for (const identifier of [market, serviceRegion, trade]) {
     if (present(identifier) && !isUuid(identifier)) throw invalid('malformed-identifier');
   }
   if (
@@ -144,7 +145,10 @@ function create(input: unknown): PolicyScope {
   if (typeof state === 'string') geography.state = state;
   if (typeof market === 'string') geography.market = market.toLowerCase();
   if (typeof serviceRegion === 'string') geography.serviceRegion = serviceRegion.toLowerCase();
-  return Object.freeze({ geography: Object.freeze(geography) });
+  return Object.freeze({
+    geography: Object.freeze(geography),
+    ...(typeof trade === 'string' ? { trade: trade.toLowerCase() } : {}),
+  });
 }
 
 /** The stored geography path, root first: every present level, ending at the deepest node. */
@@ -164,7 +168,10 @@ function deepestNode(scope: PolicyScope): GeographyNode | undefined {
 
 /** True when two scopes are the same exact scope (PE-7(a) compares exact scopes). */
 function sameScope(left: PolicyScope, right: PolicyScope): boolean {
-  return GEOGRAPHY_LEVELS.every((level) => left.geography[level] === right.geography[level]);
+  return (
+    left.trade === right.trade &&
+    GEOGRAPHY_LEVELS.every((level) => left.geography[level] === right.geography[level])
+  );
 }
 
 /** The Global scope: no level present. */

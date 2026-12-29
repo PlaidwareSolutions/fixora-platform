@@ -70,7 +70,12 @@ interface Stub {
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
-  posts: { status: number; body?: unknown }[];
+  posts: {
+    status: number;
+    body?: unknown;
+    /** What the server holds from this answer on: a refusal is never given in a state that would accept. */
+    meanwhile?: Partial<Pick<Stub, 'requestState' | 'requestCancel' | 'current' | 'appointments'>>;
+  }[];
   /** While set, a POST waits for it (so the pending state can be observed). */
   hold?: Promise<void>;
   readonly posted: Posted[];
@@ -180,6 +185,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     const next = stub.posts[Math.min(stub.posted.length - 1, stub.posts.length - 1)] ?? {
       status: 200,
     };
+    Object.assign(stub, next.meanwhile);
     if (next.status !== 200) return answer(route, next.status, next.body);
     if (!stub.applied.includes(key)) stub.applied.push(key);
     stub.requestState = 'CANCELLED';
@@ -774,23 +780,68 @@ test('a request that waits for a person can be cancelled: with a reason, once, a
   expect(stub.posted.at(-1)?.body).toEqual({ reason_code: 'NO_LONGER_NEEDED' });
 });
 
-test('the whole request is not offered for cancelling when the server lists no reason, or a technician is assigned', async ({
+test('the whole request is not offered for cancelling when the server lists no reason, in any state', async ({
   page,
   signInAs,
 }) => {
   await signInAs('homeowner');
-  const stub = await install(page, { requestState: 'MANUAL_DISPATCH', current: null });
-  await open(page);
-  await expect(page.getByTestId('request-outcome')).toBeVisible();
-  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
-  stub.requestState = 'ASSIGNED';
-  stub.requestCancel = ['OTHER'];
-  await open(page);
-  await expect(page.getByTestId('request-no-visit')).toBeVisible();
-  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  const stub = await install(page, { current: null });
+  for (const state of ['MANUAL_DISPATCH', 'ASSIGNED', 'SCHEDULED']) {
+    stub.requestState = state;
+    await open(page);
+    await expect(page.getByTestId('request-outcome')).toBeVisible();
+    await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  }
 });
 
-test('a technician who set out in the meantime: the refusal says that a person at Fixora can stop the visit', async ({
+test('with a technician assigned the whole request can be cancelled, and the page says first what ends', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'ASSIGNED',
+    current: null,
+    requestCancel: ['OTHER'],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  const terms = page.getByTestId('cancel-terms');
+  await expect(terms).toContainText('closes the whole request');
+  await expect(terms).toContainText('Your technician is taken off the job');
+  await expect(terms).toContainText(CANCEL_FREE);
+  await expect(terms).not.toContainText(/visit is cancelled|card|hold|refund/i);
+  await checkAccessibility();
+  expect(stub.posted).toEqual([]);
+
+  // with a visit: beside the visit's own cancel, which leaves the request open
+  stub.requestState = 'SCHEDULED';
+  stub.current = APPT;
+  await open(page);
+  await page.getByTestId('cancel-open').click();
+  await expect(terms).toContainText('This cancels the visit only: your request stays open.');
+  await page.getByTestId('cancel-back').click();
+  await page.getByTestId('cancel-request-open').click();
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(terms).toContainText('The planned visit is cancelled');
+  await expect(terms).toContainText('your technician is taken off the job');
+  await expect(terms).toContainText(CANCEL_FREE);
+  await checkAccessibility();
+  await page.getByTestId('cancel-back').click();
+  await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+  expect(stub.posted).toEqual([]);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByRole('button', { name: 'Cancel the whole request' }).click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(page.locator('#request-heading')).toBeFocused();
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  expect(stub.posted.map((p) => p.path)).toEqual(['cancel-request']);
+});
+
+test('a technician who set out in the meantime: the refusal, its way on and the focus stay while the page shows the visit under way', async ({
   page,
   signInAs,
   checkAccessibility,
@@ -810,6 +861,13 @@ test('a technician who set out in the meantime: the refusal says that a person a
             details: { precondition: 'VISIT_UNDER_WAY', next_step: 'CONTACT_FIXORA' },
           },
         },
+        // only a request with a visit under way is refused so: this is what the page reads next
+        meanwhile: {
+          requestState: 'SCHEDULED',
+          requestCancel: [],
+          current: APPT,
+          appointments: { [APPT]: appointment({ state: 'EN_ROUTE' }) },
+        },
       },
     ],
   });
@@ -817,6 +875,7 @@ test('a technician who set out in the meantime: the refusal says that a person a
   await page.getByTestId('cancel-request-open').click();
   await page.getByLabel('Another reason').check();
   await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'enroute');
   const refused = page.getByTestId('cancel-request-refused');
   await expect(refused).toHaveAttribute('data-kind', 'under_way');
   await expect(refused).toContainText('only a person at Fixora can stop this visit');
@@ -824,7 +883,30 @@ test('a technician who set out in the meantime: the refusal says that a person a
     'href',
     '/support',
   );
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
   await checkAccessibility();
+  // the person leaves it: nothing is offered any more, and the focus is on the page, not lost
+  await refused.getByRole('button', { name: 'Back to your request' }).click();
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  await expect(page.locator('#request-heading')).toBeFocused();
+});
+
+test('the choice goes away while the person is making it: the page says so and sends nothing', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestCancel: ['OTHER'] });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  stub.requestCancel = [];
+  stub.appointments[APPT] = appointment({ state: 'EN_ROUTE' });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('cancel-request-refused')).toContainText('Nothing was cancelled');
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(page.getByTestId('cancel-send')).toHaveCount(0);
+  expect(stub.posted).toEqual([]);
 });
 
 test('no screen of the flow shows a price, an estimate or a payment word', async ({

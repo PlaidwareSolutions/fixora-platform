@@ -119,6 +119,7 @@ import {
   minimumPriceAlert,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
 } from '../composition/service-execution.js';
 import {
   createServiceExecutionVisitWork,
@@ -1214,6 +1215,11 @@ export async function startIdentityApi(
             fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
             technicians: createServiceTechnicianAdapter(serviceSupply),
           }),
+      trades: createServiceTradeAdapter(
+        options.serviceExecution?.portsOnDecisionPool === true
+          ? createMarketplaceSupplyFacade({ database: decision })
+          : serviceSupply,
+      ),
       // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
@@ -1548,6 +1554,8 @@ export async function startIdentityApi(
         trustRisk: {
           application: risk,
           geography: lookup,
+          activeTrade: (id) =>
+            createMarketplaceSupplyFacade({ database: decision }).activeTradeExists(id),
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,

@@ -71,18 +71,28 @@ function readInstant(value: unknown, field: string): Date | null | undefined {
   return at;
 }
 
-/** The one node a version's scope names (D3); the route turns it into the full path. */
-export type ScopeNode =
+/** The one geography node a version's scope names (D3); the route turns it into the full path. */
+export type GeographyScopeNode =
   | { readonly kind: 'global' }
   | { readonly kind: 'country'; readonly country: string }
   | { readonly kind: 'state'; readonly country: string; readonly state: string }
   | { readonly kind: 'market'; readonly id: string }
   | { readonly kind: 'service_region'; readonly id: string };
 
+/** The geography node, and the trade the version is for (PE-2 as amended 2026-12-28), if any. */
+export type ScopeNode = GeographyScopeNode & { readonly trade?: string };
+
 function readScopeNode(value: unknown): ScopeNode {
   if (value === undefined || !isRecord(value) || Array.isArray(value)) {
     throw requestInvalid(['scope']);
   }
+  const { trade, ...geography } = value;
+  const node = readGeographyNode(geography);
+  if (trade === undefined) return node;
+  return Object.freeze({ ...node, trade: readId(trade, 'scope') });
+}
+
+function readGeographyNode(value: Readonly<Record<string, unknown>>): GeographyScopeNode {
   const keys = Object.keys(value).sort();
   const text = (key: string): string => {
     const found = value[key];
@@ -100,7 +110,7 @@ function readScopeNode(value: unknown): ScopeNode {
   if (shape === 'service_region') {
     return Object.freeze({ kind: 'service_region', id: readId(value.service_region, 'scope') });
   }
-  // any other key or combination, a trade node included, names no single geography node (D3)
+  // any other key or combination names no single geography node (D3)
   throw requestInvalid(['scope']);
 }
 

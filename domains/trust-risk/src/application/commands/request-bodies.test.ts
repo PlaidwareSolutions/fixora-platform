@@ -12,7 +12,7 @@ import {
 /**
  * FIX-RISK-005 decision D7: the closed request readers of the authoring routes. Each refusal is
  * `RISK_REQUEST_INVALID` naming the fields at fault, never a value or a client-sent key; the scope
- * names exactly one geography node (a trade key is refused here, before the command).
+ * names exactly one geography node (and at most one trade beside it, C-10).
  */
 const MARKET = 'ACD061C7-60C3-4619-B6E2-C138CBB34ABE';
 
@@ -59,9 +59,21 @@ describe('readCreateVersion', () => {
     expect(windowed.effectiveTo?.toISOString()).toBe('2027-02-01T00:00:00.000Z');
   });
 
-  test('a trade node, a mixed or unknown scope, a non-string level or a malformed id names scope', () => {
+  test('C-10: one trade id beside any geography node', () => {
+    const scopeOf = (scope: unknown) => readCreateVersion('p.q', { scope, values: {} }).scope;
+    expect(scopeOf({ trade: MARKET })).toEqual({ kind: 'global', trade: MARKET.toLowerCase() });
+    expect(scopeOf({ market: MARKET, trade: MARKET })).toEqual({
+      kind: 'market',
+      id: MARKET.toLowerCase(),
+      trade: MARKET.toLowerCase(),
+    });
+  });
+
+  test('a trade code, a mixed or unknown scope, a non-string level or a malformed id names scope', () => {
     for (const scope of [
       { trade: 'plumbing' },
+      { trade: null },
+      { trade: { id: MARKET } },
       { geography: {} },
       { country: 'US', market: MARKET },
       { market: 'nope' },

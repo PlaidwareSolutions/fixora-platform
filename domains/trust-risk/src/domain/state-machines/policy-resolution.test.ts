@@ -20,8 +20,8 @@ import {
  * The AC-07 unit table of FIX-RISK-002 (ADR-0010 PE-4 to PE-6 and Verification "Unit,
  * resolution"): winner by geography depth and by trade depth, incomparable and tied ranks failing
  * closed with an error line naming the versions, no applicable version, window edges, versions in
- * other states ignored, values never merged and a moved ancestor. Trade candidates are synthetic:
- * PE-2 refuses every stored trade scope (FIX-RISK-003 hand-off H-7).
+ * other states ignored, values never merged and a moved ancestor. Trade candidates are written
+ * by hand here; the command tests store real ones (C-10).
  */
 
 const OTHER_MARKET = '9c3d4e5f-6a7b-4c8d-8e9f-0a1b2c3d4e5f';
