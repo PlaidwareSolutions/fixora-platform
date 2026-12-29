@@ -45,6 +45,11 @@ import type { CommerceRuntime } from './runtime.js';
  * - one that the provider shows as paid under the name of another refund that Fixora recorded (G-COM-005-13
  *   point 6). Money went back once, and it is recorded.
  *
+ * A charge that was sent more than once and then declined is in the same position (G-COM-005-12 d): the decline
+ * answers the last try only, and an earlier one that nobody answered may have charged the card. It did reach the
+ * provider, so what the two people establish is that the hold still stands and was not charged. A hold is
+ * charged at most once, so that answers for every try.
+ *
  * The request is then closed as one that took nothing (`ProviderCallIntent.notTakenAt`). News that comes later
  * all the same opens an item and stands in the way again, as for any other request that took nothing.
  */
@@ -105,6 +110,17 @@ async function paidForOthers(
   return shown !== null && others.includes(shown) ? others : [];
 }
 
+/**
+ * A charge whose own last answer was "declined", after a try that nobody answered (G-COM-005-12 d). One that a
+ * report or a read declined is not: that says nothing about the request itself.
+ */
+async function isDeclinedAfterDoubt(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
+  if (intent.providerOperation !== 'capture' || intent.resolution !== 'RECONCILIATION')
+    return false;
+  const call = await readPaymentCallStanding(tx, intent.operationId);
+  return call?.ownAnswer === 'DECLINED' && (await tookNothing(tx, intent)) === null;
+}
+
 export async function notTakenStanding(
   runtime: Pick<CommerceRuntime, 'payments'>,
   tx: Transaction,
@@ -119,6 +135,7 @@ export async function notTakenStanding(
   const others = await paidForOthers(runtime, tx, intent);
   const isRefund = intent.providerOperation === 'refund';
   const recorded = await readPaymentCall(tx, operationId);
+  const declined = await isDeclinedAfterDoubt(tx, intent);
   if (others.length > 0) {
     // the money it is said to have moved is recorded for another refund, whatever its own call answered
   } else if (recorded?.status === 'NOT_APPLIED' || (isRefund && recorded?.status === 'DECLINED')) {
@@ -128,11 +145,12 @@ export async function notTakenStanding(
     if (intent.providerOperation === 'adjustAuthorization' && (await neverTaken(tx, operationId))) {
       return 'NO';
     }
-  } else if (recorded?.status !== 'UNKNOWN') return 'NO';
-  // the provider answered one of its attempts: it did arrive
+  } else if (recorded?.status !== 'UNKNOWN' && !declined) return 'NO';
+  // the provider answered one of its attempts: it did arrive. A decline leaves the other attempts open, of a
+  // refund, and of a charge only by the last own answer (`isDeclinedAfterDoubt`)
   const saysNothingMoved = (own: Awaited<ReturnType<typeof listOwnAnswers>>[number]): boolean =>
     own.state === 'NOT_APPLIED' ||
-    (isRefund && own.state === 'DECLINED') ||
+    ((isRefund || declined) && own.state === 'DECLINED') ||
     (own.providerReference !== null && others.includes(own.providerReference));
   if (!(await listOwnAnswers(tx, operationId)).every(saysNothingMoved)) return 'NO';
   if (call.answerExpected || (await isPaymentCallInRepeatWindow(tx, operationId))) {

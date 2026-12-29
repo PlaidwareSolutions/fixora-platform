@@ -308,6 +308,7 @@ function assertNewIntent(input: NewPayoutReleaseIntent, operation: string): void
 
 const RELEASED: PayoutState = 'RELEASED';
 const RELEASE_PENDING: PayoutState = 'RELEASE_PENDING';
+const FAILED: PayoutState = 'FAILED';
 
 export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentRepository {
   const load = async (tx: Transaction, id: string): Promise<PayoutReleaseIntent | undefined> => {
@@ -501,6 +502,37 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
           ORDER BY r.resolved_at, r.operation_id
           LIMIT $1`,
         [input.limit, RELEASE_PENDING],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async listUnshownRepeats(tx: Transaction, input) {
+      const operation = 'listUnshownRepeats';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${INTENT_COLUMNS} FROM ${RELEASES} r
+           JOIN commerce.payouts p ON p.id = r.payout_id
+          WHERE p.state = $2 AND r.resolution IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM commerce.payout_release_repeats repeated
+               WHERE repeated.operation_id = r.operation_id)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.payout_outcome_reviews review
+               WHERE review.operation_id = r.operation_id AND review.confirmed_at IS NOT NULL)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.reconciliation_items i ON i.id = o.reconciliation_item_id
+               WHERE o.operation_id = r.operation_id AND i.status = 'OPEN')
+          ORDER BY p.state_changed_at DESC, r.operation_id
+          LIMIT $1`,
+        [input.limit, FAILED],
       );
       return Object.freeze(rows.map(toIntent));
     },

@@ -49,6 +49,25 @@ export async function isRecordedRefundSaidFailed(
   return !(shownPaid && read !== undefined && read.readAt > reported);
 }
 
+/** The refunds that are recorded as paid and said to have failed since: nobody can count on that money. */
+export async function refundsSaidFailed(
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'intents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+  refunds: readonly Refund[],
+): Promise<ReadonlySet<string>> {
+  const found = new Set<string>();
+  if (!refunds.some((r) => r.status === 'COMPLETED')) return found;
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  for (const refund of refunds) {
+    const intent = intents.find((i) => i.refundId === refund.id);
+    if (intent === undefined) continue;
+    if (await isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent))
+      found.add(refund.id);
+  }
+  return found;
+}
+
 /** The same, or a person has not yet closed the alert that told of it. */
 export async function isRefundInQuestion(
   runtime: Records & Pick<CommerceRuntime, 'reconciliation'>,

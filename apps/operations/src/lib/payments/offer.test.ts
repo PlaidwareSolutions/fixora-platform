@@ -22,6 +22,7 @@ import {
   paymentOffer,
   payoutOffer,
   releaseOffer,
+  undecidedReleases,
   requestsOf,
   stateOf,
   waitsForAsker,
@@ -170,6 +171,7 @@ describe('a payout’s request', () => {
     id: 'r',
     found,
     read_at: '2026-12-20T13:00:00.000Z',
+    read_by_user_id: null,
   });
 
   it('RELEASED and not reported: ask, and confirm what a read found', () => {
@@ -212,6 +214,25 @@ describe('a payout’s request', () => {
       ask: false,
       confirm: undefined,
     });
+  });
+
+  it('contradicting reports: each such request is named, and the newest one loses its other offer', () => {
+    const first = release({ resolution: 'RECONCILIATION', outcome_step: 'ASK_PROVIDER' });
+    const last = release({ resolution: 'APPLIED', provider_answer: PENDING });
+    const both = (newest: typeof last) =>
+      payout({ state: 'RELEASED', release_requests: [first, newest] });
+    expect(undecidedReleases(both(last))).toEqual([first]);
+    expect(releaseOffer(both(last))).toEqual({ ask: true, confirm: undefined });
+    const contradicted = {
+      ...last,
+      provider_read: read('PAID'),
+      outcome_step: 'CONFIRM_FOUND' as const,
+    };
+    expect(undecidedReleases(both(contradicted))).toEqual([first, contradicted]);
+    expect(releaseOffer(both(contradicted))).toEqual({ ask: false, confirm: undefined });
+    // an API older than this screen leaves the field out
+    const older = { ...last, outcome_step: undefined } as unknown as typeof last;
+    expect(undecidedReleases(both(older))).toEqual([first]);
   });
 
   it('a stuck payout is asked about or confirmed exactly as the server says', () => {
@@ -351,7 +372,8 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
   const about = itemKind('SWEEP_ADVANCE_FAILED', true);
   expect(about.label).toBe('Fixora could not finish something about a payout');
   expect(about.before).toMatch(/names this item, the money may already have left/);
-  expect(about.before).toContain('If none names it, Fixora could not check');
+  expect(about.before).toContain('If none names it, look at the check of the disputes');
+  expect(about.before).toContain('Otherwise Fixora could not check');
   expect(about.before).toContain('Never pay the company outside Fixora');
   expect(beforeClosing(item({ kind: 'SWEEP_ADVANCE_FAILED' }), true)).toBe(about.before);
   expect(itemKind('SWEEP_ADVANCE_FAILED').before).not.toBe(about.before);

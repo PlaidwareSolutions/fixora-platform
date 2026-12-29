@@ -338,6 +338,31 @@ test('a credential with no confirmed document: no typed detail, verify refused b
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW', version: 3 })];
+  await enter(page, cs, workbench(1));
+  await expect(panel(page, 'approve')).toBeVisible();
+  const record = cs.find(technicianId(1));
+  if (record !== undefined) record.version = 4;
+  cs.failNext = {
+    match: /^\/api\/v1\/technicians\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'approve');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict reads the record again; the next confirmation sends the new version and nothing is overwritten', async ({
   page,
 }) => {

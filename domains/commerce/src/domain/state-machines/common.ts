@@ -198,6 +198,8 @@ export const PRECONDITIONS = Object.freeze([
   'REFUND_REPORTED_PAID',
   // FIX-COM-005 RS-12: later refunds give this money back already
   'REFUND_COVERED',
+  // FIX-COM-005 RS-18: they give back a part of it, so staff ask for a refund of the rest
+  'REFUND_PARTLY_COVERED',
   'DECLINE_NOT_PROVEN',
   // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
   'REFUND_SENT',

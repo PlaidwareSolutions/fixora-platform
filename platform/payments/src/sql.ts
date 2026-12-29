@@ -126,13 +126,16 @@ export const INSERT_PAYOUT_READ_SQL =
   "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' AND c.state IN ('PENDING', 'SUCCEEDED') AND c.provider_reference IS NOT NULL";
 /** A read of a stuck payout (G-COM-005-9): `$5` the references asked about, `$6` the reports known, `$7` those of them that did not say failed, `$8` the payout found, `$9` whether one was shown pending or paid. */
 export const INSERT_STUCK_PAYOUT_READ_SQL =
-  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout'";
+  "INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed) SELECT c.operation_id, $2, $3::timestamptz, $4::timestamptz, $5::text[], $6::integer, $7::integer, $8, $9::boolean FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.operation = 'createPayout' RETURNING read_id::text AS read_id";
 export const LATEST_PAYOUT_READ_SQL =
-  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference FROM platform.payment_payout_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT read_id::text AS read_id, finding, provider_occurred_at, started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference FROM platform.payment_payout_reads WHERE operation_id = $1::uuid AND ($2::uuid IS NULL OR read_id = $2::uuid) ORDER BY started_at DESC, id DESC LIMIT 1';
+/** The newest read of any of these payout requests (G-COM-005-19). */
+export const NEWEST_PAYOUT_READ_SQL =
+  'SELECT read_id::text AS read_id FROM platform.payment_payout_reads WHERE operation_id = ANY($1::uuid[]) ORDER BY started_at DESC, id DESC LIMIT 1';
 
-/** The latest read that found every payout of a stuck request failed, and whether one that started later showed a payout that had not (G-COM-005-9). */
+/** The latest read that found every payout of a request failed, and whether one that started later showed a payout that had not (G-COM-005-9). `$2` the reads that do not count. */
 export const LATEST_PAYOUT_FAILURE_READ_SQL =
-  "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
+  "SELECT r.read_id::text AS read_id, r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL AND NOT (r.read_id = ANY($2::uuid[])) ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
 /** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
 export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
@@ -141,8 +144,11 @@ export const INSERT_CLOSED_CALL_READ_SQL =
 /** FIX-COM-005 box 4: what a read about a hold showed as charged, or about a refund as paid for another amount. */
 export const INSERT_CLOSED_CALL_CHARGE_SQL =
   'INSERT INTO platform.payment_closed_call_charges (read_id, provider_reference, currency, amount_minor, provider_occurred_at) VALUES ($1::uuid, $2, $3, $4::bigint, $5::timestamptz)';
+/** G-COM-005-21: the platform fee that a read of a charge showed. */
+export const INSERT_CLOSED_CALL_FEE_SQL =
+  'INSERT INTO platform.payment_closed_call_fees (read_id, currency, amount_minor) VALUES ($1::uuid, $2, $3::bigint)';
 export const LATEST_CLOSED_CALL_READ_SQL =
-  'SELECT r.read_id::text AS read_id, r.finding, r.provider_reference, r.provider_occurred_at, r.started_at, r.showed, c.provider_reference AS charge_reference, c.currency AS charge_currency, c.amount_minor::text AS charge_minor, c.provider_occurred_at AS charge_occurred_at FROM platform.payment_closed_call_reads r LEFT JOIN platform.payment_closed_call_charges c ON c.read_id = r.read_id WHERE r.operation_id = $1::uuid ORDER BY r.started_at DESC, r.id DESC LIMIT 1';
+  'SELECT r.read_id::text AS read_id, r.finding, r.provider_reference, r.provider_occurred_at, r.started_at, r.showed, c.provider_reference AS charge_reference, c.currency AS charge_currency, c.amount_minor::text AS charge_minor, c.provider_occurred_at AS charge_occurred_at, f.currency AS fee_currency, f.amount_minor::text AS fee_minor FROM platform.payment_closed_call_reads r LEFT JOIN platform.payment_closed_call_charges c ON c.read_id = r.read_id LEFT JOIN platform.payment_closed_call_fees f ON f.read_id = r.read_id WHERE r.operation_id = $1::uuid ORDER BY r.started_at DESC, r.id DESC LIMIT 1';
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING' AND NOT coalesce(r.provider_reference = ANY($2::text[]), false)";
 

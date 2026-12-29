@@ -65,6 +65,20 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     for (const said of Object.values(words)) expect(said).not.toContain('The hold stays');
   });
 
+  it('a charge that was declined after an unanswered try: the card was not charged, never "it never arrived"', () => {
+    const declined = intent({
+      command: 'CapturePayment',
+      resolution: 'RECONCILIATION',
+      provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+    });
+    const words = notTakenWords(declined, { possible_from: FROM, read: read(true) }, (at) => at);
+    for (const said of Object.values(words)) expect(said).not.toMatch(/arrived|reached/);
+    expect(words.title).toContain('the card was not charged');
+    expect(words.ask).toContain(`until ${FROM}`);
+    expect(words.found).toContain('The card was not charged');
+    expect(words.applied).toContain('a staff member can charge it again');
+  });
+
   it('once two people ended a charge that never arrived, it can be tried again', () => {
     const ended = (not_taken_at: string | null) =>
       payment({

@@ -35,6 +35,13 @@ describe('StateView', () => {
     expect(html({ state: 'forbidden', onRetry: () => undefined })).not.toContain('Try again');
   });
 
+  it('a change that took too long: only the very same one counts once, a page is just read again', () => {
+    expect(html({ state: 'timeout' })).toContain('Try again in a moment.');
+    const sent = html({ state: 'timeout', change: true });
+    expect(sent).toContain('It may already have gone through.');
+    expect(sent).toContain('if you change nothing first, it counts only once');
+  });
+
   it('tells a refused change from a page that cannot be opened', () => {
     expect(html({ state: 'forbidden' })).toContain('cannot open this page');
     const refused = html({ state: 'forbidden', change: true });

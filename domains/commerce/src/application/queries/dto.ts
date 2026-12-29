@@ -1,4 +1,14 @@
-import { type MoneyWire, equals, toWire } from '@fixora/money';
+import {
+  type Money,
+  type MoneyWire,
+  compare,
+  equals,
+  isZero,
+  subtract,
+  sum,
+  toWire,
+  zero,
+} from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -15,9 +25,10 @@ import type {
   ReconciliationItem,
   ReconciliationItemAbout,
   ReconciliationItemSubject,
+  RecordedChargeJob,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
+import { latestHold, refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
 import type { HoldRaise } from '../commands/hold-raise.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
@@ -66,11 +77,16 @@ export interface RefundDto {
   readonly not_paid?: NotPaid;
   /**
    * G-COM-005-37: it is recorded as paid, and the provider said since that it failed. Nobody settled that yet, so
-   * a page says that the refund is being checked, never that the money went back.
+   * a page says that the refund is being checked, never that the money went back. The payer also reads it while a
+   * refund whose record was taken back is said to be paid after all.
    */
   readonly in_question?: true;
   /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
   readonly covered?: true;
+  /** Staff only, beside `covered`: what gives it back was paid, not only asked for. */
+  readonly given_back?: true;
+  /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
+  readonly still_owed_amount?: MoneyWire;
 }
 
 /** A provider call as the requester sees it: what was asked and whether it is still waiting. */
@@ -96,6 +112,40 @@ export interface PaymentDto {
   readonly requests: readonly PendingRequestDto[];
   readonly hold_release: HoldReleaseDto | null;
   readonly unfinished_work_charge: UnfinishedWorkChargeDto | null;
+  readonly charge_difference: ChargeDifferenceDto | null;
+  readonly dispute_return: DisputeReturnDto | null;
+}
+
+/**
+ * G-COM-005-16: what the homeowner's bank gave back of a charge that two people recorded, when it was disputed.
+ * `null` for every other payment: nothing is said about its disputes here.
+ */
+export interface DisputeReturnDto {
+  /** A dispute was reported, and nobody can tell yet what it gave back. Until then nothing leaves. */
+  readonly undecided: boolean;
+  /** What the bank gave back; zero when nothing, and while it is not known. */
+  readonly amount: MoneyWire;
+}
+
+/**
+ * G-COM-005-16: two people recorded a charge that is not the ordinary one, for a job that goes on or was
+ * completed. What the homeowner authorized is the measure; what was charged above it is owed back and leaves by a
+ * refund. Nothing is charged again, and the company's pay for the job waits for a decision.
+ */
+export interface ChargeDifferenceDto {
+  /** `OTHER_PAYMENT`: another payment of the job stands, so all of this charge is owed back. */
+  readonly reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+  /** What the homeowner authorized on this card. */
+  readonly authorized: MoneyWire;
+  /**
+   * What is still owed back once every confirmed refund is counted, and what the bank gave back when the
+   * homeowner disputed the charge; zero when nothing is.
+   */
+  readonly owed_back: MoneyWire;
+  /** The homeowner disputed this charge, and it is not known yet what that gave back. Until then nothing leaves. */
+  readonly dispute_undecided: boolean;
+  /** Another payment of the job was charged already, so nothing about that one waits for this charge. */
+  readonly other_payment_charged: boolean;
 }
 
 /**
@@ -202,6 +252,8 @@ export interface ReconciliationItemDto {
   readonly about: ReconciliationItemSubject;
   /** The refund whose request the item is about; `null` for any other item. */
   readonly refund_id: string | null;
+  /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
+  readonly about_dispute: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -254,7 +306,7 @@ export interface ReportedChargeDto {
   readonly operation_id: string | null;
   /** Who asked for the latest read: another person must confirm it. */
   readonly read_by_user_id: string | null;
-  /** What that read showed of the hold; `HELD` and `CHARGED` only for a kept hold. */
+  /** What that read showed of the hold; `HELD` only for a kept hold. */
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
@@ -262,6 +314,8 @@ export interface ReportedChargeDto {
 
 export interface StaffPaymentDto extends PaymentDto {
   readonly reported_charge: ReportedChargeDto | null;
+  /** Whether two staff members took the charge into the record from the provider's: no payout follows from it. */
+  readonly recorded_charge: boolean;
   readonly hold_release_request: HoldReleaseRequestDto | null;
   /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
   readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
@@ -294,6 +348,11 @@ export interface PaymentStatusDto {
     readonly hold_raise: HoldRaise | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;
+  /**
+   * Payments of the job that had ended and were found charged beside that one (G-COM-005-16): each is owed back
+   * whole, and until then the job's own payment is not charged. Oldest first.
+   */
+  readonly charged_beside: readonly string[];
 }
 
 /** The facts a payment view is built from, read in one transaction. */
@@ -304,14 +363,24 @@ export interface PaymentFacts {
   readonly refunds: readonly Refund[];
   readonly intents: readonly ProviderCallIntent[];
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
-  /** The charge was taken into the record from the provider's, by two people (FIX-COM-005 box 4). */
-  readonly reportedChargeConfirmed: boolean;
+  /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
+  readonly recordedChargeJob: RecordedChargeJob | null;
+  /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
+  readonly disputesCounted: boolean;
+  /** What those disputes gave back; `null` while nobody can tell. Zero when they are not counted. */
+  readonly disputeReturn: Money | null;
+  /** Whether another payment of the job was charged. */
+  readonly otherPaymentCharged: boolean;
   /** The refunds whose requests ended while the provider paid nothing (`refundsNotPaidOf`). */
   readonly refundsNotPaid: ReadonlyMap<string, NotPaid>;
   /** Those of them for which nothing is owed any more, because of other refunds (`isRefundCovered`). */
   readonly refundsCovered: ReadonlySet<string>;
   /** Refunds recorded as paid that the provider said since to have failed (`isRefundInQuestion`). */
   readonly refundsInQuestion: ReadonlySet<string>;
+  /** What is still owed for each of them, once others gave back a part (`amountsStillOwed`). */
+  readonly refundsStillOwed: ReadonlyMap<string, Money>;
+  /** Those of them that refunds gave back that were paid, so that nothing can change it any more by itself. */
+  readonly refundsGivenBack: ReadonlySet<string>;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -321,6 +390,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** By the item's id. */
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemAbout>;
   readonly disputes: readonly Dispute[];
+  /** The provider events that reported a dispute of this payment, by id. */
+  readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
@@ -341,13 +412,22 @@ export interface StaffPaymentFacts extends PaymentFacts {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value === null ? null : iso(value));
 
+interface RefundWords {
+  readonly notPaid?: NotPaid | undefined;
+  readonly stillOwed?: Money | undefined;
+  readonly inQuestion?: boolean;
+}
+
 /**
  * A failed refund (FIX-COM-005) keeps the published status `REQUESTED` and says `failed_at`: a client
  * built before it reads a third status as a broken answer. `amount` is what was given back, so an older client
  * never shows money that did not move; `asked_amount` is there only when Fixora had asked for another one.
  * One that was not paid says so beside it.
  */
-export const toRefundDto = (refund: Refund, notPaid?: NotPaid, inQuestion = false): RefundDto =>
+export const toRefundDto = (
+  refund: Refund,
+  { notPaid, stillOwed, inQuestion = false }: RefundWords,
+): RefundDto =>
   Object.freeze({
     id: refund.id,
     payment_id: refund.paymentId,
@@ -359,48 +439,71 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid, inQuestion = fals
     ...(equals(refundedAmount(refund), refund.amount)
       ? {}
       : { asked_amount: toWire(refund.amount) }),
-    ...(notPaid !== undefined && refund.status === 'REQUESTED' ? { not_paid: notPaid } : {}),
-    ...(inQuestion && refund.status === 'COMPLETED' ? { in_question: true as const } : {}),
+    ...(notPaid !== undefined && refund.status === 'REQUESTED'
+      ? {
+          not_paid: notPaid,
+          ...(stillOwed === undefined || isZero(stillOwed) || equals(stillOwed, refund.amount)
+            ? {}
+            : { still_owed_amount: toWire(stillOwed) }),
+        }
+      : {}),
+    ...(inQuestion ? { in_question: true as const } : {}),
+  });
+
+/**
+ * One whose record two people took back, and that nobody can call owed now: it was said to be paid after all, or
+ * something else about it is open. A person has it; the card provider is not waited for.
+ */
+const isCheckedAgain = (refund: Refund, { notPaid }: RefundWords): boolean =>
+  refund.status === 'REQUESTED' && refund.takenBackAt !== undefined && notPaid === undefined;
+
+/** The payer reads what is left only while it is owed: nothing is promised for one that is closed. */
+export const toPayerRefundDto = (refund: Refund, words: RefundWords): RefundDto =>
+  toRefundDto(refund, {
+    ...words,
+    stillOwed: words.notPaid === 'OWED' ? words.stillOwed : undefined,
+    inQuestion: words.inQuestion === true || isCheckedAgain(refund, words),
   });
 
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
-export function toStaffRefundDto(
-  refund: Refund,
-  {
-    refundsNotPaid,
-    refundsCovered,
-    refundsInQuestion,
-  }: Pick<PaymentFacts, 'refundsNotPaid' | 'refundsCovered' | 'refundsInQuestion'>,
-): RefundDto {
+export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
   return covered
-    ? Object.freeze({ ...toRefundDto(refund, 'CLOSED'), covered: true })
-    : toRefundDto(refund, refundsNotPaid.get(refund.id), refundsInQuestion.has(refund.id));
+    ? Object.freeze({
+        ...toRefundDto(refund, { notPaid: 'CLOSED' }),
+        covered: true,
+        ...(refundsGivenBack.has(refund.id) ? { given_back: true } : {}),
+      })
+    : toRefundDto(refund, {
+        notPaid: refundsNotPaid.get(refund.id),
+        stillOwed: refundsStillOwed.get(refund.id),
+        inQuestion: facts.refundsInQuestion.has(refund.id),
+      });
 }
 
 /**
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
  * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
- * While the bank decides a dispute nothing is promised.
+ * Nothing is promised while the bank decides a dispute, nor once one of an ordinary charge gave money back.
  */
-function refundsForPayer({
-  payment,
-  refunds,
-  refundsNotPaid,
-  refundsCovered,
-  refundsInQuestion,
-}: PaymentFacts): readonly RefundDto[] {
+function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
+  const { payment, refunds, refundsNotPaid, disputeReturn: byBank } = facts;
+  // the payer of an ordinary charge is not told what the bank gave back either (G-COM-005-34)
+  const nothingPromised =
+    payment.state === 'DISPUTED' ||
+    (facts.recordedChargeJob === null && (byBank === null || byBank.amountMinor > 0n));
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
   const shown = refunds.filter((r) => r.status !== 'FAILED');
   return Object.freeze(
     shown
-      .filter((r) => !notPaid(r) || !refundsCovered.has(r.id))
+      .filter((r) => !notPaid(r) || !facts.refundsCovered.has(r.id))
       .map((r) =>
-        toRefundDto(
-          r,
-          payment.state === 'DISPUTED' && notPaid(r) ? 'CLOSED' : refundsNotPaid.get(r.id),
-          refundsInQuestion.has(r.id),
-        ),
+        toPayerRefundDto(r, {
+          notPaid: notPaid(r) && nothingPromised ? 'CLOSED' : refundsNotPaid.get(r.id),
+          stillOwed: facts.refundsStillOwed.get(r.id),
+          inQuestion: facts.refundsInQuestion.has(r.id),
+        }),
       ),
   );
 }
@@ -447,10 +550,12 @@ const standingRelease = (facts: PaymentFacts): ProviderCallIntent | undefined =>
 
 function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
   const capture = facts.captures[0];
+  // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
+  if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
-    (facts.reportedChargeConfirmed || standingRelease(facts) !== undefined)
+    (facts.recordedChargeJob === 'ENDED' || standingRelease(facts) !== undefined)
   ) {
     return Object.freeze({
       amount: toWire(capture.amount),
@@ -477,6 +582,40 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   });
 }
 
+function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
+  const capture = facts.captures[0];
+  const reason = facts.recordedChargeJob;
+  if (capture === undefined || reason === null || reason === 'ENDED') return null;
+  // a hold that Fixora never recorded: what it asked the provider to hold
+  const authorized =
+    latestHold(facts.authorizations)?.amount ??
+    facts.intents.find((i) => i.providerOperation === 'authorize')?.amount;
+  if (authorized === undefined) throw new Error('toPaymentDto: a charge without its request');
+  // one that a person checks may not have arrived (G-COM-005-37)
+  const given = facts.refunds
+    .filter((r) => r.status === 'COMPLETED' && !facts.refundsInQuestion.has(r.id))
+    .map(refundedAmount);
+  if (facts.disputeReturn !== null) given.push(facts.disputeReturn);
+  const kept = sum(
+    capture.amount.currency,
+    reason === 'OTHER_PAYMENT' ? given : [...given, authorized],
+  );
+  const owed = compare(capture.amount, kept) > 0 ? subtract(capture.amount, kept) : null;
+  return Object.freeze({
+    reason,
+    authorized: toWire(authorized),
+    owed_back: toWire(owed ?? zero(capture.amount.currency)),
+    dispute_undecided: facts.disputeReturn === null,
+    other_payment_charged: facts.otherPaymentCharged,
+  });
+}
+
+const disputeReturn = (facts: PaymentFacts): PaymentDto['dispute_return'] =>
+  Object.freeze({
+    undecided: facts.disputeReturn === null,
+    amount: toWire(facts.disputeReturn ?? zero(facts.payment.currency)),
+  });
+
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
   const capture = facts.captures[0];
@@ -499,6 +638,8 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
             captured_at: iso(capture.capturedAt),
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
+    charge_difference: chargeDifference(facts),
+    dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
     refunds: refundsForPayer(facts),
     requests: Object.freeze(
       facts.intents.filter(askedByPerson).map((intent) =>
@@ -550,6 +691,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           }),
     refunds: Object.freeze(facts.refunds.map((r) => toStaffRefundDto(r, facts))),
     reported_charge: facts.reportedCharge,
+    recorded_charge: facts.recordedChargeJob !== null,
+    dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,
@@ -596,6 +739,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           about: subjectOf(facts, item.id).about,
           refund_id: subjectOf(facts, item.id).refundId,
+          about_dispute:
+            item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,
           kind: item.kind,
           status: item.status,

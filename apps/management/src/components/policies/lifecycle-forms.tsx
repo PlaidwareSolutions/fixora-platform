@@ -45,7 +45,7 @@ const DONE_TITLE: Readonly<Record<LifecycleStep, string>> = Object.freeze({
   abandon: 'The version was abandoned',
 });
 
-function ReasonField({
+export function ReasonField({
   id,
   label,
   value,
@@ -266,8 +266,7 @@ export function LifecycleStepForm(props: StepProps & { readonly step: LifecycleS
   const id = `${step}-${version.policy_version_id}`;
   const [reason, setReason, resetReason] = useDraft(reasonKey(step, version.policy_version_id));
   const needsReason = step !== 'validate';
-  const valid =
-    spec.blockedBy === undefined && (!needsReason || reasonProblem(reason) === undefined);
+  const valid = !needsReason || reasonProblem(reason) === undefined;
   return (
     <Command<Answer, PolicyRefusal>
       context={context}
@@ -280,6 +279,7 @@ export function LifecycleStepForm(props: StepProps & { readonly step: LifecycleS
       reason={needsReason ? reason : null}
       statement={spec.statement(reason)}
       valid={valid}
+      blockedBy={spec.blockedBy}
       send={() => spec.send(reason)}
       done={(data, replayed) => {
         resetReason();

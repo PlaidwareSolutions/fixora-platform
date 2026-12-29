@@ -49,6 +49,11 @@ export interface Payment {
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /**
+   * It had ended and was found charged while another payment of the job stands (G-COM-005-16): it can only be
+   * refunded or disputed, and all of it is given back.
+   */
+  readonly besideLive: boolean;
 }
 
 export interface NewPayment {
@@ -72,6 +77,8 @@ export interface PaymentChange {
   readonly from: PaymentState;
   readonly state: PaymentState;
   readonly providerPaymentReference?: string;
+  /** Set once: `Payment.besideLive`. */
+  readonly besideLive?: true;
 }
 
 // payment aggregate: the children ---------------------------------------------------------------
@@ -295,6 +302,8 @@ export interface DisputeReport {
   readonly occurredAt: Date;
   /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
   readonly recorded: boolean;
+  /** Whether the provider confirmed it: one that it does not confirm tells of no dispute. */
+  readonly confirmed: boolean;
   /** Whether an item about it is still `OPEN`. */
   readonly itemOpen: boolean;
   /** Fixora's time (database clock) when the report was received. */
@@ -308,6 +317,11 @@ export interface DisputeCheck {
   readonly startedAt: Date;
   /** The dispute reports from before that time which were known when the finding was made. */
   readonly knownReports: number;
+  /**
+   * What the bank gave back in all, when the provider showed exactly the known disputes and every one ended
+   * (G-COM-005-16), or no dispute at all of an ordinary payment (G-COM-005-34); `null` otherwise.
+   */
+  readonly returned: Money | null;
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
@@ -1015,6 +1029,14 @@ export interface ProviderEventRepository {
     },
   ): Promise<boolean>;
   /**
+   * G-COM-005-37: the items that tell of a report, not declined, about another refund at the provider than
+   * `providerReference`, although it names this request. Taking this refund back does not settle them.
+   */
+  itemsAboutOtherRefunds(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly providerReference: string },
+  ): Promise<ReadonlySet<string>>;
+  /**
    * G-COM-005-13 point 6: the provider's names of the other refunds of the payment recorded as paid, once two
    * people confirmed that this request took nothing; before that none.
    */
@@ -1210,7 +1232,8 @@ export interface ProviderEventRepository {
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider
-   * declined is none, and a report whose item a person closed no longer counts.
+   * declined is none, and a report whose item a person closed no longer counts, but for one that was kept
+   * before its charge was recorded: that counts until the regular check joined it (G-COM-005-16).
    */
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
@@ -1221,6 +1244,11 @@ export interface ProviderEventRepository {
   recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
   /** The check that started last, or `null` when nobody asked. */
   latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
+  /**
+   * G-COM-005-34: whether any check of the payment, not only the latest, listed a dispute as lost, or found
+   * something that does not rule it out (an open or unknown dispute, or a known one missing and nothing settled).
+   */
+  hasCheckOfPossibleLoss(tx: Transaction, paymentId: string): Promise<boolean>;
   /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
@@ -1734,8 +1762,24 @@ export interface FalseChargeRead {
   readonly confirmed: boolean;
 }
 
+/**
+ * What a charge is for that two people took into the record (G-COM-005-16): a job that ended; the approved
+ * price of a job that goes on or was completed; or nothing, because another payment of the job stands.
+ */
+export type RecordedChargeJob = 'ENDED' | 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+
+/** A job of the company whose pay waits, and since when. Never why in detail, and no amount. */
+export interface PayeeWaitingPay {
+  readonly paymentId: string;
+  /** The charge stands beside another payment of the job, which waits until it was given back. */
+  readonly besideLive: boolean;
+  readonly workOrderId: string;
+  readonly since: Date;
+}
+
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
+  readonly paymentId: string;
   readonly workOrderId: string;
   readonly captured: Money;
   readonly capturedAt: Date;
@@ -1799,18 +1843,68 @@ export interface KeptHoldRepository {
   confirmFalseChargeRead(
     tx: Transaction,
     providerReadId: string,
-    input: { readonly userId: string; readonly at: Date },
+    input: { readonly userId: string; readonly at: Date; readonly job?: RecordedChargeJob },
   ): Promise<boolean>;
   /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
   falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
-  /** Whether the payment's charge is one that two people took into the record from the provider's. */
-  isReportedChargeConfirmed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
+  recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
+  /** The payments with such a charge that is for the job itself, by id, for the regular check. */
+  listRecordedCharges(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly { readonly paymentId: string; readonly workOrderId: string }[]>;
+  /** The job turned out otherwise after the charge was recorded. False when that is what the record says. */
+  correctChargeJob(
+    tx: Transaction,
+    paymentId: string,
+    job: Exclude<RecordedChargeJob, 'OTHER_PAYMENT'>,
+  ): Promise<boolean>;
   /** Such charges on payments to this company, newest first, at most `limit`. */
   listReportedChargesOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayeeReportedCharge[]>;
+  /**
+   * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
+   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`.
+   */
+  listWaitingPayOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayeeWaitingPay[]>;
+}
+
+/** What a staff member read about one request of a payout, for another one to confirm (G-COM-005-19). */
+export interface PayoutOutcomeReview {
+  /** The kept read at the provider. */
+  readonly providerReadId: string;
+  readonly payoutId: string;
+  readonly operationId: string;
+  readonly finding: 'PAID' | 'FAILED' | 'NOTHING';
+  readonly readAt: Date;
+  readonly readByUserId: string;
+  readonly confirmed: boolean;
+}
+
+export interface PayoutOutcomeReviewRepository {
+  recordRead(
+    tx: Transaction,
+    input: Omit<PayoutOutcomeReview, 'confirmed'> & {
+      /** The provider payout found paid; `null` for every other finding. The payout may take only this one. */
+      readonly paidReference: string | null;
+    },
+  ): Promise<void>;
+  /** Every such read about the payout, newest first. */
+  listReads(tx: Transaction, payoutId: string): Promise<readonly PayoutOutcomeReview[]>;
+  /** The second person's confirmation. False when it was confirmed already. */
+  confirmRead(
+    tx: Transaction,
+    providerReadId: string,
+    input: { readonly userId: string; readonly at: Date },
+  ): Promise<boolean>;
 }
 
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------
@@ -2024,6 +2118,15 @@ export interface PayoutReleaseIntentRepository {
    * (`RECONCILIATION`) and that no open item shows any more. Oldest first.
    */
   listUnshownStuckReleases(
+    tx: Transaction,
+    input: { readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * G-COM-005-19: the requests that were sent again, of payouts that are `FAILED`, with no open item and no
+   * read that two people confirmed. A repeat closes the item it was asked from, so such a request can be
+   * undecided with nothing that shows it. The payouts that failed last first.
+   */
+  listUnshownRepeats(
     tx: Transaction,
     input: { readonly limit: number },
   ): Promise<readonly PayoutReleaseIntent[]>;

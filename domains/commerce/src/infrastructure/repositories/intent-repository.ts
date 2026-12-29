@@ -58,11 +58,11 @@ const columns = (
     (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
       WHERE n.operation_id = ${table}.operation_id),
     (SELECT max(t.confirmed_at) ${takenBack(table)})) AS not_taken_at,
-  coalesce(
-    (SELECT t.confirmed_by_user_id ${takenBack(table)}
-      ORDER BY t.confirmed_at DESC, t.provider_read_id LIMIT 1),
-    (SELECT n.confirmed_by_user_id FROM commerce.not_taken_confirmations n
-      WHERE n.operation_id = ${table}.operation_id)) AS not_taken_by_user_id,
+  (SELECT done.by_user_id FROM (
+      SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
+        FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
+      UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
+    ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
   asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
     ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 const COLUMNS = columns();

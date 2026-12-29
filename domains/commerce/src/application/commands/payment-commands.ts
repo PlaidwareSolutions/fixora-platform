@@ -33,8 +33,9 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
-import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
-import { isDisputeOnlyReported } from './refund-attempts.js';
+import { requireNoEarlierRequest } from './earlier-requests.js';
+import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
+import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
@@ -163,6 +164,11 @@ export async function createPaymentCommand(
     if (parties.payeeOrganizationId === null) throw new AppError(COMMERCE_PARTIES_UNAVAILABLE);
     const providers = requireProviders(runtime);
     const existing = await runtime.payments.listPaymentsForWorkOrder(tx, workOrderId);
+    // G-COM-005-16: a charge beside the live payment is given back whole before another card is asked for
+    const givenBack: string[] = [];
+    for (const beside of existing.filter((p) => p.besideLive)) {
+      if (await isGivenBack(runtime, tx, beside)) givenBack.push(beside.id);
+    }
     const prepared = preparePayment(
       {
         id: runtime.newId(),
@@ -173,6 +179,7 @@ export async function createPaymentCommand(
         currency: price.amount.currency,
       },
       existing,
+      new Set(givenBack),
     );
     // G-COM-002-14: the earlier payment ended, but its hold may still be made
     await requireNoEarlierRequest(runtime, tx, 'authorize', { workOrderId });
@@ -594,22 +601,31 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
-    // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment. This one does not read so, but
+    // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment, but for a recorded charge whose disputes
+    // have ended (`returnedOf`). This one does not read so, but
     // the provider reported a dispute of it, and that waits to be joined or for a person
     if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
-    const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    // RS-16: nor does a declined one that paid ones gave back, or give back together with this one
+    const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, paymentId, refunds, {
+      asking: amount.amountMinor,
+      userId: actor.userId,
+    });
     const now = runtime.clock();
     const asked = prepareRefund(payment, {
       actor: personOf(actor),
       captures,
-      refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
+      refunds: refunds.filter(({ id }) => !tookNothing.has(id) && !givenBack.has(id)),
       amount,
       requestedAt: now,
+      ...(await returnedOf(runtime, tx, payment)),
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
@@ -619,7 +635,7 @@ export async function refundPaymentCommand(
       runtime,
       tx,
       paymentId,
-      (owed) => isRefundCovered(owed, { refunds, notPaid }, amount.amountMinor),
+      (owed) => isRefundCovered(owed, { refunds, notPaid }, { asking: amount.amountMinor }),
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);
@@ -654,6 +670,7 @@ export async function refundPaymentCommand(
         ...(tookNothing.size === 0
           ? {}
           : { refunds_that_took_nothing: [...tookNothing].join(',') }),
+        ...(givenBack.size === 0 ? {} : { declined_refunds_given_back: [...givenBack].join(',') }),
         ...(covered.length === 0 ? {} : { closed_reconciliation_item_ids: covered.join(',') }),
       },
     });

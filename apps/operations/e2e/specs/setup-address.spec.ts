@@ -122,6 +122,7 @@ test('a new address: asked for with a reason, shown once and nowhere else', asyn
 
 for (const [code, text] of [
   ['COMMERCE_PAYEE_SETUP_FINISHED', 'has finished its setup'],
+  ['COMMERCE_PAYEE_PAYOUTS_NOT_HELD', 'waits for Fixora'],
   ['COMMERCE_PAYEE_NOT_ONBOARDED', 'has no account'],
   ['COMMERCE_PAYEE_ONBOARDING_HELD', 'open item'],
   ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 'gave no setup address'],

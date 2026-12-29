@@ -47,6 +47,10 @@ export const NO_FILTER: AuditFilter = Object.freeze({
   before: '',
 });
 
+/** Nothing is filtered: a cleared form sends the same four empty fields as `NO_FILTER`. */
+export const isUnfiltered = (filter: AuditFilter): boolean =>
+  filter.area === '' && filter.actorId === '' && filter.from === '' && filter.before === '';
+
 /** The filter as typed: the window in the browser's local time (`datetime-local`). */
 export interface AuditFilterDraft {
   readonly area: AuditArea;

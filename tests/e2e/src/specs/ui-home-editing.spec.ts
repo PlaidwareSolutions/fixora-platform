@@ -400,7 +400,7 @@ test('a confirmed number, a person without the right and an archived home are sa
   await page.goto(`/property/address?property=${propertyId}`);
   await street(page).fill('3 Other Lane');
   await page.getByRole('button', { name: 'Save the address' }).click();
-  await expect(page.getByText('Your account cannot change this home.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You cannot make this change' })).toBeVisible();
   await page.unrouteAll();
 
   data(

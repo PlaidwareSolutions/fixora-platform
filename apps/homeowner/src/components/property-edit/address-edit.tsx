@@ -158,11 +158,9 @@ function AddressEdit({
         <ChangedMeanwhile draft={draft} labels={ADDRESS_LABELS} />
         {failure === undefined || (changed && failure.state === 'conflict') ? null : (
           <>
-            {failure.state === 'forbidden' ? (
-              <p role="alert">Your account cannot change this home.</p>
-            ) : null}
             <StateView
               state={failure.state}
+              change
               reference={failure.failure.correlationId}
               retryAfterMs={failure.retryAfterMs}
               alwaysRetry

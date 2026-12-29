@@ -56,7 +56,7 @@ describe('FIX-HO-006 source scans', () => {
     }
     // the scan can fail: it does see the chrome sentences of the views
     const seen = files.flatMap(prose).join('|');
-    expect(seen).toContain('Try again');
+    expect(seen).toContain('This may be out of date.');
     expect(seen).toContain('Get help');
   });
 

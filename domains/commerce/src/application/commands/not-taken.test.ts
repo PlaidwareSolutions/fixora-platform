@@ -16,7 +16,9 @@ const said = vi.hoisted(() => ({
   lastShown: null as string | null,
   doubts: [] as string[],
   own: [] as { state: string; providerReference?: string | null }[],
-  call: { status: 'UNKNOWN', ownAnswer: null as string | null, attempts: 1 },
+  recorded: 'UNKNOWN',
+  ownAnswer: null as string | null,
+  attempts: 1,
   shownPaid: null as string | null,
   answerExpected: false,
   inRepeatWindow: false,
@@ -36,7 +38,7 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
   paymentCallRepeatableUntil: () => Promise.resolve(said.isRecorded ? said.until : undefined),
-  readPaymentCall: () => Promise.resolve({ status: said.call.status }),
+  readPaymentCall: () => Promise.resolve({ status: said.recorded }),
   latestClosedCallRead: () =>
     Promise.resolve(
       said.shownPaid === null
@@ -45,8 +47,8 @@ vi.mock('@fixora/platform-payments', async (original) => ({
     ),
   readPaymentCallStanding: () =>
     Promise.resolve({
-      ownAnswer: said.call.ownAnswer,
-      attempts: said.call.attempts,
+      ownAnswer: said.ownAnswer,
+      attempts: said.attempts,
       settledAfterLoss: false,
       answerExpected: said.answerExpected,
       answerPossibleUntil: said.answerPossibleUntil,
@@ -78,13 +80,21 @@ let kept: {
   report: boolean;
   items: { kind: string; status: string }[];
   refundChecks: { operationId: string; refundsShown: string }[];
+  state: string;
   unknownRefundAt: Date | null;
   refunds: { id: string; status: string; providerReference: string | null }[];
 };
 
 beforeEach(() => {
   Object.assign(said, structuredClone(QUIET));
-  kept = { report: false, items: [], refundChecks: [], unknownRefundAt: null, refunds: [] };
+  kept = {
+    report: false,
+    items: [],
+    refundChecks: [],
+    unknownRefundAt: null,
+    refunds: [],
+    state: 'AUTHORIZATION_PENDING',
+  };
 });
 
 const runtime = () =>
@@ -104,7 +114,7 @@ const runtime = () =>
     payments: {
       listAuthorizations: () => Promise.resolve([]),
       listRefunds: () => Promise.resolve(kept.refunds),
-      loadPayment: () => Promise.resolve({ state: 'AUTHORIZATION_PENDING' }),
+      loadPayment: () => Promise.resolve({ state: kept.state }),
     },
     keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
   }) as never;
@@ -113,6 +123,7 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
     operationId: OPERATION,
     paymentId: payment.id,
     providerOperation,
+    withdrawnAt: null,
     resolution: null,
     notTakenAt: null,
     updatedAt: READ_AT,
@@ -218,6 +229,51 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     expect(await standing()).toBe('NO');
   });
 
+  test('a charge is asked about only while its payment waits for it, and never once it was taken back', async () => {
+    const charge = (over: Partial<ProviderCallIntent> = {}) =>
+      notTakenStanding(runtime(), tx, request('capture', over));
+    kept.state = 'CAPTURE_PENDING';
+    expect(await charge()).toBe('ASK');
+    expect(await charge({ withdrawnAt: READ_AT })).toBe('NO');
+    for (const state of [
+      'AUTHORIZED',
+      'CAPTURED',
+      'PARTIALLY_REFUNDED',
+      'VOID_PENDING',
+      'AUTH_FAILED',
+    ]) {
+      kept.state = state;
+      expect(await charge(), state).toBe('NO');
+    }
+  });
+
+  test('G-COM-005-12 d: only a charge whose own last answer was "declined", after a try that nobody answered', async () => {
+    const closed = (kind: Kind) =>
+      notTakenStanding(runtime(), tx, request(kind, { resolution: 'RECONCILIATION' }));
+    kept.state = 'CAPTURE_PENDING';
+    const declinedAgain = {
+      recorded: 'DECLINED',
+      ownAnswer: 'DECLINED',
+      attempts: 2,
+      own: [{ state: 'NOT_APPLIED' }, { state: 'DECLINED' }],
+    };
+    Object.assign(said, declinedAgain);
+    expect(await closed('capture')).toBe('ASK');
+    // any other kind of request has a way of its own
+    expect(await closed('adjustAuthorization')).toBe('NO');
+    // still open: it is settled by its own answer
+    expect(await notTakenStanding(runtime(), tx, request('capture'))).toBe('NO');
+    // declined at its only try: proven
+    said.attempts = 1;
+    expect(await closed('capture')).toBe('NO');
+    // only a report or a read says "declined"
+    Object.assign(said, declinedAgain, { ownAnswer: null, own: [{ state: 'NOT_APPLIED' }] });
+    expect(await closed('capture')).toBe('NO');
+    // another try was answered with something else
+    Object.assign(said, declinedAgain, { own: [...declinedAgain.own, { state: 'PENDING' }] });
+    expect(await closed('capture')).toBe('NO');
+  });
+
   describe('a refund whose request is closed (RS-8, RS-9)', () => {
     const of = () =>
       notTakenStanding(
@@ -230,19 +286,19 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
         { id: 'refund-1', status: 'COMPLETED', providerReference: 're_1' },
         { id: 'refund-2', status: 'REQUESTED', providerReference: null },
       ];
-      said.call = { status: 'DECLINED', ownAnswer: 'DECLINED', attempts: 2 };
+      Object.assign(said, { recorded: 'DECLINED', ownAnswer: 'DECLINED', attempts: 2 });
       said.own = [{ state: 'NOT_APPLIED' }, { state: 'DECLINED', providerReference: 're_2' }];
     });
 
     test('a decline of one try says nothing about another kind of request', async () => {
-      said.call = { status: 'UNKNOWN', ownAnswer: null, attempts: 2 };
+      Object.assign(said, { recorded: 'UNKNOWN', ownAnswer: null, attempts: 2 });
       expect(await of()).toBe('ASK');
       expect(await notTakenStanding(runtime(), tx, request('authorize'))).toBe('NO');
     });
 
     test('reports under the name of the other refund are left out only once two people ended it (RS-10)', async () => {
       const left: unknown[] = [];
-      said.call.status = 'UNKNOWN';
+      said.recorded = 'UNKNOWN';
       const events = (setAside: string[]) =>
         ({
           providerEvents: {
@@ -260,13 +316,13 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
 
     test('declined at its only try: the answer is proof already, also beside another recorded refund', async () => {
       expect(await of()).toBe('ASK');
-      said.call.attempts = 1;
+      said.attempts = 1;
       expect(await of()).toBe('NO');
     });
 
     test('shown under the name of another refund: only an answer that names that one, or nothing, is no other news', async () => {
       said.shownPaid = 're_1';
-      said.call = { status: 'SUCCEEDED', ownAnswer: 'SUCCEEDED', attempts: 1 };
+      Object.assign(said, { recorded: 'SUCCEEDED', ownAnswer: 'SUCCEEDED', attempts: 1 });
       said.own = [{ state: 'SUCCEEDED', providerReference: 're_1' }];
       expect(await of()).toBe('ASK');
       said.own = [{ state: 'SUCCEEDED', providerReference: 're_3' }];

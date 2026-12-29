@@ -1,4 +1,4 @@
-import { toWire } from '@fixora/money';
+import { compare, sum, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import {
@@ -41,7 +41,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import { latestHold } from '../../domain/state-machines/payment-operations.js';
+import { capturedAmount, latestHold } from '../../domain/state-machines/payment-operations.js';
 import type {
   CommerceEventActor,
   CommerceFact,
@@ -121,6 +121,9 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payout:confirmPayoutPaid': PAYOUT_PAID,
   // FIX-COM-002 Part 10: a released payout the provider reports failed
   'Payout:failReleasedPayout': PAYOUT_FAILED,
+  // FIX-COM-005 box 4: two people confirmed at the provider that what was announced before is not so
+  'Payout:failPaidPayout': PAYOUT_FAILED,
+  'Payout:confirmFailedPayoutPaid': PAYOUT_PAID,
 });
 
 /** The event each fact announces. */
@@ -328,11 +331,8 @@ async function eventOfFact(
           ...payload,
         });
       }
-      if (
-        refund.status !== 'COMPLETED' ||
-        refund.completedAt === null ||
-        (payment.state !== 'PARTIALLY_REFUNDED' && payment.state !== 'REFUNDED')
-      ) {
+      const refunded = await refundedStateOf(readers, tx, payment);
+      if (refund.status !== 'COMPLETED' || refund.completedAt === null || refunded === undefined) {
         throw missing('completed refund');
       }
       const payload: RefundCompletedPayloadV1 = {
@@ -340,13 +340,33 @@ async function eventOfFact(
         work_order_id: payment.workOrderId,
         refund_id: refund.id,
         amount: toWire(refundedAmount(refund)),
-        payment_state: payment.state,
+        payment_state: refunded,
       };
       return envelope(REFUND_COMPLETED, paymentAggregate(payment), actor, refund.completedAt, {
         ...payload,
       });
     }
   }
+}
+
+/**
+ * What `REFUND_COMPLETED` tells about the payment. A recorded charge that was disputed too stays `DISPUTED` after
+ * its refund (G-COM-005-16); the event then tells how much of the charge was refunded, by the same rule.
+ */
+async function refundedStateOf(
+  readers: SinkReaders,
+  tx: Transaction,
+  payment: Payment,
+): Promise<RefundCompletedPayloadV1['payment_state'] | undefined> {
+  if (payment.state === 'PARTIALLY_REFUNDED' || payment.state === 'REFUNDED') return payment.state;
+  if (payment.state !== 'DISPUTED') return undefined;
+  const refunds = await readers.payments.listRefunds(tx, payment.id);
+  const back = sum(
+    payment.currency,
+    refunds.filter((r) => r.status === 'COMPLETED').map(refundedAmount),
+  );
+  const captured = capturedAmount(payment, await readers.payments.listCaptures(tx, payment.id));
+  return compare(back, captured) >= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
 }
 
 /** The state each payout event announces (FIX-COM-002 Part 3, P3-D9). */

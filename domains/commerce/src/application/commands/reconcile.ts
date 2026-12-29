@@ -13,6 +13,7 @@ import {
 import type {
   Payment,
   ProviderCallIntent,
+  RecordedChargeJob,
   Refund,
   RequestReport,
 } from '../../domain/aggregates/model.js';
@@ -46,17 +47,18 @@ import { isAboutHold, isCaptureAttempt } from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
+  chargedFeeRule,
   holdReportedSince,
   isHoldReportedCharged,
   isShownDoneOnly,
   itemsAboutRequest,
   mayStillBePaid,
   reportDisagreesWithRead,
-  sentFeesDiffer,
   wrongHoldReference,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isOutcomeUndecided } from './payout-outcome.js';
 import { isStuck } from './payout-stuck.js';
 import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import {
@@ -64,6 +66,7 @@ import {
   isOtherHoldSaidCharged,
   isKeptHoldSaidCharged,
   readStandingOf,
+  recordedChargeFor,
   releaseSaidCharged,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
@@ -77,6 +80,7 @@ import {
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
 import { isRecordedRefundSaidFailed, showsRecordedFailed } from './refund-failed.js';
+import { closeRefundItem } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
 import {
   closingOfChargeItem,
@@ -84,7 +88,9 @@ import {
   isLastSignOfStuckRequest,
   isUndecidedHold,
 } from './stuck-requests.js';
-import { readReleaseStanding } from './hold-release.js';
+import { returnedOf } from './given-back.js';
+import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
+import { type JobEnd, jobEndOf, readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -202,6 +208,8 @@ interface ConfirmReadInput {
   readonly intent: ProviderCallIntent;
   readonly reason: string;
   readonly providerReadId: string | null;
+  /** What became of the job, asked before any lock, when the read that is named showed a charge; else `null`. */
+  readonly jobEnd: JobEnd | null;
 }
 
 /**
@@ -486,6 +494,7 @@ async function confirmChargeRead(
   tx: Transaction,
   input: ConfirmReadInput,
   read: ClosedCallRead,
+  job?: RecordedChargeJob,
 ): Promise<{ readonly fact: PaymentProviderFact; readonly readByUserId: string }> {
   const { actor, payment, intent } = input;
   const kept = await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
@@ -517,16 +526,18 @@ async function confirmChargeRead(
   await runtime.keptHolds.confirmFalseChargeRead(tx, read.id, {
     userId: actor.userId,
     at: runtime.clock(),
+    ...(job === undefined ? {} : { job }),
   });
   return { fact, readByUserId: kept.readByUserId };
 }
 
 /**
- * CONFIRM by another person that the hold of an ended job was charged (FIX-COM-005 box 4): a kept hold, as it
- * was reported, or one that Fixora asked to free, when the charge is of another amount or something contradicts
- * it; or one of which staff decided to charge another amount. What the provider
- * shows is recorded, also when it is less than the hold, with no fee and so no payout; then it can be refunded as
- * any other. A report since the read that says something else stops it. A dispute does not: it is kept with no
+ * CONFIRM by another person that a hold was charged (FIX-COM-005 box 4): a kept hold, as it was reported, or one
+ * that Fixora asked to free, when the charge is of another amount or something contradicts it; and every charge
+ * of another amount than asked, of a hold that Fixora never recorded, or on a payment that had ended
+ * (G-COM-005-16). What the provider shows is recorded, whatever the amount, with no fee and so no payout: what
+ * the company is paid for it is a named owner's decision. Nobody is charged again, and what is owed back leaves
+ * by a refund as any other. A report since the read that says something else stops it. A dispute does not: it is kept with no
  * payment until its charge is recorded, and the regular check then joins it or gives it to a person.
  */
 async function confirmHoldChargedByTwo(
@@ -536,7 +547,9 @@ async function confirmHoldChargedByTwo(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read);
+  if (input.jobEnd === null) throw notApplicable('READ_REPLACED');
+  const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
+  const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read, job);
   if (intent.resolution === null) {
     // the charge's own answer was lost: the request is closed with a person, never as applied
     await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
@@ -551,6 +564,7 @@ async function confirmHoldChargedByTwo(
     fact: { evidence: fact, source: { kind: 'RECONCILIATION', reconciliationItemId: items[0] } },
     askedUnder: intent.operationId,
     heldAsk: intent.amount,
+    besideLive: job === 'OTHER_PAYMENT',
     confirmer: { kind: 'PERSON', userId: actor.userId },
     appliedAt: runtime.clock(),
   });
@@ -571,6 +585,7 @@ async function confirmHoldChargedByTwo(
   return settled(runtime, tx, input, read, items, {
     read_by_user_id: readByUserId,
     provider_showed: 'CHARGED',
+    charge_is_for: job,
   });
 }
 
@@ -731,12 +746,15 @@ async function confirmRefundFailed(
   refund: Refund,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  if (!showsRecordedFailed(read, refund)) throw notApplicable('NOTHING_TO_CONFIRM');
+  const { providerReference } = refund;
+  if (!showsRecordedFailed(read, refund) || providerReference === null) {
+    throw notApplicable('NOTHING_TO_CONFIRM');
+  }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
     subject: 'REFUND',
     operationIds: [intent.operationId],
-    providerReference: refund.providerReference,
+    providerReference,
   });
   if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedAt >= read.readAt)) {
     throw notApplicable('REPORT_DISAGREES');
@@ -763,7 +781,23 @@ async function confirmRefundFailed(
     readAt: read.readAt,
   });
   await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));
-  const open = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  // what else was reported under this request, or shown in the provider's list, is not settled by this
+  const others = await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+    operationId: intent.operationId,
+    providerReference,
+  });
+  const answeredOther = (await listOwnAnswers(tx, intent.operationId)).some(
+    (answer) =>
+      answer.state !== 'DECLINED' &&
+      answer.providerReference !== null &&
+      answer.providerReference !== providerReference,
+  );
+  const open =
+    answeredOther || (await isRefundListInDoubt(runtime, tx, payment))
+      ? []
+      : (await itemsAboutRequest(runtime, tx, intent)).filter(
+          (i) => i.status === 'OPEN' && !others.has(i.id),
+        );
   for (const item of open) await closeItem(runtime, tx, item.id, actor.userId);
   // it is still owed, and nothing else would show it
   const owed = await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
@@ -823,11 +857,13 @@ async function confirmRead(
     }
   }
   if (intent.providerOperation === 'authorize') {
-    if (payment.state === 'AUTH_FAILED') return confirmFalseCharge(runtime, tx, input, read);
-    if (await isKeptHoldSaidCharged(runtime, tx, payment)) {
-      return read.ofHold === 'CHARGED'
-        ? confirmHoldChargedByTwo(runtime, tx, input, read)
-        : confirmFalseCharge(runtime, tx, input, read);
+    const kept = await isKeptHoldSaidCharged(runtime, tx, payment);
+    const waits = payment.state === 'AUTH_FAILED' || payment.state === 'AUTHORIZATION_PENDING';
+    if (read.ofHold === 'CHARGED' && (kept || waits)) {
+      return confirmHoldChargedByTwo(runtime, tx, input, read);
+    }
+    if (kept || payment.state === 'AUTH_FAILED') {
+      return confirmFalseCharge(runtime, tx, input, read);
     }
     return confirmHoldGone(runtime, tx, input, read);
   }
@@ -874,10 +910,11 @@ async function confirmRead(
     throw notApplicable('REPORT_DISAGREES');
   }
   // nobody can say which fee the provider took, so nobody records the split: a person keeps the item
-  if (await sentFeesDiffer(runtime, tx, intent)) throw notApplicable('FEES_DIFFER');
+  const feePolicy = await chargedFeeRule(runtime, tx, intent, read.platformFee);
+  if (feePolicy === undefined) throw notApplicable('FEES_DIFFER');
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const open = [itemId, ...others];
-  const applied = await applyFact(runtime, tx, intent, fact, {
+  const applied = await applyFact(runtime, tx, { ...intent, feePolicy }, fact, {
     source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
     confirmer: { kind: 'PERSON', userId: actor.userId },
     ...(ofRefund === undefined || readBy === null
@@ -899,9 +936,18 @@ async function confirmRead(
     personActor(actor),
     applied.facts,
   );
-  // what the provider shows answers every open question about this refund, or about this charge
-  for (const id of open) await closeItem(runtime, tx, id, actor.userId);
-  // but not one about the other refunds of the payment
+  // what the provider shows answers every open question about this refund, or about this charge, but not one
+  // about another refund at the provider that names the same request
+  const aboutOthers =
+    intent.providerOperation === 'refund' && fact.providerReference !== null
+      ? await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+          operationId,
+          providerReference: fact.providerReference,
+        })
+      : new Set<string>();
+  const settledItems = open.filter((id) => !aboutOthers.has(id));
+  for (const id of settledItems) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
   if (intent.providerOperation === 'refund' && (await isRefundListInDoubt(runtime, tx, payment))) {
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: personActor(actor),
@@ -919,7 +965,7 @@ async function confirmRead(
       operation_id: operationId,
       refund_id: intent.refundId,
       reconciliation_item_id: itemId,
-      closed_reconciliation_item_ids: open.join(','),
+      closed_reconciliation_item_ids: settledItems.join(','),
       ...(readBy === null ? {} : { read_by_user_id: readBy }),
       confirmed_by_user_id: actor.userId,
       provider_read: read.finding,
@@ -983,7 +1029,10 @@ async function requireRequestToSend(
     throw notApplicable('NOTHING_TO_SEND');
   }
   if (intent.providerOperation !== 'refund') return;
-  if (payment.state === 'DISPUTED' || (await isDisputeOnlyReported(runtime, tx, payment))) {
+  // a recorded charge whose disputes have ended is still owed as far as the bank did not give it back
+  const disputed =
+    payment.state === 'DISPUTED' && (await returnedOf(runtime, tx, payment)).returned === undefined;
+  if (disputed || (await isDisputeOnlyReported(runtime, tx, payment))) {
     throw precondition('DISPUTE_REPORTED');
   }
   if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
@@ -1137,6 +1186,13 @@ export async function reconcilePaymentCommand(
         expectedVersion: input.expectedVersion,
       });
     }
+    // another domain is asked outside every lock (as `FreeKeptHold` does)
+    const named =
+      providerReadId === null
+        ? undefined
+        : await runtime.keptHolds.loadFalseChargeRead(tx, providerReadId);
+    const jobEnd =
+      named?.result === 'CHARGED' ? await jobEndOf(runtime, payment.workOrderId) : null;
     const { intent, byRead } = await intentOf(
       runtime,
       tx,
@@ -1196,6 +1252,7 @@ export async function reconcilePaymentCommand(
         intent,
         reason,
         providerReadId,
+        jobEnd,
       });
     }
     // a read was named and there is none to confirm any more
@@ -1333,7 +1390,7 @@ async function isRecordSaidFailed(
 }
 
 export async function resolveReconciliationItemCommand(
-  runtime: CustomerReferenceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
+  runtime: CustomerReferenceRuntime & PayoutRuntime,
   tx: Transaction,
   input: ResolveReconciliationItemInput,
 ): Promise<CommandResult<ResolveReconciliationItemData>> {
@@ -1393,6 +1450,10 @@ export async function resolveReconciliationItemCommand(
           if (release.resolution === null) throw notApplicable('INTENT_OPEN');
           // G-COM-005-9: no command moves this payout any more, so its item is all that shows it
           if (await isStuck(runtime, tx, payout, release)) throw notApplicable('PAYOUT_STUCK');
+          // G-COM-005-19: only the provider's own record settles this one, so its item stays until then
+          if (await isOutcomeUndecided(runtime, tx, payout, release)) {
+            throw notApplicable('PAYOUT_STUCK');
+          }
           operationId = release.operationId;
         }
         // FIX-COM-002 Part 15 (P15-D4): closing the item of an unclear customer-reference ask alone
@@ -1423,6 +1484,8 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
+    // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
+    if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;
     if (
       request !== undefined &&
@@ -1452,12 +1515,20 @@ export async function resolveReconciliationItemCommand(
       request === undefined || ended !== undefined
         ? 'FREE'
         : await closingOfChargeItem(runtime, tx, payment, request, item);
-    const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
-      id: item.id,
-      version: item.version,
-      resolvedByUserId: actor.userId,
-      resolvedAt: runtime.clock(),
-    });
+    // the payment before the item, as every command that closes items under the payment's lock
+    const locked = await runtime.payments.lockPayment(tx, paymentId);
+    if (locked === undefined) throw new Error(`${name}: the payment vanished`);
+    const resolve = () =>
+      runtime.reconciliation.resolveReconciliationItem(tx, {
+        id: item.id,
+        version: item.version,
+        resolvedByUserId: actor.userId,
+        resolvedAt: runtime.clock(),
+      });
+    const { closed: resolved, openedItemIds } =
+      request?.providerOperation === 'refund'
+        ? await closeRefundItem(runtime, tx, request, personActor(actor), resolve)
+        : { closed: await resolve(), openedItemIds: [] };
     if (request !== undefined && leaves !== 'FREE' && leaves !== 'STUCK') {
       // G-COM-005-14: the doubt is settled, and the declined charge still needs somebody
       await openUnlinkedItem(runtime, tx, request, leaves, { actor: personActor(actor) });
@@ -1486,8 +1557,13 @@ export async function resolveReconciliationItemCommand(
         provider_event_id: item.providerEventId,
         item_version_before: item.version,
         item_version_after: resolved.version,
+        ...(openedItemIds.length === 0
+          ? {}
+          : { opened_reconciliation_item_ids: openedItemIds.join(',') }),
       },
     });
+    // the last item about a dispute is closed: a payout that the check holds back is told of by its own item
+    await tellOfHeldPayouts(runtime, tx, locked, name, personActor(actor));
     const facts = await readPaymentFacts(runtime, tx, paymentId);
     return Object.freeze({
       outcome: 'changed' as const,

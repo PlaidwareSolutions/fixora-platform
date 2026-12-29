@@ -123,6 +123,16 @@
       }
     }
   },
+  "charge_disputed": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "charge_disputed",
+        "message": "fixture message, never read"
+      }
+    }
+  },
   "already_refunded": {
     "status": 400,
     "body": {
@@ -188,6 +198,59 @@
           "object": "payment_intent",
           "status": "requires_payment_method"
         }
+      }
+    }
+  },
+  "v2_losses_collector_unavailable": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "account_creation_losses_collector_unavailable",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "v2_unsupported_configuration": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "account_controller_unsupported_configuration",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "v2_invalid_fields": {
+    "status": 400,
+    "body": { "error": { "code": "invalid_fields", "message": "fixture message, never read" } }
+  },
+  "v2_forbidden": {
+    "status": 403,
+    "body": {
+      "error": { "code": "invalid_account_token", "message": "fixture message, never read" }
+    }
+  },
+  "v2_rate_limited": {
+    "status": 429,
+    "body": {
+      "error": { "code": "account_rate_limit_exceeded", "message": "fixture message, never read" }
+    }
+  },
+  "v2_idempotency": {
+    "status": 409,
+    "body": { "error": { "code": "idempotency_error", "message": "fixture message, never read" } }
+  },
+  "v2_server_error": {
+    "status": 500,
+    "body": { "error": { "code": "internal_error", "message": "fixture message, never read" } }
+  },
+  "v2_wrong_key": {
+    "status": 401,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "invalid_v2_key",
+        "message": "fixture message, never read",
+        "user_message": "fixture message, never read"
       }
     }
   }

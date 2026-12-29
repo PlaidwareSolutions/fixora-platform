@@ -33,7 +33,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * `docs/runbooks/payment-provider-outage.md`. A rehearsal, not the Staging drill: it publishes no time to
  * detect or recover (plan P-6). No real provider is called and no money moves.
  *
- * Different from a deployable: paying contractors is switched on in the adapter here (`DEPLOYED_PAYOUTS`
+ * Different from a deployable: paying contractors is switched on in the adapter here (`PAYMENT_ENVIRONMENTS`
  * withholds it everywhere else), the policy versions are test values, and the worker's checks are called
  * at a chosen time instead of waiting for their schedule. Not covered: raising a hold, freeing one, and
  * late reports of the provider (`vs-007-payment-payout.integration.test.ts` has those with a scripted
@@ -136,6 +136,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
             fetch: provider.fetch,
             payeeOnboarding: null,
             payouts: 'enabled',
+            holdRaises: 'withheld',
           }),
         ),
       },

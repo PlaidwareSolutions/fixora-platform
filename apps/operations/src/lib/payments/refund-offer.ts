@@ -5,8 +5,9 @@ import {
   type ItemKindText,
   OWED_REFUND_ITEM,
   REFUND_IN_QUESTION_ITEM,
+  REPLACED_REFUND_ITEM,
 } from './labels';
-import { amountText } from './money';
+import { amountText, isNoAmount } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
 
@@ -111,7 +112,12 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && notPaid && !seemsPaid && refund.covered !== true,
+    again:
+      waiting &&
+      notPaid &&
+      !seemsPaid &&
+      refund.covered !== true &&
+      refund.still_owed_amount === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     list: false,
@@ -140,6 +146,10 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
+
+/** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
+export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): boolean =>
+  byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
 
 /**
  * OD-COM-002-05: this person confirmed that a refund took nothing, and it is not given back yet. The server refuses
@@ -181,9 +191,12 @@ export function refundItemText(
   ) {
     return REFUND_IN_QUESTION_ITEM;
   }
-  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) return OWED_REFUND_ITEM;
+  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) {
+    return isWithBank(payment) ? undefined : OWED_REFUND_ITEM;
+  }
+  if (isItemOf(payment, item, (refund) => refund.given_back === true)) return COVERED_REFUND_ITEM;
   return isItemOf(payment, item, (refund) => refund.covered === true)
-    ? COVERED_REFUND_ITEM
+    ? REPLACED_REFUND_ITEM
     : undefined;
 }
 
@@ -203,7 +216,11 @@ const isItemOf = (
   );
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
-export function refundInWords(refund: Refund, at: (instant: string) => string): string {
+export function refundInWords(
+  refund: Refund,
+  at: (instant: string) => string,
+  withBank = false,
+): string {
   if (refund.completed_at !== null) {
     if (refund.in_question === true) {
       return `recorded as refunded ${at(refund.completed_at)}, but the provider said later that it failed. Check it below; the customer reads that Fixora is checking it`;
@@ -218,12 +235,16 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
   }
   if (refund.covered === true) {
-    return 'did not go through, and another refund gives this money back';
+    return refund.given_back === true
+      ? 'did not go through, and another refund gave this money back'
+      : 'did not go through, and was asked for again: see the newer refund';
   }
   if (refund.not_paid !== undefined) {
-    return refund.not_paid === 'OWED'
+    if (refund.not_paid === 'CLOSED') return 'did not go through, and a staff member closed it';
+    if (withBank) return 'did not go through';
+    return refund.still_owed_amount === undefined
       ? 'did not go through, and the customer still has to get it'
-      : 'did not go through, and a staff member closed it';
+      : `did not go through. Another refund gave back a part, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
   }
   return 'asked for, not known to be refunded';
 }

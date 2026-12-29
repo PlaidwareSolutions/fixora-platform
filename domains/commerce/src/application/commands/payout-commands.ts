@@ -14,6 +14,7 @@ import type {
   ConsumedFactRepository,
   PayeeReferenceRepository,
   Payout,
+  PayoutOutcomeReviewRepository,
   PayoutReleaseIntent,
   PayoutReleaseIntentRepository,
   PayoutRepository,
@@ -37,6 +38,7 @@ import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { CommercePolicyDecision, CommercePolicyPort, PayoutRiskPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { answerDisagrees } from './payout-advance.js';
+import { outcomeStep, requestOutcome } from './payout-outcome.js';
 import { mayRepeat } from './payout-repeat.js';
 import {
   closeItemsOfReplaced,
@@ -80,6 +82,8 @@ export interface PayoutRuntime extends CommerceRuntime {
   readonly consumedFacts: ConsumedFactRepository;
   readonly payeeReferences: PayeeReferenceRepository;
   readonly releaseIntents: PayoutReleaseIntentRepository;
+  /** Who read what became of a payout with contradicting reports, and who confirmed it. */
+  readonly payoutReviews: PayoutOutcomeReviewRepository;
   /** Trust & Risk's eligibility-block read; absent: the risk hold is unknown (never eligible). */
   readonly riskHolds: PayoutRiskPort | undefined;
   /** Trust & Risk's open-claim read; absent: the claim status is unknown (never eligible). */
@@ -117,7 +121,17 @@ export interface PayoutReleaseRequestDto {
     readonly id: string;
     readonly found: SilentPayoutFinding;
     readonly read_at: string;
+    /** Who asked, when another person must confirm it (G-COM-005-19); `null` when nobody has to. */
+    readonly read_by_user_id: string | null;
   } | null;
+  /**
+   * G-COM-005-19: the reports about this request contradict each other, and only the provider's own
+   * record settles it (`ReconcilePayout`): one person asks the provider (`ASK_PROVIDER`), another one
+   * confirms what it showed (`CONFIRM_FOUND`). `null` when that is not so, or not possible.
+   */
+  readonly outcome_step: 'ASK_PROVIDER' | 'CONFIRM_FOUND' | null;
+  /** Which request paid the company and which did not; `null` while that is not certain. */
+  readonly outcome: 'PAID' | 'NOT_PAID' | null;
   /** FIX-OPSW-008: what the provider answered to this request. */
   readonly provider_answer: ProviderAnswerDto;
 }
@@ -168,6 +182,11 @@ export function toReleaseRequestDto(
   intent: PayoutReleaseIntent,
   read: SilentPayoutRead | undefined,
   answer: ProviderAnswerDto,
+  outcome: {
+    readonly step: PayoutReleaseRequestDto['outcome_step'];
+    readonly readByUserId: string | null;
+    readonly outcome: PayoutReleaseRequestDto['outcome'];
+  },
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
@@ -179,7 +198,14 @@ export function toReleaseRequestDto(
     provider_read:
       read === undefined
         ? null
-        : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
+        : Object.freeze({
+            id: read.id,
+            found: read.finding,
+            read_at: read.readAt.toISOString(),
+            read_by_user_id: outcome.readByUserId,
+          }),
+    outcome_step: outcome.step,
+    outcome: outcome.outcome,
     provider_answer: answer,
   });
 }
@@ -210,17 +236,25 @@ export async function getPayoutAsStaff(
     if (payout === undefined) throw new AppError(COMMERCE_PAYOUT_NOT_FOUND);
     const intents = await runtime.releaseIntents.listReleaseIntents(tx, id);
     const requests: PayoutReleaseRequestDto[] = [];
+    const reviews = await runtime.payoutReviews.listReads(tx, id);
     for (const intent of intents) {
+      const read = await latestSilentPayoutRead(tx, intent.operationId);
       requests.push(
         toReleaseRequestDto(
           intent,
-          await latestSilentPayoutRead(tx, intent.operationId),
+          read,
           await providerAnswerOf(tx, {
             operationId: intent.operationId,
             operation: 'createPayout',
             amount: intent.amount,
             resolved: intent.resolution !== null,
           }),
+          {
+            step: await outcomeStep(runtime, tx, payout, intent),
+            readByUserId:
+              reviews.find((one) => one.providerReadId === read?.id)?.readByUserId ?? null,
+            outcome: await requestOutcome(runtime, tx, payout, intent),
+          },
         ),
       );
     }
@@ -376,8 +410,7 @@ export async function eligibilityFactsOf(
   const refunds = await refundsThatMayTakeMoney(runtime, tx, payment);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
-  const disputeReports =
-    disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
+  const disputeReports = await runtime.providerEvents.listDisputeReports(tx, payment.id);
   const disputeCheck = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
@@ -416,19 +449,29 @@ export async function earlierAnswerInConflict(
   payoutId: string,
 ): Promise<boolean> {
   for (const release of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
-    const { operationId } = release;
-    // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
-    // item is closed: the payout may have been paid
-    if (await payoutFailureInDoubt(runtime, tx, release)) return true;
-    const open = await runtime.reconciliation.findOpenItemOfOperation(
-      tx,
-      operationId,
-      'PROVIDER_ANSWER_CONFLICT',
-    );
-    if (open !== undefined) return true;
-    if (await savedAnswerDisagrees(runtime, tx, payoutId, operationId)) return true;
+    if (await isAnswerInConflict(runtime, tx, release)) return true;
   }
   return false;
+}
+
+/** The same for one request of the payout. */
+export async function isAnswerInConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: PayoutReleaseIntent,
+  itemsAside = false,
+): Promise<boolean> {
+  const { operationId, payoutId } = release;
+  // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
+  // item is closed: the payout may have been paid
+  if (await payoutFailureInDoubt(runtime, tx, release, itemsAside)) return true;
+  const open = await runtime.reconciliation.findOpenItemOfOperation(
+    tx,
+    operationId,
+    'PROVIDER_ANSWER_CONFLICT',
+  );
+  if (open !== undefined && !itemsAside) return true;
+  return savedAnswerDisagrees(runtime, tx, payoutId, operationId);
 }
 
 /**

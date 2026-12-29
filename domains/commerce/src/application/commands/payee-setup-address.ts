@@ -16,6 +16,7 @@ import {
 import {
   COMMERCE_PAYEE_NOT_ONBOARDED,
   COMMERCE_PAYEE_ONBOARDING_HELD,
+  COMMERCE_PAYEE_PAYOUTS_NOT_HELD,
   COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED,
   COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
   COMMERCE_PAYEE_SETUP_FINISHED,
@@ -131,6 +132,19 @@ export async function renewPayeeOnboardingAddressCommand(
     const status = await ask(() => readPayeeStatus(providers, { payeeReference }, context));
     if (status === undefined) throw noAddress();
     if (status.status === 'ACTIVE') throw new AppError(COMMERCE_PAYEE_SETUP_FINISHED);
+    // it is finished too, but the provider pays it out by itself: no address mends that, a person does
+    if (status.status === 'AUTOMATIC_PAYOUTS') {
+      try {
+        // the status only: never the company or its account
+        runtime.logger.warn('commerce: no onboarding address was asked for', {
+          operation: NAME,
+          outcome: status.status,
+        });
+      } catch {
+        // telemetry never fails the work
+      }
+      throw new AppError(COMMERCE_PAYEE_PAYOUTS_NOT_HELD);
+    }
     // written and committed before the request goes out, and only if the account still stands alone
     await database.transaction(async (tx) => {
       await account(tx);

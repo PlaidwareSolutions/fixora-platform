@@ -160,13 +160,16 @@ function Row({
         setConfirming(false);
       }}
       onConfirm={() => {
+        const request = {
+          params: { organizationId, membershipId: member.organization_membership_id },
+          body: {},
+        };
         void command
-          .submit((intent) =>
+          .submit(request, (intent) =>
             api.call('removeOrganizationMember', {
-              params: { organizationId, membershipId: member.organization_membership_id },
+              ...request,
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
-              body: {},
             }),
           )
           .then((outcome) => {

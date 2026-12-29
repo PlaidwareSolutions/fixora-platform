@@ -58,7 +58,8 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  * - What was done outside Fixora is told to a person and changes nothing (SC-6, amendment 2026-12-25):
  *   money taken back from the contractor's bank, by a person on the dashboard or by Stripe itself for a
  *   balance below zero, and a card hold cancelled on the dashboard. They carry no amount, which the port
- *   reads as an unclear fact, so no rule can apply them.
+ *   reads as an unclear fact, so no rule can apply them. The same for a report of a hold whose intent does
+ *   not wait for its charge (any status but `requires_capture`).
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
@@ -250,7 +251,9 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         raise ? 'AUTHORIZATION_ADJUSTMENT' : 'AUTHORIZATION',
         'CONFIRMED',
         reference(['pi']),
-        amountOf('amount_capturable'),
+        // held only while it waits for its charge. With any other status, also one Fixora has no rule
+        // for, no amount is passed on, so no rule can apply it and a person looks
+        object.status === 'requires_capture' ? amountOf('amount_capturable') : null,
         operationId,
       );
     }

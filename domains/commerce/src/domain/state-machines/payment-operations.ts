@@ -1,4 +1,4 @@
-import { type Money, add, compare, equals, isZero, sum } from '@fixora/money';
+import { type Money, add, compare, equals, isZero, sum, zero } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -17,7 +17,10 @@ import type {
   RefundCompletion,
   RefundFailure,
 } from '../aggregates/model.js';
-import { COMMERCE_LIVE_PAYMENT_EXISTS } from '../errors/commerce-rule-errors.js';
+import {
+  COMMERCE_INVALID_STATE_TRANSITION,
+  COMMERCE_LIVE_PAYMENT_EXISTS,
+} from '../errors/commerce-rule-errors.js';
 import { assertThat, isProviderReference, isRecord, isUuid } from '../value-objects/checks.js';
 import type { PaymentState } from '../value-objects/vocabulary.js';
 import {
@@ -51,6 +54,7 @@ import {
   PAYMENT_MACHINE,
   PAYMENT_STATES_ALLOWING_ANOTHER,
   type PaymentOperation,
+  targetOf,
 } from './transitions.js';
 
 /**
@@ -81,6 +85,7 @@ function move(
   payment: Payment,
   operation: PaymentOperation,
   fact?: EstablishedFact,
+  beside: Pick<PaymentChange, 'besideLive'> = {},
 ): PaymentResult {
   const to = moveTarget(PAYMENT_MACHINE, payment.state, operation);
   return Object.freeze({
@@ -89,6 +94,7 @@ function move(
       version: payment.version,
       from: payment.state,
       state: to,
+      ...beside,
     }),
     outcome: 'APPLIED',
     transitions: Object.freeze([
@@ -161,6 +167,8 @@ export const refundsExceedCapture = (
 export function preparePayment(
   input: NewPayment,
   paymentsOfWorkOrder: readonly Payment[],
+  /** Payments beside the live one whose whole charge the homeowner has back (`isGivenBack`). */
+  givenBack: ReadonlySet<string> = new Set(),
 ): NewPayment {
   const operation = 'preparePayment';
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -174,6 +182,8 @@ export function preparePayment(
     if (p.workOrderId !== input.workOrderId) {
       throw new TypeError(`${operation}: paymentsOfWorkOrder must be payments of this work order`);
     }
+    // one beside the live payment takes no job's place, but its charge is given back first (G-COM-005-16)
+    if (p.besideLive && givenBack.has(p.id)) continue;
     if (!allowing.includes(p.state)) throw new AppError(COMMERCE_LIVE_PAYMENT_EXISTS);
   }
   return input;
@@ -767,13 +777,18 @@ export interface ConfirmCaptureInput {
 export type ConfirmReportedChargeInput = Omit<ConfirmCaptureInput, 'decidedAmount'> & {
   /**
    * What the request asked for by which two people read and confirmed the charge: the hold itself, or its
-   * release. Any amount up to the hold is then recorded as it is. Without it, exactly the hold.
+   * release. Any amount is then recorded as it is, also more than the hold (G-COM-005-16): the money was taken,
+   * and what is recorded can be given back. Without it, exactly the hold.
    */
   readonly heldAsk?: Money;
+  /** The payment had ended, and another payment of the job stands beside it. */
+  readonly besideLive?: boolean;
 };
 export type CaptureConfirmation =
   | (PaymentResult & { readonly capture: NewPaymentCapture; readonly hold: CapturedHold })
   | AlreadyApplied;
+export type ReportedChargeConfirmation =
+  (PaymentResult & { readonly capture: NewPaymentCapture }) | AlreadyApplied;
 
 /**
  * A confirmed provider fact: the payment is captured, once, for exactly the latest hold, or for exactly the
@@ -788,42 +803,81 @@ export const confirmCapture = (payment: Payment, input: ConfirmCaptureInput): Ca
  * its own record, which shows exactly the held amount as charged. Fixora never asked for that charge, so it
  * records the money and no fee: nobody knows which one was taken, and none is invented. It can be refunded.
  * Another amount, or one that something contradicts, needs two people (`heldAsk`).
- * From `AUTHORIZED` or `CAPTURE_PENDING` nobody asked to free the hold: the caller proves that a job ended with
- * it, that a report said it was charged, and that two people read and confirmed that (`heldAsk`).
+ * From every other state the same: the caller proves that two people read and confirmed that charge (`heldAsk`).
+ * Fixora may never have recorded the hold it was made on, and its payment may have ended (G-COM-005-16).
  */
 export function confirmReportedCharge(
   payment: Payment,
   input: ConfirmReportedChargeInput,
-): CaptureConfirmation {
+): ReportedChargeConfirmation {
   const operation = 'confirmReportedCharge';
   assertThat(input.confirmer !== undefined, operation, 'confirmer', 'a person');
-  const kept = payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING';
-  assertThat(!kept || input.heldAsk !== undefined, operation, 'heldAsk', 'the ask of the hold');
-  return captureConfirmed(payment, input, 'confirmReportedCharge');
+  const { heldAsk } = input;
+  if (heldAsk === undefined) {
+    assertThat(
+      targetOf(PAYMENT_MACHINE, payment.state, operation) === undefined ||
+        payment.state === 'VOID_PENDING',
+      operation,
+      'heldAsk',
+      'the ask of the hold',
+    );
+    return captureConfirmed(payment, input, operation);
+  }
+  assertThat(
+    input.besideLive !== true || payment.state === 'AUTH_FAILED',
+    operation,
+    'besideLive',
+    'an ended payment',
+  );
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const { fact, reported, appliedAt } = captureFact(payment, input, operation);
+    requireRecordedAsk(fact, heldAsk);
+    if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
+    assertMove(payment, operation);
+    if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
+    if (isZero(reported)) throw precondition('NO_CAPTURE');
+    return Object.freeze({
+      ...move(payment, operation, fact, input.besideLive === true ? { besideLive: true } : {}),
+      capture: Object.freeze({
+        amount: reported,
+        providerReference: fact.providerReference,
+        capturedAt: appliedAt,
+      }),
+    });
+  });
+}
+
+/** The provider's charge that a confirmation records, checked against the payment and what was asked. */
+function captureFact(
+  payment: Payment,
+  input: ConfirmCaptureInput,
+  operation: 'confirmCapture' | 'confirmReportedCharge',
+) {
+  // third review Maj2: caller-supplied child rows are the payment's own
+  assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  const appliedAt = appliedTime(input.appliedAt, operation);
+  const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
+    confirmer: input.confirmer,
+    payment,
+    askedUnder: input.askedUnder,
+  });
+  return { appliedAt, fact, reported: reportedAmount(fact) };
 }
 
 function captureConfirmed(
   payment: Payment,
-  input: ConfirmCaptureInput & Pick<ConfirmReportedChargeInput, 'heldAsk'>,
+  input: ConfirmCaptureInput,
   operation: 'confirmCapture' | 'confirmReportedCharge',
 ): CaptureConfirmation {
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    // third review Maj2: caller-supplied child rows are the payment's own
-    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
-    assertOwnRows(input.captures, payment, operation, 'captures');
-    const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
-      confirmer: input.confirmer,
-      payment,
-      askedUnder: input.askedUnder,
-    });
+    const { fact, reported, appliedAt } = captureFact(payment, input, operation);
     const held = latestHold(input.authorizations);
-    if (held !== undefined) {
-      requireRecordedAsk(fact, input.heldAsk ?? input.decidedAmount ?? held.amount);
-    }
-    const reported = reportedAmount(fact);
+    if (held !== undefined) requireRecordedAsk(fact, input.decidedAmount ?? held.amount);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
     if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
@@ -832,12 +886,7 @@ function captureConfirmed(
     if (decided !== undefined && compare(decided, latest.amount) > 0) {
       throw amountRefused('CHARGE_ABOVE_LIMIT');
     }
-    let captured = reported;
-    if (input.heldAsk === undefined) {
-      captured = requireFactAmount(fact, decided ?? latest.amount);
-    } else if (isZero(reported) || compare(reported, latest.amount) > 0) {
-      throw amountRefused('CHARGE_ABOVE_LIMIT');
-    }
+    const captured = requireFactAmount(fact, decided ?? latest.amount);
     return Object.freeze({
       ...move(payment, operation, fact),
       capture: Object.freeze({
@@ -879,6 +928,22 @@ export interface PrepareRefundInput {
   readonly refunds: readonly Refund[];
   readonly amount: Money;
   readonly requestedAt: Date;
+  /**
+   * What the disputes of a charge that two people took into the record gave back, once all of them have ended
+   * (G-COM-005-16). Only with it does a refund leave a `DISPUTED` payment: such a charge has no payout, and what
+   * a won dispute left with Fixora is still owed.
+   */
+  readonly returned?: Money;
+}
+
+/** `requireState`, and a `DISPUTED` payment whose disputes have ended (`PrepareRefundInput.returned`). */
+function requireRefundable(
+  payment: Payment,
+  operation: 'prepareRefund' | 'retryDeclinedRefund',
+  returned: Money | undefined,
+): void {
+  if (payment.state === 'DISPUTED' && returned !== undefined) return;
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
 }
 
 /**
@@ -894,14 +959,15 @@ export function prepareRefund(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
-  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.prepareRefund, operation);
+  requireRefundable(payment, operation, input.returned);
   assertOwnRows(input.captures, payment, operation, 'captures');
   assertOwnRows(input.refunds, payment, operation, 'refunds');
   assertInstant(input.requestedAt, operation, 'requestedAt');
   if (input.captures.length === 0) throw precondition('NO_CAPTURE');
   const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
   const captured = capturedAmount(payment, input.captures);
-  const committed = add(refundTotal(payment, input.refunds), amount);
+  const returned = input.returned ?? zero(payment.currency);
+  const committed = add(add(refundTotal(payment, input.refunds), returned), amount);
   if (compare(committed, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
   if (payment.state === 'CAPTURED' && equals(amount, captured)) {
     throw precondition('FULL_REFUND_FROM_CAPTURED');
@@ -942,22 +1008,23 @@ export function replacedRefunds(refunds: readonly Refund[], refundId: string): r
 /**
  * `RetryDeclinedRefund` (OD-COM-003-03, test money only): a person, never the payer and never a job,
  * sends a refund again that the provider proved it declined. The declined refund fails and stops
- * counting, and one for the same amount replaces it, checked as every other refund request.
+ * counting, and one for the same amount replaces it, checked as every other refund request. Not once others
+ * gave back a part of it: then staff ask for a refund of the rest.
  */
 export function retryDeclinedRefund(
   payment: Payment,
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
-    /** Later refunds give this money back already (`isRefundCovered`). */
-    readonly isCovered: boolean;
+    /** What others did not give back since (`amountsStillOwed`); `null` when nobody can say that it is owed. */
+    readonly stillOwed: Money | null;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
-  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  requireRefundable(payment, operation, input.returned);
   assertOwnRows(input.refunds, payment, operation, 'refunds');
   const { standing } = input;
   const declined = input.refunds.find((r) => r.id === input.refundId);
@@ -965,7 +1032,11 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
-  if (input.isCovered) throw precondition('REFUND_COVERED');
+  const { stillOwed } = input;
+  if (stillOwed !== null && isZero(stillOwed)) throw precondition('REFUND_COVERED');
+  if (stillOwed !== null && !equals(stillOwed, declined.amount)) {
+    throw precondition('REFUND_PARTLY_COVERED');
+  }
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
@@ -975,6 +1046,7 @@ export function retryDeclinedRefund(
     refunds: input.refunds.filter((r) => r !== declined),
     amount: declined.amount,
     requestedAt: input.requestedAt,
+    ...(input.returned === undefined ? {} : { returned: input.returned }),
   });
   return Object.freeze({
     ...asked,
@@ -1064,7 +1136,8 @@ export function takeBackRefund(
 /**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
- * reach the captured amount, and otherwise does not move (the completion only).
+ * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
+ * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
  *
  * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
  * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
@@ -1080,6 +1153,8 @@ export function completeRefund(
     readonly confirmer?: unknown;
     readonly confirmedByTwo?: boolean;
     readonly appliedAt: Date;
+    /** Two people took the charge into the record, and it has no payout. */
+    readonly recordedCharge?: boolean;
   },
 ): (PaymentResult & { readonly completion: RefundCompletion }) | AlreadyApplied {
   const operation = 'completeRefund';
@@ -1107,7 +1182,8 @@ export function completeRefund(
     ) {
       return ALREADY_APPLIED;
     }
-    assertMove(payment, operation);
+    const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
+    if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
     const byTwo = input.confirmedByTwo === true;
@@ -1148,7 +1224,7 @@ export function completeRefund(
       providerReference: fact.providerReference,
     });
     if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
-    if (payment.state === 'PARTIALLY_REFUNDED' && !full) {
+    if (disputed || (payment.state === 'PARTIALLY_REFUNDED' && !full)) {
       return Object.freeze({ ...keep(payment), completion });
     }
     return Object.freeze({ ...move(payment, operation, fact), completion });
@@ -1160,7 +1236,8 @@ export function completeRefund(
 /**
  * Decision D-10: the provider's dispute, from a confirmed provider fact, only on a `CAPTURED`
  * payment and never above the captured amount. A dispute already recorded with the same provider
- * reference and amount is already applied (m-2).
+ * reference and amount is already applied (m-2). Also on a `PARTIALLY_REFUNDED` one when two people took its
+ * charge into the record (G-COM-005-16): the rest is still owed, so it must be known who decides about it.
  */
 export function openDispute(
   payment: Payment,
@@ -1172,6 +1249,8 @@ export function openDispute(
     readonly fact: unknown;
     readonly confirmer?: unknown;
     readonly appliedAt: Date;
+    /** Two people took the charge into the record, and it has no payout. */
+    readonly recordedCharge?: boolean;
   },
 ): (PaymentResult & { readonly dispute: NewDispute }) | AlreadyApplied {
   const operation = 'openDispute';
@@ -1209,6 +1288,11 @@ export function openDispute(
       PAYMENT_CHILD_OPERATION_STATES.openFurtherDispute as readonly string[]
     ).includes(payment.state);
     if (!further) assertMove(payment, operation);
+    if (payment.state === 'PARTIALLY_REFUNDED' && input.recordedCharge !== true) {
+      throw new AppError(COMMERCE_INVALID_STATE_TRANSITION, {
+        details: { aggregate: PAYMENT_MACHINE.aggregate, from: payment.state, operation },
+      });
+    }
     if (input.captures.length === 0) throw precondition('NO_CAPTURE');
     const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
     if (compare(amount, capturedAmount(payment, input.captures)) > 0) {

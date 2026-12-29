@@ -136,7 +136,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
           )
         }
       />
-      {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AnalyticsOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the metric.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
@@ -224,8 +229,8 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
               <section aria-labelledby="metric-regions">
                 <h2 id="metric-regions">By service region</h2>
                 <p className="help">
-                  A service region is the finest place a figure exists for. There is none per
-                  postcode, community or address.
+                  A service region is the finest place a figure exists for. There is none per ZIP
+                  code, community or address.
                 </p>
                 <ValueTable
                   testId="regions"

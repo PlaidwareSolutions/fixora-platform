@@ -115,7 +115,9 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
   it('assigning yourself is refused with its own text', () => {
     const refusal = dispatchRefusalOf(api('FULFILLMENT_ACTOR_NOT_PERMITTED', 403));
     expect(refusal.id).toBe('actor_not_permitted');
-    expect(dispatchCopy(refusal.id).body).toContain('assign yourself');
+    expect(dispatchCopy(refusal.id).body).toContain(
+      'assign yourself or somebody of your own company',
+    );
   });
 
   it('never shows the server’s prose', () => {

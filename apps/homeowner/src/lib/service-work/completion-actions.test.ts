@@ -143,9 +143,14 @@ describe('FIX-HO-014 H-6, H-8: the completion page commands', () => {
         'signoff',
       ),
     ).toEqual({ kind: 'not_approved' });
-    expect(settleAction(failed(apiFailure(403, 'AUTH_FORBIDDEN'), 'forbidden'), 'signoff')).toEqual(
-      { kind: 'refused' },
-    );
+    const refused = failed(apiFailure(403, 'AUTH_FORBIDDEN'), 'forbidden');
+    expect(settleAction(refused, 'signoff')).toEqual({ kind: 'refused' });
+    // refused after a try without an answer: nobody can say that nothing was recorded
+    for (const action of ['signoff', 'concern'] as const)
+      expect(settleAction({ ...refused, unclear: true } as never, action)).toMatchObject({
+        kind: 'failed',
+        state: 'key_reused',
+      });
     expect(
       settleAction(failed(apiFailure(400, 'SERVICE_REQUEST_INVALID'), 'validation'), 'concern'),
     ).toEqual({ kind: 'invalid' });

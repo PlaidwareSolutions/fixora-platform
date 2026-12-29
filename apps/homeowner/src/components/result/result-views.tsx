@@ -7,6 +7,7 @@ import { scopeParagraphs } from '../../lib/result/scope';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
 import { StaleNotice, StopView } from '../status/status-views';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the result screen (FIX-HO-007 D1, D3, D6). **Every sentence about a result, how
@@ -200,11 +201,7 @@ export function NotReadyView({
             Continue your case
           </a>
         ) : null}
-        {view.kind === 'ready' ? (
-          <button className="secondary" type="button" onClick={onRetry} data-testid="result-retry">
-            Try again
-          </button>
-        ) : null}
+        {view.kind === 'ready' ? <TryAgain onRetry={onRetry} testId="result-retry" /> : null}
       </p>
       <Footer caseId={caseId} onNext={onNext} />
     </section>
@@ -225,10 +222,7 @@ export function NeutralResultView({
       <p>We could not show this page.</p>
       {stale ? <StaleNotice onRetry={onRetry} /> : null}
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Get help</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Get help</Link>
       </p>
     </section>
   );

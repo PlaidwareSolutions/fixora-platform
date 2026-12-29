@@ -1,4 +1,4 @@
--- 0174_commerce-refund-confirmations.sql (FIX-COM-005 boxes 2 and 4; G-COM-005-17, G-COM-005-20)
+-- 0177_commerce-refund-confirmations.sql (FIX-COM-005 boxes 2 and 4; G-COM-005-17, G-COM-005-20)
 -- owner: commerce
 --
 -- A refund that the payment provider paid for another amount than Fixora asked for, or about which its record
