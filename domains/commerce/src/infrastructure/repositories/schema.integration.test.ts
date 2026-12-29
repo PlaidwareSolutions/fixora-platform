@@ -137,6 +137,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // G-COM-002-16 (migration 0173)
         'not_taken_reads',
         'not_taken_confirmations',
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
+        'payout_outcome_reviews',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -408,7 +410,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
-    expect(comments).toHaveLength(36);
+    // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
+    expect(comments).toHaveLength(37);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -474,6 +477,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'not_taken_reads.read_by_user_id',
         'not_taken_confirmations.read_by_user_id',
         'not_taken_confirmations.confirmed_by_user_id',
+        'payout_outcome_reviews.paid_reference',
+        'payout_outcome_reviews.read_by_user_id',
+        'payout_outcome_reviews.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -903,6 +909,18 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'nothing_taken',
         'confirmed_by_user_id',
         'confirmed_at',
+      ],
+      payout_outcome_reviews: [
+        'provider_read_id',
+        'payout_id',
+        'operation_id',
+        'finding',
+        'paid_reference',
+        'read_at',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
       ],
       false_charge_reviews: [
         'provider_read_id',
