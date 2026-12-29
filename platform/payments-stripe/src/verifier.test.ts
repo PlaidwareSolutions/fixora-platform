@@ -207,6 +207,26 @@ describe('the mapping (SC-6)', () => {
     });
   });
 
+  test.each(['requires_reauthorization', 'expired', 'processing', undefined])(
+    'a hold or a raise reported with the status %s: no amount, so it is unclear and never held',
+    async (status) => {
+      for (const operation of ['authorize', 'adjustAuthorization']) {
+        const delivered = await verified(
+          event(
+            'payment_intent.amount_capturable_updated',
+            object('payment_intent_requires_capture', { status }),
+            {},
+            `fixora.v1.${operation}.${OP}`,
+          ),
+        );
+        // it stays the report of that very request, so the person's item is about it
+        expect(delivered.payload).toMatchObject({ amount: null, operation_id: OP });
+        const tx = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as never;
+        expect((await readPaymentWebhook(tx, delivered, 'stripe')).fact.outcome).toBe('UNKNOWN');
+      }
+    },
+  );
+
   test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
     for (const key of [`fixora.v1.capture.${OP}`, 'fixora.v1.authorize.not-a-uuid', 'fixora.v1.']) {
       expect(
