@@ -70,6 +70,12 @@ export const PRECONDITIONS = Object.freeze([
   'STOP_CONFIRMED',
   // closing needs the stop that staff confirmed after a rejected change
   'STOP_NOT_CONFIRMED',
+  // G-FUL-002-1, Q7a, `CloseServiceRequestBeforeWork`: too few tries to reach the homeowner, too little
+  // waiting since the first, no version of the rule in force, or no recorded wish of the homeowner
+  'CONTACT_ATTEMPTS_TOO_FEW',
+  'CONTACT_ATTEMPTS_TOO_RECENT',
+  'CONTACT_RULE_NOT_SET',
+  'HOMEOWNER_DID_NOT_ASK',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

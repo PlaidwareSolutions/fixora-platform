@@ -125,6 +125,24 @@ test('a refusal of one list stays on that list, and Refresh reads it again', asy
   expect(es.violations).toEqual([]);
 });
 
+test('a code entered in another tab: "Enter the code" reads the lists again', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const es = new ExceptionsStub();
+  es.failNext = {
+    match: /refused-completions$/,
+    answer: err(403, 'AUTH_MULTI_FACTOR_REQUIRED'),
+  };
+  await enter(page, es, ALL, '/ops/exceptions');
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  await expect(enterCode).toBeVisible();
+  await expect(list(page, 'refused-completions').locator('tbody tr')).toHaveCount(0);
+  // the server accepts the next read
+  await enterCode.click();
+  await expect(list(page, 'refused-completions').locator('tbody tr')).toHaveCount(1);
+  await expect(enterCode).toHaveCount(0);
+  expect(es.violations).toEqual([]);
+});
+
 test('a person with neither key sees no entry and the page refuses', async ({ page }) => {
   const es = new ExceptionsStub();
   await enter(page, es, ['ops-case.read'], '/ops/exceptions');

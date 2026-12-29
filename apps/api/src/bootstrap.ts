@@ -567,6 +567,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
       // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
       jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+      // G-FUL-002-1, Q7a: a sample rule for an unreached homeowner acts outside production only
+      acceptPlaceholderValues: acceptPlaceholderValues(config.runtime.APP_ENV),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({

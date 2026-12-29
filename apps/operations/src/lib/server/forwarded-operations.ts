@@ -86,6 +86,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listUnconfirmedRejectionPaths',
   'listEndedAssignmentWorkOrders',
   'listJobFailures',
+  // FIX-HO-014 Part 3's staff read: the problems customers reported, on the complaints page
+  'listOpenCustomerConcerns',
   // FIX-OPSW-003: the operational search (Operations staff route; the text in the POST body only)
   'searchOperationalEntities',
   // FIX-OPSW-004: the case's unified timeline (Operations staff route, a projection; read only)
