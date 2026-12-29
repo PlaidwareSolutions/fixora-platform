@@ -15,6 +15,7 @@ import {
   outboxOf,
   policyLifecycle,
   policyVersionDto,
+  refuseWrongValues,
   repositoryOptions,
   versionAudit,
 } from './command-support.js';
@@ -54,7 +55,7 @@ export function createActivatePolicyVersion(
   deps: EventCommandDeps,
 ): TrustRiskOperation<ActivatePolicyVersionInput, PolicyVersionDto> {
   const runtime = commandRuntime(deps, NAME);
-  declaredOf(deps, NAME);
+  const declared = declaredOf(deps, NAME);
   const outbox = outboxOf(deps, NAME);
   const lifecycle = policyLifecycle(
     deps,
@@ -86,6 +87,7 @@ export function createActivatePolicyVersion(
           environment: fields.environment as AppEnvironment,
         });
         context.policy_name = record.policyName;
+        refuseWrongValues(declared, version);
         const closed = record.closedPredecessor;
         await runtime.audit(
           tx,

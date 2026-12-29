@@ -199,6 +199,7 @@ export { FULFILLMENT_RULE_ERRORS } from '../domain/errors/fulfillment-rule-error
 export * from '../application/commands/permissions.js';
 export {
   BOOKABLE_CASE_STATUSES,
+  MAX_KNOWN_REQUESTS,
   CANCEL_REASONS_PROVISIONAL,
 } from '../application/commands/request-commands.js';
 export type { CommandResult, UserActor } from '../application/commands/runtime.js';
