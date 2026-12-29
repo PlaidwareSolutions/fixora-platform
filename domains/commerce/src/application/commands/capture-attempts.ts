@@ -51,14 +51,16 @@ export async function neverTaken(tx: Transaction, operationId: string): Promise<
  *   and at the chosen provider a declined read means that the hold was cancelled;
  * - its own answer to a request that was sent more than once: no. An earlier send failed as
  *   unavailable and may have reached the provider, and the last answer says nothing about it;
- * - none at all, but two people confirmed that the provider's record shows that it never arrived: proof.
+ * - none at all, but two people confirmed that the provider's record shows that it never arrived: proof;
+ * - a last "declined" after tries that nobody answered, but two people confirmed that the hold still stands and
+ *   was not charged (G-COM-005-12 d): proof for every try, because a hold is charged at most once.
  */
 export async function tookNothing(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<'DECLINED' | 'REJECTED' | null> {
   if (intent.resolution !== 'RECONCILIATION') return null;
-  // two people saw at the provider that it never arrived (G-COM-002-16)
+  // two people saw at the provider that it took nothing (G-COM-002-16, G-COM-005-12 d)
   if (intent.notTakenAt !== null) return 'REJECTED';
   const standing = await readPaymentCallStanding(tx, intent.operationId);
   if (standing?.attempts !== 1) return null;
@@ -208,8 +210,11 @@ export async function readCaptureStanding(
     chargeReported,
     otherItemOpen: items.some((i) => i.status === 'OPEN' && !raisesNoDoubt(i)),
     // OD-COM-002-05: whoever judged a doubt about a charge does not also charge again. The declined or
-    // rejected item itself raises none: its answer is proven, and the retry closes it
+    // rejected item itself raises none: its answer is proven, and the retry closes it. Whoever confirmed that an
+    // attempt took nothing judged it, whatever kind of item it was shown by
     doubtClosedByActor:
-      userId !== undefined && about.some((i) => !raisesNoDoubt(i) && i.resolvedByUserId === userId),
+      userId !== undefined &&
+      (attempts.some((a) => a.notTakenByUserId === userId) ||
+        about.some((i) => !raisesNoDoubt(i) && i.resolvedByUserId === userId)),
   });
 }

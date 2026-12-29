@@ -36,6 +36,11 @@ import type { CommerceRuntime } from './runtime.js';
  *   (`readNothingTaken`);
  * - another staff member who confirms exactly that read (`confirmNotTaken`), while nothing says otherwise.
  *
+ * A charge that was sent more than once and then declined is in the same position (G-COM-005-12 d): the decline
+ * answers the last try only, and an earlier one that nobody answered may have charged the card. It did reach the
+ * provider, so what the two people establish is that the hold still stands and was not charged. A hold is
+ * charged at most once, so that answers for every try.
+ *
  * The request is then closed as one that took nothing (`ProviderCallIntent.notTakenAt`). News that comes later
  * all the same opens an item and stands in the way again, as for any other request that took nothing.
  */
@@ -76,6 +81,17 @@ async function waitsForOutcome(
   }
 }
 
+/**
+ * A charge whose own last answer was "declined", after a try that nobody answered (G-COM-005-12 d). One that a
+ * report or a read declined is not: that says nothing about the request itself.
+ */
+async function isDeclinedAfterDoubt(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
+  if (intent.providerOperation !== 'capture' || intent.resolution !== 'RECONCILIATION')
+    return false;
+  const call = await readPaymentCallStanding(tx, intent.operationId);
+  return call?.ownAnswer === 'DECLINED' && (await tookNothing(tx, intent)) === null;
+}
+
 export async function notTakenStanding(
   runtime: Pick<CommerceRuntime, 'payments'>,
   tx: Transaction,
@@ -88,6 +104,7 @@ export async function notTakenStanding(
   // never sent: it took nothing, and other rules end it
   if (call === undefined) return 'NO';
   const recorded = await readPaymentCall(tx, operationId);
+  const declined = await isDeclinedAfterDoubt(tx, intent);
   if (recorded?.status === 'NOT_APPLIED') {
     // open, it is sent again, or closed by the question itself; closed, it may be proven already
     if (intent.resolution === null) return 'NO';
@@ -95,9 +112,10 @@ export async function notTakenStanding(
     if (intent.providerOperation === 'adjustAuthorization' && (await neverTaken(tx, operationId))) {
       return 'NO';
     }
-  } else if (recorded?.status !== 'UNKNOWN') return 'NO';
-  // the provider answered one of its attempts: it did arrive
-  if ((await listOwnAnswers(tx, operationId)).some((own) => own.state !== 'NOT_APPLIED')) {
+  } else if (recorded?.status !== 'UNKNOWN' && !declined) return 'NO';
+  // the provider answered one of its attempts: it did arrive. Only a declined charge leaves the others open
+  const known = ['NOT_APPLIED', ...(declined ? ['DECLINED'] : [])];
+  if ((await listOwnAnswers(tx, operationId)).some((own) => !known.includes(own.state))) {
     return 'NO';
   }
   if (call.answerExpected || (await isPaymentCallInRepeatWindow(tx, operationId))) {

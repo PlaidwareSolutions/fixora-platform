@@ -408,7 +408,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A charge whose hold the provider shows as cancelled | G-COM-005-14 | Ended by `CONFIRM` of that read since 2026-12-28 (`ended-charge.integration`); until then it stays in sight |
 | A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-29, new | Yes, **since this pull request**: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
 | A charge whose id already carried another request | G-COM-005-29 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
-| A charge that was sent more than once and then declined | G-COM-005-12 d | Yes: CR "is not proven declined: no second try, and its last alert cannot be closed" |
+| A charge that was sent more than once and then declined | G-COM-005-12 d | **Built 2026-12-29:** two people end it when the hold still stands uncharged, and the charge can be tried again (last part of this file). Until then: CR "is not proven declined: no second try, and its last alert cannot be closed" |
 | A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended (last part of this file). For work that goes on or was completed, still open. Yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Yes: CL "nobody can record it: the split would be a guess, and the alert stays open" |
 | A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund is still open. Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
@@ -1250,3 +1250,18 @@ Tests: RC = `refund-checks.integration.test.ts`.
 - After an incident the provider may still make something later (ADR-0021, amendment of 2026-12-29). Fixora sees it only once it is reported.
 
 Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.
+
+## A charge that was sent more than once and then declined (G-COM-005-12 d, 2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** Box 4. It widens NT-1 to NT-10 by one case instead of adding a second way.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| DC-1 | `notTakenStanding` serves a closed charge whose own last answer is a decline that is not proven for every try | The decline says nothing about the earlier try that nobody answered |
+| DC-2 | The proof is the hold: still on the card and not charged, read after the 23 hours and after the last possible answer (NT-3, NT-4) | A hold is charged at most once, so it answers for every try |
+| DC-3 | A hold that was freed, ran out, was charged or is unclear proves nothing here | No new charge may come from it |
+| DC-4 | Any report about the request, or of a charge of the hold, refuses the confirmation (NT-6) | Two words that differ need a person |
+| DC-5 | Whoever confirmed does not also charge the card (`SECOND_PERSON_NEEDED`) | As for every doubt about a charge (OD-COM-002-05). The confirmation itself names the person, so it holds for every charge that two people ended, whatever kind of item showed it |
+| DC-6 | The page says "the card was not charged", never "it never arrived" | The request did arrive |
+
+Tests: NT, "G-COM-005-12 d"; in the browser `never-arrived.spec.ts`.
