@@ -6,6 +6,8 @@ import {
   classifyFailure,
 } from '@fixora/api-client';
 
+import { MAX_ADDRESS } from './maps-link';
+
 /**
  * The schedule derivation (FIX-TECH-004). Everything shown is what the server's appointment reads
  * returned; this module formats it and decides nothing: not who may see an address, not which action
@@ -27,7 +29,7 @@ export type AppointmentAction = 'RESCHEDULE' | 'CANCEL' | 'MARK_EN_ROUTE' | 'MAR
 
 /**
  * What the server chose to reveal of the customer, if anything. Provisional wire name
- * `customer_disclosure` (the contract carries none today, OD-W4-09 is open): a section is present
+ * `customer_disclosure` (OD-W4-09 is open, and the server sends it on test data only): it is present
  * only when the response carries it, and only these three text fields are ever read from it.
  */
 export interface Disclosure {
@@ -48,6 +50,8 @@ export interface AppointmentView {
   /** The actions the SERVER's response allows; empty when it states none. */
   readonly allowed: readonly AppointmentAction[];
   readonly disclosure: Disclosure | null;
+  /** The server says that an address exists for this person but cannot be told now. */
+  readonly disclosureUnavailable?: true;
   /**
    * FIX-TECH-020: the IANA zone of the job's area as the technician's single read states it (display
    * only); null on a list row or when the server states none.
@@ -58,12 +62,16 @@ export interface AppointmentView {
 const MAX_TEXT = 300;
 const ACTIONS: readonly string[] = ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE', 'MARK_ARRIVED'];
 
-function ownText(from: Record<string, unknown>, key: string): string | undefined {
+function ownText(
+  from: Record<string, unknown>,
+  key: string,
+  longest = MAX_TEXT,
+): string | undefined {
   if (!Object.hasOwn(from, key)) return undefined;
   const value = from[key];
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
-  return text === '' || text.length > MAX_TEXT ? undefined : text;
+  return text === '' || text.length > longest ? undefined : text;
 }
 
 /** The stated zone, read as untrusted: an own string of at most 64 characters, else none. */
@@ -88,7 +96,7 @@ export function disclosureOf(raw: Record<string, unknown>): Disclosure | null {
   const section = Object.hasOwn(raw, 'customer_disclosure') ? raw.customer_disclosure : undefined;
   if (typeof section !== 'object' || section === null || Array.isArray(section)) return null;
   const from = section as Record<string, unknown>;
-  const address = ownText(from, 'address');
+  const address = ownText(from, 'address', MAX_ADDRESS);
   const contactName = ownText(from, 'contact_name');
   const contactPhone = ownText(from, 'contact_phone');
   if (address === undefined && contactName === undefined && contactPhone === undefined) return null;
@@ -105,6 +113,11 @@ export function toView(
   // `allowed_actions` is in the contract since FIX-FUL-007; it is still read through the allowlist (an
   // unknown word is dropped), and the optional disclosure section is read from the raw body (OD-W4-09)
   const raw = appointment as unknown as Record<string, unknown>;
+  const disclosure = disclosureOf(raw);
+  const unavailable =
+    disclosure === null &&
+    Object.hasOwn(raw, 'customer_disclosure_status') &&
+    raw.customer_disclosure_status === 'UNAVAILABLE';
   return Object.freeze({
     id: appointment.id,
     state: appointment.state,
@@ -113,7 +126,8 @@ export function toView(
     version: appointment.version,
     requestId: appointment.service_request_id,
     allowed: allowedActionsOf(raw),
-    disclosure: disclosureOf(raw),
+    disclosure,
+    ...(unavailable ? { disclosureUnavailable: true as const } : {}),
     timeZone: zoneTextOf(raw),
   });
 }

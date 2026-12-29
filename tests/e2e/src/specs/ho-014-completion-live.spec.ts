@@ -384,7 +384,7 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
         'getServiceOutcome',
       ),
     ).toMatchObject({ can_sign_off: false, can_report_problem: true });
-    await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+    await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
     await checkAccessibility();
     const signoffs = sent.filter((p) => p.endsWith('/signoff'));
     expect(signoffs).toHaveLength(2);

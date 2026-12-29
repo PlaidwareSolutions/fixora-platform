@@ -335,7 +335,7 @@ test.describe
     await adminPage.getByLabel('Credential code').fill(LICENCE_CODE);
     await adminPage.getByLabel('Licence number').fill('FIXTURE-0001');
     await adminPage.getByLabel('Issued by').fill('Fixture Authority');
-    await adminPage.getByLabel(/Jurisdiction/).fill('US-TX');
+    await adminPage.getByLabel(/Country and state/).fill('US-TX');
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Submit credential' }).click();
     await expect(adminPage.getByTestId('credential-row')).toHaveCount(1);
@@ -365,7 +365,7 @@ test.describe
       .getByLabel('Upload a document for Fixture liability record')
       .setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toBeVisible();
-    await expect(adminPage.getByTestId('insurance-status')).toHaveText('Submitted');
+    await expect(adminPage.getByTestId('insurance-status')).toHaveText('Waiting for review');
     correlations.insurance = found(
       adminApi,
       'POST',

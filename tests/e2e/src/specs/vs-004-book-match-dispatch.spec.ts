@@ -331,7 +331,10 @@ test.describe
     outcome: 'scheduled' | 'enroute' | 'arrived',
     title: string,
   ) => {
-    await homeownerSees(requestId, 'scheduled', 'Your appointment is scheduled');
+    // once the visit is under way the page above its card no longer calls it scheduled
+    const pageTitle =
+      outcome === 'scheduled' ? 'Your appointment is scheduled' : "Your technician's visit";
+    await homeownerSees(requestId, 'scheduled', pageTitle);
     const card = home.getByTestId('appointment');
     await expect(card).toHaveAttribute('data-outcome', outcome);
     await expect(card.getByRole('heading', { level: 2 })).toHaveText(title);

@@ -44,7 +44,7 @@ export function ProfileForm({
   const shown = local ?? problem;
   return (
     <form
-      aria-label="Business profile"
+      aria-label="Company name"
       data-version={version}
       onSubmit={(event) => {
         event.preventDefault();
@@ -77,12 +77,12 @@ export function ProfileForm({
       )}
       <p className="actions">
         <button type="submit" disabled={pending}>
-          Save profile
+          Save name
         </button>
       </p>
       {saved ? (
         <p className="done" role="status" data-testid="profile-saved">
-          Profile saved.
+          Name saved.
         </p>
       ) : null}
     </form>
@@ -162,7 +162,7 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   const state: ViewState | undefined = failed?.state;
   return (
     <section className="card" aria-labelledby="profile-heading">
-      <h2 id="profile-heading">Business profile</h2>
+      <h2 id="profile-heading">Company name</h2>
       {failed !== undefined && state !== undefined && state !== 'validation' ? (
         <StateView
           state={state}

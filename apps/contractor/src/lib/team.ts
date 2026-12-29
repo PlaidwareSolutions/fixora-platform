@@ -87,7 +87,7 @@ const ABILITY: Readonly<Record<PartnerRole, string>> = Object.freeze({
 /**
  * The sentences that name what a change does, shown before it is confirmed. They are derived by
  * looking each gained and each lost role up in the tables above; no role is compared with a literal.
- * Access changes on the person's next request, which the first sentence says.
+ * Access changes on the person's next request, which the last sentence says.
  */
 export function consequences(
   before: readonly PartnerRole[],
@@ -108,7 +108,7 @@ export function consequences(
   ];
   return Object.freeze([
     ...lines,
-    'The change applies on their next request. The company always keeps at least one administrator.',
+    'The change takes effect the next time the app is used. The company always keeps at least one administrator.',
   ]);
 }
 

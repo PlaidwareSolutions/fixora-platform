@@ -127,6 +127,9 @@ test('AC: an administrator sees the roster with server-reported status, and page
     seen,
   );
   await signIn(page);
+  // the dashboard reads the first technicians too: only what this page asks for is counted
+  await expect(page.getByTestId('to-do')).toHaveAttribute('data-phase', /^(complete|incomplete)$/);
+  seen.length = 0;
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Technicians' })
@@ -196,9 +199,9 @@ test('AC: the detail shows status, eligibility and credentials as reported; one 
   await page.getByRole('link', { name: 'Technician 0a1b2c3d' }).click();
   await expect(page.getByRole('heading', { name: 'Technician 0a1b2c3d', level: 1 })).toBeVisible();
   await expect(page.getByTestId('technician-status').first()).toHaveText('In review');
-  await expect(page.getByTestId('eligibility')).toContainText('Not eligible');
+  await expect(page.getByTestId('eligibility')).toContainText('Cannot take jobs');
   await expect(page.getByTestId('eligibility')).toContainText('No active policy');
-  await expect(page.getByTestId('credential-row')).toContainText('Being verified');
+  await expect(page.getByTestId('credential-row')).toContainText('Being checked');
   await expect(
     page.locator('section[aria-label="Skills"] [data-state="unavailable"]'),
   ).toBeVisible();
