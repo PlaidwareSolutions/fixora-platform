@@ -72,6 +72,7 @@ const COMMERCE_TABLES = [
   ['commerce.not_taken_reads', 'commerce-not-taken-read'],
   ['commerce.not_taken_confirmations', 'commerce-not-taken-confirmation'],
   ['commerce.refund_confirmations', 'commerce-refund-confirmation'],
+  ['commerce.refund_take_backs', 'commerce-refund-take-back'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

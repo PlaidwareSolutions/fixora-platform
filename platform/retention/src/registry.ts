@@ -824,6 +824,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What the payment provider really gave back for a refund that two staff members settled: the amount, who asked, who confirmed, by which read, and when (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-refund-take-back',
+    'commerce.refund_take_backs',
+    'CONFIDENTIAL',
+    'A refund recorded as paid that failed at the payment provider afterwards: the two staff members who took the record back, by which read, and when. Ids and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
