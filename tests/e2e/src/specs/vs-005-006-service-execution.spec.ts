@@ -352,7 +352,7 @@ test.describe
       'fulfillment.technician_arrived',
     ]);
     await drainOutbox(); // the TECHNICIAN_ARRIVED consumer has run before the next read
-    await homeownerSees('The scope of work is not confirmed');
+    await homeownerSees('The scope of work is not confirmed yet');
     await expect(home.page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
   });
 
@@ -448,7 +448,7 @@ test.describe
 
     // FIX-HO-014 D-2: the household reads findings only once the work is completed
     expect((await api(owner, 'GET', `/work-orders/${workOrderId}/findings`)).status).toBe(403);
-    await homeownerSees('The scope of work is not confirmed');
+    await homeownerSees('The scope of work is not confirmed yet');
   });
 
   test('3. VS-005: the Technician confirms the scope with its fixture price (G-VS-005-1) and starts the work on the screen; the Homeowner sees the confirmed version without any price, then the work in progress', async () => {

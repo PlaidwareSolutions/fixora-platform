@@ -27,7 +27,7 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
   },
   changed: {
     title: 'We could not cancel this request',
-    text: 'It changed in the meantime. Nothing was cancelled. What is shown here is what Fixora holds now.',
+    text: 'It changed in the meantime. Nothing was cancelled. This page shows how it stands now.',
   },
   unclear: {
     title: 'We could not confirm the cancellation',
