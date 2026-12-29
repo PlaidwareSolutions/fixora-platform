@@ -46,7 +46,7 @@ describe('FIX-MGMT-008 the business setting routes', () => {
         ]),
     ).toEqual([
       // a draft names the version of the setting in its body; the command checks it
-      ['draftBusinessSettingChange', 'required', undefined],
+      ['draftBusinessSettingChange', 'required', 'none'],
       ['validateBusinessSettingChange', 'required', 'expected-version'],
       ['approveBusinessSettingChange', 'required', 'expected-version'],
       ['activateBusinessSettingChange', 'required', 'expected-version'],
