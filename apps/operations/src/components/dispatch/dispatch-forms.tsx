@@ -8,15 +8,33 @@ import { DISPATCH_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
 import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
-import { DISPATCH_ESCALATION_REASONS, TAKEOVER_REASONS, isListed } from '../../lib/reason-codes';
+import {
+  CONTACT_CHANNELS,
+  CONTACT_OUTCOMES,
+  type ContactOutcome,
+  type CustomerContact,
+  type CustomerWish,
+  contactLabel,
+  customerWish,
+  isChannel,
+  isOutcome,
+} from '../../lib/dispatch/contact';
+import {
+  DISPATCH_ESCALATION_REASONS,
+  type ReasonOption,
+  TAKEOVER_REASONS,
+  isListed,
+} from '../../lib/reason-codes';
 import { ReasonSelect } from '../reason-select';
 import {
   type DispatchDeps,
   type DispatchResult,
   assignTechnician,
+  closeBecauseAsked,
   escalate,
   generateCandidates,
   offerJob,
+  recordContact,
   startMatching,
   takeOver,
 } from '../../lib/dispatch/dispatch-api';
@@ -341,6 +359,166 @@ function AssignDecision({
   );
 }
 
+function CodeSelect({
+  id,
+  label,
+  value,
+  options,
+  empty,
+  hint,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly ReasonOption[];
+  readonly empty: string;
+  readonly hint: string;
+  readonly onChange: (value: string) => void;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={isListed(options, value) ? value : ''}
+        aria-describedby={`${id}-hint`}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      >
+        <option value="">{empty}</option>
+        {options.map((o) => (
+          <option key={o.code} value={o.code}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-hint`} className="hint">
+        {hint}
+      </p>
+    </div>
+  );
+}
+
+export const RECORD_CONTACT_TITLE = 'Record a try to reach the customer';
+export const CLOSE_ASKED_TITLE = 'Close the request because the customer asked';
+
+/** What to do after a try is recorded. */
+const AFTER_TRY: Readonly<Record<ContactOutcome, string>> = Object.freeze({
+  NOT_REACHED: 'The request stays open. Try again later, or assign a technician.',
+  ASKED_TO_CLOSE: `The request is still open. To close it, use “${CLOSE_ASKED_TITLE}” below.`,
+  WANTS_TO_GO_ON: 'The request stays open. Assign a technician.',
+});
+
+/** One try to reach the customer (G-FUL-002-1, Q7a): two choices, never a number or a note. */
+function RecordContactDecision({ context }: { readonly context: DispatchContext }) {
+  const { deps, scope, requestId } = context;
+  const [channel, setChannel] = useDraft(`${scope}:contact-channel`);
+  const [outcome, setOutcome] = useDraft(`${scope}:contact-outcome`);
+  const chosen = isChannel(channel) && isOutcome(outcome) ? { channel, outcome } : undefined;
+  const said =
+    chosen === undefined
+      ? ''
+      : `${contactLabel(CONTACT_CHANNELS, chosen.channel)}. ${contactLabel(CONTACT_OUTCOMES, chosen.outcome)}.`;
+  return (
+    <Decision
+      context={context}
+      id="record-contact"
+      readBack
+      reportAs="record_contact"
+      title={RECORD_CONTACT_TITLE}
+      statement={`This records: ${said} It is kept with your account and the time now, and cannot be changed or removed. Nothing is sent to the customer, and the request stays open.`}
+      valid={chosen !== undefined}
+      send={() =>
+        chosen === undefined
+          ? Promise.reject(new Error('no try was chosen'))
+          : recordContact(deps, scope, requestId, chosen.channel, chosen.outcome)
+      }
+      done={() => `Recorded: ${said} ${chosen === undefined ? '' : AFTER_TRY[chosen.outcome]}`}
+      learned={() => {
+        // the next try is another one: nothing stays chosen that would record this one twice
+        setChannel('');
+        setOutcome('');
+      }}
+    >
+      <p className="help">
+        Do this right after each try. This page does not call or write to the customer.
+      </p>
+      <CodeSelect
+        id="contact-channel"
+        label="How you tried"
+        value={channel}
+        options={CONTACT_CHANNELS}
+        empty="Choose how you tried"
+        hint="Fixora keeps the way only, never a number or an address."
+        onChange={setChannel}
+      />
+      <CodeSelect
+        id="contact-outcome"
+        label="What came of it"
+        value={outcome}
+        options={CONTACT_OUTCOMES}
+        empty="Choose what came of it"
+        hint="Record a wish to close only when the customer told you so."
+        onChange={setOutcome}
+      />
+    </Decision>
+  );
+}
+
+/** Whether the request can be closed because the customer asked, and if not, what to do first. */
+const WISH: Readonly<Record<CustomerWish, string>> = Object.freeze({
+  asked_to_close:
+    'The last time the customer was reached, they asked Fixora to close the request. That is the reason that is recorded.',
+  wants_to_go_on:
+    'The last time the customer was reached, they still wanted the work, so the request cannot be closed. If they ask you to close it now, record that first.',
+  not_reached_yet:
+    'No talk with the customer is recorded yet, so the request cannot be closed. When they ask you to close it, record that first.',
+  unread:
+    'This screen cannot read what the customer last said, so the request cannot be closed here. Choose Refresh to read it again.',
+});
+
+/**
+ * The close the customer asked for (G-FUL-002-1, Q7a). It is switched on only by a recorded wish; the
+ * server checks its own record again. The other reason, "not reached", is not offered: the owner has
+ * not approved how many tries and how much waiting it needs, and no number is made up here.
+ */
+function CloseAskedDecision({
+  context,
+  version,
+  contacts,
+}: {
+  readonly context: DispatchContext;
+  readonly version: number;
+  readonly contacts: readonly CustomerContact[] | undefined;
+}) {
+  const { deps, scope, requestId } = context;
+  const wish = customerWish(contacts);
+  return (
+    <Decision
+      context={context}
+      id="close-asked"
+      reportAs="close_asked"
+      title={CLOSE_ASKED_TITLE}
+      statement={`This closes the request at version ${String(version)}, with the reason that the customer asked. No visit is booked and no technician is on it now. Nothing is charged. This step does not touch a hold on the customer’s card: when no work had started, Fixora frees the hold afterwards by itself. The customer’s page of the request will say that Fixora closed it, and why. An old work order, if there is one, stays open until it is closed too. It needs a sign-in within the last 15 minutes. It cannot be undone: if the customer changes their mind, they send a new request.`}
+      valid={wish === 'asked_to_close'}
+      send={() => closeBecauseAsked(deps, scope, requestId, version)}
+      done={() =>
+        'The request is closed, because the customer asked. The customer’s page of the request says so. If a work order of it is still open below, look for it under “Work orders whose assignment ended” on the Service exceptions page.'
+      }
+    >
+      <p data-testid="customer-wish" data-wish={wish}>
+        {WISH[wish]}
+      </p>
+      <p className="hint" data-testid="not-reached-closed">
+        A request cannot be closed yet because the customer could not be reached. The owner has not
+        approved how many tries that needs, or how long to wait. Record each try all the same.
+      </p>
+    </Decision>
+  );
+}
+
 /** The id of an action's panel. */
 export const panelId = (action: DispatchAction): string => action.replaceAll('_', '-');
 
@@ -353,6 +531,7 @@ export function DispatchDecision({
   action,
   version,
   candidates,
+  contacts,
   workOrdersHidden = false,
 }: {
   readonly context: DispatchContext;
@@ -360,6 +539,8 @@ export function DispatchDecision({
   /** The version the server read for the request (the takeover sends it). */
   readonly version: number;
   readonly candidates: readonly MatchCandidate[];
+  /** The tries to reach the customer, as the server read them; `undefined` when it sent none. */
+  readonly contacts?: readonly CustomerContact[] | undefined;
   readonly workOrdersHidden?: boolean;
 }) {
   const { deps, scope, requestId } = context;
@@ -429,6 +610,10 @@ export function DispatchDecision({
       );
     case 'assign':
       return <AssignDecision context={context} candidates={candidates} />;
+    case 'record_contact':
+      return <RecordContactDecision context={context} />;
+    case 'close_asked':
+      return <CloseAskedDecision context={context} version={version} contacts={contacts} />;
     case 'take_over':
       return (
         <Decision

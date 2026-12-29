@@ -19,6 +19,7 @@ export function exception(overrides: Partial<DispatchException> = {}): DispatchE
     postal_code: '00000',
     reason: 'NO_ELIGIBLE_CANDIDATE',
     version: 5,
+    homeowner_contacts: [],
     ...overrides,
   };
 }

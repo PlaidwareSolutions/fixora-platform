@@ -1263,3 +1263,184 @@ test('G-OPSW-006-5: once a case is linked, the takeover is withdrawn here and th
   await expect(panel(page, 'take-over')).toBeVisible();
   expect(ds.violations).toEqual([]);
 });
+
+const ASKED = 'Reached: they asked Fixora to close the request';
+const GO_ON = 'Reached: they still want the work';
+const askedToClose = () => [
+  { channel: 'PHONE', outcome: 'ASKED_TO_CLOSE', recorded_at: '2026-11-20T11:00:00.000Z' },
+];
+const closeButton = (page: Page): Locator =>
+  panel(page, 'close-asked').getByRole('button', { name: 'Review and confirm' });
+
+async function recordTry(page: Page, way: string, outcome: string): Promise<void> {
+  const scope = panel(page, 'record-contact');
+  await scope.getByLabel('How you tried').selectOption({ label: way });
+  await scope.getByLabel('What came of it').selectOption({ label: outcome });
+  await confirm(page, 'record-contact');
+  await decided(page, `Recorded: ${way}. ${outcome}.`);
+}
+
+test('the customer asked to close (G-FUL-002-1, Q7a): each try is recorded, the wish switches the close on, what follows is said first, and the result is announced', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { version: 5 })];
+  await enter(page, ds, workbench(1));
+  const record = panel(page, 'record-contact');
+  const close = panel(page, 'close-asked');
+  await expect(page.getByTestId('tries-none')).toBeVisible();
+  await expect(closeButton(page)).toBeDisabled();
+  await expect(page.getByTestId('not-reached-closed')).toContainText(
+    'The owner has not approved how many tries that needs',
+  );
+  await recordTry(page, 'Phone call', 'Not reached');
+  // a try without an answer closes nothing, and the next one starts from an empty choice
+  await expect(closeButton(page)).toBeDisabled();
+  await expect(record.getByLabel('How you tried')).toHaveValue('');
+  await expect(record.getByLabel('What came of it')).toHaveValue('');
+  await recordTry(page, 'Email', ASKED);
+  await decided(page, 'The request is still open');
+  await expect(page.locator(':focus')).toContainText('The request is still open');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveText([
+    /^Phone call, .* Not reached\.$/,
+    /^Email, .* Reached: they asked Fixora to close the request\.$/,
+  ]);
+  await expect(page.getByTestId('request-state')).toHaveText(
+    'Waiting for a person (manual dispatch)',
+  );
+  await axe(page);
+
+  await closeButton(page).click();
+  for (const told of [
+    'the customer asked',
+    'No visit is booked and no technician is on it now',
+    'Nothing is charged',
+    'does not touch a hold on the customer’s card',
+    'cannot be undone',
+  ]) {
+    await expect(page.getByTestId('close-asked-statement')).toContainText(told);
+  }
+  await axe(page);
+  await close.getByRole('button', { name: 'Go back' }).click();
+  expect(ds.requestsTo(/\/close-before-work$/)).toHaveLength(0);
+  await confirm(page, 'close-asked');
+  await decided(page, 'The request is closed, because the customer asked.');
+  await expect(page.locator(':focus')).toContainText('The request is closed');
+  await expect(page.getByTestId('request-state')).toHaveText('Cancelled');
+  await expect(close).toHaveCount(0);
+  await expect(record).toHaveCount(0);
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
+  expect(posts(ds).map((r) => r.body)).toEqual([
+    { channel: 'PHONE', outcome: 'NOT_REACHED' },
+    { channel: 'EMAIL', outcome: 'ASKED_TO_CLOSE' },
+    { expected_version: 7, reason_code: 'HOMEOWNER_ASKED' },
+  ]);
+  await axe(page);
+  noViolations(ds);
+});
+
+test('the customer changed their mind: the close is off again, also when a colleague recorded it meanwhile', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+  await enter(page, ds, workbench(1));
+  await expect(closeButton(page)).toBeEnabled();
+  const record = ds.find(requestId(1));
+  if (record === undefined) throw new Error('no request');
+  // a colleague talks to the customer after this screen read the request
+  record.contacts.push({
+    channel: 'PHONE',
+    outcome: 'WANTS_TO_GO_ON',
+    recorded_at: '2026-11-20T12:00:00.000Z',
+  });
+  record.version += 1;
+  await confirm(page, 'close-asked');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
+  await expect(page.getByTestId('customer-wish')).toContainText('they still wanted the work');
+  await expect(closeButton(page)).toBeDisabled();
+  expect(record.state).toBe('MANUAL_DISPATCH');
+  expect(ds.requestsTo(/\/close-before-work$/)).toHaveLength(1);
+  await recordTry(page, 'Text message', ASKED);
+  await expect(closeButton(page)).toBeEnabled();
+  await recordTry(page, 'Phone call', GO_ON);
+  await expect(closeButton(page)).toBeDisabled();
+  noViolations(ds);
+});
+
+test('the close without a fresh sign-in: the server’s refusal asks for one, and the same request is sent once after', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.recentSignIn = false;
+  ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+  await enter(page, ds, workbench(1));
+  await confirm(page, 'close-asked');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
+  ds.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await confirm(page, 'close-asked');
+  await decided(page, 'The request is closed');
+  const sent = ds.requestsTo(/\/close-before-work$/);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  noViolations(ds);
+});
+
+test('the close refused: started work, finished work and a tie to the job each say what to do; nothing is closed or sent again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose(), work: 'STARTED' })];
+  await enter(page, ds, workbench(1));
+  const record = ds.find(requestId(1));
+  if (record === undefined) throw new Error('no request');
+  const refused = async (id: string, next: string): Promise<void> => {
+    await confirm(page, 'close-asked');
+    const said = panel(page, 'close-asked').locator('[data-refusal]');
+    await expect(said).toHaveAttribute('data-refusal', id);
+    await expect(said).toContainText(next);
+    await expect(said).toBeInViewport();
+    await expect(closeButton(page)).toBeFocused();
+    expect(record.state).toBe('MANUAL_DISPATCH');
+  };
+  await refused('work_started', 'tell your lead');
+  await axe(page);
+  record.work = 'COMPLETED';
+  await refused('work_completed', 'Assign nobody');
+  ds.tied = true;
+  await refused('actor_not_permitted', 'Ask another staff member');
+  expect(ds.requestsTo(/\/close-before-work$/)).toHaveLength(3);
+  noViolations(ds);
+});
+
+test('a try whose answer was lost is written once, and the page shows it', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  const { stubs } = await enter(page, ds, workbench(1));
+  let lose = true;
+  // the server writes the try, and its answer never arrives
+  stubs.handler = (request) => {
+    const answer = ds.handler(request);
+    return lose && request.path.endsWith('/homeowner-contacts')
+      ? { status: 500, body: { error: { code: 'INTERNAL_UNEXPECTED', message: 'x' } } }
+      : answer;
+  };
+  const scope = panel(page, 'record-contact');
+  await scope.getByLabel('How you tried').selectOption('PHONE');
+  await scope.getByLabel('What came of it').selectOption('NOT_REACHED');
+  await confirm(page, 'record-contact');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1);
+  lose = false;
+  await confirm(page, 'record-contact');
+  await decided(page, 'nothing was done twice');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1);
+  expect(ds.find(requestId(1))?.contacts).toHaveLength(1);
+  noViolations(ds);
+});

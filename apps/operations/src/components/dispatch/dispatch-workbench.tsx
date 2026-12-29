@@ -30,6 +30,7 @@ import {
   DispatchNotice,
   TECHNICIAN_LIST,
 } from './dispatch-notice';
+import { CustomerTries } from './customer-tries';
 import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Done, Empty, Fact, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
@@ -220,6 +221,10 @@ export function DispatchWorkbenchBody({
               </ul>
             )}
           </section>
+          {/* the tries stay readable after the close; a request that never waited has none to show */}
+          {offers.includes('record_contact') || (request.homeowner_contacts ?? []).length > 0 ? (
+            <CustomerTries contacts={request.homeowner_contacts} />
+          ) : null}
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">Actions</h2>
             {notice === undefined || placed ? null : (
@@ -244,6 +249,7 @@ export function DispatchWorkbenchBody({
                 action={action}
                 version={request.version}
                 candidates={candidates}
+                contacts={request.homeowner_contacts}
                 workOrdersHidden={workOrders === 'not_permitted'}
               />
             ))}
