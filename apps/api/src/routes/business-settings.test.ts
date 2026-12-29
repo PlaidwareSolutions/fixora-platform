@@ -35,6 +35,34 @@ describe('FIX-MGMT-008 the business setting routes', () => {
     }
   });
 
+  test('every change can be sent again safely, and each step names the version the person saw', () => {
+    expect(
+      routes
+        .filter(({ method }) => method !== 'GET')
+        .map(({ operationId, idempotency, concurrency }) => [
+          operationId,
+          idempotency,
+          concurrency,
+        ]),
+    ).toEqual([
+      // a draft names the version of the setting in its body; the command checks it
+      ['draftBusinessSettingChange', 'required', undefined],
+      ['validateBusinessSettingChange', 'required', 'expected-version'],
+      ['approveBusinessSettingChange', 'required', 'expected-version'],
+      ['activateBusinessSettingChange', 'required', 'expected-version'],
+      ['declineBusinessSettingChange', 'required', 'expected-version'],
+    ]);
+  });
+
+  test('with no contact in use the public read answers null, not an empty contact', async () => {
+    const [read] = businessSettingRoutes({
+      ...stubBusinessSettings(),
+      supportContact: () => Promise.resolve(null),
+    });
+    const answer = await read?.handle({} as Parameters<NonNullable<typeof read>['handle']>[0]);
+    expect(answer).toMatchObject({ status: 200, data: { support_contact: null } });
+  });
+
   test('the public read answers the four parts and nothing else a stored value may hold', async () => {
     const [read] = businessSettingRoutes({
       ...stubBusinessSettings(),
