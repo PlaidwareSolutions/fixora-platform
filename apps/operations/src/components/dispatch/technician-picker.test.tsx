@@ -8,6 +8,7 @@ import {
   chosenNote,
   howMany,
   whyNobody,
+  readSince,
   withRefused,
 } from './technician-picker';
 
@@ -59,6 +60,10 @@ describe('the technicians to choose from', () => {
     expect(list([no], TECHNICIAN_ID)).toBe(
       'Listed so far: 1. Can take the job now: none confirmed so far.',
     );
+    // there may be technicians no page reaches
+    expect(howMany({ technicians: [no], next_after: null, limit_reached: true })).toBe(
+      'Listed: 1. Can take the job now: none confirmed so far.',
+    );
   });
 
   it('says beside the chosen one what the list says against them', () => {
@@ -67,6 +72,15 @@ describe('the technicians to choose from', () => {
     expect(chosenNote(one({ eligible_now: 'NO', reason_codes: ['ZONE'] }))).toBe(
       ' They cannot take the job now: does not work in this area.',
     );
+  });
+
+  it('a page read later answers for its own technicians only', () => {
+    const refused = new Map([
+      [TECHNICIAN_ID, ['CREDENTIAL']],
+      [OTHER_TECHNICIAN_ID, ['ZONE']],
+    ]);
+    const after = readSince(refused, [one({ technician_id: OTHER_TECHNICIAN_ID })]);
+    expect([...after.keys()]).toEqual([TECHNICIAN_ID]);
   });
 
   it('shows whom Fixora refused since the list was read as such, and nobody else', () => {

@@ -31,7 +31,7 @@ import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { dispatchReason, requestStateLabel } from './labels';
 import { AnswerNotice, type DispatchAnswer, TECHNICIAN_LIST } from './dispatch-notice';
-import { type RefusedSince, TechnicianPicker } from './technician-picker';
+import { type RefusedSince, TechnicianPicker, readSince } from './technician-picker';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -303,8 +303,8 @@ function AssignDecision({
               chosen={technicianId}
               takenOff={takenOff}
               refused={refused}
-              onRead={() => {
-                setRefused(new Map());
+              onRead={(technicians) => {
+                setRefused((before) => readSince(before, technicians));
               }}
               onChoose={(one) => {
                 chose(one.technician_id);
