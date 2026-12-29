@@ -417,6 +417,7 @@ export const BUDGET_ENFORCEMENT = 'monitored';
 /** Stable finding codes; a finding never quotes a variable value. */
 export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_IDS',
+  'RAILWAY_FIELD_UNKNOWN',
   'RAILWAY_SERVICE_SET',
   'RAILWAY_SOURCE_PATH',
   'RAILWAY_INGRESS',
@@ -478,6 +479,13 @@ function braceBody(text, open) {
 
 const toInteger = (raw) => (raw === undefined ? undefined : Number(raw.replaceAll('_', '')));
 
+/** The mark of a secret field, however it is spaced. */
+const SECRET_MARK = /\.\s*secret\s*\(/;
+
+/** A TypeScript source without its comments; a `//` inside an address (`https://`) is no comment. */
+const withoutComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
 /**
  * The fields of every `defineSection`/`definePublicSection` in a TypeScript source: key, kind
  * (`integer`, `string`, `enum` or `other` for a shared field constant), required, secret, and integer
@@ -496,7 +504,7 @@ export function parseSectionFields(text) {
         key: key[1],
         kind,
         required: !/\.optional\(\)/.test(chunk) && !/\.withDefault\(/.test(chunk),
-        secret: /\.secret\(\)/.test(chunk),
+        secret: SECRET_MARK.test(chunk),
         min: toInteger(/\bmin:\s*([\d_]+)/.exec(chunk)?.[1]),
         max: toInteger(/\bmax:\s*([\d_]+)/.exec(chunk)?.[1]),
       });
@@ -521,17 +529,35 @@ export function composedSections(text) {
 }
 
 /**
- * Every key a configuration section declares `.secret()`. A web client that reads the same key (a
- * staff server's `STYTCH_SECRET`) has no section of its own, so the rule asks this one list.
+ * The secret keys of one section source. Every secret mark of the file must stand in the entry of
+ * its own key, or belong to an address built as a shared field (`ALLOWED_REFERENCES`); any other
+ * mark names no key here, so the file is refused rather than read as holding no such secret.
+ */
+export function secretKeysOf(text, source) {
+  const code = withoutComments(text);
+  const fields = parseSectionFields(code);
+  const secrets = fields.filter((field) => field.secret).map((field) => field.key);
+  const addresses = fields.filter(
+    (field) => !field.secret && Object.hasOwn(ALLOWED_REFERENCES, field.key),
+  );
+  const marks = [...code.matchAll(new RegExp(SECRET_MARK, 'g'))].length;
+  if (marks !== secrets.length + addresses.length) {
+    throw new Error(
+      `${source} marks a secret outside the entry of its key; write the mark in that entry`,
+    );
+  }
+  return secrets;
+}
+
+/**
+ * Every key a configuration section declares secret. A web client that reads the same key (a staff
+ * server's `STYTCH_SECRET`) has no section of its own, so the rule asks this one list. A field built
+ * in another file is not seen here: `manifest.test.mjs` loads every real section of the repository
+ * and compares.
  */
 export function declaredSecretKeys(root) {
   const sources = new Set(Object.values(SECTION_SOURCES));
-  return new Set(
-    [...sources]
-      .flatMap((source) => parseSectionFields(readRepo(root, source)))
-      .filter((field) => field.secret)
-      .map((field) => field.key),
-  );
+  return new Set([...sources].flatMap((source) => secretKeysOf(readRepo(root, source), source)));
 }
 
 function readRepo(root, rel) {
@@ -653,9 +679,46 @@ export function edgeContext(root, environment, declared, { config, baseline, sib
   };
 }
 
+/** A field or key name as a finding may show it: a name of an unusual shape is not repeated. */
+const shownName = (name) => (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'an unusual name');
+
+/** The names given twice in one object of a JSON text; `JSON.parse` would silently keep the last. */
+export function duplicateNames(text) {
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g) ?? [];
+  const found = [];
+  const open = [];
+  tokens.forEach((token, index) => {
+    if (token === '{') open.push(new Set());
+    else if (token === '[') open.push(null);
+    else if (token === '}' || token === ']') open.pop();
+    else if (token.startsWith('"') && tokens[index + 1] === ':') {
+      const name = JSON.parse(token);
+      const names = open.at(-1);
+      if (names?.has(name)) found.push(name);
+      names?.add(name);
+    }
+  });
+  return found;
+}
+
+/** Reads a manifest text; throws on text that is not JSON and on a name given twice. */
+export function parseManifest(text, fileName) {
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    throw new Error(`${fileName} cannot be read as JSON`);
+  }
+  const twice = duplicateNames(text);
+  if (twice.length > 0) {
+    throw new Error(`${fileName} gives ${[...new Set(twice)].map(shownName).join(', ')} twice`);
+  }
+  return manifest;
+}
+
 /**
  * Every manifest of `deploy/railway/` as `[{ fileName, manifest }]`, by file name. Throws when one
- * cannot be read as JSON: the cross-file rules never pass a set they could not read.
+ * cannot be read as JSON or gives a name twice: the cross-file rules never pass a set they could not read.
  */
 export function loadManifests(root) {
   const dir = join(root, MANIFEST_DIR);
@@ -664,11 +727,8 @@ export function loadManifests(root) {
     .filter((name) => name.endsWith('.json'))
     .sort()
     .map((fileName) => {
-      try {
-        return { fileName, manifest: JSON.parse(readRepo(root, `${MANIFEST_DIR}/${fileName}`)) };
-      } catch {
-        throw new Error(`${MANIFEST_DIR}/${fileName} cannot be read as JSON`);
-      }
+      const path = `${MANIFEST_DIR}/${fileName}`;
+      return { fileName, manifest: parseManifest(readRepo(root, path), path) };
     });
 }
 
@@ -797,10 +857,7 @@ function checkVariables(service, context, keys) {
     // a secret has no recognisable shape: its name decides, and moving it out of `sealedVariables`
     // changes nothing
     if (context.secretKeys.has(key) && !Object.hasOwn(ALLOWED_REFERENCES, key)) {
-      fail(
-        'RAILWAY_VARIABLE_SECRET',
-        `${key} is a secret the owner seals, never a manifest variable`,
-      );
+      fail('RAILWAY_VARIABLE_SECRET', `${key} is a secret the owner seals, never a plain variable`);
       continue;
     }
     if (contentFindings(value).length > 0 || contentFindings(`${key}=${value}`).length > 0) {
@@ -1887,6 +1944,81 @@ export function checkLabelPhoto(manifest) {
 }
 
 /**
+ * Every field a manifest may hold, by the object that holds it; `[]` is each item of a list.
+ */
+const MANIFEST_FIELDS = Object.freeze({
+  '': [
+    'requirement',
+    'description',
+    'workspace',
+    'project',
+    'environment',
+    'budget',
+    'recovery',
+    'services',
+    'usageLimit', // refused by `checkBudget`, which says why
+  ],
+  workspace: ['name', 'id'],
+  project: ['name', 'id'],
+  environment: ['name', 'id'],
+  budget: ['monthlyDollars', 'enforcement', 'shared'],
+  recovery: ['providerBackups', 'pitr', 'drill'],
+  'services[]': [
+    'name',
+    'type',
+    'path',
+    'package',
+    'template',
+    'region',
+    'customDomains',
+    'limits',
+    'source',
+    'build',
+    'deploy',
+    'variables',
+    'sealedVariables',
+  ],
+  'services[].customDomains[]': ['hostname', 'targetPort'],
+  'services[].limits': ['cpu', 'memoryBytes'],
+  'services[].source': ['repo', 'branch', 'checkSuites'],
+  'services[].build': ['buildCommand', 'watchPatterns'],
+  'services[].deploy': [
+    'startCommand',
+    'preDeployCommand',
+    'healthcheckPath',
+    'healthcheckTimeout',
+    'restartPolicyType',
+    'restartPolicyMaxRetries',
+    'sleepApplication',
+  ],
+});
+
+/** What `checkVariables` and `checkBudget` judge whole. */
+const JUDGED_ELSEWHERE = Object.freeze(['services[].variables', 'usageLimit']);
+
+/** A field no rule knows is refused, so nothing in a manifest goes unread (`RAILWAY_FIELD_UNKNOWN`). */
+function checkFields(value, path = '', subject = 'manifest') {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) =>
+      checkFields(item, `${path}[]`, path === 'services' ? String(item?.name) : subject),
+    );
+  }
+  if (value === null || typeof value !== 'object' || JUDGED_ELSEWHERE.includes(path)) return [];
+  const known = MANIFEST_FIELDS[path] ?? [];
+  return Object.entries(value).flatMap(([name, item]) =>
+    known.includes(name)
+      ? checkFields(item, path === '' ? name : `${path}.${name}`, subject)
+      : [
+          finding(
+            'RAILWAY_FIELD_UNKNOWN',
+            subject,
+            `${shownName(name)} is not a field of ${path === '' ? 'a manifest' : path}`,
+          ),
+        ],
+  );
+}
+
+/**
  * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
  * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
  */
@@ -1900,6 +2032,7 @@ export function checkManifest(manifest, context) {
       findings.push(finding('RAILWAY_IDS', field, 'id is neither null nor a non-empty string'));
     }
   }
+  findings.push(...checkFields(manifest));
   findings.push(...checkBudget(manifest));
   findings.push(...checkRecovery(manifest));
   findings.push(...checkProduction(manifest));
