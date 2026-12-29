@@ -234,9 +234,9 @@ test('after the last step the message is heard, and a person on the keyboard is 
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Closed');
   await expect(page.getByRole('status').filter({ hasText: 'withdrawn' })).toBeVisible();
-  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  expect(seen[0]).toBe('hidden');
-  expect(seen.at(-1)).toBe('visible');
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await expect.poll(async () => (await seen()).at(-1)).toBe('visible');
+  expect((await seen())[0]).toBe('hidden');
   // the closed claim has no action left, so the pressed button is gone
   await expect(panel(page, 'claim-withdraw')).toHaveCount(0);
   await expect(page.locator('div:has(> [data-testid="done"])')).toBeFocused();

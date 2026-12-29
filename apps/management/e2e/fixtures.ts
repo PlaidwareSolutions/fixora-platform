@@ -381,7 +381,11 @@ export async function stored(page: Page): Promise<string> {
 /** axe with the WCAG 2.2 AA rule tags (OD-W8-26 A), on the page as it is now. */
 export async function axe(page: Page): Promise<void> {
   await expectTitle(page);
-  expect(await structure(page), 'headings, landmarks and names').toEqual([]);
+  // for somebody who asked their computer for less motion, nothing moves
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const problems = await structure(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(problems, 'headings, landmarks, names and motion').toEqual([]);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
