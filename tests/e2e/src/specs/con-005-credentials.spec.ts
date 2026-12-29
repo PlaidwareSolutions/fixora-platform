@@ -118,7 +118,7 @@ async function signIn(page: Page): Promise<void> {
 }
 
 const FILE = {
-  name: 'licence.pdf',
+  name: 'license.pdf',
   mimeType: 'application/pdf',
   buffer: Buffer.from('%PDF-1.4 x'),
 };
@@ -177,7 +177,7 @@ test('AC: the list shows the server status words, a rejected credential shows it
   expect(posted).toEqual([]);
 
   await page.getByLabel('Credential code').fill('FIXTURE_LICENCE');
-  await page.getByLabel('Licence number').fill('N-1');
+  await page.getByLabel('License number').fill('N-1');
   await page.getByLabel('Issued by').fill('Fixture board');
   await page.getByLabel(/Country and state/).fill('XX-YY');
   await page.getByRole('button', { name: 'Submit credential' }).click();
@@ -218,10 +218,10 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   await openForm(page);
   await page.getByLabel('Credential code').fill('FIXTURE_DRAFT');
 
-  const renew = page.getByRole('button', { name: 'Renew Fixture trade licence 9' });
+  const renew = page.getByRole('button', { name: 'Renew Fixture trade license 9' });
   await renew.press('Enter');
-  const form = page.getByRole('form', { name: 'Renew Fixture trade licence 9' });
-  await expect(form.getByLabel('Licence number')).toBeFocused();
+  const form = page.getByRole('form', { name: 'Renew Fixture trade license 9' });
+  await expect(form.getByLabel('License number')).toBeFocused();
   await expect(page.getByTestId('add-panel')).toBeHidden();
   await expect(form.getByLabel('Credential code')).toHaveCount(0);
   await checkAccessibility();
@@ -233,7 +233,7 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   expect(posted).toEqual([]);
 
   await renew.click();
-  await form.getByLabel('Licence number').fill('N-2');
+  await form.getByLabel('License number').fill('N-2');
   await form.getByLabel('Issued by').fill('Fixture board');
   await form.getByLabel(/Country and state/).fill('XX-YY');
   await form.getByRole('button', { name: 'Submit credential' }).click();
@@ -247,7 +247,7 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   // the result has the focus, and the draft of the other form is still there
   await expect(page.getByTestId('saved')).toBeFocused();
   await expect(page.getByTestId('saved')).toHaveText(
-    'Fixture trade licence 9 is recorded. It has not been reviewed.',
+    'Fixture trade license 9 is recorded. It has not been reviewed.',
   );
   await expect(page.getByLabel('Credential code')).toHaveValue('FIXTURE_DRAFT');
   await checkAccessibility();
@@ -372,7 +372,7 @@ test('AC: finishing an upload says the document was received and never shows the
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture license').setInputFiles(FILE);
   await expect(page.getByTestId('upload-received')).toHaveText(
     'Document received. It has not been reviewed.',
   );
@@ -397,7 +397,7 @@ test('AC: with the upload limits not set the screen says upload is not available
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture license').setInputFiles(FILE);
   await expect(page.getByTestId('upload-problem')).toHaveAttribute('data-problem', 'not_available');
   await expect(page.getByTestId('upload-problem')).toContainText('not available yet');
   await expect(page.getByTestId('credential-row')).toHaveCount(1);
@@ -479,7 +479,7 @@ test('an upload whose answer cannot be read is not confirmed; trying again asks 
   );
   await signIn(page);
   await page.goto('/credentials');
-  const field = page.getByLabel('Upload a document for Fixture licence');
+  const field = page.getByLabel('Upload a document for Fixture license');
   await field.setInputFiles(FILE);
   const notice = page.getByTestId('upload-unconfirmed');
   await expect(notice).toContainText('We could not confirm whether Fixora received this document.');

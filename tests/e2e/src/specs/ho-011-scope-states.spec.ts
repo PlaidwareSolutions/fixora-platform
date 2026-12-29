@@ -56,13 +56,13 @@ const STATES: readonly string[] = (() => {
   return [...block[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
 })();
 const TITLE: Record<string, string> = {
-  CREATED: 'The scope of work is not confirmed yet',
-  ACCEPTED: 'The scope of work is not confirmed yet',
-  TECH_REVIEW: 'The scope of work is not confirmed yet',
-  SCOPE_CONFIRMED: 'The scope of work is confirmed',
-  SCHEDULED: 'The scope of work is confirmed',
-  EN_ROUTE: 'The scope of work is confirmed',
-  ARRIVED: 'The scope of work is confirmed',
+  CREATED: 'Your technician has not confirmed the work yet',
+  ACCEPTED: 'Your technician has not confirmed the work yet',
+  TECH_REVIEW: 'Your technician has not confirmed the work yet',
+  SCOPE_CONFIRMED: 'Your technician confirmed the work',
+  SCHEDULED: 'Your technician confirmed the work',
+  EN_ROUTE: 'Your technician confirmed the work',
+  ARRIVED: 'Your technician confirmed the work',
   IN_PROGRESS: 'Work in progress',
   SCOPE_CHANGE_PENDING: 'A change to the scope of work is waiting for an answer',
   CUSTOMER_APPROVED: 'The change to the scope of work was approved',
@@ -300,7 +300,7 @@ test('a priced version and a pending change: the version and its words, the prop
     'separate from the preliminary result of your diagnosis',
   );
   await expect(page.getByTestId('scope-version-label')).toHaveText([
-    'Current scope',
+    'Current version',
     'Proposed change, not approved',
   ]);
   await expect(page.getByTestId('service-work-support')).toHaveAttribute('href', '/support');
@@ -359,7 +359,7 @@ test('a superseded work order is never the current one: only the newest is read 
   });
   await openRequest(page);
   await expect(page.getByTestId('service-work-title')).toHaveText(
-    'The scope of work is not confirmed yet',
+    'Your technician has not confirmed the work yet',
   );
   await expect(page.getByTestId('appointment')).toBeVisible();
   await openScope(page);
@@ -403,6 +403,8 @@ test('a failed work read on the request page: its own line, and the arrived card
     'Where the work stands could not be shown.',
   );
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
+  // the visit stays "arrived" after the work: without the work order no step is proven
+  await expect(page.getByTestId('request-steps')).toHaveCount(0);
 });
 
 test('a scope answer naming another work order is not shown at all', async ({ page, signInAs }) => {

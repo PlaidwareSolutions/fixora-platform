@@ -41,7 +41,7 @@ describe('rejectionCodeOf (AC-02)', () => {
 });
 
 describe('formProblems and toSubmission', () => {
-  const licence = {
+  const license = {
     ...EMPTY_FORM,
     kind: 'LICENSE' as const,
     code: 'FIXTURE_LICENCE',
@@ -49,9 +49,9 @@ describe('formProblems and toSubmission', () => {
     issuingAuthority: 'Fixture board',
     jurisdiction: 'XX-YY',
   };
-  it('accepts a complete licence and builds the contract body without a holder', () => {
-    expect(formProblems(licence)).toEqual({});
-    expect(toSubmission({ ...licence, expiresOn: '2031-02-03' })).toEqual({
+  it('accepts a complete license and builds the contract body without a holder', () => {
+    expect(formProblems(license)).toEqual({});
+    expect(toSubmission({ ...license, expiresOn: '2031-02-03' })).toEqual({
       credential_code: 'FIXTURE_LICENCE',
       kind: 'LICENSE',
       issued_at: null,
@@ -59,7 +59,7 @@ describe('formProblems and toSubmission', () => {
       license: { license_number: 'N-1', issuing_authority: 'Fixture board', jurisdiction: 'XX-YY' },
     });
   });
-  it('asks for the licence detail only for a licence', () => {
+  it('asks for the license detail only for a license', () => {
     expect(Object.keys(formProblems({ ...EMPTY_FORM, code: 'FIXTURE_X' })).sort()).toEqual([
       'issuingAuthority',
       'jurisdiction',
@@ -72,11 +72,11 @@ describe('formProblems and toSubmission', () => {
   });
   it('refuses a code outside the contract pattern and impossible or reversed dates', () => {
     for (const code of ['', 'lower', '1ABC', 'HAS SPACE', 'A'.repeat(65)]) {
-      expect(formProblems({ ...licence, code }).code, code).toBeDefined();
+      expect(formProblems({ ...license, code }).code, code).toBeDefined();
     }
-    expect(formProblems({ ...licence, issuedOn: '2031-02-30' }).issuedOn).toBeDefined();
+    expect(formProblems({ ...license, issuedOn: '2031-02-30' }).issuedOn).toBeDefined();
     expect(
-      formProblems({ ...licence, issuedOn: '2031-02-03', expiresOn: '2030-01-01' }).expiresOn,
+      formProblems({ ...license, issuedOn: '2031-02-03', expiresOn: '2030-01-01' }).expiresOn,
     ).toBeDefined();
   });
 });

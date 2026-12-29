@@ -182,7 +182,7 @@ const apiFailure = (status: number, code: string): ApiFailure => ({
 });
 const UNREADABLE: ApiFailure = { kind: 'malformed', status: 200, correlationId: 'ref-1' };
 const PDF = () =>
-  new File(['pdf'], 'licence.pdf', { type: 'application/pdf', lastModified: 1_700_000_000_000 });
+  new File(['pdf'], 'license.pdf', { type: 'application/pdf', lastModified: 1_700_000_000_000 });
 const keysOf = (sent: readonly { operation: string; key: string }[], operation: string) =>
   new Set(sent.filter((call) => call.operation === operation).map((call) => call.key));
 const attemptOf = (result: EvidenceUpload): UploadAttempt => {
@@ -258,7 +258,7 @@ describe('uploadEvidence: one document never becomes two records', () => {
   it('another file is another document, with its own key', async () => {
     const w = await server({ confirm: (n) => (n === 1 ? UNREADABLE : undefined) });
     const first = await uploadEvidence(w.deps, CREDENTIAL, PDF());
-    const other = new File(['fdp'], 'licence.pdf', {
+    const other = new File(['fdp'], 'license.pdf', {
       type: 'application/pdf',
       lastModified: 1_700_000_000_001,
     });
