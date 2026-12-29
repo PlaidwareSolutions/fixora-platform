@@ -156,7 +156,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
             for (const { id, amount } of open) {
               // only one that is still owed whole is sent again
               if (before[id] !== Number(amount.amountMinor)) continue;
-              const { [id]: _paid, ...others } = before;
+              const others = Object.fromEntries(Object.entries(before).filter(([r]) => r !== id));
               expect(owed(paidAgain(made, id), notPaid)).toEqual(others);
               compared += 1;
             }
