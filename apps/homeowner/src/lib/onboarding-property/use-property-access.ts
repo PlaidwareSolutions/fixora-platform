@@ -7,12 +7,13 @@ import {
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
 import { isExpiredAnswer } from '../commands';
 import { waitForPropertyAccess } from '../property/grant-wait';
 import { propertyStores } from '../property/stores';
+import { useAttempts } from '../property-dashboard/use-attempts';
 
 export type AccessState =
   | { readonly phase: 'loading' }
@@ -32,32 +33,7 @@ export function usePropertyAccess(propertyId: string | undefined) {
   const [stored, setStored] = useState<
     { readonly propertyId: string; readonly token: string; readonly state: AccessState } | undefined
   >(undefined);
-  const [attempt, setAttempt] = useState(0);
-  const latest = useRef(0);
-  const waiting = useRef<{ readonly attempt: number; readonly settle: () => void }[]>([]);
-  const recheck = useCallback(() => {
-    latest.current += 1;
-    setAttempt(latest.current);
-  }, []);
-  /** Settles the waits for this read or an earlier one; an older read says nothing about a newer. */
-  const settled = useCallback((upTo: number) => {
-    const done = waiting.current.filter((wait) => wait.attempt <= upTo);
-    waiting.current = waiting.current.filter((wait) => wait.attempt > upTo);
-    for (const wait of done) wait.settle();
-  }, []);
-  const reread = useCallback((): Promise<void> => {
-    recheck();
-    return new Promise((settle) => {
-      waiting.current.push({ attempt: latest.current, settle });
-    });
-  }, [recheck]);
-  // nobody waits for a page that is gone
-  useEffect(
-    () => () => {
-      settled(Infinity);
-    },
-    [settled],
-  );
+  const { attempt, again: recheck, reread, settled } = useAttempts();
   const expired = useRef(false);
 
   useEffect(

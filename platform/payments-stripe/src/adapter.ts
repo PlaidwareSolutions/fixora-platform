@@ -27,6 +27,8 @@ import type {
   PaymentGateway,
   PaymentStatusQuery,
   RefundInput,
+  RefundListAnswer,
+  RefundListItem,
   ReleaseAuthorizationAnswer,
   ReleaseAuthorizationInput,
   StatusAnswer,
@@ -204,8 +206,25 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  */
 export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 
-/** How many pages of 100 disputes of one charge are read before the list counts as unread. */
-const MAX_DISPUTE_PAGES = 10;
+/** How many pages of 100 disputes or refunds of one charge are read before the list counts as unread. */
+const MAX_CHARGE_LIST_PAGES = 10;
+
+/** One page of Stripe's list of what belongs to one charge. */
+interface ChargeListQuery {
+  readonly limit: number;
+  readonly payment_intent?: string;
+  readonly charge?: string;
+  readonly starting_after?: string;
+}
+interface ListPage {
+  readonly data: unknown;
+  readonly has_more: unknown;
+}
+/** An amount is held as a `bigint`, which JSON has no form for. */
+const listText = (items: unknown): string | undefined =>
+  JSON.stringify(items, (_key, value: unknown) =>
+    typeof value === 'bigint' ? value.toString() : value,
+  );
 
 /**
  * The most pages of 100 one search by operation id reads. An engineering bound; past it the search is
@@ -868,19 +887,46 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const operation = 'listDisputes';
       const charge = parseComposite(input.disputedReference, CHARGE_OR_INTENT);
       if (charge === null) throw failure('PROVIDER_REJECTED', operation);
-      const first = await readDisputePages(charge, context);
-      if (first === null) return Object.freeze({ complete: false });
-      if (first.pages > 1) {
-        const again = await readDisputePages(charge, context);
-        if (JSON.stringify(again?.disputes) !== JSON.stringify(first.disputes)) {
-          return Object.freeze({ complete: false });
-        }
-      }
-      // one dispute on two pages: the list moved while it was read
-      if (new Set(first.disputes.map((d) => d.providerReference)).size !== first.disputes.length) {
-        return Object.freeze({ complete: false });
-      }
-      return Object.freeze({ complete: true, disputes: Object.freeze(first.disputes) });
+      const disputes = await wholeListOf(
+        operation,
+        charge,
+        context,
+        (query, stripeAccount) => stripe.disputes.list(query, { stripeAccount }),
+        (dispute): DisputeListItem => ({
+          providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
+          standing: disputeStanding(dispute.status),
+        }),
+      );
+      return disputes === null
+        ? Object.freeze({ complete: false })
+        : Object.freeze({ complete: true, disputes });
+    },
+
+    /**
+     * Every refund Stripe keeps of the charge (G-COM-005-13), found by the charge itself, so also one
+     * that carries no operation id of Fixora. Read to its end as `listDisputes` is.
+     */
+    async listRefunds(
+      input: { readonly captureReference: string },
+      context: ProviderCallContext,
+    ): Promise<RefundListAnswer> {
+      const operation = 'listRefunds';
+      const charge = parseComposite(input.captureReference, CHARGE_OR_INTENT);
+      if (charge === null) throw failure('PROVIDER_REJECTED', operation);
+      const refunds = await wholeListOf(
+        operation,
+        charge,
+        context,
+        (query, stripeAccount) => stripe.refunds.list(query, { stripeAccount }),
+        (refund): RefundListItem => ({
+          providerReference: referenceOf(charge.account, refund, REFUND, operation),
+          status: refundStatus(refund, operation),
+          amount: positive(fromStripeAmount(refund.amount, refund.currency), operation),
+        }),
+      );
+      return refunds === null
+        ? Object.freeze({ complete: false })
+        : Object.freeze({ complete: true, refunds });
     },
 
     async findCustomerReferences(
@@ -904,45 +950,58 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     },
   });
 
-  /** Every page of the charge's disputes, in Stripe's order; `null` when there are too many. */
-  async function readDisputePages(
+  /**
+   * Every item of one list about a charge, in Stripe's order, each once; `null` when that cannot be said:
+   * too many pages, a list that changed between two readings, or one item on two pages.
+   */
+  async function wholeListOf<T extends { readonly providerReference: string }>(
+    operation: string,
     charge: CompositeReference,
     context: ProviderCallContext,
-  ): Promise<{ readonly pages: number; readonly disputes: readonly DisputeListItem[] } | null> {
-    const operation = 'listDisputes';
-    const disputes: DisputeListItem[] = [];
-    let after: string | undefined;
-    for (let pages = 1; pages <= MAX_DISPUTE_PAGES; pages += 1) {
-      const page = await send(operation, context, () =>
-        stripe.disputes.list(
-          {
-            limit: 100,
-            ...(charge.kind === 'pi'
-              ? { payment_intent: charge.objectId }
-              : { charge: charge.objectId }),
-            ...(after === undefined ? {} : { starting_after: after }),
-          },
-          { stripeAccount: charge.account },
-        ),
-      );
-      const data: unknown = page.data;
-      if (!Array.isArray(data) || typeof page.has_more !== 'boolean') {
-        throw failure('PROVIDER_INVALID_RESPONSE', operation);
-      }
-      for (const item of data) {
-        const dispute = asObject(item, operation);
-        disputes.push(
-          Object.freeze({
-            providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
-            standing: disputeStanding(dispute.status),
-          }),
+    list: (query: ChargeListQuery, stripeAccount: string) => Promise<ListPage>,
+    itemOf: (item: Obj) => T,
+  ): Promise<readonly T[] | null> {
+    const readPages = async (): Promise<{ readonly pages: number; items: readonly T[] } | null> => {
+      const items: T[] = [];
+      let after: string | undefined;
+      for (let pages = 1; pages <= MAX_CHARGE_LIST_PAGES; pages += 1) {
+        const page = await send(operation, context, () =>
+          list(
+            {
+              limit: 100,
+              ...(charge.kind === 'pi'
+                ? { payment_intent: charge.objectId }
+                : { charge: charge.objectId }),
+              ...(after === undefined ? {} : { starting_after: after }),
+            },
+            charge.account,
+          ),
         );
-        after = stringField(dispute, 'id', operation);
+        const data: unknown = page.data;
+        if (!Array.isArray(data) || typeof page.has_more !== 'boolean') {
+          throw failure('PROVIDER_INVALID_RESPONSE', operation);
+        }
+        for (const one of data) {
+          const item = asObject(one, operation);
+          items.push(Object.freeze(itemOf(item)));
+          after = stringField(item, 'id', operation);
+        }
+        if (!page.has_more) return { pages, items };
+        if (data.length === 0) throw failure('PROVIDER_INVALID_RESPONSE', operation);
       }
-      if (!page.has_more) return { pages, disputes };
-      if (data.length === 0) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      return null;
+    };
+    const first = await readPages();
+    if (first === null) return null;
+    if (first.pages > 1) {
+      const again = await readPages();
+      if (listText(again?.items) !== listText(first.items)) return null;
     }
-    return null;
+    // one item on two pages: the list moved while it was read
+    if (new Set(first.items.map((item) => item.providerReference)).size !== first.items.length) {
+      return null;
+    }
+    return Object.freeze(first.items);
   }
 
   function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
@@ -990,8 +1049,11 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           return read('PENDING', null);
         case 'canceled':
           return read('DECLINED', null);
+        case 'requires_capture':
+          // no capture to report, and the hold is still there (FIX-COM-005 box 4)
+          return Object.freeze({ found: false, holdStands: true as const });
         default:
-          // still held, or never held: no capture to report, and that is not proof (PC-5)
+          // never held: no capture to report, and that is not proof (PC-5)
           return Object.freeze({ found: false });
       }
     }

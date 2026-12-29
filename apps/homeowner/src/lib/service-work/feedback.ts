@@ -225,6 +225,7 @@ export const FEEDBACK_WORDS = Object.freeze({
   clear: 'Clear this answer',
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
+  reading: 'This changed in the meantime. Reading it again.',
   /** Followed by what the page shows since (`withNewest`), and then by `conflictNext`. */
   conflict: 'Nothing new was recorded.',
   conflictNext: 'Check it, then try again.',

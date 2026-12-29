@@ -16,6 +16,7 @@ import {
   reduceKeyed,
   viewKeyed,
 } from './revalidating-load';
+import { useAttempts } from './use-attempts';
 
 /**
  * Server data of one screen (FIX-HO-003 D6): component state only, no shared cache, no storage.
@@ -34,6 +35,8 @@ export function useRevalidatingLoad<T>(
 ): {
   readonly state: DataState<T>;
   readonly retry: () => void;
+  /** `retry`, with a promise that is settled once that read has answered, whatever it answered. */
+  readonly reread: () => Promise<void>;
   /** A read is in flight. */
   readonly reading: boolean;
   /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
@@ -53,7 +56,7 @@ export function useRevalidatingLoad<T>(
     },
     [key],
   );
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, again: run, reread, settled } = useAttempts();
   const turn = `${key}#${String(attempt)}`;
   const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loader = useRef(load);
@@ -61,9 +64,6 @@ export function useRevalidatingLoad<T>(
     loader.current = load;
   });
   const expiredLoad = useRef(false);
-  const run = useCallback(() => {
-    setAttempt((value) => value + 1);
-  }, []);
 
   useEffect(
     () =>
@@ -102,6 +102,7 @@ export function useRevalidatingLoad<T>(
       .then((answer) => {
         if (controller.signal.aborted) return;
         setAnswered(turn);
+        settled(attempt);
         if (answer === 'pending') {
           dispatch({ type: 'pending' });
           return;
@@ -124,7 +125,7 @@ export function useRevalidatingLoad<T>(
     return () => {
       controller.abort();
     };
-  }, [turn, session, reporter, dispatch]);
+  }, [turn, attempt, session, reporter, dispatch, settled]);
 
   const fail = useCallback(
     (failureState: ClientState, failure: ApiFailure) => {
@@ -132,5 +133,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry: run, reading: answered !== turn, revision: view.loads, fail };
+  return { state, retry: run, reread, reading: answered !== turn, revision: view.loads, fail };
 }

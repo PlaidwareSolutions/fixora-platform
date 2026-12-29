@@ -55,7 +55,7 @@ const isChargedFor = (value: unknown): value is ChargedFor =>
 
 export interface UnfinishedChargeView {
   readonly amount: Money;
-  /** `null`: nobody at Fixora decided it. The hold was to be freed, and the card provider charged it. */
+  /** `null`: nobody at Fixora decided it: the card provider charged the hold. */
   readonly chargedFor: ChargedFor | null;
   readonly decidedAt: string;
 }

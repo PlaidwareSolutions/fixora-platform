@@ -68,6 +68,8 @@ export interface FeedbackViewProps {
   readonly choices: FeedbackChoices;
   readonly busy: boolean;
   readonly result: FeedbackResult | undefined;
+  /** Refused as out of date: the request is being read again, so nothing can be sent yet. */
+  readonly rereading?: boolean;
   /** The read that followed `result`. */
   readonly since?: ReadSince;
   /** Reads the request again, where the read that followed `result` failed. */
@@ -84,6 +86,7 @@ export function FeedbackView({
   choices,
   busy,
   result,
+  rereading = false,
   since = 'landed',
   onReadAgain,
   onChoose,
@@ -97,6 +100,7 @@ export function FeedbackView({
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
       <div aria-live="polite" data-testid="completion-feedback-region">
+        {rereading ? <p className="notice">{FEEDBACK_WORDS.reading}</p> : null}
         {words === undefined ? null : (
           <p
             id={FEEDBACK_IDS.notice}
@@ -200,11 +204,11 @@ export interface FeedbackSectionProps {
 
 export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
-  const { state, retry, reading } = useRevalidatingLoad(
+  const { state, retry, reread, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
     `feedback:${workOrderId}`,
   );
-  const commands = useCommandBook(retry);
+  const commands = useCommandBook(reread);
   const funnel = useServiceFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -279,6 +283,7 @@ export function FeedbackSection({ workOrderId, pageRevision, onAsked }: Feedback
         choices={choices}
         busy={busy || commands.pending !== undefined}
         result={result}
+        rereading={commands.rereading !== undefined}
         since={since}
         onReadAgain={() => {
           // the button goes once the read answers; the notice stays

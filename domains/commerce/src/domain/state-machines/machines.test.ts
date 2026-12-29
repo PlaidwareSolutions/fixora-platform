@@ -114,7 +114,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 15 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 16 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -133,6 +133,7 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'VOID_PENDING>CAPTURE_PENDING',
         // FIX-COM-005 box 4: a charge the provider reported, and a decided charge taken back
         'VOID_PENDING>CAPTURED',
+        'AUTHORIZED>CAPTURED',
         'CAPTURE_PENDING>AUTHORIZED',
       ].sort(),
     );
@@ -181,11 +182,16 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
       const table = (machine as MachineDefinition<string, string>).transitions.map(
         (t) => `${t.from}>${t.to}`,
       );
-      // two operations use one of these arrows, each for its own reason (G-COM-002-2, G-COM-004-1); no
+      // two operations use each of these arrows, each for its own reason (G-COM-002-2, G-COM-004-1); no
       // other arrow repeats
       const shared =
         machine === (PAYMENT_MACHINE as unknown)
-          ? ['AUTHORIZATION_PENDING>AUTH_FAILED', 'VOID_PENDING>VOIDED']
+          ? [
+              'AUTHORIZATION_PENDING>AUTH_FAILED',
+              'VOID_PENDING>VOIDED',
+              // FIX-COM-005 box 4: a charge that Fixora asked for, and one that only the provider told of
+              'CAPTURE_PENDING>CAPTURED',
+            ]
           : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
       const states = new Set(edges.flatMap((e) => e.split('>')));
@@ -317,6 +323,9 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       confirmer: STAFF,
+      ...(p.state === 'AUTHORIZED' || p.state === 'CAPTURE_PENDING'
+        ? { heldAsk: usd(10_000n) }
+        : {}),
     }),
   withdrawKeptHoldCharge: (p) => withdrawKeptHoldCharge(p, { chargeAskedBefore: false }),
   requestAuthorizationRelease: (p) =>

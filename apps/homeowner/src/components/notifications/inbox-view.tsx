@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-import { noticeHeadingId } from '../../lib/notifications/focus';
+import { markReadId, noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
@@ -90,16 +90,20 @@ export interface InboxListProps {
 
 export function InboxNoticeRegion({
   notice,
+  rereading,
   reads,
 }: {
   readonly notice: InboxNotice;
+  /** A notice was refused as out of date and the list is being read again: said beside any outcome. */
+  readonly rereading: boolean;
   readonly reads: { readonly failed: boolean; readonly running: boolean };
 }) {
-  const since = useReadSince(notice, reads);
+  const words = noticeWords(notice, useReadSince(notice, reads));
   return (
-    <p aria-live="polite" data-testid="inbox-outcome">
-      {noticeWords(notice, since)}
-    </p>
+    <div aria-live="polite" data-testid="inbox-outcome">
+      {words === '' ? null : <p>{words}</p>}
+      {rereading ? <p>{MARK_READ_COPY.rereading}</p> : null}
+    </div>
   );
 }
 
@@ -189,6 +193,7 @@ export function InboxItemView({
           <button
             className="secondary"
             type="button"
+            id={markReadId(item.id)}
             data-testid="inbox-mark-read"
             aria-label={`${INBOX_WORDS.markRead}: ${heading}`}
             disabled={sending}

@@ -1,9 +1,12 @@
+import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
-import type { PayoutRepository } from '../../domain/aggregates/model.js';
+import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
-import { isSaidChargedAfterTheEnd, readStandingOf } from '../commands/false-charge.js';
+import { isAboutHold } from '../commands/capture-attempts.js';
+import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
@@ -32,26 +35,59 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
+    reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
   });
 }
 
-/** A charge that was reported after the payment had ended, and how staff can look into it. */
+/** The newest read of any request about the hold: an older one is not confirmed any more. */
+function newestReadOfHold(
+  intents: PaymentFacts['intents'],
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): ClosedCallRead | undefined {
+  let newest: ClosedCallRead | undefined;
+  for (const intent of intents.filter(isAboutHold)) {
+    const read = reads.get(intent.operationId);
+    if (read !== undefined && (newest === undefined || read.readAt > newest.readAt)) newest = read;
+  }
+  return newest;
+}
+
+/** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   { payment, intents }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
-  if (!(await isSaidChargedAfterTheEnd(runtime, tx, payment))) return null;
+  const toCheck = await isReportToCheck(runtime, tx, payment);
+  const newest = newestReadOfHold(intents, reads);
   let asked: string | null = null;
+  let read: ClosedCallRead | undefined;
+  let kept: FalseChargeRead | undefined;
   for (const intent of intents) {
-    if (intent.providerOperation !== 'authorize') continue;
-    if ((await readStandingOf(runtime, tx, intent)) === 'ASK') asked = intent.operationId;
+    const latest = reads.get(intent.operationId);
+    const forTwo =
+      latest === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, latest.id);
+    const waitsForTwo = forTwo !== undefined && !forTwo.confirmed && latest?.id === newest?.id;
+    // while the payment waits, one person confirms what a read shows, unless it was kept for two
+    if (!waitsForTwo && !(toCheck && intent.providerOperation === 'authorize')) continue;
+    // the newest answer about the hold is the one to confirm, whichever request it was asked for
+    if (asked !== null && !waitsForTwo) continue;
+    if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
+    asked = intent.operationId;
+    read = waitsForTwo ? latest : undefined;
+    kept = waitsForTwo ? forTwo : undefined;
   }
-  const read = asked === null ? undefined : reads.get(asked);
-  const kept =
-    read === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
-  return Object.freeze({ operation_id: asked, read_by_user_id: kept?.readByUserId ?? null });
+  if (!toCheck && asked === null) return null;
+  const shown =
+    kept === undefined ? null : kept.result === 'CHARGED' ? 'CHARGED' : (read?.ofHold ?? 'GONE');
+  const charged = shown === 'CHARGED' ? (read?.holdCharge ?? read?.fact)?.amount : undefined;
+  return Object.freeze({
+    operation_id: asked,
+    read_by_user_id: kept?.readByUserId ?? null,
+    shown,
+    charged_amount: charged === undefined || charged === null ? null : toWire(charged),
+  });
 }
 
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
@@ -104,8 +140,16 @@ export async function readStaffPaymentFacts(
       }),
     );
   }
+  // while its refund is not recorded as paid, the ordinary question about it reads the list too
+  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
+  const refundListToAsk =
+    aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
+      ? aboutList.operationId
+      : null;
   return Object.freeze({
     ...facts,
+    refundListToAsk,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,
