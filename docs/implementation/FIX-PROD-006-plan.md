@@ -29,7 +29,7 @@ runbook once FIX-COM-006 is DONE, and the escalation persons and support hours o
 | Authentication provider outage | none | `authentication-provider-outage.md` |
 | Cloudflare issue | none | `cloudflare-issue.md` |
 | Railway service outage | none | `railway-service-outage.md` |
-| Bad deployment rollback | `deploy/railway/README.md` Staging section | Indexed with the Production section FIX-DEP-008 wrote |
+| Bad deployment rollback | `deploy/railway/README.md` Staging section | Indexed with the Production section FIX-DEP-008 wrote; a page of its own since 2026-12-28 (section 8) |
 
 The three erasure runbooks (account, diagnosis media, home waitlist) were not indexed; they are now.
 
@@ -51,7 +51,7 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
 | G-PROD-006-2 | **Built** (`docs/implementation/G-PROD-006-2-plan.md`). A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing is started again through `restartParkedEvent`, with the same right (owner decision of 2026-12-25) | worker backlog |
 | G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
-| G-PROD-006-4 | The authentication provider adapter writes no log line of its own and no authentication metric exists | authentication |
+| G-PROD-006-4 | **Built** (section 3.1). Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
 
 ### 3.1 G-PROD-006-4 built (2026-12-25)
 
@@ -90,11 +90,17 @@ every signed-in request). No verdict, answer, error or right changes; only what 
 
 ## 5. Acceptance criteria
 
-| AC | Part 1 |
-| --- | --- |
-| AC-1 Every IDS section 57 runbook exists for Production and is indexed with its owner | All eleven since 2026-12-25; each names a role and no person yet |
-| AC-2 Detection, owner steps, escalation role; person named or "not named (FD-15)" | Met for each written runbook |
-| AC-3 No table edit, secret or personal data | Section 4 |
+Read again on 2026-12-28 against the files; section 8 closed what was missing.
+
+| AC | State | Evidence |
+| --- | --- | --- |
+| AC-1 Every IDS section 57 runbook exists for Production and is indexed with its owner | Met | Twelve of twelve in the index, compared with the list of IDS section 57 by `scripts/runbooks.test.mjs`. The two that need Production to exist say so: a restore and a rollback there are written, and not proven |
+| AC-2 Detection signal, owner-approval steps, escalation role; the person named or "not named (FD-15)" | Met | The same test checks each of the twelve. No person is named (OD-W11-09) and no alert exists (OD-W11-22): each guide says both |
+| AC-3 No direct table edit, secret or personal data | Met | Section 4, read again; the test looks for table changes, passwords in an address, e-mail addresses and telephone numbers in every runbook, and CI scans for secrets |
+
+**The requirement stays IN PROGRESS.** Two of its dependencies are not DONE: FIX-COM-006 (the payment guide
+describes its code) and FIX-DEP-008 (the Production rollback). When they are, both guides are read against
+them once more. No guide has been drilled on Staging; that is FIX-PROD-004's.
 
 ## 6. Validation
 
@@ -108,3 +114,40 @@ FIX-COM-006 is not DONE, so the guide describes `main` at `0903bd1d7` and says t
 provider. Payment changes in review are not described; a change that alters a row of its table updates it.
 The gaps only the owner can close are named there: PAY-OUT-1 to PAY-OUT-4. Part 2 still waits for the
 escalation persons and support hours (FD-15, OD-W11-09), so **FIX-PROD-006 stays IN PROGRESS.**
+
+## 8. The three older guides (2026-12-28)
+
+The restore, the R2 upload and the rollback guide were written before the template and did not follow it: no
+detection, no escalation role, and nothing about Production in the first.
+
+- **`postgresql-restore.md`:** symptom, detection, first five minutes, verification and customers, and a part
+  "In Production". It sets no value: which path exists there is OD-W11-05, and what happens to people who were
+  erased after the backup is OD-DATA-006-05.
+- **`r2-upload-failure.md`:** the same sections around its table.
+- **`bad-deployment-rollback.md`:** new. It says how to notice a bad release and which way back to take, and
+  points to the procedures in `deploy/railway/README.md`, which stay the source.
+- **`scripts/runbooks.test.mjs`:** the twelve against IDS section 57, the index and the template; every runbook
+  against AC-3. It cannot judge whether a step is right. One runbook was in no index
+  (`worker-fixture-composition.md`); it is now.
+
+**Not visible to the guides:** an upload that fails between the person's device and R2 leaves no line at Fixora,
+and damaged data that no service reads is found by people only. Review tier: STANDARD (documents and a test).
+
+**Independent review (2026-12-28, head `ca6a180c1`): changes required, wording only.** The question was whether
+each state and command is true against the deployment README, the manifests and the code. All twelve guides were
+read again with it.
+
+| Guide | What was wrong | Now |
+| --- | --- | --- |
+| Restore | Services were redeployed before the erased people were settled and the owner had agreed | One order: stopped, plan, pending migrations, what the backup brought back **[owner]**, Redis, redeploy, smoke |
+| Restore | "Last drilled" read as if a restore of a live database had been tried; a payment comparison was cited that does not exist | Says what was drilled. The comparison is named as missing |
+| Restore (found on reading again) | A replay was called safe after every restore, but the newer markers are gone too. In Production nothing can migrate without starting the API | Both named as open, for FIX-PROD-001 |
+| Rollback | "The old release still runs" after a failed migration | A table per service: the AI worker is down, the web apps may already be new |
+| Rollback | No step for a worker that gave up at the migration gate; health addresses that do not exist; a feature flag that does not exist | Step 5, the right addresses, and the three facts about switching off |
+| Upload, Cloudflare | `r2.mjs prove` writes an object that is kept, also on Production | Development and Staging; on Production **[owner]** |
+| Cloudflare (found on reading again) | It asked for the service's own Railway domain; the manifests refuse one | Look at the deployment and its HTTP log |
+| Railway outage, PostgreSQL unavailable (found on reading again) | Railway's health check was given as a standing signal; it only runs while a deployment starts | Said so |
+| Backlog, AI provider (found on reading again) | A restart and a variable change without their conditions | Live write, **[owner]** on Production; the change redeploys the service |
+
+The test now also finds an `UPDATE` with an alias, `TRUNCATE` without `TABLE`, and `DROP` or `ALTER` of a table
+or schema.

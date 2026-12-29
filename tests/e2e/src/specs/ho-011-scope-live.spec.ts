@@ -145,13 +145,13 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     await page.goto(requestPage(v));
     await expect(page.getByTestId('appointment')).toBeVisible();
     await expect(page.getByTestId('service-work-title')).toHaveText(
-      'The scope of work is not confirmed',
+      'The scope of work is not confirmed yet',
     );
     await page.getByTestId('service-work-scope-link').click();
     await expect(page).toHaveURL(scopePage(v));
     expect(await homeownerScope(v)).toMatchObject({ work_order_state: 'CREATED', current: null });
     await expect(page.getByTestId('scope-none')).toHaveText(
-      'No scope of work is confirmed for this visit.',
+      'The work is shown here once your technician confirms it.',
     );
     await checkAccessibility();
 
@@ -165,7 +165,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     await page.goto(requestPage(v));
     await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
     await expect(page.getByTestId('service-work-title')).toHaveText(
-      'The scope of work is not confirmed',
+      'The scope of work is not confirmed yet',
     );
 
     // the technician accepts and confirms the scope through the real routes
