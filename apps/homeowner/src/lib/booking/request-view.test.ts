@@ -63,7 +63,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
       noAppointment: false,
       cancelReasons: [],
     });
-    for (const trade of [undefined, 4, '', '<b>x</b>', 'A'.repeat(65)])
+    for (const trade of [undefined, 4, '', '<b>x</b>', '1A', '_A', 'A'.repeat(65)])
       expect(
         readRequest({ id: ID, state: 'MATCHING', trade_code: trade })?.tradeCode,
       ).toBeUndefined();

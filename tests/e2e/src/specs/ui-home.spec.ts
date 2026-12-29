@@ -106,8 +106,8 @@ test('the passport counts what the server holds, a tile opens the one diagnosis,
   await page.goto('/home');
   const row = page.getByTestId('open-services').getByTestId('service-row');
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('Problem you started to describe');
-  await expect(row).toContainText('Not sent yet');
+  await expect(row).toContainText('Problem not sent yet');
+  await expect(row).toContainText('Open it to finish');
   await row.click();
   await expect(page).toHaveURL(new RegExp(`/diagnose/status\\?case=${caseId}$`));
 });
@@ -209,7 +209,7 @@ test('a request made in another tab is on the home page when the person comes ba
     await openHome(page, person);
     const row = page.getByTestId('open-services').getByTestId('service-row');
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText('Problem you reported');
+    await expect(row).toContainText('Problem reported');
 
     // booked on the real screens of a second tab, while the home page stays open
     const other = await page.context().newPage();

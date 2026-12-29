@@ -58,8 +58,8 @@ export const changes = (outcome: Outcome): boolean =>
   outcome === 'assigned' ||
   outcome === 'scheduled';
 
-/** The form the contract gives a code; anything else is not shown. */
-const TRADE_CODE = /^[A-Z0-9_]{1,64}$/;
+/** The form of a trade code, for the request page and the services list; anything else is not shown. */
+export const TRADE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function readCancelReasons(raw: unknown): readonly string[] {

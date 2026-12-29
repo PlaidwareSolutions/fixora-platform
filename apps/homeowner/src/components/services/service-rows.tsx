@@ -16,15 +16,22 @@ export function whenText(row: ServiceRow): string {
   return `Updated ${formatInstant(row.at, row.home.zone)}`;
 }
 
-const KNOWN_CASE_STATUS = new Set(['DRAFT', 'SUBMITTED']);
+const KNOWN_CASE_STATUS = new Set(['SUBMITTED']);
 
-/** What a problem with no request yet is called; one that was never sent waits for the person. */
+/**
+ * What a problem with no request yet is called. The list holds the problems of the whole household, so
+ * it is not said who described it.
+ */
 const caseTitle = (status: string): string =>
-  status === 'DRAFT' ? 'Problem you started to describe' : 'Problem you reported';
+  status === 'DRAFT' ? 'Problem not sent yet' : 'Problem reported';
 
 /** What a row says of a case with no request yet: that it is open, and the server's status. */
 const caseWords = (status: string): string =>
-  KNOWN_CASE_STATUS.has(status) ? caseStatusLabel(status) : 'See progress';
+  status === 'DRAFT'
+    ? 'Open it to finish'
+    : KNOWN_CASE_STATUS.has(status)
+      ? caseStatusLabel(status)
+      : 'See progress';
 
 /**
  * The rows of the design's Services list: trade, status, date, and the home when the person has

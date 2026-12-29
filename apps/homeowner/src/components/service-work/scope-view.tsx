@@ -9,6 +9,7 @@ import {
   type VersionLabel,
   versionLabel,
 } from '../../lib/service-work/read';
+import { workChanges } from '../../lib/service-work/work-status';
 import { WorkStatusCard } from './work-status';
 
 /**
@@ -81,10 +82,18 @@ export function ScopeDetails({
       />
       <section data-testid="scope-current-section" aria-labelledby="scope-current-heading">
         <h2 id="scope-current-heading">
-          {view.current === null ? 'Nothing to show yet' : 'The work your technician confirmed'}
+          {view.current !== null
+            ? 'The work your technician confirmed'
+            : workChanges(view.outcome)
+              ? 'Nothing to show yet'
+              : 'Nothing to show'}
         </h2>
         {view.current === null ? (
-          <p data-testid="scope-none">The work is shown here once your technician confirms it.</p>
+          <p data-testid="scope-none">
+            {workChanges(view.outcome)
+              ? 'The work is shown here once your technician confirms it.'
+              : 'No scope of work is confirmed for this visit.'}
+          </p>
         ) : (
           <>
             <div data-testid="scope-current">
