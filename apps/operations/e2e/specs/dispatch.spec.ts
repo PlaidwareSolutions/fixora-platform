@@ -448,6 +448,86 @@ test('a visit under way: the takeover is refused, nothing changes, and the scree
   noViolations(ds);
 });
 
+const works = (n: number, over: Partial<DispatchStub['areaTechnicians'][number]> = {}) => ({
+  technician_id: technicianId(n),
+  company_name: `Fixture Company ${String(n)}`,
+  eligible_now: 'YES' as const,
+  reason_codes: [],
+  ...over,
+});
+
+test('nobody to offer the job to: a technician is chosen from the list, page by page, and assigned', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.selfTechnicianId = technicianId(20);
+  ds.areaTechnicians = [
+    works(1, { eligible_now: 'NO', reason_codes: ['ZONE'] }),
+    works(2, { eligible_now: 'UNKNOWN' }),
+    works(20),
+    ...Array.from({ length: 10 }, (_, i) => works(i + 3)),
+  ];
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  const rows = assign.locator('[data-technician]');
+  await expect(assign).toBeVisible();
+  // each page is put on record, so nothing is read before a person asks
+  expect(ds.requestsTo(/\/technicians$/)).toEqual([]);
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(rows).toHaveCount(10);
+  await expect(rows.nth(0)).toContainText('No: does not work in this area');
+  await expect(rows.nth(0).getByRole('button')).toHaveCount(0);
+  await expect(rows.nth(1)).toContainText('Not known right now');
+  await axe(page);
+  // the end of the first page is gone meanwhile: the list starts again
+  ds.areaTechnicians = ds.areaTechnicians.filter((t) => t.technician_id !== technicianId(10));
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  await expect(assign.locator(`[data-technician="${technicianId(10)}"]`)).toHaveCount(0);
+  await expect(rows).toHaveCount(10);
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  await expect(rows).toHaveCount(11);
+  // the reader's own technician record is on no page
+  await expect(assign.locator(`[data-technician="${technicianId(20)}"]`)).toHaveCount(0);
+  await assign
+    .getByRole('button', {
+      name: `Choose technician ${technicianId(12).slice(0, 8)} of Fixture Company 12`,
+    })
+    .click();
+  await expect(assign.getByLabel('Technician reference')).toHaveValue(technicianId(12));
+  await expect(rows.nth(10)).toContainText('Chosen');
+  await assign.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('assign-statement')).toContainText(
+    `This assigns technician ${technicianId(12).slice(0, 8)} of Fixture Company 12 to the request`,
+  );
+  await assign.getByRole('button', { name: /^Confirm: / }).click();
+  await decided(page, `Technician ${technicianId(12).slice(0, 8)} was assigned.`);
+  expect(posts(ds).map((r) => r.body)).toEqual([{ assignee_technician_id: technicianId(12) }]);
+  noViolations(ds);
+  expectConsoleErrors(REFUSED_STATUS);
+});
+
+test('the technician list for a request somebody else dealt with: it is read again and nobody is shown', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  const request = serviceRequest(1);
+  ds.serviceRequests = [request];
+  ds.areaTechnicians = [works(1)];
+  await enter(page, ds, workbench(1));
+  await expect(panel(page, 'assign')).toBeVisible();
+  request.state = 'ASSIGNED';
+  request.version += 1;
+  await panel(page, 'assign')
+    .getByRole('button', { name: 'Show technicians for this job' })
+    .click();
+  await expect(refusal(page)).toContainText('no longer in the state this action needs');
+  await expect(page.getByTestId('request-state')).toContainText('Assigned');
+  await expect(panel(page, 'assign')).toHaveCount(0);
+  noViolations(ds);
+  expectConsoleErrors(REFUSED_STATUS);
+});
+
 test('assign refusals: yourself, and a technician the eligibility check refuses; another technician by identifier', async ({
   page,
 }) => {

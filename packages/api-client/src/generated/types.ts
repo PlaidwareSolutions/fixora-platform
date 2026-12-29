@@ -2623,6 +2623,18 @@ export type MatchCandidatesResponse = {
   }>;
 };
 
+/** One page of the technicians staff can choose from for a request, the one who has been with Fixora longest first. Staff only. */
+export type TechniciansForRequestResponse = {
+  readonly technicians: ReadonlyArray<{
+    readonly technician_id: string;
+    readonly company_name: string;
+    readonly eligible_now: "YES" | "NO" | "UNKNOWN";
+    readonly reason_codes: readonly string[];
+  }>;
+  readonly next_after: string | null;
+  readonly limit_reached: boolean;
+};
+
 /** Requests that automation could not place, oldest first. */
 export type DispatchExceptionsResponse = {
   readonly exceptions: readonly DispatchRequestResponse[];
@@ -6632,6 +6644,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: TakeOverServiceRequestRequest;
     readonly data: TakeOverServiceRequestResponse;
+  };
+  readonly listTechniciansForRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: TechniciansForRequestResponse;
   };
   readonly listWorkOrdersForServiceRequestAsStaff: {
     readonly params: { readonly requestId: string; };

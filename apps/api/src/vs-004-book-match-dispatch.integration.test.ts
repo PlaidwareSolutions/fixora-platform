@@ -1990,6 +1990,28 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     ).map((row) => row.id);
     const next = active[0];
     if (next === undefined) throw new Error('no eligible technician is left');
+    // staff find that technician on the list for this request, over the real ports of three domains
+    const choices = await act(
+      'ops lists the technicians for the request',
+      ops(),
+      'listTechniciansForRequest',
+      'GET',
+      `/manage/service-requests/${flagged.requestId}/technicians`,
+    );
+    expect([choices.status, choices.code]).toEqual([200, undefined]);
+    const listed = choices.data.technicians as {
+      technician_id: string;
+      company_name: string;
+      eligible_now: string;
+      reason_codes: string[];
+    }[];
+    expect(listed.find((one) => one.technician_id === next)).toMatchObject({
+      eligible_now: 'YES',
+      reason_codes: [],
+    });
+    expect(listed.every((one) => one.company_name !== '')).toBe(true);
+    // the suspended technician is not a choice
+    expect(listed.map((one) => one.technician_id)).not.toContain(flagged.technicianId);
     const assigned = await act(
       'ops assigns another eligible technician',
       ops(),

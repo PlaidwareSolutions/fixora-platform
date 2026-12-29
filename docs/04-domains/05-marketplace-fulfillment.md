@@ -592,3 +592,16 @@ Built off, under the open decision OD-W4-09, which is with counsel; no value is 
 # Amendment 2026-12-29: who was taken off a request, in `GetMatchCandidates`
 
 - **Section 8, Queries.** Each candidate of `GetMatchCandidates` says in `assignment_ended_by_takeover` whether the technician's latest assignment to this request ended with `STAFF_TAKEOVER`. Assigning them again clears it. It is a mark for staff and refuses nothing.
+
+# Amendment 2026-12-29: `ListTechniciansForRequest` (who staff can choose from)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged; no command, state, event, error code, permission or migration is added.**
+
+- **Section 8, Queries.** `ListTechniciansForRequest` (`GET /api/v1/manage/service-requests/{requestId}/technicians`, permission `dispatch.assign`, two factors and the staff session age): the `ACTIVE` technicians of the request's trade whose zones cover its area by Supply's own rule. Trade and area are read from the request; the caller can filter by nothing.
+- **What a row says.** The technician id, the legal name of their company, whether they may take the job now (`YES`, `NO` or `UNKNOWN`) and, for `NO`, the closed reason codes. No name of a person, contact, address, location or credential detail, and nothing about who the job is for. Whatever could not be read is `UNKNOWN`, never `YES`.
+- **When.** Only while the request is in `MANUAL_DISPATCH`, read again before the answer. Any other state is answered `FULFILLMENT_SERVICE_REQUEST_NOT_FOUND`, like an unknown request. A request without a stored area is refused as `AssignTechnician` refuses it.
+- **Order and limits.** The technician who has been with Fixora longest first; 10 on a page, 200 in all. These are engineering bounds, not business values. `limit_reached` says that there may be more, and a technician can still be assigned by their reference.
+- **The caller's own technician records** are left out, and `AssignTechnician` still refuses them (OD-SEC-H-S1-01).
+- **It decides nothing.** `AssignTechnician` checks the chosen technician again and waives nothing.
+- **Section 11, a synchronous dependency added.** Supply `ListEligibleTechnicians` through `AreaTechniciansPort` (declared in the manifest's `ports:`; composed by `fixora-api` only, on the decision pool). When it cannot be read, or the caller's own records cannot, the answer is the retryable `FULFILLMENT_PORT_UNAVAILABLE`, never an empty list.
+- **Audit.** Every page writes one row, `service_request.list_technicians`: the reader, the request, the number of rows, the cursor and the technician ids. It is answered only after that row is committed.

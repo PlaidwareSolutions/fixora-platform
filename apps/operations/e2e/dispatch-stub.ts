@@ -167,6 +167,13 @@ export class DispatchStub {
   serviceRequests: StubRequest[] = [];
   /** The technicians a generate admits, in rank order. */
   pool: string[] = [];
+  /** Who works in the trade and area of every request, in the server's order. */
+  areaTechnicians: {
+    technician_id: string;
+    company_name: string;
+    eligible_now: 'YES' | 'NO' | 'UNKNOWN';
+    reason_codes: string[];
+  }[] = [];
   /** Technicians the eligibility check refuses (assign). */
   ineligible = new Set<string>();
   /** The signed-in staff member's own technician row (assigning it is refused). */
@@ -284,6 +291,27 @@ export class DispatchStub {
       return r === undefined
         ? err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND')
         : this.slow(this.dispatchView(r));
+    }
+    const choices = /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/technicians$/.exec(
+      path,
+    );
+    if (choices !== null) {
+      if (Object.keys(query).some((name) => name !== 'after')) {
+        this.violations.push(`${path}: query`);
+      }
+      if (this.find(choices[1] ?? '')?.state !== 'MANUAL_DISPATCH') {
+        return err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
+      }
+      const all = this.areaTechnicians.filter((t) => t.technician_id !== this.selfTechnicianId);
+      const from =
+        query.after === undefined ? 0 : all.findIndex((t) => t.technician_id === query.after) + 1;
+      if (query.after !== undefined && from === 0) return err(400, 'FULFILLMENT_REQUEST_INVALID');
+      const page = all.slice(from, from + 10);
+      return ok({
+        technicians: page,
+        next_after: from + 10 < all.length ? page.at(-1)?.technician_id : null,
+        limit_reached: false,
+      });
     }
     const m =
       /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(candidates|work-orders)$/.exec(path);

@@ -505,6 +505,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['staff'], status: 422, code: 'FULFILLMENT_ELIGIBILITY_UNDETERMINED' },
     },
     {
+      // who staff can choose from: dispatch.assign, not the wider read permission
+      operationId: 'listTechniciansForRequest',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'GET',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/technicians`,
+      // the seeded request has no area, so nobody can be named: refused as the assign refuses it
+      allow: { who: ['staff'], status: 422, code: 'FULFILLMENT_ELIGIBILITY_UNDETERMINED' },
+    },
+    {
       // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, a power action under dispatch.assign
       operationId: 'takeOverServiceRequest',
       permission: 'dispatch.assign',
@@ -748,7 +759,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
     // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
     // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff), and +2 for its Q7a
-    expect(ROWS).toHaveLength(38);
+    // the staff list of technicians: +1
+    expect(ROWS).toHaveLength(39);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {

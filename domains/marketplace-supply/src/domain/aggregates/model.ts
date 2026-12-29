@@ -223,6 +223,17 @@ export interface TechnicianVersion {
   readonly version: number;
 }
 
+/** One technician as `listActiveTechniciansWithZones` reads them: no user, no contact, no credential. */
+export interface TechnicianWithZones {
+  readonly technicianId: string;
+  readonly companyName: string;
+  readonly zones: readonly {
+    readonly tradeId: string | null;
+    readonly serviceRegionId: string | null;
+    readonly postalCode: string | null;
+  }[];
+}
+
 export interface TechnicianRepository {
   createTechnician(tx: Transaction, input: NewTechnician): Promise<Technician>;
   loadTechnician(tx: Transaction, id: string): Promise<TechnicianAggregate | undefined>;
@@ -242,6 +253,15 @@ export interface TechnicianRepository {
     skillIds: readonly string[],
     limit: number,
   ): Promise<readonly string[]>;
+  /**
+   * The same technicians in the same order, each with the legal name of the company and the zones that
+   * can apply to them: their own and those of the whole company.
+   */
+  listActiveTechniciansWithZones(
+    tx: Transaction,
+    skillIds: readonly string[],
+    limit: number,
+  ): Promise<readonly TechnicianWithZones[]>;
   /**
    * FIX-CON-009 (plan D-2): the ids of EVERY technician row of the contractor, in any status (a row
    * that ended or was rejected may still hold past jobs), in id order. Ids only, no page: the job

@@ -1,0 +1,85 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { OTHER_TECHNICIAN_ID, TECHNICIAN_ID } from '../../lib/dispatch/fixtures';
+import { type TechnicianChoice, TechnicianChoices } from './technician-picker';
+
+/** The rows of the technician list. The reads and the choice are proved in the browser suite. */
+const noop = (): void => undefined;
+const one = (over: Partial<TechnicianChoice> = {}): TechnicianChoice => ({
+  technician_id: TECHNICIAN_ID,
+  company_name: 'Fixture Plumbing LLC',
+  eligible_now: 'YES',
+  reason_codes: [],
+  ...over,
+});
+const markup = (
+  technicians: readonly TechnicianChoice[],
+  over: Partial<Parameters<typeof TechnicianChoices>[0]> & {
+    next?: string | null;
+    limit?: boolean;
+  } = {},
+): string =>
+  renderToStaticMarkup(
+    <TechnicianChoices
+      list={{
+        technicians: [...technicians],
+        next_after: over.next ?? null,
+        limit_reached: over.limit === true,
+      }}
+      chosen=""
+      takenOff={new Set()}
+      busy={false}
+      onChoose={noop}
+      onMore={noop}
+      {...over}
+    />,
+  );
+
+describe('the technicians to choose from', () => {
+  it('names the company and the short reference, and offers whoever can take the job', () => {
+    const html = markup([one()]);
+    expect(html).toContain('Fixture Plumbing LLC');
+    expect(html).toContain(TECHNICIAN_ID.slice(0, 8));
+    expect(html).toContain('>Choose</button>');
+  });
+
+  it('says in words why somebody cannot take it, and does not offer them', () => {
+    const html = markup([
+      one({ eligible_now: 'NO', reason_codes: ['AVAILABILITY', 'CREDENTIAL'] }),
+    ]);
+    expect(html).toContain(
+      'No: has not set any times to work; a required document is missing or out of date',
+    );
+    expect(html).not.toContain('</button>');
+    expect(html).not.toContain('CREDENTIAL');
+  });
+
+  it('never reads an unknown answer as a yes, and still lets a person try', () => {
+    const html = markup([one({ eligible_now: 'UNKNOWN' })]);
+    expect(html).toContain('Not known right now');
+    expect(html).not.toContain('>Yes<');
+    expect(html).toContain('>Choose</button>');
+  });
+
+  it('marks who was taken off this request and who is chosen', () => {
+    const html = markup([one(), one({ technician_id: OTHER_TECHNICIAN_ID })], {
+      chosen: OTHER_TECHNICIAN_ID,
+      takenOff: new Set([TECHNICIAN_ID]),
+    });
+    expect(html.match(/Taken off this request/g)).toHaveLength(1);
+    expect(html).toContain('>Chosen<');
+    expect(html.match(/>Choose<\/button>/g)).toHaveLength(1);
+  });
+
+  it('says that nobody is known, that there is more, and that the list has an end', () => {
+    expect(markup([])).toContain('data-testid="technicians-none"');
+    const more = markup([one()], { next: TECHNICIAN_ID, limit: true });
+    expect(more).toContain('Show more technicians');
+    expect(more).not.toContain('data-testid="technicians-limit"');
+    const end = markup([one()], { limit: true });
+    expect(end).toContain('data-testid="technicians-limit"');
+    expect(end).not.toContain('Show more technicians');
+    expect(markup([one()])).not.toContain('data-testid="technicians-limit"');
+  });
+});

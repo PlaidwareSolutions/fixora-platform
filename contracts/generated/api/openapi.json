@@ -30868,6 +30868,107 @@
         ]
       }
     },
+    "/api/v1/manage/service-requests/{requestId}/technicians": {
+      "get": {
+        "operationId": "listTechniciansForRequest",
+        "summary": "The technicians staff can choose from for a request",
+        "description": "ListTechniciansForRequest, staff only: the active technicians whose zones cover the trade and area of a request that waits for a person (MANUAL_DISPATCH), the one who has been with Fixora longest first, at most 10 on a page and 200 in all. Trade and area are those of the request; there is no filter. A request in any other state is answered 404 FULFILLMENT_SERVICE_REQUEST_NOT_FOUND, like an unknown one. The own technician records of the caller are left out. It decides nothing: assignTechnician checks the chosen technician again. No name of a person, contact, address or credential. Every page read is audited. Permission dispatch.assign.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The service request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (a technician id). An id that is not on the list any more is refused 400: read the list from the start.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the technicians.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechniciansForRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/service-requests/{requestId}/end-visit": {
       "post": {
         "operationId": "endVisitUnderWay",
@@ -57723,6 +57824,70 @@
                 }
               }
             }
+          }
+        }
+      },
+      "TechniciansForRequestResponse": {
+        "description": "One page of the technicians staff can choose from for a request, the one who has been with Fixora longest first. Staff only.",
+        "type": "object",
+        "required": [
+          "technicians",
+          "next_after",
+          "limit_reached"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "technicians": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": [
+                "technician_id",
+                "company_name",
+                "eligible_now",
+                "reason_codes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "technician_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "company_name": {
+                  "description": "The legal name of the company the technician works for.",
+                  "type": "string"
+                },
+                "eligible_now": {
+                  "description": "Whether the technician may take this job now. UNKNOWN: it could not be told; it is never a yes.",
+                  "type": "string",
+                  "enum": [
+                    "YES",
+                    "NO",
+                    "UNKNOWN"
+                  ]
+                },
+                "reason_codes": {
+                  "description": "Why not, for NO only: AVAILABILITY, CREDENTIAL, POLICY, TRADE or ZONE.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The `after` of the next page; null on the last one.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "limit_reached": {
+            "description": "True when there may be more technicians than this list can reach.",
+            "type": "boolean"
           }
         }
       },
