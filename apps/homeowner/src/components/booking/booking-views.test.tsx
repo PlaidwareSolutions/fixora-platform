@@ -11,6 +11,7 @@ import {
   windowLabel,
   BookingForm,
   NoOfferView,
+  OpenRequestView,
   RefusalView,
   RequestOutcomeView,
   SentView,
@@ -125,6 +126,45 @@ describe('the form', () => {
       />,
     );
     expect(html).not.toContain('booking-notice');
+  });
+});
+
+describe('an open request for the same problem', () => {
+  const [A, B] = [
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+  ] as const;
+  const view = (requests: Parameters<typeof OpenRequestView>[0]['requests']) =>
+    renderToStaticMarkup(
+      <OpenRequestView
+        requests={requests}
+        windows={offer.windows.slice(0, 1)}
+        zone="America/Chicago"
+        onAnother={noop}
+        onChooseAgain={noop}
+      />,
+    );
+  it('says what it is and since when, offers to open it first, and another one second', () => {
+    const html = view([{ id: A, state: 'MATCHING', since: '2030-01-01T18:00:00.000Z' }]);
+    expect(html).toContain('You already have a request for this problem');
+    expect(html).toContain(
+      'Your request: looking for a technician, since Jan 1, 2030, 12:00 PM CST',
+    );
+    expect(html.indexOf('Open it')).toBeLessThan(html.indexOf('Ask for another one as well'));
+    expect(html.indexOf('Ask for another one as well')).toBeLessThan(
+      html.indexOf('Choose other times'),
+    );
+    expect(html).toContain(blockLabel(at(offer.windows, 0), 'America/Chicago'));
+    expect(html).not.toMatch(PRICE);
+  });
+  it('names each of several, and guesses nothing that could not be read', () => {
+    const html = view([
+      { id: A, state: undefined, since: undefined },
+      { id: B, state: 'SCHEDULED', since: '2030-01-01T18:00:00.000Z' },
+    ]);
+    expect(html).toContain('You already have requests for this problem');
+    expect(html).toContain('Request 2: see the request<');
+    expect(html).toContain('aria-label="Open it: request 1"');
   });
 });
 

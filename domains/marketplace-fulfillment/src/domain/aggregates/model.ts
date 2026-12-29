@@ -91,6 +91,20 @@ export interface ServiceRequestRepository {
     limit: number,
   ): Promise<readonly ServiceRequest[]>;
   /**
+   * Takes the booking lock of one diagnostic case for the rest of the transaction: of two bookings
+   * sent at once, the second sees the request the first one made.
+   */
+  lockCaseBookings(tx: Transaction, diagnosticCaseId: string): Promise<void>;
+  /**
+   * The ids of the requester's own requests of one case that are still open, newest first: neither
+   * cancelled nor unfulfilled, and no assignment of theirs ended because the work was completed.
+   */
+  listOpenRequestIdsForCase(
+    tx: Transaction,
+    diagnosticCaseId: string,
+    requesterUserId: string,
+  ): Promise<readonly string[]>;
+  /**
    * Requests that need a person, oldest state change first: every `MANUAL_DISPATCH` request, and every
    * `OFFERING` request with no live offer. A live offer is a `CREATED` one, or an `OFFERED` one whose
    * expiry is after `now` (an expired offer no longer blocks: the request needs attention). The filter

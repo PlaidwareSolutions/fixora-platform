@@ -4,12 +4,13 @@ The Stripe Connect adapter of the payments ports (FIX-COM-006 Part 2; ADR-0021).
 only module of the repository that imports the Stripe server SDK (`src/transport.ts`,
 `ARCH_VENDOR_SDK_SINGLE_MODULE`). Logs nothing.
 
-| Export                                                                   | What it is                                                                                                         |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `createStripePaymentProviders`                                           | `PaymentGateway` and `MarketplacePayoutProvider` over direct charges with an application fee (SC-2 option A)       |
-| `composeStripePaymentPorts`                                              | what a deployable composes: onboarding and payouts withheld by code (P2-O4, G-COM-002-8)                           |
-| `createStripeWebhookVerifier`                                            | the `Stripe-Signature` verifier in Fixora code (`hmacSha256`, `signaturesEqual`, 300 s) and the SC-6 event mapping |
-| `paymentsSection`, `paymentApiSettingsFrom`, `paymentWorkerSettingsFrom` | the `payments` configuration section; live keys refused in every environment until OD-W6-09 is lifted              |
+| Export                                                                   | What it is                                                                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `createStripePaymentProviders`                                           | `PaymentGateway` and `MarketplacePayoutProvider` over direct charges with an application fee (SC-2 option A)             |
+| `composeStripePaymentPorts`                                              | what a deployable composes in its environment; Production composes nothing                                               |
+| `PAYMENT_ENVIRONMENTS`                                                   | the one table of what each environment may do: provider, kind of key, onboarding, payouts, raises                        |
+| `createStripeWebhookVerifier`                                            | the `Stripe-Signature` verifier in Fixora code (`hmacSha256`, `signaturesEqual`, 300 s) and the SC-6 event mapping       |
+| `paymentsSection`, `paymentApiSettingsFrom`, `paymentWorkerSettingsFrom` | the `payments` configuration section; live keys refused everywhere until OD-W6-09 is lifted, and in Production every key |
 
 ## What it does and never does
 
@@ -41,6 +42,17 @@ only module of the repository that imports the Stripe server SDK (`src/transport
   account; Stripe's default pays out daily (ADR-0021, amendment "Stripe never pays a company out by
   itself").
 - `createPayout` and `getPayoutStatus` until G-COM-002-8.
+
+## One table for each environment
+
+`PAYMENT_ENVIRONMENTS` (`src/environments.ts`) is code, never configuration.
+
+| Environment          | May select a provider                                 | Key it takes | Onboarding, payouts, raises |
+| -------------------- | ----------------------------------------------------- | ------------ | --------------------------- |
+| Development, Staging | yes                                                   | test only    | withheld                    |
+| Production           | no, until a reviewed change names the decision record | none today   | withheld                    |
+
+A service that is set otherwise refuses to start. It names the setting, never its value.
 
 ## Configuration (`payments`)
 

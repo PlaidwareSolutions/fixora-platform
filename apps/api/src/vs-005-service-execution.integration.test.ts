@@ -437,6 +437,9 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     appointmentId: string;
   }
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** Book, match, offer, accept, schedule, en route, arrive: every hop through its actor's own route. */
   async function arrivedTechnician(prefix: string, days: number): Promise<Visit> {
     const window = await offeredBlock(days);
@@ -452,10 +455,12 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
       ['generateMatchCandidates', 'generate-candidates'],

@@ -618,3 +618,13 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 
 - **Section 7.** `AssignTechnician` applies the company part of the independence rule of `EndVisitUnderWay` (G-FUL-002-1) to the chosen technician. The refusal is `FULFILLMENT_ACTOR_NOT_PERMITTED`; a fact that cannot be read is the retryable `FULFILLMENT_PORT_UNAVAILABLE`.
 - **Section 8.** `ListTechniciansForRequest` answers such a technician `NO` with `POLICY`, and `UNKNOWN` when the fact cannot be read.
+
+# Amendment 2026-12-29: a second request for the same problem names the open one (`CreateServiceRequest`)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged. One error code and one optional field are added; no command, state, event, permission or migration. Plan: `docs/implementation/booking-names-open-requests-plan.md`.**
+
+- **Section 7.** While the caller has an open request for the same diagnostic case that `known_request_ids` does not name, `CreateServiceRequest` is refused with `FULFILLMENT_OPEN_REQUEST_EXISTS` (409) and nothing is written. A client that does not send the field is refused too. A repeat with the same Idempotency-Key and body is still answered with the first request. One send can name at most 50 earlier requests.
+- **No limit is added.** One result may be booked more than once (founder round 20, D-9): a person who was shown the open request and names it gets another one.
+- **What is open.** Every request that is not cancelled or unfulfilled and whose work has not been completed (no assignment of it ended with `WORK_COMPLETED`).
+- **Concurrency (section 13).** The check and the insert are under one lock per case, held to the end of the transaction. Of two bookings sent at once, the later one sees the earlier.
+- **What the refusal says.** `details.open_request_ids`: the caller's own unnamed open requests, by id. A request that another member of the household made is neither named nor counted (G-HO-BOOKING-1). A named id that is not an own open request changes nothing and is not reported.
