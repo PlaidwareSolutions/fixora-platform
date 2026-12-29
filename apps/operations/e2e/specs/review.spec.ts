@@ -372,6 +372,8 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
   await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  // the part that waited is gone, and the focus is on what became of it, not at the top of the page
+  await expect(page.getByRole('group', { name: 'What you did last' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
@@ -459,9 +461,12 @@ test('two commands under way, and the last one is refused: the page does not say
   rs.failNext = { match: /\/complete$/, answer: unroutable };
   refuse();
   await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  const other = page.getByText('Something else you confirmed was sent too.');
+  await expect(other).toBeVisible();
   await expect(page.getByTestId('typed-not-shown')).toBeVisible();
   await claimsNothingOfTheText(page);
   release();
+  await expect(other).toHaveCount(0);
 });
 
 test('a result that is recorded after the case left the page: the page says so', async ({
