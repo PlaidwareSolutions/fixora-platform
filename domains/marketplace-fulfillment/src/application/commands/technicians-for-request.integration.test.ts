@@ -91,7 +91,9 @@ describe('ListTechniciansForRequest', () => {
         ];
         const finding = answers[ids.indexOf(technicianId)];
         if (finding instanceof Error) return Promise.reject(finding);
-        return Promise.resolve(finding == null ? null : { finding, availability: [] });
+        return Promise.resolve(
+          finding === undefined || finding === null ? null : { finding, availability: [] },
+        );
       }),
     });
     const answer = await list(app, { userId: STAFF, requestId });

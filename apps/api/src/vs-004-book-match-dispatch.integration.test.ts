@@ -1999,19 +1999,19 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       `/manage/service-requests/${flagged.requestId}/technicians`,
     );
     expect([choices.status, choices.code]).toEqual([200, undefined]);
-    const listed = choices.data.technicians as {
+    const named = choices.data.technicians as {
       technician_id: string;
       company_name: string;
       eligible_now: string;
       reason_codes: string[];
     }[];
-    expect(listed.find((one) => one.technician_id === next)).toMatchObject({
+    expect(named.find((one) => one.technician_id === next)).toMatchObject({
       eligible_now: 'YES',
       reason_codes: [],
     });
-    expect(listed.every((one) => one.company_name !== '')).toBe(true);
+    expect(named.every((one) => one.company_name !== '')).toBe(true);
     // the suspended technician is not a choice
-    expect(listed.map((one) => one.technician_id)).not.toContain(flagged.technicianId);
+    expect(named.map((one) => one.technician_id)).not.toContain(flagged.technicianId);
     const assigned = await act(
       'ops assigns another eligible technician',
       ops(),
