@@ -355,6 +355,44 @@ test('a booking whose answer is lost and which is then refused: the page never s
   expect(new Set(stub.created.map((c) => c.key)).size).toBe(1);
 });
 
+test('an open request the server names: it is shown even when its state cannot be read, and another one names it', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const conflict = error('FULFILLMENT_OPEN_REQUEST_EXISTS');
+  const stub = await install(page, {
+    posts: [
+      {
+        status: 409,
+        body: { error: { ...conflict.error, details: { open_request_ids: [REQUEST] } } },
+      },
+      { status: 201, body: undefined },
+    ],
+  });
+  await page.goto(`/diagnose/book?case=${CASE}`);
+  await choose(page, 1);
+  await page.getByTestId('booking-review-button').click();
+  await page.route(`${API_ORIGIN}/api/v1/booking/service-requests?*`, (route) =>
+    answer(route, 500, error('INTERNAL_UNEXPECTED')),
+  );
+  await page.getByTestId('booking-send').click();
+  const open = page.getByTestId('booking-open-request');
+  await expect(open).toContainText('Your request: see the request');
+  await expect(open.getByTestId('booking-open-it')).toHaveAttribute(
+    'href',
+    `/diagnose/request?request=${REQUEST}`,
+  );
+  expect(await text(page)).not.toMatch(PRICE);
+  await checkAccessibility();
+  expect(stub.created[0]?.body).not.toHaveProperty('known_request_ids');
+  await open.getByTestId('booking-another').click();
+  await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQUEST}$`));
+  expect(stub.created[1]?.body).toMatchObject({ known_request_ids: [REQUEST] });
+  expect(stub.created[1]?.key).not.toBe(stub.created[0]?.key);
+});
+
 test('a refusal shows the alternative and creates nothing', async ({
   page,
   signInAs,

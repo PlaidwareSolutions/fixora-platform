@@ -4,12 +4,15 @@ import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
 import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booking/offer';
-import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
+import type { OpenRequest } from '../../lib/booking/load';
+import { type ClosedByFixora, type Outcome, outcomeOf } from '../../lib/booking/request-view';
 import type { Refusal } from '../../lib/booking/refusal';
+import { formatInstant } from '../../lib/property-dashboard/time';
 import { ROUTES } from '../../lib/routes';
 import { tradeName } from '../../lib/services/words';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { TryAgain } from '../try-again';
+import { STATE_WORDS } from './booking-entry';
 
 /**
  * The views of the request flow (FIX-HO-008 D4 to D7). The words written here are plain chrome:
@@ -275,6 +278,82 @@ export function RefusalView({
           <Link href={ROUTES.support}>Contact support</Link> ·{' '}
           <Link href={ROUTES.home}>Back to home</Link>
         </span>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The person has an open request for this problem already, for example one whose answer was lost.
+ * Nothing new was made. To open it comes first; another one is only made when it is asked for.
+ */
+export function OpenRequestView({
+  requests,
+  windows,
+  zone,
+  onAnother,
+}: {
+  readonly requests: readonly OpenRequest[];
+  /** The times of the request that was not made. */
+  readonly windows: readonly AllowedWindow[];
+  readonly zone: string;
+  readonly onAnother: () => void;
+}) {
+  const heading = useStepFocus('open', true);
+  const many = requests.length > 1;
+  return (
+    <section
+      role="alert"
+      data-testid="booking-open-request"
+      aria-labelledby="open-request-heading"
+      className="card form-page"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="inbox" />
+      <h1 id="open-request-heading" ref={heading} tabIndex={-1}>
+        {many
+          ? 'You already have requests for this problem'
+          : 'You already have a request for this problem'}
+      </h1>
+      <p>We did not make a new one.</p>
+      <ul className="entries">
+        {requests.map((request, index) => (
+          <li key={request.id}>
+            <p>
+              {many ? `Request ${String(requests.length - index)}: ` : 'Your request: '}
+              {STATE_WORDS[outcomeOf(request.state)]}
+              {request.since === undefined ? '' : `, since ${formatInstant(request.since, zone)}`}
+            </p>
+            <p>
+              <Link
+                href={ROUTES.diagnoseRequest(request.id)}
+                className="button"
+                data-testid="booking-open-it"
+                {...(many
+                  ? { 'aria-label': `Open it: request ${String(requests.length - index)}` }
+                  : {})}
+              >
+                Open it
+              </Link>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <h2>Do you need a second one?</h2>
+      <p>It would be a separate request, with the times you just chose:</p>
+      <ul className="plain-rows">
+        {windows.map((w) => (
+          <li key={windowId(w)}>{blockLabel(w, zone)}</li>
+        ))}
+      </ul>
+      <p className="actions">
+        <button
+          type="button"
+          className="secondary"
+          onClick={onAnother}
+          data-testid="booking-another"
+        >
+          Ask for another one as well
+        </button>
       </p>
     </section>
   );
