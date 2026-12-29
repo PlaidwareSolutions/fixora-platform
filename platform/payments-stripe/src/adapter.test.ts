@@ -1482,6 +1482,9 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     ['a timeout', timeout, 'PROVIDER_OUTCOME_UNKNOWN'],
     ['400 without a request id', withoutId('v2_invalid_fields'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['429 without a request id', withoutId('v2_rate_limited'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    // Stripe answers a wrong key with a type and no request id (sandbox, 2026-12-29): nothing proves
+    // whose answer it is, so it stays unclear
+    ['401 for a wrong key', withoutId('v2_wrong_key'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['403 without a code', coded(403, { type: 'forbidden' }), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['no account id', ok(object('account_v2', { id: null })), 'PROVIDER_INVALID_RESPONSE'],
     [
