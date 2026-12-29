@@ -136,7 +136,7 @@ interface Shown {
 /**
  * An answer that counts: that refund or that hold, done or not done, under the reference it was read
  * by (a refund found by its operation id has none). Done counts only with exactly the asked amount and
- * currency; "not done" may carry no amount, and never another one, except a refund read by its own reference:
+ * currency; "not done" may carry no amount, and never another one, except a refund that is recorded as paid:
  * it may have been paid with another amount before it failed (G-COM-005-37), and it took nothing either way.
  */
 function shownResult(
@@ -144,13 +144,13 @@ function shownResult(
   subject: 'REFUND' | 'CAPTURE',
   readBy: string | null,
   asked: Money,
+  isRecorded: boolean,
 ): Shown | null {
   if (!answer.found || answer.subject !== subject || answer.status === 'PENDING') return null;
   if (!isProviderReference(answer.providerReference)) return null;
   if (readBy !== null && answer.providerReference !== readBy) return null;
   const exact = sameMoney(answer.amount, asked);
-  const isOwnRefund = subject === 'REFUND' && readBy !== null;
-  if (!exact && (answer.status === 'SUCCEEDED' || (answer.amount !== null && !isOwnRefund))) {
+  if (!exact && (answer.status === 'SUCCEEDED' || (answer.amount !== null && !isRecorded))) {
     return null;
   }
   return {
@@ -273,7 +273,7 @@ export async function readClosedCall(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  const found = shownResult(answer, subject, readBy, asked);
+  const found = shownResult(answer, subject, readBy, asked, refundReference !== undefined);
   // a hold that was charged is not gone, whatever the amount
   const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
