@@ -146,6 +146,7 @@ function AppointmentPanel({
       return (
         <StateView
           state={action.outcome.state}
+          change
           reference={action.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}

@@ -272,6 +272,41 @@ test('a policy is renewed with its own code sent unchanged; Cancel gives the foc
   expect(posted[0]).toMatchObject({ credential_code: 'FIXTURE_POLICY', policy_number: 'FX-2' });
 });
 
+test('a renewed policy whose answer is lost: the list is read again and shows it, and the form stays as it was', async ({
+  page,
+}) => {
+  const rows: unknown[] = [credential(C1, { status: 'EXPIRING' })];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(RECORD, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[1], meta });
+    rows.push(credential(C2));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page.goto('/insurance');
+  await page.getByRole('button', { name: 'Renew Fixture policy' }).first().click();
+  const form = page.getByRole('form', { name: 'Renew Fixture policy' });
+  await form.getByLabel('Insurance company').fill('Fixture Mutual');
+  await form.getByLabel('Policy number').fill('FX-2');
+  await form.getByLabel('Policy starts on').fill('2027-01-01');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  await expect(form.getByLabel('Policy number')).toHaveValue('FX-2');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});
+
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
   page,
 }) => {

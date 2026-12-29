@@ -297,6 +297,46 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   expect(posted[0]).toMatchObject({ kind: 'LICENSE', credential_code: 'FIXTURE_TRADE_LICENSE_9' });
 });
 
+test('a renewal whose answer is lost: the list is read again and shows it, and the form stays as it was', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [
+    credential(C1, { status: 'EXPIRING', credential_code: 'FIXTURE_TRADE_LICENSE_9' }),
+  ];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(LIST, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[1], meta });
+    rows.push(credential(C2, { credential_code: 'FIXTURE_TRADE_LICENSE_9' }));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page.goto('/credentials');
+  await page.getByRole('button', { name: 'Renew Fixture trade license 9' }).first().click();
+  const form = page.getByRole('form', { name: 'Renew Fixture trade license 9' });
+  await form.getByLabel('License number').fill('N-2');
+  await form.getByLabel('Issued by').fill('Fixture board');
+  await form.getByLabel(/Country and state/).fill('XX-YY');
+  await form.getByRole('button', { name: 'Submit credential' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  await expect(form.getByLabel('License number')).toHaveValue('N-2');
+  await checkAccessibility();
+  // the very same one, sent again all the same, is the same request
+  await form.getByRole('button', { name: 'Submit credential' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});
+
 test('a renewal is sent under its own key, and no other row opens until its answer is in', async ({
   page,
 }) => {

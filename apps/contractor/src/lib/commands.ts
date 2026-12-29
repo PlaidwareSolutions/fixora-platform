@@ -1,9 +1,11 @@
 import {
   type ApiResult,
+  type ClientState,
   type CommandOutcome,
   type Intent,
   classifyFailure,
   createIntent,
+  mayBeCarriedOut,
   runCommand,
 } from '@fixora/api-client';
 import type { BoundSession, SessionController } from '@fixora/auth-client';
@@ -90,4 +92,14 @@ export async function submitCommand<T>(options: SubmitOptions<T>): Promise<Comma
   );
   if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();
   return outcome;
+}
+
+/**
+ * What to say of a submission that did not succeed. Refused now, but an earlier try got no answer:
+ * nobody can say here that nothing was changed, so the person is asked to check first.
+ */
+export function stateToSay(
+  outcome: Extract<CommandOutcome<unknown>, { readonly ok: false }>,
+): ClientState {
+  return outcome.state === 'forbidden' && mayBeCarriedOut(outcome) ? 'key_reused' : outcome.state;
 }

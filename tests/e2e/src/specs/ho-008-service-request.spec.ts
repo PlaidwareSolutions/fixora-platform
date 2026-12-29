@@ -328,6 +328,33 @@ test('a send that fails three times and is sent again by the person keeps the sa
   expect(stub.store).toHaveLength(1);
 });
 
+test('a booking whose answer is lost and which is then refused: the page never says that nothing was booked', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const late = { status: 408, body: error('API_REQUEST_TIMEOUT') };
+  const stub = await install(page, {
+    posts: [late, late, late, { status: 403, body: error('AUTH_FORBIDDEN') }],
+  });
+  await page.goto(`/diagnose/book?case=${CASE}`);
+  await choose(page, 1);
+  await page.getByTestId('booking-review-button').click();
+  await page.getByTestId('booking-send').click();
+  await expect(page.locator('[data-state="timeout"]')).toContainText(
+    'It may already have gone through.',
+    { timeout: 20_000 },
+  );
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByTestId('booking-send').click();
+  await expect(page.locator('[data-state="key_reused"]')).toContainText(
+    'An earlier try may already have gone through.',
+  );
+  await expect(page.getByText('You cannot make this change')).toHaveCount(0);
+  expect(stub.created).toHaveLength(4);
+  expect(new Set(stub.created.map((c) => c.key)).size).toBe(1);
+});
+
 test('a refusal shows the alternative and creates nothing', async ({
   page,
   signInAs,

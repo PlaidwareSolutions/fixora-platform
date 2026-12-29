@@ -4,6 +4,7 @@ import { type CommandOutcome, mayBeCarriedOut } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
+import { stateToSay } from '../lib/commands';
 import { ROUTES } from '../lib/routes';
 import { StateView } from './state-view';
 
@@ -42,13 +43,10 @@ export function CommandFailure({
       </div>
     );
   }
-  // refused now, but an earlier try got no answer: nobody can say here that nothing was changed
-  const state =
-    failed.state === 'forbidden' && mayBeCarriedOut(failed) ? 'key_reused' : failed.state;
   return (
     <div ref={place} tabIndex={-1} data-testid="command-failure">
       <StateView
-        state={state}
+        state={stateToSay(failed)}
         reference={failed.failure.correlationId}
         retryAfterMs={failed.retryAfterMs}
         change
