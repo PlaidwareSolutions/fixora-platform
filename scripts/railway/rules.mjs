@@ -1019,6 +1019,11 @@ function checkCrossField(service, variables) {
   if (scriptedPartner !== undefined && !['off', 'answering', 'down'].includes(scriptedPartner)) {
     fail('INTEGRATION_SCRIPTED_PARTNER must be off, answering or down');
   }
+  // OD-W4-09. MIRROR: the enum of `TECHNICIAN_CUSTOMER_DISCLOSURE` in apps/api/src/config.ts
+  const disclosure = variables.TECHNICIAN_CUSTOMER_DISCLOSURE;
+  if (disclosure !== undefined && !['off', 'test-data'].includes(disclosure)) {
+    fail('TECHNICIAN_CUSTOMER_DISCLOSURE must be off or test-data');
+  }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
     const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
@@ -1557,6 +1562,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   PUBLIC_LABEL_PHOTO: 'off',
   // FIX-VS-012 Part 2b: the scripted partner is never composed in Production (OD-W10-03 A)
   INTEGRATION_SCRIPTED_PARTNER: 'off',
+  // OD-W4-09: no real address is told to a technician before the answer of counsel is recorded
+  TECHNICIAN_CUSTOMER_DISCLOSURE: 'off',
 });
 
 /**

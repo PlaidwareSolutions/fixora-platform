@@ -18,6 +18,12 @@ import { randomUUID } from 'node:crypto';
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
 import type { JobPartiesPort } from '../application/ports/job-parties.js';
 import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
+import type { ServiceAddressPort } from '../application/ports/service-address.js';
+import {
+  type CustomerDisclosureDto,
+  type CustomerDisclosureInput,
+  discloseCustomer,
+} from '../application/queries/customer-disclosure.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
@@ -274,6 +280,7 @@ export type {
 export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
 export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export type { ServiceAddressPort } from '../application/ports/service-address.js';
 export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
@@ -374,6 +381,11 @@ export interface FulfillmentApplicationDeps {
    * booking rule. Absent: every zone is unknown (UTC shown; no booking is offered or accepted).
    */
   readonly regionTimeZones?: RegionTimeZonePort;
+  /**
+   * OD-W4-09 (recommendation A): the address of a job for its assigned technician. Supplied only where
+   * the switch is on. Absent: no address is read and nothing of the customer is told.
+   */
+  readonly serviceAddresses?: ServiceAddressPort;
   /**
    * G-FUL-002-1: who has a tie to a job, for `EndVisitUnderWay` and `ListVisitsForStaff`. Absent:
    * nobody is shown to be independent and no technician's status is known.
@@ -536,6 +548,13 @@ export interface FulfillmentApplication {
       /** The technician row the route already proved for this user (review M3: proved once). */
       proven?: string,
     ) => ReturnType<typeof technicianAppointmentView>;
+    /**
+     * OD-W4-09 (recommendation A): what the assigned technician is told of the customer, with its audit
+     * row; `undefined` whenever nothing is given, whatever the cause.
+     */
+    readonly discloseCustomer: (
+      input: CustomerDisclosureInput,
+    ) => Promise<CustomerDisclosureDto | undefined>;
     /** FIX-FUL-007 D-8: `scope` names the organizations the caller is authorised in, per technician row. */
     readonly listMyAppointments: (
       userId: string,
@@ -730,6 +749,7 @@ export function composeFulfillmentApplication(
         deps.regionTimeZones,
       );
     },
+    discloseCustomer: (input) => discloseCustomer(runtime, read, deps.serviceAddresses, input),
     // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
     // transaction opens: no authorizer or Supply call while a Fulfillment connection is held
     listMyAppointments: async (userId, scope) => {

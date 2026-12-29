@@ -92,6 +92,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-34 | Every AI model switch is refused, the first one included (Beta and pilot) | Engineering | blocking | `ai-rollout-commands.ts` and a database rule refuse it. The owner's approval step is decided (OD-DIAG-011-01, founder round 34) and not built (hand-off H-2 of FIX-DIAG-011) |
 | RG-35 | Recording the result of a job is refused (Paid pilot) | Engineering | blocking | The API passes no list of results, so the job record falls back to none. The three results are decided (OD-SVC-002-02, 2026-12-24) and not built. Closing a job does not need a result |
 | RG-36 | No answer to a safety question stops a case (Beta and pilot) | Owner and counsel (which answers stop a case, OD-W2-04); then Engineering | blocking | Gap G-HO-004-1, line Z-97. A yes brings the case to a person first (amendment A-58); the policy is still told only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`) |
+| RG-37 | The assigned technician is not told the address of the job (Beta and pilot) | Counsel (OD-W4-09); then Engineering and the owner | blocking | Line Z-45. The recommended rule is built and off. `TECHNICIAN_CUSTOMER_DISCLOSURE` starts in Development and Staging only, on made-up homes, and the manifest check refuses it in Production |
 
 ## 4. Hand-offs from earlier waves
 
@@ -399,7 +400,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-42 | OD-COM-003-03: payments and refunds in a state with no way out | Owner; counsel | blocking | "Live money". Only the retry of a failed payout is decided |
 | Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. Staff end a visit under way with `endVisitUnderWay`, by the staff script; no screen yet. Since G-FUL-002-1 the homeowner's own cancellation is refused then. No-shows and every cost are open |
 | Z-44 | OD-W4-15: may the technician see the homeowner's photos | Counsel | blocking | Option decided; the consent wording is owed, and nothing is shown until then |
-| Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today, on test data; with counsel since founder round 20 |
+| Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today; with counsel since founder round 20. Recommendation A is built and off (2026-12-28): the address from acceptance until the work is completed, on made-up homes only. No name or phone: Fixora holds neither. Gate RG-37 |
 | Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |
 | Z-47 | OD-W3-10: the one-page training outline | Owner | blocking | Due before the first real technician is activated |
 | Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Owner; engineering | blocking | Due before invited users; a person ends it today. The 2026-12-24 decision on the card hold did not answer this half |
