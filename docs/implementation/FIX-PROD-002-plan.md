@@ -48,10 +48,11 @@ TM-A-09, the media tool, held back with TM-I-04). Medium: 2 closed, 20 not close
 
 ### 2b. Part 2 result, the payment journey
 
-Eighteen findings (`TM-A-45` to `TM-A-62`), no Critical. High: 10 closed by a control, 3 not closed: one
-staff person charges or refunds alone (TM-A-51), the setup page of a company's bank account (TM-A-54), and
-who may sign in at the provider's own site (TM-A-55). Medium: 5 not closed. None of them can cost real money
-today, because only test money is possible and payouts are off. TM-A-22 (the first scope) and TM-A-39 (the
+Nineteen findings (`TM-A-45` to `TM-A-63`), no Critical. High: 9 closed by a control, 5 not closed: one
+staff person charges or refunds alone (TM-A-51), or releases a payout alone (TM-A-53); the setup page of a
+company's bank account (TM-A-54); who may sign in at the provider's own site (TM-A-55); a refund paid twice
+(TM-A-63, G-COM-005-13). Medium: 5 not closed. None of them can cost real money today, because only test
+money is possible and payouts are off. TM-A-22 (the first scope) and TM-A-39 (the
 content of events) were read again.
 
 ## 3. Acceptance criteria
@@ -59,7 +60,7 @@ content of events) were read again.
 | AC | Parts 1 and 2 |
 | --- | --- |
 | AC-1 A threat model covers every trust boundary of the Production deployment and every pilot journey | Boundaries: met for the configuration (section 2 of the document); journeys: met for all eight (section 5; the payment journey on 2026-12-28) |
-| AC-2 Every Critical and High finding fixed (with a failing-first test) or accepted in writing | Open: no Critical; the Highs that are not closed wait on owner decisions (section 3) or are TM-A-08, 09, 51, 54 and 55; none accepted |
+| AC-2 Every Critical and High finding fixed (with a failing-first test) or accepted in writing | Open: no Critical; the Highs that are not closed wait on owner decisions (section 3) or are TM-A-08, 09, 51, 53, 54, 55 and 63; none accepted |
 | AC-3 The "before Production" items each have a finding with a decision | Met (document section 4) |
 | AC-4 The outside test's findings, if OD-W11-08 chose one | Not decided (OD-W11-08) |
 
