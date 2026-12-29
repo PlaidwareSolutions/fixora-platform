@@ -227,6 +227,8 @@ test('AC: a stale version is not overwritten; the latest is shown with a conflic
     'Acme Renamed Elsewhere LLC',
   );
   expect(world.company.legal_name).toBe('Acme Renamed Elsewhere LLC');
+  // what the person typed is not lost
+  await expect(page.getByTestId('profile-sent')).toHaveText('You entered: Acme Mine LLC');
 });
 
 test('AC: the server refusing the save shows the forbidden state and nothing as saved', async ({
@@ -240,7 +242,10 @@ test('AC: the server refusing the save shows the forbidden state and nothing as 
   await openProfile(page);
   await page.getByLabel('Legal name of the company').fill('Acme Other LLC');
   await page.getByRole('button', { name: 'Save name' }).click();
-  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await expect(page.locator('[data-state="forbidden"]')).toContainText(
+    'You cannot make this change',
+  );
+  await expect(page.getByTestId('command-failure')).toBeFocused();
   await expect(page.getByTestId('profile-saved')).toHaveCount(0);
   await checkAccessibility();
 });
