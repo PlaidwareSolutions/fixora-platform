@@ -932,6 +932,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'read_by_user_id',
         'confirmed_by_user_id',
         'completed_at',
+        'taken_back_at',
         'read_at',
         'confirmed_at',
       ],

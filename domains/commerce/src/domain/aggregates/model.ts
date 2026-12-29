@@ -208,6 +208,8 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
+  readonly takenBackAt?: Date;
   /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
   readonly failedAt: Date | null;
   /** The failed refund this one was asked in place of. */
@@ -257,6 +259,8 @@ export interface RefundTakeBack {
   readonly confirmedByUserId: string;
   /** The completion that is taken back. */
   readonly completedAt: Date;
+  /** Since when it is owed again, by the clock of `Refund.requestedAt`. */
+  readonly takenBackAt: Date;
   /** When the provider was asked: what it reported before says no longer that the refund was paid. */
   readonly readAt: Date;
 }

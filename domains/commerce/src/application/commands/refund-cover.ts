@@ -40,36 +40,52 @@ export interface RefundsNow {
 
 /**
  * The one rule for money that is still owed for a refund that was not paid (RS-12): the payer's page, the staff
- * page, the items and the commands all ask it. It is owed no more when
+ * page, the items and the commands all ask it. A refund that is asked for while others are owed is asked for in
+ * their place: it goes against them, the oldest first, and no amount counts for two of them. So one is owed no
+ * more when
  *
- * - refunds that were asked for later, and are paid or on their way, give back at least as much, together with
- *   `asking`, the one that is asked for now;
+ * - refunds that were asked for since, and are paid or on their way, give back all of it, together with `asking`,
+ *   the one that is asked for now;
  * - or it was asked for again and that one was not paid either: then that one is owed;
  * - or it was asked for in place of an earlier one that turned out to be paid after all.
+ *
+ * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
+ * One that was asked for before that was asked for beside it, not in its place.
  */
 export function isRefundCovered(
   owed: Refund,
   { refunds, notPaid }: RefundsNow,
   asking = 0n,
 ): boolean {
-  const others = refunds.filter((r) => r.id !== owed.id && r.status !== 'FAILED');
   const isUnpaid = (r: Refund): boolean => r.status === 'REQUESTED' && notPaid.has(r.id);
-  const later = others.filter((r) => r.requestedAt > owed.requestedAt);
-  // an earlier one has to have ended before another is asked for (`requireNoEarlierRequest`), so one that was
-  // paid only afterwards is one that this one was asked for in place of
-  const paidAfterAll = others.filter(
-    (r) =>
-      r.requestedAt <= owed.requestedAt &&
-      r.completedAt !== null &&
-      r.completedAt > owed.requestedAt &&
-      r.amount.amountMinor <= owed.amount.amountMinor,
-  );
-  const given = [...later.filter((r) => !isUnpaid(r)), ...paidAfterAll].reduce(
-    (sum, r) => sum + refundedAmount(r).amountMinor,
-    asking,
-  );
-  return (
-    given >= owed.amount.amountMinor ||
-    later.some((r) => isUnpaid(r) && r.amount.amountMinor >= owed.amount.amountMinor)
-  );
+  const inOrder = refunds
+    .filter((r) => r.status !== 'FAILED')
+    .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
+  const left = new Map(inOrder.map((r) => [r.id, r.amount.amountMinor]));
+  // whether nothing had been paid for `r` when a refund was asked for at `at`
+  const wasOwed = (r: Refund, at: Date): boolean =>
+    (r.takenBackAt ?? r.requestedAt) < at &&
+    (isUnpaid(r) || (r.completedAt !== null && r.completedAt > at));
+  for (const later of inOrder) {
+    let gives = refundedAmount(later).amountMinor;
+    for (const earlier of inOrder) {
+      if (earlier.id === later.id || !wasOwed(earlier, later.requestedAt)) continue;
+      const before = left.get(earlier.id) ?? 0n;
+      const goes = before < gives ? before : gives;
+      left.set(earlier.id, before - goes);
+      gives -= goes;
+      // that one was paid after all, so as much less is owed for the one that was to replace it. A smaller one
+      // did not replace it
+      if (!isUnpaid(earlier) && earlier.amount.amountMinor <= later.amount.amountMinor)
+        left.set(later.id, (left.get(later.id) ?? 0n) - goes);
+    }
+  }
+  let rest = asking;
+  for (const r of inOrder.filter(isUnpaid)) {
+    const before = left.get(r.id) ?? 0n;
+    const goes = before < rest ? before : rest;
+    left.set(r.id, before - goes);
+    rest -= goes;
+  }
+  return (left.get(owed.id) ?? 0n) <= 0n;
 }

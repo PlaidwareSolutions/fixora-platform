@@ -2131,13 +2131,12 @@ async function askTheRecord(
       if (intent.providerOperation !== 'refund') return { scope };
       const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
       const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
-      const recorded = refunds.find((r) => r.id === intent.refundId && r.status === 'COMPLETED');
+      const recorded =
+        refunds.find((r) => r.id === intent.refundId && r.status === 'COMPLETED')
+          ?.providerReference ?? null;
       return {
         // of one that is recorded as paid, exactly that refund is asked about (G-COM-005-37)
-        scope:
-          recorded === undefined || recorded.providerReference === null
-            ? scope
-            : { ...scope, refundReference: recorded.providerReference },
+        scope: recorded === null ? scope : { ...scope, refundReference: recorded },
         refundsOf: {
           captureReference: capture?.providerReference ?? null,
           startedAt: await runtime.providerEvents.providerAskStart(tx),

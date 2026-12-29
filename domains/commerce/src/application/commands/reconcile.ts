@@ -759,6 +759,7 @@ async function confirmRefundFailed(
     readByUserId,
     confirmedByUserId: actor.userId,
     completedAt: back.completedAt,
+    takenBackAt: runtime.clock(),
     readAt: read.readAt,
   });
   await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));

@@ -22,9 +22,12 @@ CREATE TABLE commerce.refund_take_backs (
     CHECK (confirmed_by_user_id <> read_by_user_id),
   -- the completion that was taken back
   completed_at timestamptz NOT NULL,
+  -- since when it is owed again, by the same clock as `refunds.requested_at`
+  taken_back_at timestamptz NOT NULL,
   -- when the provider was asked: what it reported before this no longer says that the refund was paid
   read_at timestamptz NOT NULL CONSTRAINT refund_take_backs_read_at_check CHECK (isfinite(read_at)),
   confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT refund_take_backs_order_check CHECK (taken_back_at >= completed_at),
   CONSTRAINT refund_take_backs_refund_fkey FOREIGN KEY (refund_id, payment_id)
     REFERENCES commerce.refunds (id, payment_id),
   CONSTRAINT refund_take_backs_read_fkey
