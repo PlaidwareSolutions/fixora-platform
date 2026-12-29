@@ -41,7 +41,10 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'This changed in the meantime',
     body: 'Someone changed this while you were working, so your change was not saved. Review the latest version and try again.',
   },
-  key_reused: { title: 'Something went wrong', body: 'Please reload the page and try again.' },
+  key_reused: {
+    title: 'Check before you try again',
+    body: 'An earlier try may already have gone through. Open another page, come back, and check what is shown here.',
+  },
   in_progress: { title: 'Still working', body: 'Your earlier request is still being processed.' },
   rate_limited: { title: 'Too many attempts', body: 'Please wait a moment and try again.' },
   unavailable: { title: 'Fixora is temporarily unavailable', body: 'Try again in a moment.' },
@@ -58,6 +61,12 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'Something went wrong',
     body: 'Try again. If it keeps happening, contact support with the reference below.',
   },
+};
+
+/** A change that is not allowed: the page itself is open, so it does not say that it cannot be. */
+const CHANGE_NOT_ALLOWED = {
+  title: 'You cannot make this change',
+  body: 'Your account does not have access to do this.',
 };
 
 /** The picture of each state; anything not listed is an ordinary problem. */
@@ -94,6 +103,7 @@ export function StateView({
   alwaysRetry = false,
   retryAfterMs,
   headingLevel = 2,
+  change = false,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -104,9 +114,11 @@ export function StateView({
   readonly retryAfterMs?: number | undefined;
   /** 1 where the state is the whole page, so the page still has its one main heading. */
   readonly headingLevel?: 1 | 2;
+  /** It answers a change the person sent, not the opening of a page. */
+  readonly change?: boolean;
 }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
-  const copy = COPY[state];
+  const copy = change && state === 'forbidden' ? CHANGE_NOT_ALLOWED : COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   return (
     <section
