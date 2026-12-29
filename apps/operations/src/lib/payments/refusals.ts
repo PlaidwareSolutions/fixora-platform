@@ -614,12 +614,12 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
   recovery_answer_lost_customer: entry(
     'retry',
     'No answer arrived, so it is not known what was done',
-    'The step may have been carried out. This page was read again: if the item is closed now, it is settled. If it is still open, look for the record again: looking changes nothing.',
+    'The step may have been carried out. Once this page has been read again, look at the item: if it is closed, it is settled. If it is still open, look for the record again: looking changes nothing.',
   ),
   recovery_answer_lost_company: entry(
     'retry',
     'No answer arrived, so it is not known what was done',
-    'The step may have been carried out. The list was read again: if the item is still open, look for the account again: looking changes nothing. If the item is gone, the account may be stored, and a setup address that came with the lost answer cannot be shown again: make a new one on the company’s page.',
+    'The step may have been carried out. Once this list has been read again, look at the item: if it is still open, look for the account again: looking changes nothing. If the item is gone, the account may be stored, and a setup address that came with the lost answer cannot be shown again: make a new one on the company’s page.',
   ),
   setup_address_not_yours: entry(
     'keep',

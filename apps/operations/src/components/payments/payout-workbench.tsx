@@ -533,10 +533,12 @@ function PaymentPart({
     <section className="card" aria-labelledby="its-payment-title" data-section="its-payment">
       <h2 id="its-payment-title">Its payment</h2>
       {state.phase === 'loading' ? <Loading>Reading the payment.</Loading> : null}
-      {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : (
+            <PaymentNotice refusal={state.stale} reads="unsaid" />
+          )}
           <p>{PAYMENT_STATE[state.data.state]}.</p>
           <h3>Its items for a person</h3>
           <ItemList payment={state.data} />

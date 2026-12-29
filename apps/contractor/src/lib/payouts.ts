@@ -57,6 +57,12 @@ export function amountText(wire: unknown): string | undefined {
   return places === 0 ? whole : `${whole}.${digits.slice(digits.length - places)}`;
 }
 
+/** An amount as this app shows it: "$1,250.00", and with its code in any other currency. The file keeps the bare text. */
+export const moneyInWords = (amount: string, currency: string): string => {
+  const grouped = amount.replace(/\B(?=(?:\d{3})+(?:\.|$))/g, ',');
+  return currency === 'USD' ? `$${grouped}` : `${grouped} ${currency}`;
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -130,7 +136,7 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
         givenBack:
           backText === undefined
             ? undefined
-            : `${backText} ${(back as { currency: string }).currency}`,
+            : moneyInWords(backText, (back as { currency: string }).currency),
         decidedAt: item.decided_at as string,
         decidedText,
       }),
