@@ -8,6 +8,7 @@ import {
   markNoShow,
   markTechnicianArrived,
   markTechnicianEnRoute,
+  visitDayAhead,
   openAppointment,
   rescheduleAppointment,
   scheduleAppointment,
@@ -203,6 +204,7 @@ describe('the progress of a visit', () => {
       actor: tech,
       assignment: assignment(),
       now: NOW,
+      zone: null,
     });
     expect(en.change).toMatchObject({ state: 'EN_ROUTE', enRouteAt: NOW });
     expect(
@@ -212,6 +214,7 @@ describe('the progress of a visit', () => {
           actor: tech,
           assignment: assignment(),
           now: NOW,
+          zone: null,
         }),
       ).code,
     ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
@@ -231,7 +234,12 @@ describe('the progress of a visit', () => {
     ]) {
       expect(
         codeOf(() =>
-          markTechnicianEnRoute(appointment('CONFIRMED'), { request: open, ...bad, now: NOW }),
+          markTechnicianEnRoute(appointment('CONFIRMED'), {
+            request: open,
+            ...bad,
+            now: NOW,
+            zone: null,
+          }),
         ).code,
       ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
       expect(
@@ -247,6 +255,7 @@ describe('the progress of a visit', () => {
           actor: tech,
           assignment: assignment({ endedAt: NOW }),
           now: NOW,
+          zone: null,
         }),
       ).code,
     ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
@@ -257,9 +266,81 @@ describe('the progress of a visit', () => {
           actor: tech,
           assignment: assignment({ id: '55555555-5555-4555-8555-555555555556' }),
           now: NOW,
+          zone: null,
         }),
       ).code,
     ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+  });
+});
+
+describe('G-FUL-007-1: "on the way" is said on the day of the visit', () => {
+  const at = (iso: string) => new Date(iso);
+  const CHICAGO = 'America/Chicago';
+
+  test.each([
+    // [what, start, now, zone, still ahead]
+    ['a week ahead', '2027-01-04T15:00:00Z', '2026-12-28T15:00:00Z', CHICAGO, true],
+    ['the evening before', '2027-01-04T15:00:00Z', '2027-01-04T05:59:59Z', CHICAGO, true],
+    ['midnight of the day itself', '2027-01-04T15:00:00Z', '2027-01-04T06:00:00Z', CHICAGO, false],
+    ['the same day, hours early', '2027-01-04T23:00:00Z', '2027-01-04T13:00:00Z', CHICAGO, false],
+    // the same UTC date, two local days: the zone decides, not UTC
+    ['one UTC date, two local days', '2027-01-04T15:00:00Z', '2027-01-04T02:00:00Z', CHICAGO, true],
+    // two UTC dates, one local day
+    [
+      'two UTC dates, one local day',
+      '2027-01-05T01:00:00Z',
+      '2027-01-04T15:00:00Z',
+      CHICAGO,
+      false,
+    ],
+    ['the start has passed', '2027-01-04T15:00:00Z', '2027-01-06T15:00:00Z', CHICAGO, false],
+    // the clock goes back on 2026-11-01: that local day has 25 hours, all of them one day
+    ['the 25 hour day', '2026-11-02T05:59:00Z', '2026-11-01T05:00:00Z', CHICAGO, false],
+    // the clock goes forward on 2027-03-14: 23.5 hours are already the day after
+    ['the 23 hour day', '2027-03-15T05:15:00Z', '2027-03-14T05:45:00Z', CHICAGO, true],
+    // no zone: only what is certain in every zone is refused
+    ['no zone, a week ahead', '2027-01-04T15:00:00Z', '2026-12-28T15:00:00Z', null, true],
+    ['no zone, 25 hours ahead', '2027-01-04T15:00:00Z', '2027-01-03T14:00:00Z', null, true],
+    ['no zone, under 25 hours', '2027-01-04T15:00:00Z', '2027-01-03T14:00:01Z', null, false],
+  ])('%s', (_what, start, now, zone, ahead) => {
+    expect(visitDayAhead(at(start), at(now), zone)).toBe(ahead);
+  });
+
+  test('the command refuses with its own precondition and accepts from local midnight', () => {
+    const visit = appointment('CONFIRMED', {
+      windowStartsAt: at('2027-01-04T15:00:00Z'),
+      windowEndsAt: at('2027-01-04T17:00:00Z'),
+    });
+    const setOut = (now: string) =>
+      markTechnicianEnRoute(visit, {
+        request: open,
+        actor: tech,
+        assignment: assignment(),
+        now: at(now),
+        zone: CHICAGO,
+      });
+    const refused = codeOf(() => setOut('2027-01-04T05:59:59Z'));
+    expect(refused.code).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+    expect(refused.details).toMatchObject({ precondition: 'VISIT_DAY_NOT_REACHED' });
+    expect(setOut('2027-01-04T06:00:00Z').change.state).toBe('EN_ROUTE');
+  });
+
+  test('a stranger and a wrong state are told their own refusal, not the day', () => {
+    const early = { windowStartsAt: at('2027-01-04T15:00:00Z') };
+    const input = { request: open, assignment: assignment(), now: NOW, zone: CHICAGO };
+    expect(
+      codeOf(() =>
+        markTechnicianEnRoute(appointment('CONFIRMED', early), {
+          ...input,
+          actor: { kind: 'TECHNICIAN', technicianId: TECH_B },
+        }),
+      ).code,
+    ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+    expect(
+      codeOf(() =>
+        markTechnicianEnRoute(appointment('SCHEDULED', early), { ...input, actor: tech }),
+      ).code,
+    ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
   });
 });
 
@@ -347,6 +428,7 @@ describe('F5: no appointment operation but the cleanup cancel proceeds on a clos
           actor: tech,
           assignment: assignment(),
           now: NOW,
+          zone: null,
         }),
       );
       refused(() =>
@@ -405,6 +487,7 @@ describe('n-3: the request handed in must be the appointment’s own', () => {
         actor: tech,
         assignment: assignment(),
         now: NOW,
+        zone: null,
       }),
     );
     wrong(() =>

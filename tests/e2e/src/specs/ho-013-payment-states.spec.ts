@@ -78,12 +78,16 @@ interface PaymentState {
   raise?: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING' | undefined;
   /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */
   release?: 'PENDING' | 'RELEASED' | undefined;
+  /** What was charged for work that was not completed (FIX-COM-005 box 4); absent: null. */
+  unfinished?: number | undefined;
 }
 
 type Answer = { status: number; code?: string } | 'abort';
 
 interface Stub {
   payment: PaymentState | null;
+  /** The request's state (FIX-COM-005 box 4: its work can end while money was taken). */
+  requestState: string;
   priced: boolean;
   /** What the status read answers: 200, or a refusal. */
   statusAnswer: number;
@@ -138,6 +142,10 @@ function paymentBody(p: PaymentState) {
     state_changed_at: AT,
     created_at: AT,
     hold_release: p.release ?? null,
+    unfinished_work_charge:
+      p.unfinished === undefined
+        ? null
+        : { amount: usd(p.unfinished), charged_for: 'WORK_AND_MATERIALS', decided_at: AT },
     authorizations: p.holds.map((minor, i) => ({
       id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${String(i)}`,
       sequence_number: i + 1,
@@ -179,6 +187,7 @@ const created = (id: string): PaymentState => ({
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     payment: null,
+    requestState: 'SCHEDULED',
     priced: true,
     statusAnswer: 200,
     create: { status: 201 },
@@ -205,7 +214,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answer(route, 200, {
       data: {
         id: REQUEST,
-        state: 'SCHEDULED',
+        state: stub.requestState,
         state_changed_at: AT,
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
@@ -859,6 +868,41 @@ test('step 4: later changes come from the server (adjusted, captured, refunded),
     'Part of the charge was refunded',
   );
   await expect(page.getByTestId('payment-refund')).toContainText('$50.00 refunded');
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('FIX-COM-005 box 4: a charge for work that was not completed is told after the job ended', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'CANCELLED',
+    payment: {
+      ...created(PAY),
+      state: 'CAPTURED',
+      version: 6,
+      holds: [18550],
+      capture: 4050,
+      requests: ['RESOLVED'],
+      unfinished: 4050,
+    },
+  });
+  // the way there from the request, though nobody is on it any more
+  await page.goto(`/diagnose/request?request=${REQUEST}`);
+  await page.getByTestId('service-payment-link').click();
+  const charge = page.getByTestId('payment-unfinished');
+  await expect(charge.getByTestId('payment-unfinished-amount')).toHaveText('$40.50');
+  await expect(charge.getByTestId('payment-unfinished-for')).toHaveText(
+    'Work that was done and materials that were used',
+  );
+  await expect(charge.getByTestId('payment-unfinished-state')).toHaveText('Your card was charged.');
+  await expect(charge).toContainText('If you do not agree with this charge');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  await charge.getByTestId('payment-support').click();
+  await expect(page).toHaveURL(/\/support$/);
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
 });
 

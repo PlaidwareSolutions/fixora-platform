@@ -33,6 +33,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       kind: 'work',
       id: WO,
       outcome: 'reviewing',
+      earlierIds: [OLD_WO],
     });
   });
 
@@ -57,6 +58,7 @@ describe('FIX-HO-011 D-1: the current work order', () => {
       kind: 'work',
       id: WO,
       outcome: 'neutral',
+      earlierIds: [],
     });
   });
 

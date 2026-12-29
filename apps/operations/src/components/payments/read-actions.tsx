@@ -4,6 +4,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, readAmount } from '../../lib/payments/money';
 import { type ReadOffer, readInWords } from '../../lib/payments/read-offer';
+import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
 import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
@@ -117,7 +118,22 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
   const id = request.operation_id;
   return (
     <>
-      {confirm === undefined ? null : (
+      {confirm?.found !== 'SUCCEEDED' ? null : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`release-charge-confirm-${id}`}
+          testId={`release-charge-found-${id}`}
+          reportAs="confirm_charge_made"
+          title={`Confirm that the hold was charged: ${shown}`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold was charged, with exactly ${shown}, although Fixora had asked to free it.`}
+          effect={`Confirming records the charge of ${shown}, under your name, and closes the open items about it. It does not give the money back: refund the customer after that, a part first and then the rest. No payout to the company follows from it.`}
+          applied="The charge is recorded. Refund the customer now if nothing should have been charged: a part first, then the rest."
+          valid={readAmount(request.amount) !== undefined}
+        />
+      )}
+      {confirm?.found !== 'DECLINED' ? null : (
         <ConfirmReadForm
           key={confirm.id}
           {...same}
@@ -138,8 +154,8 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
           testId={`release-read-${id}`}
           reportAs="check_hold"
           title={`Check with the provider whether the hold is gone: ${shown}`}
-          about="whether the hold on the card is gone. This page does not cancel a hold: that is done at the provider"
-          next="If the provider shows that it is gone, a person confirms that next."
+          about="whether the hold on the card is gone or was charged. This page does not cancel a hold: that is done at the provider"
+          next="If the provider shows that it is gone or was charged, a person confirms that next."
           found={readInWords(request)}
         />
       ) : null}
@@ -147,7 +163,59 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
   );
 }
 
-const ACTIONS = { charge: ChargeActions, hold: HoldActions, release: ReleaseActions } as const;
+/**
+ * A charge that was reported after the payment had ended, and that may be false (FIX-COM-005): one person asks,
+ * another one confirms. Until then no card can be entered for the job.
+ */
+function ReportedActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
+  const { userId } = useShell();
+  const shown = amountText(request.amount);
+  const same = { context, payment, request };
+  const id = request.operation_id;
+  const mine = userId !== undefined && payment.reported_charge?.read_by_user_id === userId;
+  return (
+    <>
+      {confirm === undefined ? null : mine ? (
+        <p data-testid={`reported-second-person-${id}`}>
+          You asked the provider, and it showed that the hold of {shown} is gone and was not
+          charged. Another staff member must confirm that.
+        </p>
+      ) : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`reported-confirm-${id}`}
+          testId={`reported-found-${id}`}
+          reportAs="confirm_report_false"
+          title={`Confirm that the reported charge of ${shown} was not made`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold of ${shown} is gone and was not charged, although a charge of it had been reported.`}
+          effect={`Confirming sets every earlier report aside, under your name, and closes the open items about it. The payment stays ended. The server refuses it when a newer report came or the charge was disputed. ${NEW_CARD}`}
+          applied={`The report is set aside. ${NEW_CARD}`}
+        />
+      )}
+      {check ? (
+        <CheckAtProviderForm
+          {...same}
+          id={`reported-check-${id}`}
+          testId={`reported-read-${id}`}
+          reportAs="check_reported_charge"
+          title={`Check with the provider whether the hold was charged: ${shown}`}
+          about="whether the hold of this ended payment was charged, as something reported"
+          next="If the provider shows that it was not, another staff member confirms that next. If it was, tell the commerce lead: the customer must get the money back."
+          found={readInWords(request, 'reported')}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const ACTIONS = {
+  charge: ChargeActions,
+  hold: HoldActions,
+  release: ReleaseActions,
+  reported: ReportedActions,
+} as const;
 
 export function ReadActions(props: ReadProps) {
   const Actions = ACTIONS[props.offer.subject];

@@ -73,6 +73,7 @@ const report = (payouts: unknown[], over: Record<string, unknown> = {}) => ({
     as_of: '2026-12-01T14:05:09.000Z',
     has_more: false,
     payouts,
+    unfinished_jobs: [],
     ...over,
   },
 });
@@ -124,6 +125,38 @@ const rows = (page: Page) => page.getByTestId('payout-row');
 
 // times are shown in the viewer's own zone; these steps read them in one
 test.use({ timezoneId: 'UTC' });
+
+test('FIX-COM-005 box 4: the company sees what was decided about an unfinished job; no payout, no action', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const jobs = [
+    {
+      work_order_id: id(1, '6'),
+      outcome: 'CHARGED',
+      amount: { amount_minor: 4_050, currency: 'USD' },
+      decided_at: '2026-11-30T10:00:00.000Z',
+    },
+    {
+      work_order_id: id(2, '6'),
+      outcome: 'NOTHING_CHARGED',
+      amount: null,
+      decided_at: '2026-11-29T10:00:00.000Z',
+    },
+  ];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { unfinished_jobs: jobs })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const listed = page.getByTestId('unfinished-job');
+  await expect(listed).toHaveCount(2);
+  await expect(listed.first()).toContainText('The homeowner was charged: 40.50 USD');
+  await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
+  await expect(page.getByTestId('payouts-empty')).toBeVisible();
+  await expect(page.getByTestId('payouts-export')).toHaveCount(0);
+  await checkAccessibility();
+});
 
 test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
   page,

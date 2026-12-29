@@ -123,7 +123,10 @@ export function isCheckByPerson(
  * paid, and which nobody recorded yet, is in the way whatever its call answered (G-COM-005-13).
  */
 export async function earlierRequestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
+  runtime: Pick<
+    CommerceRuntime,
+    'reconciliation' | 'providerEvents' | 'payments' | 'intents' | 'keptHolds'
+  >,
   tx: Transaction,
   operation: GuardedOperation,
   of: Pick<Payment, 'workOrderId'> & { readonly id?: string },

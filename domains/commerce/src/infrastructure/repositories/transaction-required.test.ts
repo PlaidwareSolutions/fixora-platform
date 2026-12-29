@@ -18,12 +18,13 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
   // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two); the review rounds:
   // an item's operation (record and find, two) and an applied confirmation of an operation (one)
-  test('the walk covers the nine repositories and every method', () => {
+  test('the walk covers the ten repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'checkFailureRepository',
       'consumedFactRepository',
       'customerPaymentProfileRepository',
       'intentRepository',
+      'keptHoldRepository',
       'operationRepository',
       'paymentRepository',
       'payoutRepository',
@@ -71,7 +72,9 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-28: whether a report of a paid refund belongs to no request (one)
     // G-COM-005-28: who closed an item that held the payout because of a refund (one)
     // G-COM-004-1 step 3: the open releases, and the payments that hold money (two)
-    expect(entries).toHaveLength(114);
+    // FIX-COM-005 box 4: a request taken back (one), and the decisions about a kept hold with the check of a
+    // false report (ten)
+    expect(entries).toHaveLength(125);
   });
 
   test.each(entries)('$name', async ({ call }) => {

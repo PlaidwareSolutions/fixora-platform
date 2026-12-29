@@ -179,6 +179,7 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       as_of: '2026-12-01T14:05:00.000Z',
       has_more: false,
       payouts: [row(1, 'HOLD'), row(2, 'PAID')],
+      unfinished_jobs: [],
     });
   }
   if (path === `/contractors/${ORG}/service-zone-options`) {

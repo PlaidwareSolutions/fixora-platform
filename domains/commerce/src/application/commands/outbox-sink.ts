@@ -95,6 +95,13 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:confirmAuthorizationRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:endRefusedRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
+  // FIX-COM-005 box 4: a charge that the provider reported and a person confirmed is a charge
+  'Payment:confirmReportedCharge': Object.freeze({
+    by: BY_FACT,
+    fact: 'CAPTURE_CONFIRMED' as const,
+  }),
+  // nothing was charged and the hold stands as before
+  'Payment:withdrawKeptHoldCharge': NO_EVENT,
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
   'Payment:openDispute': Object.freeze({ by: BY_FACT, fact: 'DISPUTE_OPENED' as const }),

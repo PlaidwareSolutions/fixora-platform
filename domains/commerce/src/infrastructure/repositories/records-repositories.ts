@@ -1069,17 +1069,25 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'holdReferences',
         'opaque provider references',
       );
+      assertThat(input.since === null || isDate(input.since), operation, 'since', 'a Date or null');
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
            SELECT 1 FROM commerce.provider_event_facts f
              JOIN commerce.provider_events e ON e.id = f.provider_event_id
             WHERE f.subject = 'CAPTURE' AND f.outcome <> 'DECLINED'
+              AND ($5::timestamptz IS NULL OR f.created_at >= $5)
               AND (e.payment_id = $1
                 OR f.ask_operation_id = ANY($2::uuid[])
                 OR f.echoed_operation_id = ANY($2::uuid[])
                 OR (e.provider = $3 AND e.provider_object_reference = ANY($4::text[])))
          ) AS found`,
-        [input.paymentId, [...input.operationIds], input.provider, [...input.holdReferences]],
+        [
+          input.paymentId,
+          [...input.operationIds],
+          input.provider,
+          [...input.holdReferences],
+          input.since,
+        ],
       );
       return rows[0]?.found === true;
     },

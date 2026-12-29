@@ -37,10 +37,13 @@ export function ChargeAgainForm({
     );
   }
   const shown = formatAmount(amount);
+  const { status } = earlier.provider_answer;
   const said =
-    earlier.provider_answer.status === 'DECLINED'
+    status === 'DECLINED'
       ? 'The provider declined the charge'
-      : 'The provider did not take the charge';
+      : status === 'NOT_ASKED'
+        ? 'Fixora held back and never sent the charge'
+        : 'The provider did not take the charge';
   return (
     <PaymentCommand
       context={context}

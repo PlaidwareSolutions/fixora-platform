@@ -564,7 +564,7 @@ Beside the entries below: what is still open of G-COM-004-9 (the item for a repo
 
 Nothing blocks DONE: FIX-COM-002 is DONE (#768), as are the other requirements this one names as a dependency.
 
-**Blocks live keys, not DONE:** the card hold of a cancelled job, which nothing frees by itself yet (G-COM-004-1; decided by an owner on 2026-12-24, its own pull requests, `docs/implementation/G-COM-004-1-plan.md`; no box asks for it), G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
+**Blocks live keys, not DONE:** what is left of the card hold of an ended job (G-COM-004-1, `docs/implementation/G-COM-004-1-plan.md`; no box asks for it): since #910 and #912 it is freed by itself when no work was started, and the rest is in checklist lines Z-32 and Z-100, G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
 
 **Needs an owner's answer:** nothing for DONE. The question whether a contractor may be paid while an unmatched dispute waits is for live money (`docs/implementation/G-COM-004-9-plan.md`, section 4). OD-W6-14 and OD-W6-16 are open and their placeholders hold.
 

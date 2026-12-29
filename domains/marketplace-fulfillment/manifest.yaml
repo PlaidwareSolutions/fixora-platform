@@ -67,6 +67,8 @@ operations:
     - GetDispatchRequest
     # Amendment 2026-12-28 (G-FUL-002-1 step 1)
     - ListVisitsForStaff
+    # Amendment 2026-12-28 (FIX-COM-005 box 4): the visits of an assignment on which somebody arrived, read by Commerce
+    - GetArrivedVisits
   # Section 16
   jobs:
     - MatchServiceRequest
