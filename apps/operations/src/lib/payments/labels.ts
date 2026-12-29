@@ -2,7 +2,6 @@ import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
 import {
-  type PaymentCommand,
   type PaymentItem,
   type PaymentState,
   type PayoutState,
