@@ -91,7 +91,7 @@ describe('FIX-HO-011 D-5: the scope details', () => {
       'data-label="other"',
     ]);
     expect(html).toContain('Proposed change, not approved');
-    expect(html).toContain('Not the current scope');
+    expect(html).toContain('Not the current version');
     // the server's words are text, never markup
     expect(html).toContain('Also &lt;b&gt;the&lt;/b&gt; trap');
   });

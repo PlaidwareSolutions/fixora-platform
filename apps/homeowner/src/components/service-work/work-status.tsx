@@ -16,13 +16,13 @@ export const WORK_COPY: Readonly<
   Record<WorkOutcome, { readonly title: string; readonly text: string; readonly support: boolean }>
 > = Object.freeze({
   reviewing: {
-    title: 'The scope of work is not confirmed yet',
-    text: 'Your technician confirms the scope of work before any work starts.',
+    title: 'Your technician has not confirmed the work yet',
+    text: 'Your technician confirms the work before it starts.',
     support: false,
   },
   confirmed: {
-    title: 'The scope of work is confirmed',
-    text: 'Your technician confirmed the scope of work. Work has not started.',
+    title: 'Your technician confirmed the work',
+    text: 'The work has not started.',
     support: false,
   },
   in_progress: {
@@ -53,12 +53,12 @@ export const WORK_COPY: Readonly<
   },
   closed: {
     title: 'This work is closed',
-    text: "Fixora's record shows this work order closed.",
+    text: "Fixora's record shows this work as closed.",
     support: false,
   },
   cancelled: {
     title: 'This work was cancelled',
-    text: "Fixora's record shows this work order cancelled.",
+    text: "Fixora's record shows this work as cancelled.",
     support: true,
   },
   neutral: {
@@ -129,7 +129,7 @@ export function WorkStatusCard({
         <p>
           {scopeHref === undefined ? null : (
             <Link href={scopeHref} data-testid="service-work-scope-link">
-              See the scope of work
+              See the work
             </Link>
           )}
           {copy.support && scopeHref !== undefined ? ' · ' : null}
