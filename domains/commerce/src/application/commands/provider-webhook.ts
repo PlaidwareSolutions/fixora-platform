@@ -32,7 +32,7 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
-import { tookNothing } from './capture-attempts.js';
+import { isReplacedHoldRelease, tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import { readReleaseStanding } from './hold-release.js';
@@ -306,12 +306,14 @@ async function freedAfterRefusal(
   run: AdvanceRun,
 ): Promise<Settled | undefined> {
   if (intent.providerOperation !== 'releaseAuthorization') return undefined;
+  const replaced = isReplacedHoldRelease(intent);
   if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) return undefined;
   if (fact.origin.kind !== 'PROVIDER_EVENT') return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (call?.status !== 'NOT_APPLIED' || call.retryable) return undefined;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (payment?.state !== 'VOID_PENDING' && payment?.state !== 'VOIDED') return undefined;
+  if (payment === undefined) return undefined;
+  if (!replaced && payment.state !== 'VOID_PENDING' && payment.state !== 'VOIDED') return undefined;
   if (!(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut) return undefined;
   let applied;
   try {
@@ -322,8 +324,8 @@ async function freedAfterRefusal(
     if (asksReconciliation(error)) return undefined;
     throw error;
   }
-  // the same news once more
-  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
+  // the same news once more, or a replaced hold: its payment does not wait for it
+  if (replaced || applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
   if (applied === 'DIFFERS') throw new Error('freedAfterRefusal: an APPLY answered as a COMPARE');
   await handOver(runtime, tx, intent.command, applied.transitions, run.actor, applied.facts);
   await auditAppliedAnswer(runtime, tx, intent, payment, run.actor);

@@ -115,6 +115,16 @@ function request(operation: MutatingOperation): PaymentCallRequest {
         operation,
         input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
       };
+    case 'replaceAuthorization':
+      return {
+        operation,
+        input: {
+          operationId,
+          replacedAuthorizationReference: 'pi_1',
+          customerReference: 'cus_1',
+          amount: USD(150n),
+        },
+      };
     case 'releaseAuthorization':
       return {
         operation,

@@ -703,7 +703,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     ).toBe('COMMERCE_REQUEST_INVALID');
   });
 
-  test('a payment past CREATED has no card entry; its authorization uses the customer of its payee', async () => {
+  test('a payment whose hold holds has no card entry; its authorization uses the customer of its payee', async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
     fake.scripts.createCustomerReference.script(customer('acct_payee/cus_7'));
@@ -738,8 +738,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       }),
     ]);
     expect(await appRejection(prepare(job, paymentId))).toMatchObject({
-      code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
-      details: { operation: 'preparePaymentEntry', state: 'AUTHORIZED' },
+      details: { precondition: 'SCOPE_VERSION_ALREADY_HELD' },
     });
     expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
   });

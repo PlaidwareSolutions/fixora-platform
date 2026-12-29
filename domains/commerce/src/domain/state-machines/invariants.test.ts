@@ -35,6 +35,7 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationReplacement,
   confirmCapture,
   failAuthorization,
   openDispute,
@@ -118,6 +119,10 @@ const withAmount =
         ...spec,
         subject,
         outcome,
+        // a new hold is known only by its own reference (ADR-0023 RH-11)
+        ...(subject === 'AUTHORIZATION_REPLACEMENT' && !('providerReference' in spec)
+          ? { providerReference: 'pi_TEST_2' }
+          : {}),
         ...(outcome === 'CONFIRMED' && amount !== null && !('amount' in spec) ? { amount } : {}),
         // review A1: the recorded ask is the amount the move records
         ...(asked !== null && !('askedAmount' in spec) ? { askedAmount: asked } : {}),
@@ -159,6 +164,20 @@ const PROVIDER_MOVES: readonly (readonly [
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
+        fact,
+      }),
+    ),
+  ],
+  [
+    'confirmAuthorizationReplacement (a new hold)',
+    'CONFIRMED',
+    withAmount('AUTHORIZATION_REPLACEMENT', usd(12_000n), (fact) =>
+      confirmAuthorizationReplacement(payment('AUTHORIZED'), {
+        askedUnder: OPERATION_ID,
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
+        replacedAuthorizationId: authorization(1).id,
         fact,
       }),
     ),

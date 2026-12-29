@@ -37,6 +37,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  confirmAuthorizationReplacement,
   endRefusedRelease,
   confirmCapture,
   endUntakenAuthorization,
@@ -44,6 +45,7 @@ import {
   failAuthorization,
   openDispute,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
   prepareRefund,
   requestAuthorization,
   requestAuthorizationRelease,
@@ -495,6 +497,9 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
 const PLANNED_CHILD_STATES = {
   prepareAuthorizationAdjustment: ['AUTHORIZED'],
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
+  // ADR-0023 RH-11: a new hold in place of the one that is held
+  prepareAuthorizationReplacement: ['AUTHORIZED'],
+  confirmAuthorizationReplacement: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   // G-COM-005-5: one more dispute of a payment already disputed
   openFurtherDispute: ['DISPUTED'],
@@ -521,6 +526,26 @@ describe('operations that move no state run only in their states', () => {
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
         fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
+      }),
+    prepareAuthorizationReplacement: (p) =>
+      prepareAuthorizationReplacement(p, {
+        actor: PAYER,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        now: authorization(1).authorizedAt,
+      }),
+    confirmAuthorizationReplacement: (p) =>
+      confirmAuthorizationReplacement(p, {
+        askedUnder: OPERATION_ID,
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        replacedAuthorizationId: authorization(1).id,
+        fact: confirmed({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          amount: PRICE_2.amount,
+          providerReference: 'pi_TEST_2',
+        }),
       }),
     prepareRefund: (p) =>
       prepareRefund(p, {

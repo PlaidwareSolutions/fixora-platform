@@ -373,6 +373,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Dispatch and diagnostic fees, and payment for work done so far, may need a charge that differs from the approved price. The direction does not answer this question; it makes the answer necessary (C-5). The placeholder below stands.
 
+**A second case, 2026-12-29 (G-HO-013-H5-1).** Dana approved $125.00, and later $185.50 with extra work. No card of hers holds the new total; the $125.00 is still held. May staff charge the $125.00, and who then carries the $60.50: Dana later, the company, or Fixora? A payment is charged once, so Fixora could not collect the rest. **Now (fails closed):** nothing is charged, the old hold stays until the bank lets it go, a person has an item, and Dana can enter another card at any time. **Recommendation (engineering, labelled):** staff may order the charge of the old total, with a reason, only while no request for a new hold is open or unclear, and the difference stays in sight as an open item. How it is paid is the owner's rule. **Not built.**
+
 - **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
 - **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
 - **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
@@ -1367,6 +1369,14 @@ Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 
 Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Since 2026-12-29 this is every job with approved extra work that costs more**, because raises are switched off (G-HO-013-H5-2): the page says that nothing confirms the new total, and shows support; staff get an item that the provider did not take the request, one for every press, because the page still offers a button that cannot work now; nobody can charge the old or the new total. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
+
+**Part (i) built, 2026-12-29 (test money only; ADR-0023 RH-11 to RH-15; the paragraph above says what was before).** A new hold for the full new total is asked for, on the same card or on another one, and the old hold is freed once the new one is confirmed. The same way serves a hold that ran out. When every card declines, the old hold stays, a person has an item, and Dana can come back and enter a card later.
+
+**Still open:**
+- **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
+- **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
+- **On a connected account:** the second hold on the same card, and one whose first hold had already ended, are to be run in the sandbox (Z-75).
+- **The new sentences** wait for approval like the other payment sentences.
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 

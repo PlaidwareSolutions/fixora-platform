@@ -1395,9 +1395,16 @@ export type IntentCommand =
   | 'AdjustAuthorization'
   | 'CapturePayment'
   | 'RefundPayment'
-  | 'ReleaseAuthorization';
+  | 'ReleaseAuthorization'
+  /** Frees a hold that a new one took the place of (ADR-0023 RH-12). The payment does not move. */
+  | 'ReleaseReplacedHold';
 export type IntentProviderOperation =
-  'authorize' | 'adjustAuthorization' | 'capture' | 'refund' | 'releaseAuthorization';
+  | 'authorize'
+  | 'adjustAuthorization'
+  | 'replaceAuthorization'
+  | 'capture'
+  | 'refund'
+  | 'releaseAuthorization';
 export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
 
 /**
@@ -1436,8 +1443,10 @@ export interface ProviderCallIntent {
   readonly paymentAuthorizationId: string | null;
   readonly refundId: string | null;
   readonly feePolicy: IntentFeePolicy | null;
-  /** Null only for the release that Fixora asks for by itself (G-COM-004-1 step 3). */
+  /** Null only for a release that Fixora asks for by itself (G-COM-004-1 step 3; ADR-0023 RH-12). */
   readonly askedByUserId: string | null;
+  /** A new hold on another card. Its reference is not kept, so the request can never be built again. */
+  readonly otherMethodEntered: boolean;
   /** The staff decision about a kept hold that this release or charge carries out; else null. */
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
@@ -1461,8 +1470,10 @@ export interface NewProviderCallIntent {
   readonly paymentAuthorizationId?: string | null;
   readonly refundId?: string | null;
   readonly feePolicy?: IntentFeePolicy | null;
-  /** Null only for the `ReleaseAuthorization` that Fixora asks for by itself. */
+  /** Null only for a release that Fixora asks for by itself. */
   readonly askedByUserId: string | null;
+  /** `AdjustAuthorization`: a new hold instead of a raise. */
+  readonly replacesHold?: { readonly otherCard: boolean };
   readonly keptHoldDecisionId?: string | null;
   readonly askedAt: Date;
 }

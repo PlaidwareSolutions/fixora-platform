@@ -878,9 +878,10 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       },
     );
     expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
-    const raise = async () =>
+    const raise = async (card = {}) =>
       call('adjustAuthorization', 'POST', `/payments/${id}/adjust-authorization`, owner.principal, {
         expected_version: (await staffPayment(id)).version,
+        ...card,
       });
     // proposed and not approved: the real read says so, and the hold is not raised
     const early = await raise();
@@ -910,6 +911,34 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       },
     );
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    // G-HO-013-H5-1: with another card it is a new hold; declined, the earlier one stays and staff are told
+    fake.scripts.replaceAuthorization.script(
+      succeed({
+        status: 'DECLINED',
+        providerReference: 'pi_6b',
+        amount: null,
+        occurredAt: new Date(),
+      } satisfies ProviderAnswer),
+    );
+    const other = await raise({ payment_method_reference: 'pm_other' });
+    expect(other.status, JSON.stringify(other.body)).toBe(202);
+    await expect.poll(() => fake.scripts.replaceAuthorization.callCount).toBe(1);
+    expect(fake.sentInputs('replaceAuthorization')).toMatchObject([
+      { paymentMethodReference: 'pm_other', replacedAuthorizationReference: 'pi_6' },
+    ]);
+    const standing = async () =>
+      (
+        (
+          await call(
+            'getPaymentStatus',
+            'GET',
+            `/work-orders/${order}/payment-status`,
+            owner.principal,
+          )
+        ).data as { payment: { hold_raise: string; hold_replacement: unknown } }
+      ).payment;
+    // this provider raises a hold on the card it is on, so that is what is offered next
+    await expect.poll(standing).toMatchObject({ hold_raise: 'NOT_RAISED', hold_replacement: null });
     fake.scripts.adjustAuthorization.script(succeed(confirmed('pi_6', 15_000n)));
     const raised = await raise();
     expect(raised.status, JSON.stringify(raised.body)).toBe(202);
@@ -950,12 +979,16 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
           reconciliation_items: { kind: string; status: string }[];
         }
       ).reconciliation_items.map((item) => `${item.kind}:${item.status}`);
-    await expect.poll(items).toEqual(['PROVIDER_DECLINED:OPEN']);
+    // the first is about the other card
+    await expect.poll(items).toEqual(['PROVIDER_DECLINED:OPEN', 'PROVIDER_DECLINED:OPEN']);
     fake.scripts.capture.script(succeed(confirmed('pi_6', 15_000n)));
     const second = await charge('retryDeclinedCapture', 'capture/retry');
     expect(second.status, JSON.stringify(second.body)).toBe(202);
     await inState(() => staffPayment(id), 'CAPTURED');
-    expect(await items()).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+    expect((await items()).sort()).toEqual([
+      'PROVIDER_DECLINED:OPEN',
+      'PROVIDER_DECLINED:RESOLVED',
+    ]);
     expect(fake.sentInputs('capture').at(-1)).toMatchObject({ amount: money(15_000n, 'USD') });
   }, 60_000);
 

@@ -504,6 +504,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_REPLACEMENT',
   'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',

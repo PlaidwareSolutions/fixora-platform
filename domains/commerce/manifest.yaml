@@ -76,6 +76,8 @@ operations:
     - RenewPayeeOnboardingAddress
     # Amendment 2026-12-25 (G-COM-004-1 step 3; ADR-0023): run by Fixora itself, no route
     - ReleaseAuthorization
+    # Amendment 2026-12-29 (G-HO-013-H5-1; ADR-0023 RH-12): run by Fixora itself, no route
+    - ReleaseReplacedHold
     # Amendment 2026-12-28 (FIX-COM-005 box 4; test money only)
     - FreeKeptHold
     - ProposeKeptHoldCharge

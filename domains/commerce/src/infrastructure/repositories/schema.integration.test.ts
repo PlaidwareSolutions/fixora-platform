@@ -704,6 +704,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-005 box 4 (migration 0169): the staff decision it carries out, and that it was taken back
         'kept_hold_decision_id',
         'withdrawn_at',
+        // G-HO-013-H5-1: only that another method was entered, never which one
+        'other_method_entered',
         'asked_by_user_id',
         'asked_at',
         'resolution',

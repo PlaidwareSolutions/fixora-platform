@@ -161,8 +161,10 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       ...responseSchemas(op).flatMap((schema) => propertyNames(schema)),
     ];
     expect(names.filter((name) => CARD_DATA.test(name))).toEqual([]);
-    // the one provider-originated input is the opaque method reference, on authorize only
-    expect(names.includes('payment_method_reference')).toBe(id === 'authorizePayment');
+    // the one provider-originated input is the opaque method reference: for a first hold, or a new one
+    expect(names.includes('payment_method_reference')).toBe(
+      id === 'authorizePayment' || id === 'adjustAuthorization',
+    );
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 

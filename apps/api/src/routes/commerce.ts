@@ -484,6 +484,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
         error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
         error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
+        // another card for a new hold: the refusals of `adjustAuthorization` (ADR-0023 RH-11)
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_AMOUNT_NOT_ALLOWED'),
         error('COMMERCE_PARTIES_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_HELD'),
@@ -534,11 +537,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       recent: true,
       errors: COMMAND_ERRORS,
       handle: async (request) => {
-        readBody(request.body, ['expected_version']);
-        const result = await commands.adjustAuthorization(
-          transactionOf(request),
-          onPayment(request),
-        );
+        // no amount, as above. The reference is there only when the payer entered another card (RH-11)
+        const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          ...(body.payment_method_reference === undefined
+            ? {}
+            : { paymentMethodReference: body.payment_method_reference }),
+        });
         afterCommit(request, result.followUp);
         return accepted(result.data);
       },

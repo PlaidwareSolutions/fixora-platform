@@ -22,6 +22,12 @@ export interface E2ePayments {
   answerNext(body: unknown): { readonly reference: string } | undefined;
   /** What the provider was asked to hold, in order. */
   holdsAsked(): readonly { readonly amount_minor: string; readonly method: string }[];
+  /** The totals of the new holds it was asked for in place of an earlier one, with that one's reference. */
+  newHoldsAsked(): readonly {
+    readonly amount_minor: string;
+    readonly instead_of: string;
+    readonly method: string | null;
+  }[];
   /** The new totals it was asked to raise a hold to, in order, with the reference of that hold. */
   raisesAsked(): readonly { readonly amount_minor: string; readonly hold: string }[];
 }
@@ -113,6 +119,28 @@ export function createE2ePayments(): E2ePayments {
       case 'raise-unknown':
         fake.scripts.adjustAuthorization.script(fail(new Error('the answer was lost')));
         return { reference: '' };
+      // a hold in place of the earlier one: another card, or a raise that was declined
+      case 'new-hold': {
+        if (typeof body.amount_minor !== 'number' || !Number.isSafeInteger(body.amount_minor))
+          return undefined;
+        const providerReference = reference('pi');
+        fake.scripts.replaceAuthorization.script(
+          succeed({
+            status: 'SUCCEEDED',
+            providerReference,
+            amount: money(BigInt(body.amount_minor), USD),
+            occurredAt,
+          }),
+        );
+        return { reference: providerReference };
+      }
+      case 'new-hold-declined': {
+        const providerReference = reference('pi');
+        fake.scripts.replaceAuthorization.script(
+          succeed({ status: 'DECLINED', providerReference, amount: null, occurredAt }),
+        );
+        return { reference: providerReference };
+      }
       default:
         return undefined;
     }
@@ -130,6 +158,19 @@ export function createE2ePayments(): E2ePayments {
         return {
           amount_minor: String(sent.amount.amountMinor),
           method: sent.paymentMethodReference,
+        };
+      }),
+    newHoldsAsked: () =>
+      fake.sentInputs('replaceAuthorization').map((input) => {
+        const sent = input as {
+          readonly amount: { readonly amountMinor: bigint };
+          readonly replacedAuthorizationReference: string;
+          readonly paymentMethodReference?: string;
+        };
+        return {
+          amount_minor: String(sent.amount.amountMinor),
+          instead_of: sent.replacedAuthorizationReference,
+          method: sent.paymentMethodReference ?? null,
         };
       }),
     raisesAsked: () =>

@@ -199,7 +199,8 @@ describe('FIX-HO-013 H-5: the status read states what a raise would do', () => {
 
     const again = await ask();
     expect((await read()).hold_raise).toBe('WAITING');
-    fake.scripts.adjustAuthorization.script(answered(RAISED));
+    // after a declined raise a new hold is asked for instead (ADR-0023 RH-11)
+    fake.scripts.replaceAuthorization.script(answered(RAISED));
     expect((await app.providerCalls.advance(followUpOf(again))).kind).toBe('APPLIED');
     expect((await read()).hold_raise).toBeNull();
   });

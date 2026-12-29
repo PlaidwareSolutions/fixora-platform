@@ -25,6 +25,7 @@ export type {
   AdjustAuthorizationInput,
   ReleaseAuthorizationAnswer,
   ReleaseAuthorizationInput,
+  ReplaceAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,

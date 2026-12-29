@@ -89,6 +89,10 @@ const refundList = (count: number): Reply =>
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
 
+/** The second hold, an intent of its own. */
+const replacement = (fields: Record<string, unknown> = {}) =>
+  object(PI, { id: 'pi_Fx0000000002', amount: 15_000, amount_capturable: 15_000, ...fields });
+
 /** One reply for each outcome that differs by method; the failures every method shares follow. */
 const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>> = {
   createCustomerReference: {
@@ -112,6 +116,23 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     PENDING: ok(object('payment_intent_incremented', { status: 'processing' })),
     DECLINED: DECLINED_FOR_THE_HOLD,
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_incremented', { status: 'other' })),
+  },
+  replaceAuthorization: {
+    SUCCEEDED: ok(replacement()),
+    OTHER_AMOUNT: ok(replacement({ amount_capturable: OTHER })),
+    PENDING: ok(replacement({ status: 'processing' })),
+    DECLINED: {
+      status: 402,
+      body: {
+        error: {
+          type: 'card_error',
+          code: 'card_declined',
+          message: 'fixture message, never read',
+          payment_intent: replacement({ status: 'requires_payment_method' }),
+        },
+      },
+    },
+    PROVIDER_INVALID_RESPONSE: ok(replacement({ status: 'other' })),
   },
   releaseAuthorization: {
     SUCCEEDED: ok(released),
@@ -204,7 +225,13 @@ function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
 
 function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
   // a new company also asks for the address of its set-up page
-  const wire = recorder(reply, ...(method === 'onboardPayee' ? [ok(object('account_link'))] : []));
+  // the card of the earlier hold is read first
+  const first = method === 'replaceAuthorization' ? [ok(object(PI))] : [];
+  const wire = recorder(
+    ...first,
+    reply,
+    ...(method === 'onboardPayee' ? [ok(object('account_link'))] : []),
+  );
   const ports = createStripePaymentProviders({
     secretKey: 'rk_test_fixture1234',
     fetch: wire.fetch,
@@ -234,6 +261,7 @@ const references = {
   customer: `${ACCOUNT}/cus_Fx0000000001`,
   paymentMethod: 'pm_Fx0000000001',
   authorization: `${ACCOUNT}/pi_Fx0000000001`,
+  replacement: `${ACCOUNT}/pi_Fx0000000002`,
   capture: `${ACCOUNT}/pi_Fx0000000001`,
   refund: `${ACCOUNT}/re_Fx0000000001`,
   payout: `${ACCOUNT}/po_Fx0000000001`,
@@ -260,7 +288,7 @@ describe('a success in another currency is an answer the adapter cannot read, ne
       );
     });
     test(`${currency}: every method that states an amount`, () => {
-      expect(cases).toHaveLength(8);
+      expect(cases).toHaveLength(9);
     });
     for (const { name, run } of cases) test(`${currency}: ${name}`, run);
   }

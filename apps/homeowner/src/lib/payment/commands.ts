@@ -180,16 +180,26 @@ export function raiseKey({ paymentId, version }: Target): string {
   return `${paymentId.slice(0, -12)}${tail.toString(16).padStart(12, '0')}`.toLowerCase();
 }
 
+/** The command book's payload of a raise: another card is another request (G-HO-013-H5-1). */
+export const raisePayload = (target: Target, reference?: string): string =>
+  reference === undefined ? String(target.version) : authorizePayload(target, reference);
+
 export function sendRaise(
   api: Pick<ApiClient, 'call'>,
   target: Target,
   intent: Intent,
+  /** The provider's opaque reference of another card, entered on its own page; absent: the same card. */
+  reference?: string,
 ): Promise<ApiResult<unknown>> {
   return api.call('adjustAuthorization', {
     params: { paymentId: target.paymentId },
     // no amount is sent: Fixora holds the price the person approved
-    body: { expected_version: target.version },
-    idempotencyKey: raiseKey(target),
+    body:
+      reference === undefined
+        ? { expected_version: target.version }
+        : authorizeBody(target, reference),
+    // with another card the reference is part of the request, so it has the key of its own intent
+    idempotencyKey: reference === undefined ? raiseKey(target) : intent.idempotencyKey,
     correlationId: intent.correlationId,
   });
 }
@@ -201,11 +211,15 @@ const RAISE_CHANGED: ReadonlySet<string> = new Set([
   'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
 ]);
 
-/** Asks for the hold to be raised to the approved price. Nothing is sent while offline. */
-export async function attemptRaise(deps: CommandDeps, target: Target): Promise<CommandResult> {
+/** Asks for a hold of the approved price: a raise or a new hold. Nothing is sent while offline. */
+export async function attemptRaise(
+  deps: CommandDeps,
+  target: Target,
+  reference?: string,
+): Promise<CommandResult> {
   if (!deps.online()) return { kind: 'offline' };
-  const outcome = await deps.run(raiseStep(target), String(target.version), (intent) =>
-    sendRaise(deps.api, target, intent),
+  const outcome = await deps.run(raiseStep(target), raisePayload(target, reference), (intent) =>
+    sendRaise(deps.api, target, intent, reference),
   );
   if (!outcome.ok && outcome.failure.kind === 'api') {
     const { code, correlationId } = outcome.failure;
@@ -262,6 +276,10 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
     return { kind: 'try_again', reference: outcome.failure.correlationId };
   }
   if (code === 'COMMERCE_PAYMENT_ENTRY_HELD') return { kind: 'not_available' };
+  // another card for a new hold: what this page offered is out of date (G-HO-013-H5-1)
+  if (code === 'COMMERCE_PRECONDITION_NOT_MET' || code === 'COMMERCE_AMOUNT_NOT_ALLOWED') {
+    return { kind: 'conflict' };
+  }
   const settled = settleCommand(outcome);
   if (settled.kind === 'unsettled') {
     return settled.reference === undefined
@@ -281,7 +299,8 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
 export type Unsettled =
   | { readonly step: 'create'; readonly after: string | null }
   | { readonly step: 'authorize'; readonly target: Target; readonly reference: string }
-  | { readonly step: 'raise'; readonly target: Target };
+  /** `reference`: the other card that was entered for it. */
+  | { readonly step: 'raise'; readonly target: Target; readonly reference?: string };
 
 /** Whether the server's read still shows what it showed before the unsettled send. */
 export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): boolean {
@@ -327,11 +346,11 @@ export const COMMAND_WORDS = Object.freeze({
     'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',
   resend: 'Send the authorization',
   raiseSent:
-    'Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it.',
+    'Fixora asked the card provider to hold the total. This page shows its answer once Fixora has it.',
   raiseOffline: 'This needs a connection, and nothing was sent. Connect, then try again.',
   raiseUnsettled:
-    'Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the new total, ask again; the same request is never sent twice.',
+    'Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the total, ask again; the same request is never sent twice.',
   raiseStepUp:
-    'For your security, holding a new total needs a sign-in from the last 15 minutes. Sign in again, then ask once more.',
-  raiseResend: 'Hold the new total',
+    'For your security, this needs a sign-in from the last 15 minutes. Sign in again, then ask once more.',
+  raiseResend: 'Ask for the hold',
 });

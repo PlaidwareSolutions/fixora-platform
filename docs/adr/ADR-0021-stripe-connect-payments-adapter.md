@@ -353,3 +353,16 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | A refund that fails later | First `succeeded`; about a minute later `refund.failed`, without an idempotency key (G-COM-005-37) |
 
 **Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).
+
+## Amendment 2026-12-29: a second hold on the same card (SC-4, SC-6, SC-7; ADR-0023 RH-11; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **A port operation of its own, `replaceAuthorization`,** with its own key and its own subject, `AUTHORIZATION_REPLACEMENT`. A replacement can so never be read as a first hold or as a raise.
+- **The card.** Fixora stores no card reference. Without another card, the adapter reads the old PaymentIntent and takes its `payment_method` and `customer`. The read moves nothing. When the old intent does not show them, nothing is sent (`PROVIDER_REJECTED`). With another card, the homeowner enters it as for a first hold.
+- **The new PaymentIntent** is asked for as a first hold is (SC-2, SC-6): full amount, manual capture, off session, Fixora's id in the metadata.
+- **A lost answer** is looked for as a first hold is: in the customer's whole list of PaymentIntents since the request. That is proof in both directions, which a raise does not have.
+- **Evidence (sandbox, 2026-12-29, platform account, version `2026-10-28.endive`).** A card saved with a SetupIntent was held twice at the same time: 5000, then 6500, both `requires_capture`. The intent shows the card and the customer. The first was cancelled, the second stayed as it was, and 6500 was captured. A hold can be captured for 7.0 days. A card that is declined later answers 402 `card_error`, `card_declined`.
+- **Not proven yet:** a second hold on the same card on a connected account, and one whose first hold had already ended. Both are repeated there before live keys (Z-75).
+- **Evidence on a connected account (sandbox, 2026-12-29, active test account).** Status, customer, card entry and card; hold 5000; the raise refused before anything was sent; charge 4500 with a fee of 500; refund 900 with 100 of the fee returned; a release, and a second release answered as already ended; the release of the charged hold declined; the read by operation id after about 20 seconds. All as this ADR expects. With raises switched on, the hold itself is refused on the connected account too, so they stay withheld.
+- **The webhook endpoint** is created with exactly the version `2026-11-18.endive`; with it, every subscribed type is read. The smoke run now uses that version and fails when a subscribed type is refused.

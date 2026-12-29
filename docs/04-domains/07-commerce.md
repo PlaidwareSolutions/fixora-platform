@@ -1234,3 +1234,19 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`; `hold_gone` for a raise whose hold is gone), and when it was ended (`not_taken_at`).
 - **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
 - **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.
+
+# Amendment 2026-12-29: a new hold for a new total, or for a hold that ran out (sections 5, 7, 8 and 16; ADR-0023 RH-11 to RH-15; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **Section 5: no state and no arrow is new.** The payment stays `AUTHORIZED`. The new hold is its next numbered hold, and a charge takes the newest one, as after a raise.
+- **Section 7: `AdjustAuthorization`** (the payer) now has two ways. The hold is raised where the account can do that. Otherwise, after a declined raise, and always with another card, a new hold is asked for and takes the place of the old one. The command accepts the reference of another card.
+- **Also for a hold that ran out.** A hold older than the provider keeps one (seven days) can be replaced for the same approved price. A younger one of the same price cannot (`SCOPE_VERSION_ALREADY_HELD`).
+- **Refused** while an earlier request of the kind is open or unclear, once a charge was asked for, and once anything says that a hold of this payment was charged (`CHARGE_REPORTED`). The database holds the rule of one open replacement for each payment.
+- **Section 7, Command contract. `ReleaseReplacedHold`** (Internal): frees one replaced hold, whole and once. It has no route and no permission. It is recorded together with the new hold and sent by the regular check of the card holds. The payment does not move. When it is refused or unclear a person gets an item, and nothing waits for it.
+- **`CapturePayment`** is refused with `CHARGE_REPORTED` when anything says that a replaced hold was charged. The same is asked again just before the send.
+- **Declined.** Nothing changes: the old hold stays, the new total is not shown as held, and a person gets an item. The homeowner can come back at any time and enter another card.
+- **Unclear.** Nobody is charged and nothing further is asked for until it is settled. A person asks the provider; what it shows is confirmed as for a first hold. When it shows nothing, two people end the request after the 23 hours (G-COM-002-16), and it can be asked for again.
+- **`PreparePaymentEntry`** also serves a payment that waits for a new hold, not only one without any hold.
+- **Section 8: `GetPaymentStatus`** says besides `hold_raise` why a new hold is needed and that two holds may show for a short time (`hold_replacement`).
+- **Not decided, so not built: OD-COM-001-01.** Whether staff may charge the old total when no card holds the new one, and who then carries the difference.

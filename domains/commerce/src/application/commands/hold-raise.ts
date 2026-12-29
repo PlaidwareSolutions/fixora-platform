@@ -1,32 +1,78 @@
+import { compare } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
+import { readPaymentCallStanding } from '@fixora/platform-payments';
 
-import type { Payment, PaymentAuthorization } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  PaymentAuthorization,
+  ProviderCallIntent,
+} from '../../domain/aggregates/model.js';
 import { COMMERCE_APPROVED_PRICE_UNAVAILABLE } from '../../domain/errors/commerce-application-errors.js';
 import {
   COMMERCE_AMOUNT_NOT_ALLOWED,
   COMMERCE_PRECONDITION_NOT_MET,
 } from '../../domain/errors/commerce-rule-errors.js';
+import { type ApprovedPrice, precondition } from '../../domain/state-machines/common.js';
 import {
+  isHoldLapsed,
   latestHold,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
 } from '../../domain/state-machines/payment-operations.js';
-import { earlierRequestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
+import { isEverSaidCharged } from './ended-payments.js';
+import {
+  earlierRequestInTheWay,
+  requestInTheWay,
+  requireNoEarlierRequest,
+} from './earlier-requests.js';
 import {
   type CommerceRuntime,
   type UserActor,
   approvedPriceOf,
   personOf,
   requireExpectedVersion,
+  requireProviders,
 } from './runtime.js';
 
 /**
- * Whether the hold of a payment may be raised to the newly approved price (OD-W6-03; FIX-HO-013 H-5).
- * One function holds the rules: `AdjustAuthorization` throws its refusal, and the payer's status read
- * turns it into a statement, so the page never offers what the command refuses.
+ * Whether more may be held for a payment (OD-W6-03; FIX-HO-013 H-5), and how: its hold is raised, or a new
+ * one takes its place (ADR-0023 RH-11; G-HO-013-H5-1). One function holds the rules: `AdjustAuthorization`
+ * throws its refusal, and the payer's status read turns it into a statement, so the page never offers what
+ * the command refuses.
  */
 
-/** Every rule of a raise, in the command's order: throws the refusal, or answers what to ask. */
+/** What to ask: `replacement` is absent for a raise. */
+export type HoldAsk = ReturnType<typeof prepareAuthorizationAdjustment> & {
+  /** The hold that is raised, or that the new one takes the place of. */
+  readonly held: PaymentAuthorization;
+  readonly replacement?: { readonly heldRanOut: boolean };
+};
+
+const isMoreHeld = (intent: ProviderCallIntent): boolean =>
+  intent.providerOperation === 'adjustAuthorization' ||
+  intent.providerOperation === 'replaceAuthorization';
+
+/** Whether the bank declined to raise the hold to this very price: asked again it would answer the same. */
+async function isRaiseDeclined(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  price: ApprovedPrice,
+): Promise<boolean> {
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    if (
+      intent.providerOperation === 'adjustAuthorization' &&
+      intent.scopeVersionId === price.scopeVersionId &&
+      (await readPaymentCallStanding(tx, intent.operationId))?.ownAnswer === 'DECLINED'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Every rule of the ask, in the command's order: throws the refusal, or answers what to ask. */
 export async function prepareHoldRaise(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -34,23 +80,35 @@ export async function prepareHoldRaise(
     readonly payment: Payment;
     readonly actor: UserActor;
     readonly expectedVersion?: unknown;
+    /** The payer entered another card: a hold cannot move to it, so a new one is made. */
+    readonly otherCard?: boolean;
   },
-): Promise<
-  ReturnType<typeof prepareAuthorizationAdjustment> & { readonly held: PaymentAuthorization }
-> {
+): Promise<HoldAsk> {
   const { payment, actor, expectedVersion } = input;
-  const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+  const approvedPrice = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   requireExpectedVersion(payment.version, expectedVersion);
-  const asked = prepareAuthorizationAdjustment(payment, {
-    actor: personOf(actor),
-    authorizations,
-    approvedPrice: price,
-  });
-  await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
-  const held = latestHold(authorizations);
-  if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
-  return Object.freeze({ ...asked, held });
+  const now = runtime.clock();
+  const asking = { actor: personOf(actor), authorizations, approvedPrice };
+  const ranOut = isHoldLapsed(authorizations, now);
+  const { gateway } = requireProviders(runtime);
+  const raises =
+    input.otherCard !== true &&
+    !ranOut &&
+    gateway.raisesHolds &&
+    !(await isRaiseDeclined(runtime, tx, payment, approvedPrice));
+  if (raises) {
+    const asked = prepareAuthorizationAdjustment(payment, asking);
+    await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
+    const held = latestHold(authorizations);
+    if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
+    return Object.freeze({ ...asked, held });
+  }
+  const { replaced, ...asked } = prepareAuthorizationReplacement(payment, { ...asking, now });
+  await requireNoEarlierRequest(runtime, tx, 'replaceAuthorization', payment);
+  // RH-14: with two holds the second one could be charged as well
+  if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+  return Object.freeze({ ...asked, held: replaced, replacement: { heldRanOut: ranOut } });
 }
 
 /**
@@ -64,40 +122,94 @@ export async function prepareHoldRaise(
  */
 export type HoldRaise = 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING';
 
-/** The refusals of a raise that are an answer. Anything else is a failure and stays one. */
+/**
+ * The same when a new hold is needed instead of a raise, with why: more was approved, or the hold ran out.
+ * `bothHoldsMayShow`: the earlier hold may still be on the card, so the bank can show both for a short time;
+ * the payer is told before they ask.
+ */
+export interface HoldReplacement {
+  readonly reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT';
+  readonly standing: HoldRaise;
+  readonly bothHoldsMayShow: boolean;
+}
+
+export interface HoldOffer {
+  /** Null as well when the hold ran out at the same price: nothing is raised then. */
+  readonly raise: HoldRaise | null;
+  readonly replacement: HoldReplacement | null;
+}
+
+const NOTHING: HoldOffer = Object.freeze({ raise: null, replacement: null });
+
+/** The refusals that are an answer. Anything else is a failure and stays one. */
 const ANSWERS: ReadonlySet<string> = new Set([
   COMMERCE_APPROVED_PRICE_UNAVAILABLE.code,
   COMMERCE_AMOUNT_NOT_ALLOWED.code,
   COMMERCE_PRECONDITION_NOT_MET.code,
 ]);
 
-export async function holdRaiseOf(
+export async function holdOfferOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   input: { readonly payment: Payment; readonly actor: UserActor },
-): Promise<HoldRaise | null> {
+): Promise<HoldOffer> {
   const { payment } = input;
-  // no provider is composed, or the payment holds nothing that could be raised
-  if (runtime.providers === undefined || payment.state !== 'AUTHORIZED') return null;
-  const raises = async () =>
-    (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
-      (intent) => intent.providerOperation === 'adjustAuthorization',
-    );
+  // no provider is composed, or the payment holds nothing that could be raised or replaced
+  if (runtime.providers === undefined || payment.state !== 'AUTHORIZED') return NOTHING;
+  const requests = async () =>
+    (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(isMoreHeld);
   try {
-    const { hold } = await prepareHoldRaise(runtime, tx, input);
-    const asked = (await raises()).some((intent) => intent.scopeVersionId === hold.scopeVersionId);
-    return asked ? 'NOT_RAISED' : 'NEEDED';
+    const { hold, held, replacement } = await prepareHoldRaise(runtime, tx, input);
+    const earlier = await requests();
+    const more = compare(hold.amount, held.amount) > 0;
+    if (more) {
+      const asked = earlier.some((intent) => intent.scopeVersionId === hold.scopeVersionId);
+      return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', replacement && { more, ...replacement });
+    }
+    // the same price: only what was asked since this hold was made is about its end
+    const asked = earlier.some((intent) => intent.paymentAuthorizationId === held.id);
+    return offerOf(asked ? 'NOT_RAISED' : 'NEEDED', { more, heldRanOut: true });
   } catch (error) {
     if (!isAppError(error) || !ANSWERS.has(error.code)) throw error;
     // the other rules come first, so what is refused here for an earlier request would be needed
-    if (error.code !== COMMERCE_PRECONDITION_NOT_MET.code) return null;
+    if (error.code !== COMMERCE_PRECONDITION_NOT_MET.code) return NOTHING;
     const reason = await earlierRequestInTheWay(runtime, tx, 'adjustAuthorization', payment);
-    if (reason === undefined || error.details?.precondition !== reason) return null;
+    if (reason === undefined || error.details?.precondition !== reason) return NOTHING;
+    const earlier = await requests();
+    const last = earlier.at(-1);
+    const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+    const held = latestHold(authorizations);
+    const replacement =
+      last?.providerOperation === 'replaceAuthorization' && held !== undefined
+        ? {
+            more: compare(last.amount, held.amount) > 0,
+            heldRanOut: isHoldLapsed(authorizations, runtime.clock()),
+          }
+        : undefined;
     // "a person is checking it" is said only while an open item says so (review of #868, LOW 1)
-    for (const { operationId } of await raises()) {
+    for (const request of earlier) {
+      if ((await requestInTheWay(runtime, tx, request)) === undefined) continue;
+      const { operationId } = request;
       const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-      if (items.some((item) => item.status === 'OPEN')) return 'CHECKING';
+      if (items.some((item) => item.status === 'OPEN')) return offerOf('CHECKING', replacement);
     }
-    return 'WAITING';
+    return offerOf('WAITING', replacement);
   }
+}
+
+function offerOf(
+  standing: HoldRaise,
+  replacement: { readonly more: boolean; readonly heldRanOut: boolean } | undefined,
+): HoldOffer {
+  return Object.freeze({
+    raise: replacement === undefined || replacement.more ? standing : null,
+    replacement:
+      replacement === undefined
+        ? null
+        : Object.freeze({
+            reason: replacement.more ? ('NEW_TOTAL' as const) : ('HOLD_RAN_OUT' as const),
+            standing,
+            bothHoldsMayShow: !replacement.heldRanOut,
+          }),
+  });
 }

@@ -20,7 +20,7 @@ export const PRICE = {
 };
 
 export function statusBody(
-  payment: { state: string; id?: string; raise?: unknown } | null,
+  payment: { state: string; id?: string; raise?: unknown; newHold?: unknown } | null,
   workOrderId = WO,
 ) {
   return {
@@ -34,6 +34,7 @@ export function statusBody(
             version: 2,
             state_changed_at: AT,
             hold_raise: payment.raise ?? null,
+            hold_replacement: payment.newHold ?? null,
           },
   };
 }

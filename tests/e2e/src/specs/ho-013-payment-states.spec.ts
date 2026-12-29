@@ -76,6 +76,8 @@ interface PaymentState {
   requests: ('WAITING' | 'RESOLVED')[];
   /** What the server states about raising the hold (H-5); absent: null. */
   raise?: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING' | undefined;
+  /** Set when a new hold is made instead of a raise (G-HO-013-H5-1); absent: null. */
+  newHold?: { reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT'; both: boolean } | undefined;
   /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */
   release?: 'PENDING' | 'RELEASED' | undefined;
   /** What was charged for work that was not completed (FIX-COM-005 box 4); absent: null. */
@@ -284,7 +286,15 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                 state: p.state,
                 version: p.version,
                 state_changed_at: AT,
-                hold_raise: p.raise ?? null,
+                hold_raise: p.newHold?.reason === 'HOLD_RAN_OUT' ? null : (p.raise ?? null),
+                hold_replacement:
+                  p.newHold === undefined || p.raise === undefined
+                    ? null
+                    : {
+                        reason: p.newHold.reason,
+                        standing: p.raise,
+                        both_holds_may_show: p.newHold.both,
+                      },
                 hold_release: p.release ?? null,
               },
       },
@@ -851,7 +861,7 @@ test('step 4: later changes come from the server (adjusted, captured, refunded),
   stub.payment = { ...authorized, version: 4, holds: [12500, 18550] };
   await reread();
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$185.50');
-  await expect(page.getByTestId('payment-holds')).toContainText('the hold was raised');
+  await expect(page.getByTestId('payment-holds')).toContainText('the newest hold');
   await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.00');
   stub.payment = { ...authorized, state: 'CAPTURED', version: 5, holds: [18550], capture: 18550 };
   await reread();
@@ -1140,14 +1150,14 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
 
   // the provider's own validation: nothing is confirmed, nothing sent, the entry stays open
   await setNext(page, 'incomplete');
-  await page.getByTestId('payment-entry-confirm').click();
+  await page.getByTestId('payment-entry-fixture').click();
   await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
     'data-message',
     'incomplete',
   );
   // the provider refuses the card: nothing reaches Fixora, and its words are not shown
   await setNext(page, 'declined');
-  await page.getByTestId('payment-entry-confirm').click();
+  await page.getByTestId('payment-entry-fixture').click();
   await expect(page.getByTestId('payment-entry-message')).toHaveAttribute(
     'data-message',
     'notTaken',
@@ -1441,6 +1451,63 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   // the second request is a new one: the first moved the payment's version
   expect(posts(stub, '/adjust-authorization').map((s) => s.key)).toEqual([RAISE_3, RAISE_4]);
   await checkAccessibility();
+});
+
+test('G-HO-013-H5-1: a new hold: that two may show is read before the press, and another card can be entered', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: { ...toRaise(), newHold: { reason: 'NEW_TOTAL', both: true } },
+    afterRaise: { requests: ['RESOLVED', 'RESOLVED'], raise: 'NOT_RAISED' },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-raise-text')).toContainText(
+    'Your bank may show both holds for a short time.',
+  );
+  await expect(page.getByTestId('payment-raise-ask')).toHaveText('Hold the new total');
+  await checkAccessibility();
+  await page.getByTestId('payment-raise-ask').click();
+  await expect(page.getByTestId('payment-raise-text')).toContainText('The earlier hold stays');
+
+  // the stub has no provider configured, so the development card entry opens
+  stub.afterRaise = { requests: ['RESOLVED', 'WAITING'], raise: 'WAITING' };
+  await page.getByTestId('payment-raise-other-card').click();
+  await expect(page.getByTestId('payment-entry')).toBeVisible();
+  await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
+  await checkAccessibility();
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  const sent = posts(stub, '/adjust-authorization');
+  expect(sent.map((s) => s.body)).toEqual([
+    { expected_version: 3 },
+    { expected_version: 4, payment_method_reference: expect.any(String) as unknown },
+  ]);
+  expect(posts(stub, '/authorize')).toHaveLength(0);
+  await expect(page.locator('main')).not.toContainText(/was charged/);
+});
+
+test('G-HO-013-H5-1: a hold that ran out is not shown as held, and can be made again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: { ...toRaise(), newHold: { reason: 'HOLD_RAN_OUT', both: false } },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-status-title')).toHaveText(
+    'The hold on your card has run out',
+  );
+  await expect(page.getByTestId('payment-raise-text')).not.toContainText('both holds');
+  await checkAccessibility();
+  await page.getByTestId('payment-raise-ask').click();
+  await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
+  expect(posts(stub, '/adjust-authorization')).toHaveLength(1);
 });
 
 test('H-5: the provider answers between the two reads of one refresh: the page still reads the decline by itself', async ({

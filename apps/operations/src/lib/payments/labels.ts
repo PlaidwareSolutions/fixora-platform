@@ -1,7 +1,7 @@
 import type { ProviderAnswer } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
-import type { PaymentCommand, PaymentState, PayoutState } from './offer';
+import type { PaymentState, PayoutState, RequestKind } from './offer';
 
 /** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
 export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.freeze({
@@ -31,12 +31,14 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<RequestKind, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
   ReleaseAuthorization: 'free the card hold of',
+  NewHold: 'make a new hold on the card of',
+  ReleaseReplacedHold: 'free the earlier card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({

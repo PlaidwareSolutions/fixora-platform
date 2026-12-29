@@ -28,6 +28,7 @@
     "created": 1764583200,
     "currency": "usd",
     "customer": "cus_Fx0000000001",
+    "payment_method": "pm_Fx0000000001",
     "livemode": false,
     "status": "requires_capture",
     "latest_charge": "ch_Fx0000000001",

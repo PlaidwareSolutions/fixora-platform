@@ -36,7 +36,7 @@ import {
   openReconciliation,
   openUnlinkedItem,
 } from './advance.js';
-import { isAboutHold, isCaptureAttempt } from './capture-attempts.js';
+import { isAboutHold, isCaptureAttempt, releaseSaidCharged } from './capture-attempts.js';
 import { differingCapture, showsDifference } from './capture-check.js';
 import {
   AWAITS_PERSON,
@@ -58,7 +58,6 @@ import {
   isOtherHoldSaidCharged,
   isKeptHoldSaidCharged,
   readStandingOf,
-  releaseSaidCharged,
 } from './false-charge.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
@@ -822,7 +821,7 @@ async function recordedEventOf(
 
 /**
  * `SEND_AGAIN` (FIX-COM-005 box 2; G-COM-002-16, G-COM-002-29): only a request that is still open and that the
- * provider did not take, or was never asked for. Never a first hold: Fixora keeps no card details. A refund
+ * provider did not take, or was never asked for. Never a first hold, or one on another card: Fixora keeps no card details. A refund
  * also never while a dispute of the payment waits for a person, and never by the person who dealt with one: a
  * real dispute gives the same money back at the bank, so two people must have looked. The claim asks
  * everything again before it sends.
@@ -837,6 +836,7 @@ async function requireRequestToSend(
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (
     intent.providerOperation === 'authorize' ||
+    intent.otherMethodEntered ||
     intent.resolution !== null ||
     (call !== undefined && call.ownAnswer !== 'NOT_APPLIED')
   ) {

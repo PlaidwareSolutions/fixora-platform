@@ -96,7 +96,11 @@ export interface ScriptedPaymentProvider {
 }
 
 export function createScriptedPaymentProvider(
-  options: { readonly provider?: string } = {},
+  options: {
+    readonly provider?: string;
+    /** `false`: an account that cannot raise a hold, as every deployable has today. */
+    readonly raisesHolds?: boolean;
+  } = {},
 ): ScriptedPaymentProvider {
   const provider = options.provider ?? SCRIPTED_PROVIDER;
   const scripts = Object.fromEntries(
@@ -112,6 +116,7 @@ export function createScriptedPaymentProvider(
   const gateway = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['raisesHolds', options.raisesHolds ?? true],
       ...PAYMENT_GATEWAY_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as PaymentGateway;

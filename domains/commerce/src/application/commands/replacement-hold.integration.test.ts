@@ -1,0 +1,609 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Money } from '@fixora/money';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import type { Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  ageTestPaymentCall,
+  createScriptedPaymentProvider,
+  paymentWebhookData,
+  scriptedFailure,
+  succeed,
+  verifiedPaymentWebhook,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication } from '../../contracts/application.js';
+import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  type Job,
+  type World,
+  OTHER_STAFF,
+  STAFF,
+  TEST_FEE_BPS,
+  approveChange,
+  composeFor,
+  followUpOf,
+  newWorld,
+  person,
+  seedJob,
+  seedProfile,
+  usd,
+} from './application.test-support.js';
+
+/**
+ * G-HO-013-H5-1 (ADR-0023 RH-11 to RH-15): a new hold takes the place of the one on the card, for a new total or
+ * once the earlier one ran out, and the earlier one is freed. Never two charges, and never the old and the new
+ * hold charged. PostgreSQL, scripted provider.
+ */
+const NEW_TOTAL = usd(20_000n);
+const OLD = 'pi_old';
+const NEW = 'pi_new';
+/** One second after a request can no longer arrive. */
+const TOO_OLD = 24 * 3600 + 1;
+
+describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+  let job: Job;
+  let id: string;
+
+  const compose = (raisesHolds: boolean) => {
+    fake = createScriptedPaymentProvider({ raisesHolds });
+    app = composeFor(handle.db(), world, fake.providers);
+  };
+  const answered = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+    succeed({ status, providerReference: reference, amount, occurredAt: new Date() } as never);
+  const made = (reference = NEW, amount = NEW_TOTAL) => answered('SUCCEEDED', reference, amount);
+  const declined = () => answered('DECLINED', NEW, null);
+  const freed = (reference = OLD, amount = job.price) =>
+    succeed({
+      status: 'SUCCEEDED',
+      providerReference: reference,
+      amount,
+      occurredAt: new Date(),
+      holdAlreadyEnded: false,
+    } as never);
+
+  const staffView = () => app.queries.getPaymentAsStaff(id);
+  const itemsOf = async () =>
+    (await staffView()).reconciliation_items.map((i) => `${i.kind}:${i.status}`);
+  const status = async () => {
+    const { payment } = await app.queries.getPaymentStatus(
+      { kind: 'payer', userId: job.payerUserId },
+      job.workOrderId,
+    );
+    if (payment === null) throw new Error('the work order has a payment');
+    return payment;
+  };
+  const amounts = async () =>
+    (await staffView()).authorizations.map((a) => Number(a.amount.amount_minor));
+
+  /** The payer asks for the hold, at the version the page shows. */
+  const ask = async (card?: string, by = app) => {
+    const { version } = await status();
+    return inTx((tx) =>
+      by.commands.adjustAuthorization(tx, {
+        actor: person(job.payerUserId),
+        paymentId: id,
+        expectedVersion: version,
+        ...(card === undefined ? {} : { paymentMethodReference: card }),
+      }),
+    );
+  };
+  const refusal = async (act: Promise<unknown>) => (await appRejection(act)).details;
+  /** Asks, and lets the provider answer. */
+  async function askAndSend(answer: unknown, card?: string) {
+    fake.scripts.replaceAuthorization.script(answer as never);
+    const followUp = followUpOf(await ask(card));
+    const outcome = await app.providerCalls.advance(followUp);
+    return { ...followUp, outcome };
+  }
+  const sweep = (now = world.now) => app.jobs.releaseHolds({ now });
+  const charge = async () => {
+    const { version } = await status();
+    return inTx((tx) =>
+      app.commands.capturePayment(tx, {
+        actor: person(STAFF),
+        paymentId: id,
+        expectedVersion: version,
+        reason: 'the work is done',
+      }),
+    );
+  };
+  const reconcile = async (
+    operationId: string,
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM' | 'CONFIRM_NOT_TAKEN',
+    actor = STAFF,
+    providerReadId?: string,
+  ) => {
+    const { version } = await staffView();
+    return inTx((tx) =>
+      app.commands.reconcilePayment(tx, {
+        actor: person(actor),
+        paymentId: id,
+        operationId,
+        action,
+        reason: 'looked at the provider',
+        expectedVersion: version,
+        ...(providerReadId === undefined ? {} : { providerReadId }),
+      }),
+    );
+  };
+  async function report(
+    data: Pick<
+      Parameters<typeof paymentWebhookData>[0],
+      'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId'
+    >,
+  ) {
+    const verified = await verifiedPaymentWebhook(
+      `evt_${randomUUID()}`,
+      paymentWebhookData({ ...data, occurredAt: new Date() }),
+    );
+    await inTx(async (tx) => {
+      await app.providerWebhooks.record(
+        tx,
+        await readPaymentWebhook(tx, verified, fake.providers.provider),
+      );
+    });
+  }
+
+  /** The approved price is held on the card. */
+  async function held(): Promise<void> {
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+    const created = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    id = created.data.payment.id;
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: id,
+        expectedVersion: created.data.payment.version,
+        paymentMethodReference: 'pm_first',
+      }),
+    );
+    fake.scripts.authorize.script(made(OLD, job.price));
+    expect((await app.providerCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
+  }
+
+  beforeEach(async () => {
+    world = newWorld();
+    world.now = new Date();
+    world.policies.set('commerce.platform-fee', {
+      version: 1,
+      values: { feeRateBps: TEST_FEE_BPS },
+    });
+    compose(false);
+    job = seedJob(world);
+    await held();
+  });
+
+  describe('the new total', () => {
+    beforeEach(() => {
+      approveChange(world, job, NEW_TOTAL);
+    });
+
+    test('the new hold first, then the earlier one is freed, and only the new one is charged, once', async () => {
+      expect(await status()).toMatchObject({
+        hold_raise: 'NEEDED',
+        hold_replacement: { reason: 'NEW_TOTAL', standing: 'NEEDED', both_holds_may_show: true },
+      });
+      const { outcome } = await askAndSend(made());
+      expect(outcome).toMatchObject({ kind: 'APPLIED' });
+      expect(fake.sentInputs('adjustAuthorization')).toHaveLength(0);
+      expect(fake.sentInputs('replaceAuthorization')).toMatchObject([
+        { replacedAuthorizationReference: OLD, amount: NEW_TOTAL },
+      ]);
+      expect(fake.sentInputs('replaceAuthorization')[0]).not.toHaveProperty(
+        'paymentMethodReference',
+      );
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      // the approved work is covered before anything is freed
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      expect(await status()).toMatchObject({ hold_raise: null, hold_replacement: null });
+
+      fake.scripts.releaseAuthorization.script(freed());
+      await sweep();
+      expect(fake.sentInputs('releaseAuthorization')).toMatchObject([
+        { authorizationReference: OLD, amount: job.price },
+      ]);
+      const after = await staffView();
+      expect(after).toMatchObject({
+        state: 'AUTHORIZED',
+        hold_release: null,
+        hold_release_request: null,
+        replaced_hold_releases: [{ resolution: 'APPLIED' }],
+        reconciliation_items: [],
+      });
+      expect(after.intents.map((i) => [i.command, i.replaces_hold])).toEqual([
+        ['AuthorizePayment', undefined],
+        ['AdjustAuthorization', true],
+      ]);
+      // nothing is freed twice
+      await sweep();
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+
+      fake.scripts.capture.script(made(NEW));
+      expect(await app.providerCalls.advance(followUpOf(await charge()))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect(fake.sentInputs('capture')).toMatchObject([
+        { authorizationReference: NEW, amount: NEW_TOTAL },
+      ]);
+    });
+
+    test('declined: the earlier hold stays, a person has an item, and another card is taken later', async () => {
+      await askAndSend(declined());
+      expect(await amounts()).toEqual([Number(job.price.amountMinor)]);
+      expect(await itemsOf()).toEqual(['PROVIDER_DECLINED:OPEN']);
+      expect(await status()).toMatchObject({
+        state: 'AUTHORIZED',
+        hold_raise: 'NOT_RAISED',
+        hold_replacement: { reason: 'NEW_TOTAL', standing: 'NOT_RAISED' },
+      });
+      // the new total is not covered, so nothing is charged, and nothing was freed
+      expect(await refusal(charge())).toMatchObject({ precondition: 'HOLD_NOT_CURRENT' });
+      await sweep();
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+
+      await askAndSend(made(), 'pm_other');
+      expect(fake.sentInputs('replaceAuthorization').at(-1)).toMatchObject({
+        paymentMethodReference: 'pm_other',
+      });
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      // no card reference is kept
+      const stored = await inTx((tx) =>
+        tx.query(
+          `SELECT i::text AS row FROM commerce.provider_call_intents i WHERE payment_id = $1`,
+          [id],
+        ),
+      );
+      expect(JSON.stringify(stored.rows)).not.toContain('pm_other');
+    });
+
+    test('card entry for the new hold is served, and refused when none is needed', async () => {
+      fake.scripts.createPaymentEntry.script(
+        succeed({
+          kind: 'PROVIDER_HOSTED_FIELDS',
+          entryReference: 'seti_1',
+          clientToken: 'seti_1_token',
+          accountReference: 'acct_1',
+          expiresAt: new Date(Date.now() + 1_800_000),
+        } as never),
+      );
+      const entry = () =>
+        app.paymentEntry.prepare({
+          actor: person(job.payerUserId),
+          paymentId: id,
+          cancellation: new AbortController().signal,
+        } as never);
+      expect(await entry()).toBeDefined();
+      await askAndSend(made());
+      expect(await refusal(entry())).toMatchObject({ precondition: 'SCOPE_VERSION_ALREADY_HELD' });
+      expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
+    });
+
+    test('two requests at once: one is recorded, and one hold is made', async () => {
+      const results = await Promise.allSettled([ask(), ask('pm_other')]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(await refusal(ask())).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+      expect(await status()).toMatchObject({
+        hold_raise: 'WAITING',
+        hold_replacement: { standing: 'WAITING', both_holds_may_show: true },
+      });
+      // no charge while a second hold may still be made
+      expect(await refusal(charge())).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+    });
+
+    test('the answer was lost: nothing more is asked or charged; what the provider shows is confirmed', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      expect(await status()).toMatchObject({ hold_replacement: { standing: 'CHECKING' } });
+      expect(await refusal(ask('pm_other'))).toMatchObject({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(await refusal(charge())).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+      expect(await refusal(reconcile(operationId, 'SEND_AGAIN'))).toMatchObject({
+        reason: 'NOTHING_TO_SEND',
+      });
+
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          status: 'SUCCEEDED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+          occurredAt: new Date(),
+        } as never),
+      );
+      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+        resolverUserId: STAFF,
+      });
+      await reconcile(operationId, 'CONFIRM', OTHER_STAFF);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      expect(fake.scripts.replaceAuthorization.callCount).toBe(1);
+      fake.scripts.releaseAuthorization.script(freed());
+      await sweep();
+      expect((await staffView()).replaced_hold_releases).toMatchObject([{ resolution: 'APPLIED' }]);
+    });
+
+    test('it never arrived: two people end it after its time, and the payer asks again', async () => {
+      const { operationId } = await askAndSend(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+      );
+      await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+      const nothing = succeed({ found: false, nothingTaken: true } as never);
+      fake.scripts.getPaymentStatus.script(nothing, nothing);
+      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+        resolverUserId: STAFF,
+      });
+      const read = (await staffView()).intents.find((i) => i.operation_id === operationId)
+        ?.not_taken?.read;
+      expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+      expect(
+        await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
+      ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+      await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+      expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+      await askAndSend(made());
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test.each([
+      ['was not reached', PROVIDER_UNAVAILABLE],
+      ['refused the request', PROVIDER_REJECTED],
+    ])('the provider %s: the request is closed, and it can be asked for again', async (_n, how) => {
+      await askAndSend(scriptedFailure(how, 'replaceAuthorization'));
+      const { hold_replacement } = await status();
+      if (hold_replacement?.standing === 'CHECKING') {
+        // unavailable may still have arrived: it is not asked for again until a person knows
+        expect(how).toBe(PROVIDER_UNAVAILABLE);
+        expect(await refusal(ask())).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+        return;
+      }
+      expect(hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
+      expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+      await askAndSend(made(), 'pm_other');
+      expect(await amounts()).toHaveLength(2);
+    });
+
+    test('RH-13: the earlier hold cannot be freed: a person is told, and the new one is charged all the same', async () => {
+      await askAndSend(made());
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      await sweep();
+      expect(await itemsOf()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+      expect((await status()).state).toBe('AUTHORIZED');
+      fake.scripts.capture.script(made(NEW));
+      expect(await app.providerCalls.advance(followUpOf(await charge()))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect(fake.scripts.capture.callCount).toBe(1);
+    });
+
+    test('RH-14: the provider says that the earlier hold was charged: the new one is not, and the item stays', async () => {
+      await askAndSend(made());
+      fake.scripts.releaseAuthorization.script(answered('DECLINED', OLD, null));
+      await sweep();
+      expect(await itemsOf()).toEqual(['PROVIDER_DECLINED:OPEN']);
+      expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      const [item] = (await staffView()).reconciliation_items;
+      if (item === undefined) throw new Error('no item');
+      const closing = inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: id,
+          reconciliationItemId: item.id,
+          reason: 'looked at it',
+          expectedVersion: item.version,
+        }),
+      );
+      expect(await refusal(closing)).toMatchObject({ reason: 'REQUEST_STUCK' });
+      // nor is a third hold made
+      approveChange(world, job, usd(30_000n));
+      expect(await refusal(ask())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      expect(fake.scripts.capture.callCount).toBe(0);
+    });
+
+    test('RH-14: a charge of the earlier hold is reported after the ask to charge: it is not sent', async () => {
+      await askAndSend(made());
+      const asked = followUpOf(await charge());
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: OLD,
+        amount: job.price,
+        operationId: null as never,
+      });
+      await app.providerCalls.advance(asked);
+      expect(fake.scripts.capture.callCount).toBe(0);
+      expect((await status()).state).not.toBe('CAPTURED');
+    });
+
+    test('a charge of the hold is reported before the new one is sent: no second hold', async () => {
+      fake.scripts.replaceAuthorization.script(made() as never);
+      const asked = followUpOf(await ask());
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: OLD,
+        amount: job.price,
+        operationId: null as never,
+      });
+      await app.providerCalls.advance(asked);
+      expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      expect(await amounts()).toHaveLength(1);
+    });
+
+    test('RH-15: the job ends while both holds stand: both are freed, with no charge', async () => {
+      await askAndSend(made());
+      const scope = world.scopes.get(job.workOrderId);
+      if (scope === undefined) throw new Error('no scope');
+      world.scopes.set(job.workOrderId, {
+        ...scope,
+        workOrderState: 'CANCELLED',
+        workStart: 'NOT_STARTED',
+      });
+      fake.scripts.releaseAuthorization.script(freed(), freed(NEW, NEW_TOTAL));
+      await sweep();
+      await sweep();
+      expect(
+        fake
+          .sentInputs('releaseAuthorization')
+          .map((i) => (i as { authorizationReference: string }).authorizationReference)
+          .sort(),
+      ).toEqual([NEW, OLD]);
+      expect((await staffView()).hold_release).toBe('RELEASED');
+      expect(fake.scripts.capture.callCount).toBe(0);
+    });
+
+    test('the same answer once more records nothing twice', async () => {
+      const { operationId } = await askAndSend(made());
+      await report({
+        subject: 'AUTHORIZATION_REPLACEMENT',
+        outcome: 'CONFIRMED',
+        providerReference: NEW,
+        amount: NEW_TOTAL,
+        operationId,
+      });
+      expect(await amounts()).toHaveLength(2);
+      expect((await staffView()).replaced_hold_releases).toHaveLength(1);
+      expect(await itemsOf()).toEqual([]);
+    });
+
+    test('a further change: the second new hold replaces the first, and each earlier one is freed once', async () => {
+      await askAndSend(made());
+      const more = usd(30_000n);
+      approveChange(world, job, more);
+      await askAndSend(made('pi_third', more));
+      fake.scripts.releaseAuthorization.script(freed(), freed(NEW, NEW_TOTAL));
+      await sweep();
+      expect(
+        fake
+          .sentInputs('releaseAuthorization')
+          .map((i) => (i as { authorizationReference: string }).authorizationReference),
+      ).toEqual([OLD, NEW]);
+      expect(await itemsOf()).toEqual([]);
+    });
+  });
+
+  describe('where the account can raise a hold', () => {
+    beforeEach(async () => {
+      compose(true);
+      job = seedJob(world);
+      await held();
+      approveChange(world, job, NEW_TOTAL);
+    });
+
+    test('it is raised first; declined, a new hold is offered with the sentence about two holds', async () => {
+      expect(await status()).toMatchObject({ hold_raise: 'NEEDED', hold_replacement: null });
+      fake.scripts.adjustAuthorization.script(answered('DECLINED', OLD, null));
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await status()).toMatchObject({
+        hold_raise: 'NOT_RAISED',
+        hold_replacement: { reason: 'NEW_TOTAL', both_holds_may_show: true },
+      });
+      await askAndSend(made());
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('another card is always a new hold: a hold cannot move to it', async () => {
+      await askAndSend(made(), 'pm_other');
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(0);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('a raise that is not decided stands in the way of a new hold, also with another card', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await refusal(ask('pm_other'))).toMatchObject({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+    });
+  });
+
+  describe('a hold that ran out, at the same approved price', () => {
+    const lapse = () => {
+      world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
+    };
+
+    test('not before its time', async () => {
+      expect((await status()).hold_replacement).toBeNull();
+      expect(await refusal(ask())).toMatchObject({ precondition: 'SCOPE_VERSION_ALREADY_HELD' });
+      expect(await refusal(ask('pm_other'))).toMatchObject({
+        precondition: 'SCOPE_VERSION_ALREADY_HELD',
+      });
+    });
+
+    test('a new hold of the same total: no word about two holds, and the new one is charged', async () => {
+      lapse();
+      expect(await status()).toMatchObject({
+        hold_raise: null,
+        hold_replacement: {
+          reason: 'HOLD_RAN_OUT',
+          standing: 'NEEDED',
+          both_holds_may_show: false,
+        },
+      });
+      await askAndSend(made(NEW, job.price));
+      expect(await amounts()).toEqual([
+        Number(job.price.amountMinor),
+        Number(job.price.amountMinor),
+      ]);
+      fake.scripts.releaseAuthorization.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: OLD,
+          amount: job.price,
+          occurredAt: new Date(),
+          holdAlreadyEnded: true,
+        } as never),
+      );
+      await sweep();
+      expect(await itemsOf()).toEqual([]);
+      fake.scripts.capture.script(made(NEW, job.price));
+      expect(await app.providerCalls.advance(followUpOf(await charge()))).toMatchObject({
+        kind: 'APPLIED',
+      });
+    });
+
+    test('the same card fails: NOT_RAISED, and another card is taken', async () => {
+      lapse();
+      await askAndSend(declined());
+      expect(await status()).toMatchObject({
+        hold_raise: null,
+        hold_replacement: { reason: 'HOLD_RAN_OUT', standing: 'NOT_RAISED' },
+      });
+      await askAndSend(made(NEW, job.price), 'pm_other');
+      expect(await amounts()).toHaveLength(2);
+    });
+  });
+});

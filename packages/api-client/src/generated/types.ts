@@ -3104,6 +3104,12 @@ export type AuthorizePaymentRequest = {
   readonly payment_method_reference: string;
 };
 
+/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
+export type AdjustAuthorizationRequest = {
+  readonly expected_version: number;
+  readonly payment_method_reference?: string;
+};
+
 /** A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server. */
 export type CapturePaymentRequest = {
   readonly expected_version: number;
@@ -3468,6 +3474,11 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_replacement: {
+      readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
+      readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
+      readonly both_holds_may_show: boolean;
+    } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
@@ -3554,6 +3565,20 @@ export type StaffPaymentResponse = {
     } | null;
     readonly provider_answer: ProviderAnswer;
   } | null;
+  readonly replaced_hold_releases: ReadonlyArray<{
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
+    readonly provider_answer: ProviderAnswer;
+  }>;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{
@@ -3569,6 +3594,7 @@ export type StaffPaymentResponse = {
   readonly intents: ReadonlyArray<{
     readonly operation_id: string;
     readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly replaces_hold?: true;
     readonly amount: PositiveMoney;
     readonly asked_by_user_id: string;
     readonly asked_at: string;
@@ -7064,7 +7090,7 @@ export interface OperationTypes {
   readonly adjustAuthorization: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
-    readonly body: PaymentVersionRequest;
+    readonly body: AdjustAuthorizationRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly authorizePayment: {

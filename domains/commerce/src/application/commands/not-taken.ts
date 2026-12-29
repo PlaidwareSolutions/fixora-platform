@@ -26,7 +26,7 @@ import type { CommerceRuntime } from './runtime.js';
 
 /**
  * The way out for a request that never arrived (FIX-COM-005 box 2; G-COM-002-16). The answer to a first hold,
- * a raise, a charge or a refund was lost, and the provider knows nothing about it. "Not found" is no proof while
+ * a raise, a new hold, a charge or a refund was lost, and the provider knows nothing about it. "Not found" is no proof while
  * the request may still arrive, so nobody could end it: the homeowner could not enter another card, and the job
  * was never paid. The way out needs three things:
  *
@@ -69,6 +69,7 @@ async function waitsForOutcome(
       return refunds.find((r) => r.id === intent.refundId)?.status === 'REQUESTED';
     }
     case 'adjustAuthorization':
+    case 'replaceAuthorization':
       return true;
     default:
       // freeing a hold twice moves nothing, so it is simply sent again (G-COM-004-1)
@@ -92,7 +93,11 @@ export async function notTakenStanding(
     // open, it is sent again, or closed by the question itself; closed, it may be proven already
     if (intent.resolution === null) return 'NO';
     if ((await tookNothing(tx, intent)) !== null) return 'NO';
-    if (intent.providerOperation === 'adjustAuthorization' && (await neverTaken(tx, operationId))) {
+    if (
+      (intent.providerOperation === 'adjustAuthorization' ||
+        intent.providerOperation === 'replaceAuthorization') &&
+      (await neverTaken(tx, operationId))
+    ) {
       return 'NO';
     }
   } else if (recorded?.status !== 'UNKNOWN') return 'NO';
@@ -112,7 +117,13 @@ export async function notTakenScopeOf(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<Pick<NotTakenScope, 'holdReference' | 'heldAmount'>> {
-  if (intent.paymentAuthorizationId === null) return {};
+  // a new hold is looked for among the customer's holds, as a first one; the one it replaces proves nothing
+  if (
+    intent.paymentAuthorizationId === null ||
+    intent.providerOperation === 'replaceAuthorization'
+  ) {
+    return {};
+  }
   const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
     (a) => a.id === intent.paymentAuthorizationId,
   );

@@ -2,12 +2,11 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
   listOwnAnswers,
-  readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt } from './capture-attempts.js';
+import { isCaptureAttempt, releaseSaidCharged } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { chargeTookNothing, readReleaseStanding } from './hold-release.js';
 import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
@@ -73,25 +72,6 @@ export async function isSaidChargedWhileFreed(
 ): Promise<boolean> {
   const payment = await runtime.payments.loadPayment(tx, paymentId);
   return payment?.state === 'VOID_PENDING' && (await isEverSaidCharged(runtime, tx, payment));
-}
-
-/** Whether the provider said about the release itself that the hold was charged ("declined", ADR-0023). */
-export async function releaseSaidCharged(
-  runtime: CommerceRuntime,
-  tx: Transaction,
-  payment: Payment,
-  release: ProviderCallIntent,
-): Promise<boolean> {
-  const { operationId } = release;
-  if ((await readPaymentCall(tx, operationId))?.status === 'DECLINED') return true;
-  if ((await listOwnAnswers(tx, operationId)).some((own) => own.state === 'DECLINED')) return true;
-  const reports = await runtime.providerEvents.listRequestReports(tx, {
-    provider: payment.provider,
-    subject: 'AUTHORIZATION_RELEASE',
-    operationIds: [operationId],
-    providerReference: null,
-  });
-  return reports.some((report) => report.outcome === 'DECLINED');
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
-import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
+import type { ChargedFor, HoldRaise, PaymentState, PaymentView, RaiseView } from './read';
 
 /**
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
@@ -195,6 +195,8 @@ export interface RaiseCopy {
   readonly ask?: string;
   /** What the button does; shown only together with it. */
   readonly askText?: string;
+  /** The same with a card that is entered now; only for a new hold. */
+  readonly otherCard?: string;
   readonly support: boolean;
 }
 
@@ -223,6 +225,75 @@ export const RAISE_COPY: Readonly<Record<HoldRaise, RaiseCopy>> = Object.freeze(
     support: true,
   },
 });
+
+/**
+ * G-HO-013-H5-1: a new hold instead of a raise. That the bank may show two holds is said in every state, so
+ * always before the person presses. Drafts like every other sentence here (OD-W6-12).
+ */
+export const NEW_HOLD_WORDS = Object.freeze({
+  /** Only while the earlier hold still stands. */
+  twoHolds:
+    'Your bank may show both holds for a short time. Once the new one is confirmed, Fixora asks the card provider to end the earlier one. Fixora never charges both.',
+  what: 'You can ask the card provider for a new hold of the total above, on the same card or on another one. A hold is not a charge.',
+  otherCard: 'Use another card',
+  ask: { NEW_TOTAL: 'Hold the new total', HOLD_RAN_OUT: 'Hold the total again' },
+  again: 'Try the same card again',
+  needed: {
+    held: 'You approved a new total. Your card still holds the earlier amount.',
+    ranOutNewTotal: 'You approved a new total, and the earlier hold on your card has run out.',
+    ranOut: 'The hold on your card has run out. Nothing was charged.',
+  },
+  notRaised: {
+    held: 'Fixora has no confirmation of a new hold. The earlier hold stays, and nothing was charged.',
+    ranOut: 'Fixora has no confirmation of a new hold. Nothing was charged.',
+  },
+  waiting:
+    'Fixora asked the card provider for a new hold of the total above and has no final answer yet. This request never charges your card.',
+  checking:
+    'Fixora did not get a clear answer about the new hold. A person at Fixora is checking it. This request never charges your card.',
+});
+
+/** The words for where a raise, or a new hold in its place, stands. */
+export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
+  if (newHold === undefined) return RAISE_COPY[standing];
+  const { bothMayShow, reason } = newHold;
+  const words = NEW_HOLD_WORDS;
+  const also = (text: string): string => (bothMayShow ? `${text} ${words.twoHolds}` : text);
+  const asks = { askText: also(words.what), otherCard: words.otherCard } as const;
+  switch (standing) {
+    case 'NEEDED':
+      return {
+        text: bothMayShow
+          ? words.needed.held
+          : reason === 'NEW_TOTAL'
+            ? words.needed.ranOutNewTotal
+            : words.needed.ranOut,
+        ask: words.ask[reason],
+        ...asks,
+        support: false,
+      };
+    case 'NOT_RAISED':
+      return {
+        text: bothMayShow ? words.notRaised.held : words.notRaised.ranOut,
+        ask: words.again,
+        ...asks,
+        support: true,
+      };
+    case 'WAITING':
+      return { text: also(words.waiting), support: false };
+    case 'CHECKING':
+      return { text: also(words.checking), support: true };
+  }
+}
+
+/** The status of an authorized payment whose hold the card provider no longer keeps: nothing is held now. */
+export const RAN_OUT_COPY: StatusCopy = Object.freeze({
+  title: 'The hold on your card has run out',
+  text: 'The card provider no longer holds the amount below on your card. Nothing has been charged.',
+  support: false,
+});
+export const isHoldRanOut = (raise: RaiseView | null): boolean =>
+  raise?.newHold?.bothMayShow === false;
 
 /** D-11: the states in which the server may still move the payment without the person. */
 const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([

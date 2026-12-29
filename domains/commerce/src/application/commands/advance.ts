@@ -42,10 +42,12 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationReplacement,
   confirmAuthorizationRelease,
   withdrawKeptHoldCharge,
   withdrawUnsentRelease,
   confirmCapture,
+  confirmReplacedHoldRelease,
   endUntakenAuthorization,
   failAuthorization,
   requireRetryStillSafe,
@@ -56,6 +58,7 @@ import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
   isChargeReported,
+  isReplacedHoldRelease,
   itemsAbout,
   neverTaken,
   readCaptureStanding,
@@ -70,7 +73,11 @@ import {
   refundsShown,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
-import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
+import {
+  isEndedPaymentCharged,
+  isEverSaidCharged,
+  isReplacedHoldInDoubt,
+} from './ended-payments.js';
 import {
   holdToReadOf,
   isKeptHoldSaidCharged,
@@ -189,10 +196,15 @@ async function requestOf(
   const operationId = intent.operationId;
   const amount = intent.amount;
   switch (intent.providerOperation) {
-    case 'authorize': {
+    case 'authorize':
+    case 'replaceAuthorization': {
       // no payment method is kept (FIX-COM-001 D-15): without the reference the command passed in
-      // memory, the request cannot be rebuilt, and only the call record can be read
-      if (paymentMethodReference === undefined) return undefined;
+      // memory, the request cannot be rebuilt, and only the call record can be read. A new hold on the
+      // card of the earlier one needs no reference
+      const replaces = intent.providerOperation === 'replaceAuthorization';
+      if (paymentMethodReference === undefined && (!replaces || intent.otherMethodEntered)) {
+        return undefined;
+      }
       const profile = await runtime.profiles.loadProfileReference(
         tx,
         payment.payerUserId,
@@ -204,14 +216,23 @@ async function requestOf(
           'advance: an authorization intent without its customer or method reference',
         );
       }
+      const customerReference = profile.providerCustomerReference;
+      if (replaces) {
+        return {
+          operation: 'replaceAuthorization',
+          input: {
+            operationId,
+            replacedAuthorizationReference: await holdReferenceOf(runtime, tx, intent),
+            customerReference,
+            ...(paymentMethodReference === undefined ? {} : { paymentMethodReference }),
+            amount,
+          },
+        };
+      }
+      if (paymentMethodReference === undefined) return undefined;
       return {
         operation: 'authorize',
-        input: {
-          operationId,
-          customerReference: profile.providerCustomerReference,
-          paymentMethodReference,
-          amount,
-        },
+        input: { operationId, customerReference, paymentMethodReference, amount },
       };
     }
     case 'adjustAuthorization':
@@ -619,6 +640,44 @@ export async function applyFact(
       );
       return changeOf(raised.transitions, [authorizationFact(payment.id, hold)]);
     }
+    case 'replaceAuthorization': {
+      if (approvedPrice === undefined || intent.paymentAuthorizationId === null) {
+        throw new Error(
+          'applyFact: a request for a new hold without its price or its earlier hold',
+        );
+      }
+      // declined: nothing is written and the earlier hold stands (`applyEstablished` tells a person)
+      if (fact.outcome === 'DECLINED') return compare ? 'DIFFERS' : changeOf([], []);
+      const replacement = confirmAuthorizationReplacement(payment, {
+        authorizations,
+        approvedPrice,
+        replacedAuthorizationId: intent.paymentAuthorizationId,
+        fact: evidence,
+        appliedAt,
+        ...confirmation,
+      });
+      if (replacement.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
+      if (compare) return 'DIFFERS';
+      const saved = await runtime.payments.savePayment(tx, replacement.change);
+      const hold = await runtime.payments.appendAuthorization(
+        tx,
+        payment.id,
+        saved.version,
+        replacement.authorization,
+      );
+      // ADR-0023 RH-12: the order to free the earlier hold is recorded with the new one, once for each hold.
+      // The regular check of the card holds sends it (`createReleaseHoldsSweep`)
+      await runtime.intents.recordIntent(tx, {
+        operationId: runtime.newId(),
+        paymentId: payment.id,
+        command: 'ReleaseReplacedHold',
+        amount: replacement.replaced.amount,
+        paymentAuthorizationId: replacement.replaced.id,
+        askedByUserId: null,
+        askedAt: appliedAt,
+      });
+      return changeOf(replacement.transitions, [authorizationFact(payment.id, hold)]);
+    }
     case 'capture': {
       const fee = intent.feePolicy;
       if (fee === null) throw new Error('applyFact: a capture intent without its fee policy');
@@ -684,6 +743,19 @@ export async function applyFact(
       ]);
     }
     case 'releaseAuthorization': {
+      if (isReplacedHoldRelease(intent)) {
+        if (intent.paymentAuthorizationId === null) {
+          throw new Error('applyFact: a release of a replaced hold without the hold');
+        }
+        confirmReplacedHoldRelease(payment, {
+          authorizations,
+          replacedAuthorizationId: intent.paymentAuthorizationId,
+          fact: evidence,
+          ...confirmation,
+        });
+        // the payment does not move: the answer to the request is all there is to record
+        return compare ? 'ALREADY_APPLIED' : changeOf([], []);
+      }
       const released = confirmAuthorizationRelease(payment, {
         authorizations,
         fact: evidence,
@@ -948,7 +1020,10 @@ export async function applyResult(
       // G-COM-004-1: a release is asked once for a payment, and its request can always be built again, so one
       // that was not sent stays open for that person; closed, it could never be asked again
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
-        resolve: !(result.retryable && run.canResend === true),
+        // a new hold is never sent again: closed, it is out of the way and the payer can ask once more
+        resolve:
+          !(result.retryable && run.canResend === true) ||
+          intent.providerOperation === 'replaceAuthorization',
         actor,
       });
     }
@@ -1012,10 +1087,11 @@ export async function applyEstablished(
     fact.outcome === 'DECLINED' &&
     (intent.providerOperation === 'capture' ||
       intent.providerOperation === 'refund' ||
+      intent.providerOperation === 'replaceAuthorization' ||
       intent.providerOperation === 'releaseAuthorization')
   ) {
     // OD-COM-003-03: a declined capture or refund has no state; it reaches a person. So does a refused
-    // release (ADR-0023 RH-6)
+    // release (ADR-0023 RH-6), and a declined new hold, because the approved work is then not covered
     return openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', {
       resolve: true,
       fact,
@@ -1208,6 +1284,8 @@ async function prepare(
       readonly workOrderId: string;
       /** The request carries out a staff decision about a kept hold (FIX-COM-005 box 4). */
       readonly decided: boolean;
+      /** It frees a replaced hold (ADR-0023 RH-12), so the job is not asked about. */
+      readonly freesReplaced: boolean;
     }
   | { readonly kind: 'RECORD'; readonly provider: string }
 > {
@@ -1225,6 +1303,7 @@ async function prepare(
         provider: payment.provider,
         workOrderId: payment.workOrderId,
         decided: intent.keptHoldDecisionId !== null,
+        freesReplaced: isReplacedHoldRelease(intent),
       };
 }
 
@@ -1262,9 +1341,9 @@ export async function statusReadScopeOf(
     intent.providerOperation === 'releaseAuthorization'
       ? await holdReferenceOf(runtime, tx, intent)
       : capture?.providerReference;
-  // a first hold is looked for among the holds of its customer, a list that is read to its end (G-COM-002-16)
+  // a first or a new hold is looked for among the holds of its customer, a list that is read to its end (G-COM-002-16)
   const customer =
-    intent.providerOperation === 'authorize'
+    intent.providerOperation === 'authorize' || intent.providerOperation === 'replaceAuthorization'
       ? await runtime.profiles.loadProfileReference(
           tx,
           payment.payerUserId,
@@ -1337,7 +1416,7 @@ async function withholdIfNotChargeable(
     // FIX-COM-002 P3-7: another advance of this intent claimed a call since the read above
     if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
-      resolve: state === 'REFUSED',
+      resolve: state === 'REFUSED' || intent.providerOperation === 'replaceAuthorization',
       actor: run.actor,
     });
   });
@@ -1527,6 +1606,10 @@ async function withdrawRefusedRelease(
     if (intent?.providerOperation !== 'releaseAuthorization' || intent.withdrawnAt !== null) {
       return undefined;
     }
+    // whatever became of the job, a replaced hold is freed
+    if (isReplacedHoldRelease(intent)) {
+      return undefined;
+    }
     if (intent.resolution !== 'RECONCILIATION') return undefined;
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'VOID_PENDING' || !(await neverTaken(tx, operationId))) return undefined;
@@ -1666,6 +1749,8 @@ async function earlierAttemptsStillDeclined(
   if (intent === undefined || !isCaptureAttempt(intent)) return;
   const own = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (own === undefined) throw new Error('advance: the intent names no payment');
+  // ADR-0023 RH-14: a hold that a new one took the place of was charged after all
+  if (await isReplacedHoldInDoubt(runtime, tx, own)) throw new CaptureRetryBlocked();
   // G-COM-005-24: an ended payment of the same job was charged after all
   if (await isEndedPaymentCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
   const earlier = await otherCaptureAttempts(runtime, tx, intent);
@@ -1704,6 +1789,13 @@ async function noChargeSinceFirstTry(
   operationId: string,
 ): Promise<void> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation === 'replaceAuthorization') {
+    // ADR-0023 RH-14: asked at its only send, because the second hold could be charged as well
+    const own = await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (own === undefined) throw new Error('advance: the intent names no payment');
+    if (await isEverSaidCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
+    return;
+  }
   if (
     intent?.providerOperation !== 'capture' &&
     intent?.providerOperation !== 'adjustAuthorization'
@@ -2451,7 +2543,7 @@ async function advanceInContext(
     // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
     const { operation } = prepared.request;
     const withheld =
-      operation === 'refund'
+      operation === 'refund' || prepared.freesReplaced
         ? undefined
         : operation === 'releaseAuthorization'
           ? await withholdIfJobNotEnded(
@@ -2590,7 +2682,8 @@ async function advanceInContext(
         // review round 2, B1: the intent stays open, so a late answer of a call still on its way
         // (a READ ahead of the first attempt's claim) is applied, or confirmed, not lost
         return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
-          resolve: false,
+          // the same for a new hold: the payer can ask once more, also with another card
+          resolve: recordOnly && intent.providerOperation === 'replaceAuthorization',
           actor: run.actor,
         });
       });

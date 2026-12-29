@@ -17,7 +17,8 @@ import type {
   Refund,
 } from '../../domain/aggregates/model.js';
 import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
-import type { HoldRaise } from '../commands/hold-raise.js';
+import { isReplacedHoldRelease } from '../commands/capture-attempts.js';
+import type { HoldRaise, HoldReplacement } from '../commands/hold-raise.js';
 import { type KeptHoldDecisionDto, toKeptHoldDecisionDto } from './kept-hold-dto.js';
 import type { ProviderAnswerDto } from './provider-answer.js';
 
@@ -127,6 +128,8 @@ export interface FeeSplitDto {
 export interface IntentDto {
   readonly operation_id: string;
   readonly command: string;
+  /** `AdjustAuthorization` asked for a new hold in place of the earlier one, not for a raise. */
+  readonly replaces_hold?: true;
   readonly amount: MoneyWire;
   readonly asked_by_user_id: string;
   readonly asked_at: string;
@@ -229,6 +232,8 @@ export interface ReportedChargeDto {
 export interface StaffPaymentDto extends PaymentDto {
   readonly reported_charge: ReportedChargeDto | null;
   readonly hold_release_request: HoldReleaseRequestDto | null;
+  /** Each hold that a new one took the place of, and what became of freeing it (ADR-0023 RH-12). */
+  readonly replaced_hold_releases: readonly HoldReleaseRequestDto[];
   /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
   readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
   readonly payer_user_id: string;
@@ -258,6 +263,15 @@ export interface PaymentStatusDto {
     readonly state_changed_at: string;
     /** Whether the hold can be raised to the newly approved price, or null: nothing to offer. */
     readonly hold_raise: HoldRaise | null;
+    /**
+     * G-HO-013-H5-1: set when that needs a new hold in place of the earlier one, also when the earlier one ran
+     * out at the same price (`hold_raise` is null then). The page says that both may show before it asks.
+     */
+    readonly hold_replacement: {
+      readonly reason: HoldReplacement['reason'];
+      readonly standing: HoldRaise;
+      readonly both_holds_may_show: boolean;
+    } | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;
 }
@@ -371,7 +385,7 @@ export function publishedStateOf(state: PaymentState): {
 }
 
 const RELEASE = 'ReleaseAuthorization';
-/** Every request but the release of the hold, which has its own field. */
+/** Every request but the releases of a hold, which have fields of their own. */
 type AskedIntent = ProviderCallIntent & { readonly askedByUserId: string };
 const askedByPerson = (intent: ProviderCallIntent): intent is AskedIntent =>
   intent.askedByUserId !== null && intent.command !== RELEASE;
@@ -465,24 +479,30 @@ const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_r
     ? null
     : Object.freeze({ id: read.id, found: read.finding, read_at: iso(read.readAt) });
 
+const toReleaseRequest = (
+  facts: StaffPaymentFacts,
+  release: ProviderCallIntent,
+): HoldReleaseRequestDto =>
+  Object.freeze({
+    operation_id: release.operationId,
+    amount: toWire(release.amount),
+    asked_at: iso(release.askedAt),
+    resolution: release.resolution,
+    resolved_at: isoOrNull(release.resolvedAt),
+    reconciliation_item_id: release.reconciliationItemId,
+    provider_read: toProviderRead(facts.reads.get(release.operationId)),
+    provider_answer: answerTo(facts, release.operationId),
+  });
+
 export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
   const release = standingRelease(facts);
   return Object.freeze({
     ...toPaymentDto(facts),
     authorizations: holdsOf(facts),
-    hold_release_request:
-      release === undefined
-        ? null
-        : Object.freeze({
-            operation_id: release.operationId,
-            amount: toWire(release.amount),
-            asked_at: iso(release.askedAt),
-            resolution: release.resolution,
-            resolved_at: isoOrNull(release.resolvedAt),
-            reconciliation_item_id: release.reconciliationItemId,
-            provider_read: toProviderRead(facts.reads.get(release.operationId)),
-            provider_answer: answerTo(facts, release.operationId),
-          }),
+    hold_release_request: release === undefined ? null : toReleaseRequest(facts, release),
+    replaced_hold_releases: Object.freeze(
+      facts.intents.filter(isReplacedHoldRelease).map((i) => toReleaseRequest(facts, i)),
+    ),
     refunds: Object.freeze(
       facts.refunds.map((r) => toRefundDto(r, facts.refundsNotPaid.get(r.id))),
     ),
@@ -510,6 +530,9 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           operation_id: i.operationId,
           command: i.command,
+          ...(i.providerOperation === 'replaceAuthorization'
+            ? { replaces_hold: true as const }
+            : {}),
           amount: toWire(i.amount),
           asked_by_user_id: i.askedByUserId,
           asked_at: iso(i.askedAt),

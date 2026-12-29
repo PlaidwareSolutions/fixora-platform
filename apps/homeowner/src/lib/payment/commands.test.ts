@@ -363,7 +363,29 @@ describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
     expect(sent[0]?.operation).toBe('adjustAuthorization');
     expect(sent[0]?.input.params).toEqual({ paymentId: PAY });
     expect(sent[0]?.input.body).toEqual({ expected_version: 2 });
-    expect(validate(schema('PaymentVersionRequest'), sent[0]?.input.body)).toEqual([]);
+    expect(validate(schema('AdjustAuthorizationRequest'), sent[0]?.input.body)).toEqual([]);
+  });
+
+  it('G-HO-013-H5-1: another card sends its reference, under the key of its own request', async () => {
+    const { deps, sent } = await book([failure(500, 'INTERNAL'), accepted({}), accepted({})]);
+    await attemptRaise(deps, target, 'pm_test_2');
+    await attemptRaise(deps, target, 'pm_test_2');
+    await attemptRaise(deps, target, 'pm_test_3');
+    const bodies = sent.map((s) => s.input.body);
+    expect(bodies[0]).toEqual({ expected_version: 2, payment_method_reference: 'pm_test_2' });
+    expect(validate(schema('AdjustAuthorizationRequest'), bodies[0])).toEqual([]);
+    const keys = sent.map((s) => s.input.idempotencyKey);
+    // the same card again is the same request; another card is not, nor is a raise of the old hold
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys.at(-1)).not.toBe(keys[0]);
+    expect(keys).not.toContain(RAISE);
+  });
+
+  it('G-HO-013-H5-1: card entry for a new hold that is no longer offered: the page reads again', async () => {
+    for (const code of ['COMMERCE_PRECONDITION_NOT_MET', 'COMMERCE_AMOUNT_NOT_ALLOWED']) {
+      const { deps } = await book([failure(409, code)]);
+      expect((await attemptEntry(deps, target)).kind, code).toBe('conflict');
+    }
   });
 
   it('offline: nothing is sent', async () => {

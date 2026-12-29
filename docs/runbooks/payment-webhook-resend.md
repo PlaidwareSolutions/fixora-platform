@@ -14,6 +14,12 @@ No environment uses Stripe yet (`PAYMENT_PROVIDER=unselected`). This applies fro
 
 Fixora keeps the marker that recognises a repeated payment webhook for 30 days (FD-14 statement 8). That is allowed only while every resend in use reaches back less than 30 days, and the command line's does not.
 
+## The endpoint's API version
+
+The payment webhook endpoint is created with exactly the API version `2026-11-18.endive` (`STRIPE_WEBHOOK_API_VERSION` in `platform/payments-stripe`). The verifier refuses every event of another version, so no payment report arrives through an endpoint with another one.
+
+The version is fixed when the endpoint is created and does not follow the account's default. When the Dashboard's form no longer offers it, create the endpoint through Stripe's API with that `api_version`. A new version is a code change first (ADR-0021 SC-6), then a new endpoint.
+
 ## If an old event is resent anyway
 
 Commerce keeps its own record of every payment event it recorded, by Stripe's event id, and never deletes it. A resent event that is already there moves no money and changes no state; the answer is still 202.
