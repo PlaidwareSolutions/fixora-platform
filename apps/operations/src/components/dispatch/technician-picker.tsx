@@ -40,8 +40,10 @@ export function TechnicianChoices({
     <>
       {list.technicians.length === 0 ? (
         <p className="nothing-yet" data-testid="technicians-none">
-          Fixora knows no active technician for this trade in this area. Your own technician record
-          is never listed.
+          {list.limit_reached
+            ? 'Fixora could not look at every technician of this trade, and found nobody to show for this area.'
+            : 'Fixora knows no active technician for this trade in this area.'}{' '}
+          Your own technician record is never listed.
         </p>
       ) : (
         <Records
@@ -51,7 +53,12 @@ export function TechnicianChoices({
           testId="technicians"
         >
           {list.technicians.map((one) => (
-            <tr role="row" key={one.technician_id} data-technician={one.technician_id}>
+            <tr
+              role="row"
+              key={one.technician_id}
+              data-technician={one.technician_id}
+              tabIndex={-1}
+            >
               <RowHead>{one.company_name}</RowHead>
               <Cell label="Technician">
                 {shortRef(one.technician_id)}
@@ -126,8 +133,17 @@ export function TechnicianPicker({
       shown.current = false;
     };
   }, []);
+  // after "Show more" the reader goes on at the first new row: the button they pressed may be gone
+  const rows = useRef<HTMLDivElement>(null);
+  const goTo = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (goTo.current === undefined) return;
+    rows.current?.querySelector<HTMLElement>(`[data-technician="${goTo.current}"]`)?.focus();
+    goTo.current = undefined;
+  }, [list]);
   const off = busy || degraded !== undefined || staleLists === true || readingAgain === true;
   const read = async (after?: string): Promise<void> => {
+    const more = after !== undefined;
     setBusy(true);
     onAsk();
     let result = await readTechnicians(deps, requestId, after);
@@ -143,6 +159,7 @@ export function TechnicianPicker({
       return;
     }
     const { data } = result;
+    goTo.current = more ? data.technicians[0]?.technician_id : undefined;
     setList((before) =>
       after === undefined || before === undefined
         ? data
@@ -150,7 +167,7 @@ export function TechnicianPicker({
     );
   };
   return (
-    <div data-testid="technician-picker">
+    <div data-testid="technician-picker" ref={rows}>
       <button
         type="button"
         className="secondary"

@@ -31,6 +31,12 @@ export const TECHNICIAN_PAGE = 20;
 /** The most technicians the pages of one request reach (an engineering bound). */
 export const TECHNICIAN_LIST_LIMIT = 100;
 
+/**
+ * How long one page may check its technicians, in milliseconds (an engineering bound). It stays well below
+ * the request limit (`API_REQUEST_TIMEOUT_MS`, 10 s where Fixora runs), so a slow source costs no page.
+ */
+export const TECHNICIAN_CHECKS_MS = 2000;
+
 export const TECHNICIAN_LIST_ACTION = 'service_request.list_technicians';
 
 /** `UNKNOWN`: could not be told now. It is never `YES`. */
@@ -98,30 +104,68 @@ async function choices(
   }
 }
 
+type Standing = Pick<TechnicianForRequestDto, 'eligible_now' | 'reason_codes'>;
+const NOT_KNOWN: Standing = Object.freeze({
+  eligible_now: 'UNKNOWN',
+  reason_codes: Object.freeze([]),
+});
+
 /** The answer of the one eligibility assembly, now; whatever could not be read is `UNKNOWN`. */
 async function eligibleNow(
   runtime: FulfillmentRuntime,
   request: ServiceRequest,
   technicianId: string,
-): Promise<Pick<TechnicianForRequestDto, 'eligible_now' | 'reason_codes'>> {
-  const unknown = { eligible_now: 'UNKNOWN', reason_codes: Object.freeze([]) } as const;
+): Promise<Standing> {
   try {
     const assessment = await runtime.pool?.assessOne(
       { ...poolRequestOf(request), rejectUnavailable: true },
       technicianId,
     );
-    if (assessment === undefined || assessment === null) return unknown;
+    if (assessment === undefined || assessment === null) return NOT_KNOWN;
     const outcome = outcomeOf(assessment.finding, {
       technicianId,
       serviceRequestId: request.id,
       now: runtime.clock(),
     });
     if (outcome === 'ELIGIBLE') return { eligible_now: 'YES', reason_codes: Object.freeze([]) };
-    if (outcome === 'UNDETERMINED') return unknown;
+    if (outcome === 'UNDETERMINED') return NOT_KNOWN;
     return { eligible_now: 'NO', reason_codes: findingForTechnician(assessment.finding).blocks };
   } catch {
-    return unknown;
+    return NOT_KNOWN;
   }
+}
+
+/**
+ * The rows of one page, checked one after another. When the time for it is up, the technician being
+ * checked and the rest are not known: a slow source must not cost the whole page.
+ */
+async function rowsOf(
+  runtime: FulfillmentRuntime,
+  request: ServiceRequest,
+  page: readonly AreaTechnician[],
+): Promise<readonly TechnicianForRequestDto[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const time = { up: false };
+  const timeUp = new Promise<Standing>((resolve) => {
+    timer = setTimeout(() => {
+      time.up = true;
+      resolve(NOT_KNOWN);
+    }, TECHNICIAN_CHECKS_MS);
+  });
+  const rows: TechnicianForRequestDto[] = [];
+  try {
+    for (const { technicianId, companyName } of page) {
+      const standing = time.up
+        ? NOT_KNOWN
+        : await Promise.race([eligibleNow(runtime, request, technicianId), timeUp]);
+      rows.push(
+        Object.freeze({ technician_id: technicianId, company_name: companyName, ...standing }),
+      );
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return Object.freeze(rows);
 }
 
 /** `read` opens a transaction; the other domains are read with none open (ADR-0011 P1). */
@@ -146,16 +190,7 @@ export async function listTechniciansForRequest(
       : technicians.findIndex((one) => one.technicianId === input.after) + 1;
   if (input.after !== undefined && start === 0) throw requestInvalid(['after']);
   const page = technicians.slice(start, start + TECHNICIAN_PAGE);
-  const rows: TechnicianForRequestDto[] = [];
-  for (const { technicianId, companyName } of page) {
-    rows.push(
-      Object.freeze({
-        technician_id: technicianId,
-        company_name: companyName,
-        ...(await eligibleNow(runtime, request, technicianId)),
-      }),
-    );
-  }
+  const rows = await rowsOf(runtime, request, page);
   // shown only once it is on record, and only while the request still waits for a person
   await read(async (tx) => {
     await waitingRequest(runtime, tx, requestId);
@@ -171,7 +206,7 @@ export async function listTechniciansForRequest(
     });
   });
   return Object.freeze({
-    technicians: Object.freeze(rows),
+    technicians: rows,
     next_after:
       start + TECHNICIAN_PAGE < technicians.length ? (page.at(-1)?.technicianId ?? null) : null,
     limit_reached: more,

@@ -122,6 +122,39 @@ describe('ListTechniciansForRequest', () => {
     expect(new Set(strict)).toEqual(new Set([true]));
   });
 
+  test('a slow check does not cost the page: when the time is up, that technician and the rest are not known', async () => {
+    const requestId = await waiting();
+    const ids: string[] = Array.from({ length: 4 }, () => randomUUID());
+    const asked: string[] = [];
+    const app = appWith(named(ids), {
+      pool: pool((_request, technicianId) => {
+        asked.push(technicianId);
+        // the second one never answers
+        if (technicianId === ids[1]) return new Promise(() => undefined);
+        return Promise.resolve({
+          finding: {
+            technicianId,
+            serviceRequestId: requestId,
+            evaluatedAt: NOW,
+            outcome: 'ELIGIBLE' as const,
+            blocks: [],
+          },
+          availability: [],
+        });
+      }),
+    });
+    const answer = await list(app, { userId: STAFF, requestId });
+    expect(answer.technicians.map((t) => [t.technician_id, t.eligible_now])).toEqual([
+      [ids[0], 'YES'],
+      [ids[1], 'UNKNOWN'],
+      [ids[2], 'UNKNOWN'],
+      [ids[3], 'UNKNOWN'],
+    ]);
+    // nobody else is asked about after that, and the page is on record as any other
+    expect(asked).toEqual(ids.slice(0, 2));
+    expect(await audited(requestId)).toHaveLength(1);
+  });
+
   test('trade and area are those of the request, and the limit is fixed', async () => {
     const region = randomUUID();
     const requestId = await waiting({ serviceRegionId: region });

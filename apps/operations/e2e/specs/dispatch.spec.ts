@@ -485,8 +485,12 @@ test('nobody to offer the job to: a technician is chosen from the list, page by 
   await assign.getByRole('button', { name: 'Show more technicians' }).click();
   await expect(assign.locator(`[data-technician="${technicianId(20)}"]`)).toHaveCount(0);
   await expect(rows).toHaveCount(20);
+  await expect(rows.nth(0)).toBeFocused();
   await assign.getByRole('button', { name: 'Show more technicians' }).click();
   await expect(rows).toHaveCount(21);
+  // that was the last page, so the button is gone: the reader goes on at the first new row
+  await expect(assign.getByRole('button', { name: 'Show more technicians' })).toHaveCount(0);
+  await expect(rows.nth(20)).toBeFocused();
   // the reader's own technician record is on no page
   await expect(assign.locator(`[data-technician="${technicianId(40)}"]`)).toHaveCount(0);
   await assign

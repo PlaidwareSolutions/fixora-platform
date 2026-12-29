@@ -73,7 +73,14 @@ describe('the technicians to choose from', () => {
   });
 
   it('says that nobody is known, that there is more, and that the list has an end', () => {
-    expect(markup([])).toContain('data-testid="technicians-none"');
+    const none = markup([]);
+    expect(none).toContain('data-testid="technicians-none"');
+    expect(none).toContain('Fixora knows no active technician');
+    // not everybody was looked at: "knows none" would say too much
+    const notAll = markup([], { limit: true });
+    expect(notAll).toContain('could not look at every technician');
+    expect(notAll).not.toContain('knows no active technician');
+    expect(notAll).toContain('data-testid="technicians-limit"');
     const more = markup([one()], { next: TECHNICIAN_ID, limit: true });
     expect(more).toContain('Show more technicians');
     expect(more).not.toContain('data-testid="technicians-limit"');
