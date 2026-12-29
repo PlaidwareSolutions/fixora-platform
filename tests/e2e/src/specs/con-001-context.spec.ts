@@ -276,6 +276,10 @@ test('AC: a membership without a contractor role shows no organization, whatever
     page.getByRole('heading', { name: 'You are not part of a company yet' }),
   ).toBeVisible();
   expect(companyReads).toEqual([]);
+  // asked again with the same answer: the page says so, and the button keeps the focus
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByTestId('no-org-still')).toContainText('still not part of a company');
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeFocused();
   // invited in the meantime: the page can be asked again, without a reload
   await page.unroute(`${API_ORIGIN}/api/v1/me/organization-memberships`);
   await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
@@ -315,8 +319,9 @@ test('a page that could not be read leads to support, also for a technician', as
   await page.getByRole('link', { name: 'contact Fixora support' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
   await expect(page.getByText('The support line is not open yet.')).toBeVisible();
-  // pages a technician may not open are not offered
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
+  // a technician is not offered pages they may not open, nor a list their dashboard does not have
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'What you can do now' })).toHaveCount(0);
 });
 
 test('AC: sign-out ends the session here, and the next person on the tab does not inherit the organization', async ({

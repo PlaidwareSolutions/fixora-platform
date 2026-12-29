@@ -7,11 +7,27 @@ import { offersSection } from '../../lib/org-context';
 import { useOrganization } from '../../lib/organization';
 import { ROUTES } from '../../lib/routes';
 
-/** What the person can look up without waiting for anybody. */
+/** What an administrator can look up without waiting for anybody; `reads`: the page it is read from. */
 const SELF_HELP = [
-  { href: ROUTES.dashboard, title: 'See what your company has to do', icon: 'home' },
-  { href: ROUTES.credentials, title: 'Look at a license or certificate', icon: 'badge' },
-  { href: ROUTES.technicians, title: 'See why a technician cannot take jobs', icon: 'team' },
+  {
+    href: ROUTES.dashboard,
+    // the list is on the dashboard of whoever is offered the company's pages
+    reads: ROUTES.profile,
+    title: 'See what your company has to do',
+    icon: 'home',
+  },
+  {
+    href: ROUTES.credentials,
+    reads: ROUTES.credentials,
+    title: 'Look at a license or certificate',
+    icon: 'badge',
+  },
+  {
+    href: ROUTES.technicians,
+    reads: ROUTES.technicians,
+    title: 'See why a technician cannot take jobs',
+    icon: 'team',
+  },
 ] as const;
 
 /**
@@ -21,9 +37,9 @@ const SELF_HELP = [
  */
 export default function SupportPage() {
   const { view } = useOrganization();
-  // the pages this person may open; before that is known, the one everybody has
-  const offered = SELF_HELP.filter(({ href }) =>
-    view.phase === 'ready' ? offersSection(view.role, href) : href === ROUTES.dashboard,
+  // only what this person is offered; nothing before that is known
+  const offered = SELF_HELP.filter(
+    ({ reads }) => view.phase === 'ready' && offersSection(view.role, reads),
   );
   return (
     <>
@@ -48,21 +64,23 @@ export default function SupportPage() {
             <small data-status="not-for-release">(Placeholder)</small>
           </p>
         </section>
-        <section className="card" aria-labelledby="self-help">
-          <h2 id="self-help">What you can do now</h2>
-          <ul className="rows">
-            {offered.map(({ href, title, icon }) => (
-              <li key={href}>
-                <span className="icon-chip" data-icon={icon} aria-hidden="true" />
-                <span className="row-text">
-                  <Link href={href} className="row-title">
-                    {title}
-                  </Link>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {offered.length === 0 ? null : (
+          <section className="card" aria-labelledby="self-help">
+            <h2 id="self-help">What you can do now</h2>
+            <ul className="rows">
+              {offered.map(({ href, title, icon }) => (
+                <li key={href}>
+                  <span className="icon-chip" data-icon={icon} aria-hidden="true" />
+                  <span className="row-text">
+                    <Link href={href} className="row-title">
+                      {title}
+                    </Link>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </>
   );

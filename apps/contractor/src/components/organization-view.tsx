@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { ROLE_LABEL, ROLE_NOTE, type OrgView, offersSection } from '../lib/org-context';
 import { ROUTES } from '../lib/routes';
+import { focusOnMount } from './page';
 import { StateView } from './state-view';
 import { Tile } from './tile';
 import { WorkPicture } from './work-picture';
@@ -78,6 +79,7 @@ export function OrganizationView({
   /** What stands between the company's name and the ways on: the dashboard's to-do list. */
   readonly children?: ReactNode;
 }) {
+  const [checked, setChecked] = useState(false);
   switch (view.phase) {
     case 'signed_out':
     case 'loading':
@@ -101,10 +103,24 @@ export function OrganizationView({
             <Link href={ROUTES.support}>contact Fixora support</Link>.
           </p>
           <p className="actions">
-            <button type="button" className="secondary" onClick={retry}>
+            <button
+              ref={checked ? focusOnMount : undefined}
+              type="button"
+              className="secondary"
+              aria-describedby={checked ? 'no-org-still' : undefined}
+              onClick={() => {
+                setChecked(true);
+                retry();
+              }}
+            >
               Check again
             </button>
           </p>
+          {checked ? (
+            <p id="no-org-still" data-testid="no-org-still">
+              We checked again. You are still not part of a company.
+            </p>
+          ) : null}
         </section>
       );
     case 'ambiguous':

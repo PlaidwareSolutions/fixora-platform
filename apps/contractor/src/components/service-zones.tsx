@@ -1,9 +1,10 @@
 'use client';
 
-import type {
-  ServiceZoneOptionsResponse,
-  SupplyServiceZonesResponse,
-  TechniciansResponse,
+import {
+  type ServiceZoneOptionsResponse,
+  type SupplyServiceZonesResponse,
+  type TechniciansResponse,
+  mayBeCarriedOut,
 } from '@fixora/api-client';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useState } from 'react';
@@ -247,18 +248,25 @@ export function ZoneAdder({
 }
 
 const SAVE_ID = 'save-service-areas';
+const SCOPE_ID = 'service-areas-of';
+
+/** The last save: on its way, or answered in a way that leaves open whether it was carried out. */
+type Save = 'none' | 'sending' | 'unclear';
 
 /** One set being edited; remounted (keyed by the contractor version) whenever the latest set loads. */
 function ZoneEditor({
   saved,
   options,
   pending,
+  unclear,
   onSave,
   onUnsaved,
 }: {
   readonly saved: SupplyServiceZonesResponse;
   readonly options: ServiceZoneOptionsResponse;
   readonly pending: boolean;
+  /** Nobody can say whether the last save was carried out. */
+  readonly unclear: boolean;
   readonly onSave: (zones: readonly Zone[]) => void;
   readonly onUnsaved: (unsaved: boolean) => void;
 }) {
@@ -314,7 +322,13 @@ function ZoneEditor({
             Save service areas
           </button>
           <span className="help" role="status">
-            {changed ? 'Your changes are not saved yet.' : ''}
+            {pending
+              ? 'Saving your changes.'
+              : unclear
+                ? 'We could not confirm whether your changes were saved.'
+                : changed
+                  ? 'Your changes are not saved yet.'
+                  : ''}
           </span>
         </div>
       )}
@@ -329,11 +343,13 @@ function ZonePanel({
   scope,
   options,
   onUnsaved,
+  onSaving,
 }: {
   readonly contractorId: string;
   readonly scope: Scope;
   readonly options: ServiceZoneOptionsResponse;
   readonly onUnsaved: (unsaved: boolean) => void;
+  readonly onSaving: (save: Save) => void;
 }) {
   const { api, reporter } = useServices();
   const scopeKey = scope.kind === 'company' ? 'company' : scope.id;
@@ -371,9 +387,11 @@ function ZonePanel({
         saved={saved}
         options={options}
         pending={command.pending}
+        unclear={failed !== undefined && mayBeCarriedOut(failed)}
         onUnsaved={onUnsaved}
         onSave={(zones) => {
           setSavedNotice(false);
+          onSaving('sending');
           // the contractor version, also for a technician's zones (FIX-SUP-001 D-15)
           const body = { expected_version: saved.version, zones: [...zones] };
           void command
@@ -393,6 +411,7 @@ function ZonePanel({
                   }),
             )
             .then((outcome) => {
+              onSaving(!outcome.ok && mayBeCarriedOut(outcome) ? 'unclear' : 'none');
               if (!outcome.ok) return;
               setSavedNotice(true);
               reporter.report({
@@ -418,7 +437,6 @@ function ScopePicker({
   readonly onChange: (value: string) => void;
 }) {
   const { api } = useServices();
-  const id = useId();
   const { result, retry } = useLoad<TechniciansResponse>(
     (correlationId) =>
       everyTechnician((after) =>
@@ -433,9 +451,9 @@ function ScopePicker({
   const technicians = result.phase === 'success' ? result.data.technicians : [];
   return (
     <p className="scope">
-      <label htmlFor={`${id}-scope`}>Show service areas for</label>
+      <label htmlFor={SCOPE_ID}>Show service areas for</label>
       <select
-        id={`${id}-scope`}
+        id={SCOPE_ID}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -466,11 +484,14 @@ type Wanted = { readonly scope: string } | { readonly href: string };
 /** Asked before changes that are not saved are dropped. */
 export function LeaveUnsaved({
   page = false,
+  unclear = false,
   onStay,
   onLeave,
 }: {
   /** Another page was pressed, not other areas. */
   readonly page?: boolean;
+  /** The last save had no clear answer, so they may have been saved. */
+  readonly unclear?: boolean;
   readonly onStay: () => void;
   readonly onLeave: () => void;
 }) {
@@ -484,15 +505,21 @@ export function LeaveUnsaved({
       data-testid="leave-unsaved"
     >
       <p>
-        The changes you made below are not saved.{' '}
-        {page ? 'Leaving this page drops them.' : 'Showing other areas drops them.'}
+        {unclear ? (
+          'We could not confirm whether the changes you made below were saved. If you go on, look at these areas again later to see what was saved.'
+        ) : (
+          <>
+            The changes you made below are not saved.{' '}
+            {page ? 'Leaving this page drops them.' : 'Showing other areas drops them.'}
+          </>
+        )}
       </p>
       <div className="actions">
         <button type="button" onClick={onStay}>
-          Keep my changes
+          {unclear ? 'Stay here' : 'Keep my changes'}
         </button>
         <button type="button" className="secondary" onClick={onLeave}>
-          Drop them
+          {unclear ? 'Go on' : 'Drop them'}
         </button>
       </div>
     </div>
@@ -504,6 +531,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
   const [scopeValue, setScopeValue] = useState('company');
   const [unsaved, setUnsaved] = useState(false);
   const [wanted, setWanted] = useState<Wanted | undefined>(undefined);
+  const [save, setSave] = useState<Save>('none');
   const router = useRouter();
   const askToLeave = useCallback((href: string) => {
     setWanted({ href });
@@ -514,6 +542,15 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
     // saved, or dropped: the question is answered
     if (!now) setWanted(undefined);
   }, []);
+  const onSaving = useCallback((now: Save) => {
+    setSave(now);
+    // what was asked before the save, or pressed during it, is asked anew with what is known then
+    setWanted(undefined);
+  }, []);
+  const show = (value: string): void => {
+    setSave('none');
+    setScopeValue(value);
+  };
   const { result, retry } = useLoad<ServiceZoneOptionsResponse>(
     (correlationId) =>
       api.call('getServiceZoneOptions', { params: { contractorId }, correlationId }),
@@ -534,14 +571,19 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
         value={scopeValue}
         onChange={(value) => {
           if (unsaved) setWanted({ scope: value });
-          else setScopeValue(value);
+          else show(value);
         }}
       />
-      {wanted === undefined ? null : (
+      {wanted === undefined ? null : save === 'sending' ? (
+        <p className="card" role="status" data-testid="leave-wait">
+          Your changes are being saved. Please wait for the answer, then choose again.
+        </p>
+      ) : (
         <LeaveUnsaved
           // asked again for something else: a new question, which takes the focus
           key={'href' in wanted ? wanted.href : wanted.scope}
           page={'href' in wanted}
+          unclear={save === 'unclear'}
           onStay={() => {
             setWanted(undefined);
             document.getElementById(SAVE_ID)?.focus();
@@ -549,7 +591,10 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
           onLeave={() => {
             setWanted(undefined);
             if ('href' in wanted) router.push(wanted.href);
-            else setScopeValue(wanted.scope);
+            else {
+              show(wanted.scope);
+              document.getElementById(SCOPE_ID)?.focus();
+            }
           }}
         />
       )}
@@ -559,6 +604,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
         scope={scope}
         options={result.data}
         onUnsaved={onUnsaved}
+        onSaving={onSaving}
       />
     </>
   );

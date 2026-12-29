@@ -478,8 +478,60 @@ test('changes that are not saved are not dropped without a question', async ({
   await picker.selectOption({ value: TECH });
   await page.getByRole('button', { name: 'Drop them' }).click();
   await expect(picker).toHaveValue(TECH);
+  await expect(picker).toBeFocused();
   await expect(area).toHaveCount(0);
   expect(world.saves).toEqual([]);
+});
+
+test('while a save is on its way nothing is offered to be dropped, and an answer that is not clear is not called "not saved"', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  await mockServer(page, world, 'contractor_admin');
+  let arrive = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/service-zones`, async (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    world.saves.push({ scope: 'company', body: route.request().postDataJSON(), key: undefined });
+    await held;
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await openZones(page);
+  const picker = page.getByLabel('Show service areas for');
+  const question = page.getByTestId('leave-unsaved');
+  const wait = page.getByTestId('leave-wait');
+  await addArea(page, '55501');
+  await page.getByRole('button', { name: 'Save service areas' }).click();
+  await expect.poll(() => world.saves.length).toBeGreaterThan(0);
+  await picker.selectOption({ value: TECH });
+  await expect(wait).toContainText('being saved');
+  await expect(question).toHaveCount(0);
+  await expect(picker).toHaveValue('company');
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Support' })
+    .click();
+  await expect(wait).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page).toHaveURL(/\/service-zones$/);
+  arrive();
+  await expect(page.getByTestId('command-failure')).toBeVisible();
+  await expect(wait).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('not saved');
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await picker.selectOption({ value: TECH });
+  await expect(question).toContainText('We could not confirm whether');
+  await expect(page.locator('main')).not.toContainText('not saved');
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Go on' }).click();
+  await expect(picker).toHaveValue(TECH);
+  await expect(picker).toBeFocused();
 });
 
 test('another page of the menu asks first while areas are not saved', async ({ page }) => {
