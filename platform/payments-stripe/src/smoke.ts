@@ -41,7 +41,9 @@ const LIVE = /^(sk|rk|pk)_live_/;
 
 /** Smoke-only account settings (test mode): NOT the decision P2-O4 waits for. */
 const SMOKE_ONBOARDING: StripePayeeOnboarding = Object.freeze({
-  controller: Object.freeze({ stripe_dashboard: Object.freeze({ type: 'express' }) }),
+  dashboard: 'express',
+  feesCollector: 'stripe',
+  lossesCollector: 'stripe',
   country: 'US',
   refreshUrl: 'https://example.com/fixora-smoke/refresh',
   returnUrl: 'https://example.com/fixora-smoke/return',
@@ -117,7 +119,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
   const stripe = createStripeClient(key, (url, init) => fetch(url, init));
   try {
     await step(
-      'onboardPayee (a new test connected account and its hosted link)',
+      'onboardPayee (a new test connected account, Accounts v2, and its hosted link)',
       () =>
         payouts.onboardPayee(
           { operationId: randomUUID(), payeeOrganizationId: randomUUID() },

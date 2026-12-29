@@ -15,6 +15,7 @@ import {
   type StripePayeeOnboarding,
   createStripePaymentProviders,
 } from './adapter.js';
+import { DEPLOYED_PAYEE_ONBOARDING, DEPLOYED_PAYOUTS } from './compose.js';
 import {
   type Reply,
   type SentRequest,
@@ -27,6 +28,7 @@ import {
   CLAIM_TO_SEND_MARGIN_MS,
   MAX_REQUESTS_PER_CALL,
   PROVIDER_CALL_LEASE_MS,
+  STRIPE_ACCOUNT_CREATION_API_VERSION,
   STRIPE_API_VERSION,
   STRIPE_REQUEST_TIMEOUT_MS,
 } from './transport.js';
@@ -1347,7 +1349,9 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
 });
 
 const ONBOARDING: StripePayeeOnboarding = {
-  controller: { stripe_dashboard: { type: 'express' } },
+  dashboard: 'express',
+  feesCollector: 'stripe',
+  lossesCollector: 'stripe',
   country: 'US',
   refreshUrl: 'https://example.test/refresh',
   returnUrl: 'https://example.test/return',
@@ -1355,7 +1359,7 @@ const ONBOARDING: StripePayeeOnboarding = {
 
 describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
   test('onboarding is refused before any send while the account configuration is undecided', async () => {
-    const p = ports([ok(object('account'))]);
+    const p = ports([ok(object('account_v2'))]);
     expect(
       await failureCode(
         p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, CONTEXT),
@@ -1365,7 +1369,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
   });
 
   test('with a decided configuration: the account under the key, then a hosted onboarding link', async () => {
-    const p = ports([ok(object('account')), ok(object('account_link'))], {
+    const p = ports([ok(object('account_v2')), ok(object('account_link'))], {
       payeeOnboarding: ONBOARDING,
     });
     const answer = await p.payouts.onboardPayee(
@@ -1374,18 +1378,24 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     );
     expect(p.sent).toHaveLength(2);
     expect(p.sent[0]).toMatchObject({
-      path: '/v1/accounts',
+      method: 'POST',
+      path: '/v2/core/accounts',
       account: null,
       idempotencyKey: `fixora.v1.onboardPayee.${OP}`,
-      form: {
-        'controller[stripe_dashboard][type]': 'express',
-        country: 'US',
-        'metadata[fixora_operation_id]': OP,
-      },
     });
-    // SC-4: the operation id is the only metadata sent (no organization, no person)
-    expect(Object.keys(p.sent[0]?.form ?? {}).filter((k) => k.startsWith('metadata'))).toEqual([
-      'metadata[fixora_operation_id]',
+    // the whole body: nothing of the company or a person (no name, no email, no organization id),
+    // and the operation id is the only metadata (SC-4, OD-W6-11)
+    expect(p.sent[0]?.json).toEqual({
+      identity: { country: 'US' },
+      dashboard: 'express',
+      defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+      metadata: { fixora_operation_id: OP },
+    });
+    // the newer version goes with the creation only; the link keeps the pinned one
+    expect(p.sent.map((sent) => sent.stripeVersion)).toEqual([
+      STRIPE_ACCOUNT_CREATION_API_VERSION,
+      STRIPE_API_VERSION,
     ]);
     expect(p.sent[1]).toMatchObject({
       path: '/v1/account_links',
@@ -1398,6 +1408,132 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
         expiresAt: new Date(1764583500 * 1000),
       },
       occurredAt: new Date(1764583200 * 1000),
+    });
+  });
+
+  test('what a deployable composes opens no account and pays nothing out', () => {
+    // switching either on is a reviewed change with its decision record (P2-O4, G-COM-002-8)
+    expect(DEPLOYED_PAYEE_ONBOARDING).toBeNull();
+    expect(DEPLOYED_PAYOUTS).toBe('withheld');
+  });
+
+  const onboard = (p: ReturnType<typeof ports>, context = CONTEXT) =>
+    p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, context);
+
+  test('who carries fees and losses, and the dashboard, are the values given, never fixed in code', async () => {
+    const p = ports([ok(object('account_v2')), ok(object('account_link'))], {
+      payeeOnboarding: {
+        ...ONBOARDING,
+        dashboard: 'full',
+        feesCollector: 'application',
+        lossesCollector: 'application',
+      },
+    });
+    await onboard(p);
+    expect(p.sent[0]?.json).toMatchObject({
+      dashboard: 'full',
+      defaults: {
+        responsibilities: { fees_collector: 'application', losses_collector: 'application' },
+      },
+    });
+  });
+
+  test('an account whose link could not be made is still answered, without a link', async () => {
+    for (const reply of [error('invalid_request'), error('server_error')]) {
+      const p = ports([ok(object('account_v2')), reply], { payeeOnboarding: ONBOARDING });
+      expect(await onboard(p)).toMatchObject({ payeeReference: ACCOUNT, onboarding: null });
+      expect(p.sent).toHaveLength(2);
+    }
+  });
+
+  const dropped: Reply = {
+    throws: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+  };
+  const neverOpened: Reply = {
+    throws: Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('fixture message'), { code: 'ECONNREFUSED' }),
+    }),
+  };
+  const timeout: Reply = {
+    throws: Object.assign(new Error('aborted'), { name: 'AbortError' }),
+  };
+  const withoutId = (name: string): Reply => {
+    const found = error(name);
+    if ('throws' in found) throw new Error('no fixture');
+    return { ...found, requestId: null };
+  };
+  const coded = (status: number, body: unknown): Reply => ({ status, body: { error: body } });
+  test.each<readonly [string, Reply, string]>([
+    ['Fixora may not carry losses', error('v2_losses_collector_unavailable'), 'PROVIDER_REJECTED'],
+    ['an unsupported setting', error('v2_unsupported_configuration'), 'PROVIDER_REJECTED'],
+    ['an unknown field', error('v2_invalid_fields'), 'PROVIDER_REJECTED'],
+    ['403', error('v2_forbidden'), 'PROVIDER_REJECTED'],
+    ['429', error('v2_rate_limited'), 'PROVIDER_UNAVAILABLE'],
+    ['a connection never opened', neverOpened, 'PROVIDER_UNAVAILABLE'],
+    // unclear: the account may exist, so nothing here may read as "not done"
+    ['409 the key with other parameters', error('v2_idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    [
+      'the same code with another status',
+      coded(400, { code: 'idempotency_error' }),
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
+    ['500', error('v2_server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['a connection dropped after the send', dropped, 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['a timeout', timeout, 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['400 without a request id', withoutId('v2_invalid_fields'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['429 without a request id', withoutId('v2_rate_limited'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['403 without a code', coded(403, { type: 'forbidden' }), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['no account id', ok(object('account_v2', { id: null })), 'PROVIDER_INVALID_RESPONSE'],
+    [
+      'a creation time in seconds, as v1 has it',
+      ok(object('account_v2', { created: 1764583200 })),
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+    [
+      'a creation time without a zone',
+      ok(object('account_v2', { created: '2025-12-01T10:00:00' })),
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+    [
+      'a creation time that is no time',
+      ok(object('account_v2', { created: '2025-13-41T10:00:00Z' })),
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+  ])('a new account, %s: one request, no link', async (_name, reply, code) => {
+    const p = ports([reply], { payeeOnboarding: ONBOARDING });
+    expect(await failureCode(onboard(p))).toBe(code);
+    expect(only(p.sent).path).toBe('/v2/core/accounts');
+  });
+
+  test('a repeat of an unclear creation sends the same key and the same body', async () => {
+    const p = ports([dropped, ok(object('account_v2')), ok(object('account_link'))], {
+      payeeOnboarding: ONBOARDING,
+    });
+    expect(await failureCode(onboard(p))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    await onboard(p);
+    expect(p.sent[1]?.idempotencyKey).toBe(p.sent[0]?.idempotencyKey);
+    expect(p.sent[1]?.json).toEqual(p.sent[0]?.json);
+  });
+
+  test('a cancelled call creates nothing', async () => {
+    const p = ports([ok(object('account_v2'))], { payeeOnboarding: ONBOARDING });
+    expect(await failureCode(onboard(p, ABORTED))).toBe('PROVIDER_UNAVAILABLE');
+    expect(p.sent).toHaveLength(0);
+  });
+
+  test('an error with a code and no type counts for the v2 call only', async () => {
+    for (const name of ['v2_invalid_fields', 'v2_rate_limited']) {
+      const p = ports([error(name)]);
+      expect(await failureCode(p.gateway.authorize(AUTHORIZE, CONTEXT))).toBe(
+        'PROVIDER_OUTCOME_UNKNOWN',
+      );
+    }
+  });
+
+  test('a new v2 account, read before the company has signed up, is not active', async () => {
+    const p = ports([ok(object('account_new_v2_read_by_v1'), DATE)]);
+    expect(await p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)).toMatchObject({
+      status: 'RESTRICTED',
     });
   });
 
@@ -1450,6 +1586,9 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       [{}, 'ACTIVE'],
       [{ requirements: { currently_due: ['external_account'], disabled_reason: null } }, 'PENDING'],
       [{ charges_enabled: false }, 'PENDING'],
+      [{ payouts_enabled: false }, 'PENDING'],
+      // an answer that does not say what is due is never "nothing is due"
+      [{ requirements: null }, 'PENDING'],
       [
         { requirements: { currently_due: [], disabled_reason: 'requirements.past_due' } },
         'RESTRICTED',

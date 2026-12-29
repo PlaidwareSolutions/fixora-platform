@@ -160,7 +160,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
   - **Amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a charge is read through its hold.** A capture creates no object that carries Fixora's id, so a search for one finds nothing, however often it is repeated. When a person asks about a charge, the PaymentIntent it was asked on is read by its reference. `succeeded` with exactly the held amount received shows the charge; `canceled` shows that the hold is gone and nothing was charged; any other status shows nothing. One PaymentIntent can be captured only once, so this answers for every attempt on it. Rules: ADR-0019 PC-5, third amendment. Not yet seen in the sandbox (G-COM-005-11).
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
-- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`onboardPayee`** creates a connected account for a contractor company (since 2026-12-29 through Accounts v2, see the amendment of that date), with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
 - **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. One request, without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
@@ -316,6 +316,36 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
   - Updating a payout "only accepts the metadata as arguments" (<https://docs.stripe.com/api/payouts/update>). So metadata can be changed after the payout was made, and is weaker than the key.
 - **Not found in the documentation:** who else can change a payout's metadata on a connected account, for example in Stripe's dashboard. The limits above assume that somebody can.
 - **To verify in the sandbox run:** that the three later events carry the metadata, and whether a payout Stripe makes by its own schedule ever does.
+
+## Amendment 2026-12-29: a company's account is created through Accounts v2 (SC-1, SC-7, SC-8; P2-O4)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` stays `null` and payouts stay withheld. Who carries fees and losses stays an owner item (below).
+
+- **Why.** Stripe refuses `POST /v1/accounts` for Fixora's sandbox and names `POST /v2/core/accounts` instead. Without this change no company could get an account.
+- **What is sent.** One request with the country, the dashboard, who collects fees, who carries losses, the request for card payments (the company is the seller, FD-11) and `metadata.fixora_operation_id`. Every value but the last two comes from the onboarding setting; none is fixed in the adapter as policy.
+- **No email, no name (OD-W6-11).** Stripe accepted the creation without either, so neither is sent. Stripe's hosted page asks the company for them. Fixora still keeps the account reference only.
+- **The API version (an exception to SC-1).** This one request is sent with `2026-12-16.endive`. At the pinned `2026-10-28.endive` Stripe refuses every account with the Express dashboard. Every other request and the webhook endpoint keep their versions. The SDK takes a version per request, so no dependency changes.
+- **What stays on v1.** The hosted onboarding link, the read of an account and the list of accounts. Stripe answers v2 accounts there, with the creation time and the Fixora id (sandbox). The list of v2 cannot be filtered by time and may lag behind, so `findPayees` stays on v1.
+- **Refusals (SC-8).** An error of the v2 API carries a code and no type. For this call Stripe's request id and a code show that Stripe itself answered; the HTTP status and the code then decide, as in SC-8. Without both, the outcome is unclear. `idempotency_error` is unclear with any status.
+- **Never a second account.** The key of SC-4 is unchanged. In the sandbox the same key and body answered the same account. Stripe documents that it keeps a v2 key for 30 days and carries out a failed request again under it (<https://docs.stripe.com/api-v2-overview>, read 2026-12-29). Fixora's window of 23 hours stays. Three limits:
+  - A repeat with **other** settings under the same key can be refused for its settings before Stripe looks at the key. So a refused repeat never proves that the first request made nothing. The payments package already keeps such a call unclear.
+  - A key counts per API. A request once sent to v1 must not be repeated on v2. None exists: onboarding was never switched on.
+  - The settings must not change while an onboarding call is unclear.
+- **`getPayeeStatus`.** Unchanged. A new account that has not signed up reads `RESTRICTED` (`requirements.past_due`), not `PENDING`. Only `ACTIVE` may ever allow a payout.
+- **Webhooks.** Unchanged. Stripe documents that v2 accounts still send v1 events. The new events without an object ("thin") are not subscribed, and the verifier refuses them.
+
+**Who carries fees and losses (owner item, P2-O4; proposed, not decided).** Stripe takes these values once, at creation.
+
+| Setting | What the sandbox answered | What it means |
+| --- | --- | --- |
+| Fixora carries losses | **Refused** (`account_creation_losses_collector_unavailable`) | Not available to Fixora today |
+| Stripe carries losses, Fixora is billed the fees | Accepted | Fixora would pay Stripe's card fee. This contradicts OD-W6-05, and the company's charge would carry no card fee for the payout to subtract (SC-3 item 4) |
+| **Proposed: Express dashboard, Stripe carries losses and takes its fees from the company** | Accepted at `2026-12-16.endive` | Fits OD-W6-05. Stripe bears a negative balance that the company does not cover |
+| The same with the full dashboard | Accepted at both versions | The company has all of Stripe's dashboard. Stripe writes that it can still make payouts by hand unless Stripe agrees to restrict it, which works against OD-W6-07 A |
+
+- **Limit of the proposal.** When Stripe carries losses, the Express dashboard also lets the company **give refunds and answer disputes** itself, and Stripe does not let the platform remove that (<https://docs.stripe.com/connect/express-dashboard>, read 2026-12-29). The Express choice narrows what a company can do outside Fixora; it does not end it. A refund made there reaches Fixora without a Fixora id, and a person gets it.
+- **Payouts (P2-O4).** A new account pays out **every day by itself**. SC-2 needs the manual schedule. The sandbox accepted `manual` through the balance settings, for both dashboards. No code sets it yet. **It must be set before onboarding is switched on**, and the platform's settings must not let a company change its schedule or pay itself out from the Express dashboard.
+- **Not seen yet:** an account created this way that finished the hosted sign-up and then took a charge; the same key with two valid but different bodies; the form of a `401` and a `429` from the v2 API.
 
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 
