@@ -845,6 +845,16 @@ describe('a second refund of a payment', () => {
       expect(sent()).toBe(2);
     });
 
+    test('the list agreed again before the refund is confirmed: no new conflict, and a second person may still look', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, UNKNOWN);
+      expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
+      await foundPaid(of, []);
+      await confirmPaid(of, THIRD_STAFF);
+      expect(await openKinds(of.paymentId)).toEqual([]);
+      expect(await listToAsk(of)).toBe(of.ask.operationId);
+    });
+
     test('one person who looks twice is one person', async () => {
       const { of, own } = await paidInDoubt();
       await readList(of, [own], STAFF);
