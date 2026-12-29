@@ -1443,6 +1443,89 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
   });
 });
 
+describe('G-COM-005-13: every refund of one charge, whoever asked for it', () => {
+  const QUERY = { captureReference: `${ACCOUNT}/pi_Fx0000000001` };
+  const refund = (n: number, status: unknown = 'succeeded', amount: unknown = 500) => ({
+    id: `re_Fx${String(n).padStart(10, '0')}`,
+    object: 'refund',
+    status,
+    amount,
+    currency: 'usd',
+  });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, status = 'SUCCEEDED') => ({
+    providerReference: `${ACCOUNT}/re_Fx${String(n).padStart(10, '0')}`,
+    status,
+    amount: money(500n, 'USD'),
+  });
+  const read = (replies: Reply[], query = QUERY) => {
+    const p = ports(replies);
+    return { ...p, answer: p.gateway.listRefunds(query, CONTEXT) };
+  };
+
+  test('one read of the charge on its account; a refund that names no request is in it', async () => {
+    const p = read([
+      page(
+        false,
+        refund(1),
+        refund(2, 'pending'),
+        refund(3, 'requires_action'),
+        refund(4, 'failed'),
+        refund(5, 'canceled'),
+      ),
+    ]);
+    expect(await p.answer).toEqual({
+      complete: true,
+      refunds: [
+        item(1),
+        item(2, 'PENDING'),
+        item(3, 'PENDING'),
+        item(4, 'DECLINED'),
+        item(5, 'DECLINED'),
+      ],
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/refunds',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: { payment_intent: 'pi_Fx0000000001', limit: '100' },
+      form: {},
+    });
+  });
+
+  test('a capture held under a charge reference is asked by its charge; none found is an empty list', async () => {
+    const p = read([page(false)], { captureReference: `${ACCOUNT}/ch_Fx0000000001` });
+    expect(await p.answer).toEqual({ complete: true, refunds: [] });
+    expect(only(p.sent).query).toEqual({ charge: 'ch_Fx0000000001', limit: '100' });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, refund(2)), page(false, refund(1))];
+    expect(await read([...same, ...same]).answer).toEqual({
+      complete: true,
+      refunds: [item(2), item(1)],
+    });
+    const changed = [page(true, refund(2)), page(false, refund(1, 'succeeded', 501))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test.each<readonly [string, unknown]>([
+    ['a status this version does not know', refund(1, 'a_new_status')],
+    ['no amount', refund(1, 'succeeded', null)],
+    ['an object that is no refund', { ...refund(1), id: 'dp_Fx0000000001' }],
+  ])('%s: a failure, never a list', async (_name, data) => {
+    expect(await failureCode(read([page(false, data)]).answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('a reference that is no charge is refused before anything is sent', async () => {
+    const p = read([], { captureReference: `${ACCOUNT}/re_Fx0000000001` });
+    expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+    expect(p.sent).toEqual([]);
+  });
+});
+
 describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24)', () => {
   const QUERY = { disputedReference: `${ACCOUNT}/pi_Fx0000000001` };
   const dispute = (n: number, status: unknown = 'won') => ({

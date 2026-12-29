@@ -801,6 +801,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
   ),
   commerceRecord(
+    'commerce-refund-check',
+    'commerce.refund_checks',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
+  ),
+  commerceRecord(
     'commerce-payout-outcome-review',
     'commerce.payout_outcome_reviews',
     'CONFIDENTIAL',

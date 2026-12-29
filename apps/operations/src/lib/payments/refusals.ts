@@ -281,7 +281,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -307,6 +307,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'It is not certain what became of an earlier request',
         `An earlier request of the same kind may still have gone through, so asking again could hold the card, refund or pay out twice. The provider may still answer it, or may never answer it; pressing again does not change that. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If there is no item, or closing it changes nothing, tell the commerce lead. ${NOTHING}`,
+      ),
+      EARLIER_REFUND_NOT_CHECKED: entry(
+        'refetch',
+        'Check the earlier refund first',
+        `An earlier refund of this payment did not go through, but the provider may still have paid it, or the provider’s list of refunds did not match the one here. On the payment’s page use “Check with the provider” beside that refund, or “Check all refunds of this payment with the provider”. Another person than the one who asks for the new refund should check. When the provider shows that nothing else was paid, ask again. If the check changes nothing, or shows a refund that is not listed here, tell the commerce lead: the customer may already have the money. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
@@ -459,6 +464,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'This item belongs to a payment or a payout',
         `It can only be closed on that payment’s page. ${NOTHING}`,
+      ),
+      NOTHING_TO_SEND: entry(
+        'refetch',
+        'There is no refund to send again',
+        `Only a refund the provider did not take, and whose request is still open, can be sent again. ${NOTHING}`,
       ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',

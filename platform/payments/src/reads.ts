@@ -15,6 +15,7 @@ import {
   isValidInstant,
   readDisputeListAnswer,
   readPayeeStatusAnswer,
+  readRefundListAnswer,
   readStatusAnswer,
 } from './answers.js';
 import {
@@ -28,6 +29,7 @@ import {
   FIXORA_INITIATED_SUBJECT_OPERATION,
   type PayeeStatusAnswer,
   type PaymentFactSubject,
+  type RefundListAnswer,
   type StatusAnswer,
   type StatusQuery,
   isFixoraInitiatedSubject,
@@ -187,6 +189,28 @@ export async function readChargeDisputes(
     'listDisputes',
     () => providers.gateway.listDisputes({ disputedReference: query.disputedReference }, context),
     readDisputeListAnswer,
+  );
+}
+
+/**
+ * Every refund of one captured charge, as the provider's record shows them now (G-COM-005-13). A refund
+ * whose request the provider refused may exist there under no name Fixora knows, so a read of that one
+ * request is not enough. It moves no money and mints no fact. A provider failure throws, as any read.
+ */
+export async function readChargeRefunds(
+  providers: RegisteredPaymentProviders,
+  query: { readonly captureReference: string },
+  context: ProviderCallContext,
+): Promise<RefundListAnswer> {
+  assertRegistered(providers, 'readChargeRefunds');
+  if (!isRecord(query) || !isProviderReference(query.captureReference)) {
+    throw new TypeError('readChargeRefunds: query needs the reference of the charge');
+  }
+  return await guarded(
+    providers.provider,
+    'listRefunds',
+    () => providers.gateway.listRefunds({ captureReference: query.captureReference }, context),
+    readRefundListAnswer,
   );
 }
 

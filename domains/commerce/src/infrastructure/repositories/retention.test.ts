@@ -41,6 +41,8 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-check-failures.sql') ||
     // FIX-COM-005 box 4: the decisions about a kept hold and the check of a false report (migration 0169)
     name.endsWith('_commerce-kept-hold-decisions.sql') ||
+    // G-COM-005-13: the staff checks of an earlier refund (migration 0172)
+    name.endsWith('_commerce-refund-checks.sql') ||
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
     name.endsWith('_commerce-payout-outcome-reviews.sql'),
 );
