@@ -1095,7 +1095,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(await intents(s.payout.id)).toHaveLength(1);
     });
 
-    test('the database itself refuses such a release and such a repeat, and keeps who set it up for good', async () => {
+    test('the database itself refuses such a release, and keeps who set it up for good', async () => {
       const s = await held();
       await setUpBy(s, OTHER_STAFF);
       const asked = followUpOf(await release(s.payout.id, STAFF));
@@ -2069,9 +2069,22 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
 
       test('whoever set up the company’s account does not send it again either', async () => {
-        const { s } = await notTaken();
+        const { s, operationId } = await notTaken();
         await setUpBy(s, STAFF);
         expect(await refusal(press(s.payout.id))).toBe('PAYEE_SET_UP_BY_YOU');
+        // the database refuses it whatever command writes it
+        const repeatedBy = (person: string) =>
+          rows(
+            `INSERT INTO commerce.payout_release_repeats
+               (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at,
+                after_attempt)
+             VALUES ($1, 1, $2, $3, now(), 1) RETURNING asked_by_user_id`,
+            [operationId, OTHER_STAFF, person],
+          );
+        await expect(repeatedBy(STAFF)).rejects.toMatchObject({
+          cause: { constraint: 'payout_release_by_another_person' },
+        });
+        expect(await repeatedBy(THIRD_STAFF)).toHaveLength(1);
         expect(calls()).toBe(1);
       });
 
