@@ -53,6 +53,8 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
+  isChargeReported,
+  itemsAbout,
   neverTaken,
   readCaptureStanding,
   tookNothing,
@@ -1675,6 +1677,39 @@ async function earlierAttemptsStillDeclined(
 }
 
 /**
+ * FIX-COM-005 box 2: a charge or a raise that is sent once more goes out only while nothing says that the hold
+ * was charged after all: no report, no answer, no read and no dispute. The provider would know the same id,
+ * but what was reported is for a person to settle first. A first send is not asked here (G-COM-005-24).
+ */
+async function noChargeSinceFirstTry(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (
+    intent?.providerOperation !== 'capture' &&
+    intent?.providerOperation !== 'adjustAuthorization'
+  ) {
+    return;
+  }
+  const call = await readPaymentCallStanding(tx, operationId);
+  if (call === undefined || call.attempts < 2) return;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('advance: the intent names no payment');
+  const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
+    isCaptureAttempt,
+  );
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
+  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
+  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about, since)) {
+    throw new CaptureRetryBlocked();
+  }
+}
+
+/**
  * G-COM-005-25 (ADR-0019 PC-3): a raise, a charge or a refund that the provider did not take, first
  * claimed so long ago that the provider may no longer know its operation id. Sent again it could be a
  * second request, so it is not.
@@ -2284,6 +2319,7 @@ async function advanceInContext(
         await stillOpen(tx);
         // before every other check: whatever they say, this request is not sent any more
         await requireRepeatWindow(runtime, tx, operationId);
+        await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
         if (!(await noDisputeOfRefund(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('DISPUTE');

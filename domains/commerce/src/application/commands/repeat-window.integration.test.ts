@@ -408,22 +408,57 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
     });
   });
 
-  test('a reported dispute would keep the refund open to be sent later: after the time it ends all the same', async () => {
-    const of = await notTaken('refund');
+  describe.each(['capture', 'adjustAuthorization'] as const)(
+    'FIX-COM-005 box 2: a %s the provider did not take, and then news that the card was charged',
+    (operation) => {
+      const charged = (amount: Money, providerReference: string) =>
+        ({ subject: 'CAPTURE', outcome: 'CONFIRMED', providerReference, amount }) as const;
+      test.each([
+        [
+          'a charge of another amount',
+          (of: Asked) => charged(usd(of.job.price.amountMinor - 1n), of.hold),
+        ],
+        [
+          'a dispute of its hold',
+          (of: Asked) =>
+            ({
+              subject: 'DISPUTE',
+              outcome: 'CONFIRMED',
+              providerReference: null,
+              amount: of.job.price,
+              dispute: { stage: 'OPENED', disputedReference: of.hold },
+            }) as const,
+        ],
+      ])('%s: it is not sent again', async (_news, news) => {
+        const of = await notTaken(operation);
+        await report(news(of));
+        await look(of);
+        expect(fake.scripts[operation].callCount).toBe(1);
+        expect(await paymentOf(of.id)).not.toMatchObject({ state: 'CAPTURED' });
+        expect((await itemsOf(of.id)).some((item) => item.endsWith(':OPEN'))).toBe(true);
+      });
+    },
+  );
+
+  async function report(data: Omit<Parameters<typeof paymentWebhookData>[0], 'occurredAt'>) {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID()}`,
-      paymentWebhookData({
-        subject: 'DISPUTE',
-        outcome: 'CONFIRMED',
-        providerReference: null,
-        amount: of.job.price,
-        occurredAt: AT,
-        dispute: { stage: 'OPENED', disputedReference: of.hold },
-      }),
+      paymentWebhookData({ ...data, occurredAt: AT }),
     );
     await inTx(async (tx) => {
       const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
       await app.providerWebhooks.record(tx, delivery);
+    });
+  }
+
+  test('a reported dispute would keep the refund open to be sent later: after the time it ends all the same', async () => {
+    const of = await notTaken('refund');
+    await report({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: null,
+      amount: of.job.price,
+      dispute: { stage: 'OPENED', disputedReference: of.hold },
     });
     await look(of);
     expect(await requestOf(of)).toMatchObject({ resolution: null });
