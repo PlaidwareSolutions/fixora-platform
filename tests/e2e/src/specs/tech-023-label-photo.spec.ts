@@ -1,0 +1,504 @@
+import type { Page, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  FIXTURE_SESSION_KEY,
+  TECHNICIAN_WEB_ORIGIN,
+  type TestPrincipal,
+  activateFulfillmentPolicies,
+  activateSchedulingFixture,
+  api,
+  checkMockedAnswer,
+  createHouseholdFor,
+  createPropertyFor,
+  data,
+  ensureFixtureZone,
+  expect,
+  mintPlatformAdmin,
+  mintPrincipal,
+  retireSchedulingFixture,
+  seedVisit,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+
+/**
+ * FIX-TECH-023: maker, model and serial number of a part from a photo of its label. Everything is the
+ * real API over PostgreSQL (the job, the person, the recorded part) except the read itself: the E2E API
+ * has no label reader, so its answer is scripted here and held to the contract. No AI provider is
+ * involved.
+ */
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id',
+};
+const value = (text: string, confidence = 'CLEAR') => ({ value: text, confidence });
+const READ = {
+  outcome: 'READ',
+  make: value('Northvale'),
+  model: value('NVC-3614A'),
+  serial_number: value('SYN24H0071936', 'UNSURE'),
+};
+const NOTHING = { outcome: 'COULD_NOT_READ', make: null, model: null, serial_number: null };
+
+interface WorkOrder {
+  readonly id: string;
+  readonly version: number;
+}
+interface Job {
+  readonly requestId: string;
+  readonly technician: TestPrincipal;
+  readonly workOrderId: string;
+}
+
+/** A visit whose work has started, all through the real routes. */
+async function startedJob(): Promise<Job> {
+  await ensureFixtureZone();
+  const owner = await mintPrincipal('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const visit = await seedVisit({ requester: owner, propertyId });
+  const { technician, requestId, appointmentId } = visit;
+  const { assignments } = data<{ assignments: { id: string; service_request_id: string }[] }>(
+    await api(technician, 'GET', '/technician/assignments'),
+    200,
+    'listMyAssignments',
+  );
+  const assignment = assignments.find((one) => one.service_request_id === requestId);
+  const { work_order: made } = data<{ work_order: WorkOrder }>(
+    await api(await mintPlatformAdmin(), 'POST', '/manage/work-orders', {
+      assignment_id: assignment?.id,
+    }),
+    201,
+    'createWorkOrder',
+  );
+  for (const step of ['en-route', 'arrived']) {
+    const path = `/technician/appointments/${appointmentId}/${step}`;
+    data(await api(technician, 'POST', path, {}), 200, step);
+  }
+  let { version } = made;
+  const amount = { amount_minor: 12550, currency: 'USD' }; // TEST DATA
+  for (const [path, body] of [
+    ['/accept', {}],
+    [
+      '/scope/confirm/v2',
+      {
+        work_description: 'Replace the igniter',
+        price: { lines: [{ kind: 'LABOR', amount }], total: amount },
+      },
+    ],
+    ['/start', {}],
+  ] as const) {
+    const answered = await api(technician, 'POST', `/technician/work-orders/${made.id}${path}`, {
+      expected_version: version,
+      ...body,
+    });
+    version = data<{ work_order: WorkOrder }>(answered, 200, path).work_order.version;
+  }
+  return { requestId, technician, workOrderId: made.id };
+}
+
+const recorded = async ({ technician, workOrderId }: Job) =>
+  data<{ parts: Record<string, unknown>[] }>(
+    await api(technician, 'GET', `/technician/work-orders/${workOrderId}/parts`),
+    200,
+    'getInstalledPartsAsTechnician',
+  ).parts;
+
+/** Scripts the read and keeps what the page sent. */
+async function reader(page: Page, reply: (route: Route) => Promise<void>) {
+  const sent: { photo: string; key: string }[] = [];
+  await page.route(
+    `${API_ORIGIN}/api/v1/technician/work-orders/*/equipment-label-reads`,
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const body = route.request().postDataJSON() as { purpose: string; photo_base64: string };
+      expect(Object.keys(body).sort()).toEqual(['photo_base64', 'purpose']);
+      expect(body.purpose).toBe('WORK_ORDER_EQUIPMENT');
+      sent.push({
+        photo: body.photo_base64,
+        key: route.request().headers()['idempotency-key'] ?? '',
+      });
+      return reply(route);
+    },
+  );
+  return sent;
+}
+const answer =
+  (read: unknown, status = 200) =>
+  async (route: Route): Promise<void> => {
+    const body = status < 300 ? { data: read } : read;
+    await checkMockedAnswer(route.request(), status, body);
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? '' },
+      body: JSON.stringify(body),
+    });
+  };
+const refusal = (code: string, status: number) =>
+  answer({ error: { code, message: 'x', retryable: true, details: {} } }, status);
+
+/** A label drawn in the browser, larger than what may be sent. */
+async function photo(page: Page): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3000;
+    canvas.height = 2250;
+    const context = canvas.getContext('2d');
+    if (context === null) throw new Error('no canvas');
+    context.fillStyle = '#d9dcdc';
+    context.fillRect(0, 0, 3000, 2250);
+    context.fillStyle = '#111';
+    context.font = 'bold 150px monospace';
+    context.fillText('MODEL NVC-3614A', 300, 900);
+    context.fillText('SERIAL SYN24H0071936', 300, 1200);
+    return canvas.toDataURL('image/png');
+  });
+  return {
+    name: 'label.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'),
+  };
+}
+async function take(page: Page): Promise<void> {
+  const file = await photo(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /^(Photograph the label|Take another photo)$/ }).click();
+  await (await chooser).setFiles(file);
+}
+async function open(page: Page, job: Job): Promise<void> {
+  await page.goto('/health');
+  await page.evaluate(
+    ([key, token]) => {
+      sessionStorage.setItem(key, token);
+    },
+    [FIXTURE_SESSION_KEY, job.technician.token] as const,
+  );
+  await page.goto(`/jobs/${job.requestId}/parts`);
+  await expect(page.getByTestId('part-form')).toBeVisible();
+}
+const panel = (page: Page) => page.getByTestId('label-photo');
+const maker = (page: Page) => page.getByTestId('part-manufacturer');
+const model = (page: Page) => page.getByTestId('part-model');
+const serial = (page: Page) => page.getByTestId('part-serial');
+const title = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+
+test.describe('FIX-TECH-023 a part label from a photo', () => {
+  test.setTimeout(120_000);
+  /** One job for the tests that record nothing. */
+  let shared: Job;
+
+  test.beforeAll(async () => {
+    await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+    shared = await startedJob();
+  });
+  test.afterEach(() => {
+    expect(takeContractViolations()).toEqual([]);
+  });
+  test.afterAll(async () => {
+    expect(await recorded(shared)).toEqual([]); // no read, failed or not, recorded anything
+    await retireSchedulingFixture();
+  });
+
+  test('AC-1, AC-2: the photo fills the form, the technician corrects it, and only the button records what is in the form', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await startedJob();
+    const sent = await reader(page, answer(READ));
+    const posts: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().startsWith(`${API_ORIGIN}/api/`))
+        posts.push(new URL(request.url()).pathname.split('/').at(-1) ?? '');
+    });
+    await open(page, job);
+    await expect(panel(page)).toContainText('An AI service reads the text on your photo.');
+    await expect(panel(page)).toContainText('(Placeholder)');
+    await page.getByTestId('part-description').fill('Igniter');
+    await page.getByTestId('part-quantity').fill('1');
+    await take(page);
+    await expect(title(page, 'Check these against the photo')).toBeFocused();
+    await expect(page.getByAltText('The photo of the label')).toBeVisible();
+    await expect(panel(page)).toContainText('Look twice');
+    await expect(maker(page)).toHaveValue('Northvale');
+    await expect(model(page)).toHaveValue('NVC-3614A');
+    await expect(serial(page)).toHaveValue('SYN24H0071936');
+    await checkAccessibility();
+    expect(await recorded(job)).toEqual([]);
+
+    await serial(page).fill('SYN24H0071938');
+    await expect(panel(page)).toContainText('The form keeps “SYN24H0071938”.');
+    await page.getByTestId('record-part').click();
+    await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
+    expect(await recorded(job)).toEqual([
+      expect.objectContaining({
+        description: 'Igniter',
+        manufacturer: 'Northvale',
+        model_number: 'NVC-3614A',
+        serial_number: 'SYN24H0071938',
+      }),
+    ]);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'ready'); // ready for the next part
+
+    // one press, one read; the photo left as a smaller JPEG and went nowhere else
+    expect(posts.sort()).toEqual(['equipment-label-reads', 'parts']);
+    expect(sent).toHaveLength(1);
+    const width = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${base64}`;
+      await image.decode();
+      return image.width;
+    }, sent[0]?.photo ?? '');
+    expect(width).toBe(2000);
+    const kept = await page.evaluate(() =>
+      [localStorage, sessionStorage]
+        .flatMap((store) => Object.keys(store).map((key) => store.getItem(key)))
+        .join(),
+    );
+    expect(kept).not.toContain(sent[0]?.photo.slice(0, 40) ?? '');
+  });
+
+  test('typed text is never replaced; a value from a photo gives way to a better photo until it is corrected', async ({
+    page,
+  }) => {
+    let reply = answer(READ);
+    await reader(page, (route) => reply(route));
+    await open(page, shared);
+    await maker(page).fill('TYPED');
+    await take(page);
+    await expect(panel(page)).toContainText('The form keeps “TYPED”.');
+    await expect(maker(page)).toHaveValue('TYPED');
+    await serial(page).fill('SYN24H0071930');
+    reply = answer({ ...READ, model: value('NVC-3614B'), serial_number: value('SYN24H0071938') });
+    await take(page);
+    await expect(model(page)).toHaveValue('NVC-3614B'); // untouched since the first photo
+    await expect(serial(page)).toHaveValue('SYN24H0071930');
+    // a field emptied by hand is filled again by a press
+    await maker(page).fill('');
+    await page.getByRole('button', { name: 'Fill the empty fields' }).click();
+    await expect(maker(page)).toHaveValue('Northvale');
+    await expect(title(page, 'Check these against the photo')).toBeFocused();
+    // a value that is not on the photo is said to be missing, not guessed
+    reply = answer({ ...READ, serial_number: null });
+    await take(page);
+    await expect(panel(page)).toContainText(
+      /Not found on this photo\.\s*The form has “SYN24H0071930”/,
+    );
+  });
+
+  test('AC-3: every failed read keeps what was typed and leads on; none is sent twice by itself', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    let reply = answer(NOTHING);
+    const sent = await reader(page, (route) => reply(route));
+    const endings: readonly [string, typeof reply, boolean][] = [
+      ['This label could not be read', answer(NOTHING), true],
+      [
+        'No maker, model or serial number on this photo',
+        answer({ ...READ, make: null, model: null, serial_number: null }),
+        true,
+      ],
+      ['This picture cannot be used', refusal('DIAGNOSIS_LABEL_PHOTO_REFUSED', 422), true],
+      ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_READ_FAILED', 502), true],
+      // 503 is repeated by the shared client for other operations
+      [
+        'The photo could not be read this time',
+        refusal('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE', 503),
+        true,
+      ],
+      ['The photo could not be read this time', refusal('RATE_LIMIT_UNAVAILABLE', 503), true],
+      ['No connection', (route) => route.abort('connectionreset'), true],
+      ['Too many photos for now', refusal('RATE_LIMITED', 429), false],
+      ['No more photos today', refusal('DIAGNOSIS_LABEL_DAY_LIMIT_REACHED', 429), false],
+      [
+        'The homeowner has not allowed photos',
+        refusal('DIAGNOSIS_MEDIA_CONSENT_REQUIRED', 403),
+        false,
+      ],
+    ];
+    await open(page, shared);
+    for (const [name, ending, another] of endings) {
+      reply = ending;
+      sent.length = 0;
+      await model(page).fill('TYPED-1');
+      await take(page);
+      await expect(title(page, name)).toBeFocused();
+      await expect(model(page)).toHaveValue('TYPED-1');
+      await checkAccessibility();
+      await page.waitForTimeout(700); // longer than the shared client's first repeat
+      expect(sent, name).toHaveLength(1);
+      if (name === 'No connection') {
+        // "Try again" is the person's own press: the same photo, as a new read with a new key
+        reply = answer(NOTHING);
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await expect(title(page, 'This label could not be read')).toBeFocused();
+        expect(sent).toHaveLength(2);
+        expect(sent[1]?.photo).toBe(sent[0]?.photo);
+        expect(sent[1]?.key).not.toBe(sent[0]?.key);
+      }
+      if (another) continue;
+      await expect(page.getByRole('button', { name: 'Take another photo' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Type the numbers instead' }).click();
+      await expect(maker(page)).toBeFocused();
+    }
+    // a file that is no picture never leaves the phone
+    sent.length = 0;
+    await page.getByTestId('label-library').setInputFiles({
+      name: 'x.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from('not a picture'),
+    });
+    await expect(title(page, 'This picture cannot be used')).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+
+  for (const [name, reply] of [
+    ['reading is switched off', refusal('DIAGNOSIS_LABEL_READING_NOT_AVAILABLE', 503)],
+    ['the technician may not', refusal('AUTH_FORBIDDEN', 403)],
+  ] as const) {
+    test(`AC-3: ${name}: the offer goes away and the form still works`, async ({
+      page,
+      checkAccessibility,
+    }) => {
+      await reader(page, reply);
+      await open(page, shared);
+      await take(page);
+      await expect(panel(page)).toHaveText(
+        'Labels cannot be read from a photo on this job right now. Type the numbers.',
+      );
+      await expect(page.getByRole('button', { name: /photo/i })).toHaveCount(0);
+      await expect(page.getByTestId('label-news')).toContainText('cannot be read from a photo');
+      await model(page).fill('TYPED-2');
+      await expect(page.getByTestId('record-part')).toBeEnabled();
+      await checkAccessibility();
+    });
+  }
+
+  test('offline: the panel says so and sends nothing, not even when the connection is back', async ({
+    page,
+    context,
+    checkAccessibility,
+  }) => {
+    const sent = await reader(page, answer(READ));
+    await open(page, shared);
+    await context.setOffline(true);
+    await expect(panel(page)).toContainText('this device is offline. Type the numbers.');
+    await expect(page.getByRole('button', { name: 'Photograph the label' })).toBeDisabled();
+    await checkAccessibility();
+    await model(page).fill('TYPED-3');
+    await context.setOffline(false);
+    await expect(page.getByRole('button', { name: 'Photograph the label' })).toBeEnabled();
+    await page.waitForTimeout(700);
+    expect(sent).toHaveLength(0);
+    await expect(model(page)).toHaveValue('TYPED-3');
+  });
+
+  test('cancelling or leaving ends the wait: a late answer changes nothing', async ({ page }) => {
+    let late = Promise.withResolvers<undefined>();
+    await reader(page, async (route) => {
+      await late.promise;
+      await answer(READ)(route).catch(() => undefined); // the page may have dropped the request
+    });
+    await open(page, shared);
+    await take(page);
+    await expect(title(page, 'Reading the label')).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(title(page, 'Read the label')).toBeFocused();
+    late.resolve(undefined);
+    await page.waitForTimeout(300);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+    await expect(model(page)).toHaveValue('');
+
+    late = Promise.withResolvers<undefined>();
+    await take(page);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'reading');
+    await page.goto('/jobs');
+    late.resolve(undefined);
+    await open(page, shared);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+    await expect(model(page)).toHaveValue('');
+  });
+
+  test('a late answer leaves the technician in the field they are typing in, and is announced', async ({
+    page,
+  }) => {
+    const late = Promise.withResolvers<undefined>();
+    await reader(page, async (route) => {
+      await late.promise;
+      await answer(READ)(route);
+    });
+    await open(page, shared);
+    await take(page);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'reading');
+    await model(page).focus();
+    late.resolve(undefined);
+    await expect(page.getByTestId('label-news')).toHaveText(
+      'Photo of the label: Check these against the photo',
+    );
+    await page.keyboard.type('ABC');
+    await expect(model(page)).toBeFocused();
+    await expect(model(page)).toHaveValue('ABC'); // the field in use is left alone, also when empty
+    await expect(serial(page)).toHaveValue('SYN24H0071936');
+  });
+
+  test('switched off, the screen says nothing about photos', async ({ page }) => {
+    // Chromium takes a page answered by the test for a public one, which may not call this machine's API
+    await page.context().grantPermissions(['local-network-access']);
+    // the settings as a deployment without this one sends them; the same length, so the stream stays whole
+    await page.route(`**/jobs/${shared.requestId}/parts`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      expect(body).toContain('labelPhoto');
+      await route.fulfill({ response, body: body.replaceAll('labelPhoto', 'labelPhot_') });
+    });
+    await open(page, shared);
+    await expect(model(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.getByText(/photo/i)).toHaveCount(0);
+  });
+
+  for (const look of [
+    { name: '390 pixels', width: 390, height: 844, scale: 1, scheme: 'light' },
+    { name: '320 pixels', ...PHONE, scale: 1, scheme: 'dark' },
+    { name: '390 pixels with text at 200%', width: 390, height: 844, scale: 2, scheme: 'dark' },
+  ] as const) {
+    test(`the panel fits a phone: ${look.name}, ${look.scheme}`, async ({ page }) => {
+      await reader(page, answer({ ...READ, model: value('W'.repeat(60)) }));
+      await page.setViewportSize({ width: look.width, height: look.height });
+      await page.emulateMedia({ colorScheme: look.scheme });
+      await open(page, shared);
+      if (look.scale !== 1) {
+        await page.addStyleTag({ content: `html { font-size: ${String(look.scale * 100)}% }` });
+      }
+      const check = async (): Promise<void> => {
+        expect(await structural(page, look.scale === 1)).toEqual([]);
+        expect(await axe(page)).toEqual([]);
+        // the panel and all in it; the page's own header does not fit at 200% (G-TECH-023-1)
+        const wide = await panel(page).evaluate((box) => {
+          const inside = [...box.querySelectorAll<HTMLElement>('*')].filter(
+            (one) =>
+              one.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5 ||
+              // words that run out of their own box; an inline element has no box of its own
+              (one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1),
+          );
+          const past = box.getBoundingClientRect().right > document.documentElement.clientWidth;
+          return [...inside.map((one) => one.tagName), ...(past ? ['PANEL'] : [])];
+        });
+        expect(wide).toEqual([]);
+        if (look.scale === 1) {
+          const sideways = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          );
+          expect(sideways).toBeLessThanOrEqual(0);
+        }
+      };
+      await check();
+      await take(page);
+      await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+      await check();
+    });
+  }
+});

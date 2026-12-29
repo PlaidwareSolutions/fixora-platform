@@ -1,0 +1,71 @@
+# FIX-TECH-023 - Implementation Plan (photograph a part label instead of typing it)
+
+**Requirement:** `docs/requirements/wave-12/FIX-TECH-023.md` (Wave 12, sequence 03, P1, technician app). **Review tier:** STANDARD; the server's rules (FIX-DIAG-013) do not change.
+**Branch:** `req/FIX-TECH-023-label-photo`, from `main`.
+**Why now:** the server read (FIX-DIAG-013) and the homeowner's screen (FIX-HO-023) are built, so this screen can be built on made-up answers. FIX-DIAG-013 is not DONE, so this requirement stays IN PROGRESS and is switched off everywhere.
+
+## 1. Facts read
+
+- `POST /technician/work-orders/{id}/equipment-label-reads` (`readEquipmentLabelAsTechnician`) answers a proposal: make, model and serial number, each `CLEAR`, `UNSURE` or nothing. Only the assigned technician may ask, and only when the homeowner has allowed photos. It writes an audit row and what the read cost, and no value.
+- The parts screen (FIX-TECH-011) has three typed, optional fields for exactly these values, shown when the server says that a part may be recorded. The record command is not changed.
+- Home Intelligence learns the values from the recorded part (FIX-SVC-008), so it never sees the read.
+- The API reads no photo of a technician outside Development (OD-W12-04).
+
+## 2. Decisions
+
+Each is the recommended option, taken under the part-owner's standing instruction.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-1 | When it is offered | A public setting, `PUBLIC_LABEL_PHOTO`, `off` unless a deployment says `on`. The app refuses to start with it outside Development, and the deployment rules refuse it there and without a label reader | Finding out by pressing, which advertises something that does not work |
+| D-2 | Where | A panel at the top of "Optional details" on the parts form, above the three fields. The fields stay typed fields | A page of its own, which puts typing a step away |
+| D-3 | The camera and the photo sent | The phone's own camera or picker, opened by a press. The photo is drawn again at no more than 2,000 pixels on its longer side, as JPEG: that takes out its position and device data and makes it small | A live camera in the page; sending the original |
+| D-4 | What a read does | It fills the empty fields at once, as the requirement says, and shows the photo beside what it found. Typed or corrected text is never replaced, nor the field the person is in. A value from an earlier photo gives way to a later one until it is corrected. What was unsure or missing is said | Asking for a press before the fields are filled, as the homeowner's screen does: one more step for a person at work, who checks the fields anyway before recording |
+| D-5 | Repeats | One press is one read, with a new key and `{ attempts: 1 }`. The signed-in person is read again right before the photo goes out. Cancel, leaving, recording and a change of person end the wait, and a late answer is not used | A repeat by itself: each is a second paid read |
+| D-6 | Offline | The panel says that it needs a connection, and its buttons are off. Nothing waits in the offline queue, and nothing is sent when the connection is back | Keeping the photo for later |
+| D-7 | Consent and refusal | The consent is the homeowner's, so the panel only says "The homeowner has not allowed photos. Type the numbers." When label reading is not available, or the technician may not use it, the offer goes away | Asking the technician for a consent that is not theirs |
+| D-8 | The photo | In the page's memory only. It is not evidence, and the panel says so | Adding it to the job's evidence |
+| D-9 | Shared code | `picture.ts` is the homeowner's file with its tests, copied: the apps may not import each other | A new shared package for one small file |
+| D-10 | Client events and words | No new event; the server counts reads by outcome. The panel says that an AI service reads the photo and how long the AI company may keep it (FD-14 statement 7 as amended). That text ends with "(Placeholder)": it waits for counsel | Another count of the same thing |
+
+## 3. States, each with typing under it
+
+| State | What the technician sees |
+| --- | --- |
+| Off (D-1) | The three typed fields and nothing about photos |
+| Ready | "Photograph the label", "Choose a photo", who reads the photo |
+| Reading | The photo, "Reading the label", Cancel. The form can be used |
+| Read in full or in part | The photo, each value and where the form stands beside it, what to look at twice, another photo |
+| Not readable, nothing found, wrong picture, failed, lost connection | What happened, one way on, typing |
+| Too many tries, no more today, not allowed by the homeowner | What happened and typing, no other photo |
+| Offline | The buttons are off, and why |
+| Not available | One line; the offer is gone until the form starts again |
+
+## 4. Tests
+
+Unit: the meaning of each answer, one attempt, the person read again, what is filled and what is kept, the setting. Component: every state, read as text. Source scans: no storage, queue, evidence or log; one send. Browser, on the real API with only the read scripted and held to the contract (`tests/e2e/src/specs/tech-023-label-photo.spec.ts`).
+
+| Acceptance criterion | Test |
+| --- | --- |
+| 1. A part recorded with three identifiers from a photo, without typing them | Browser: "AC-1, AC-2" |
+| 2. The fact holds the values as saved, not as read | Three links. Browser: a corrected serial number is what the server recorded. `label-read.integration.test.ts`: a read writes only its audit row and its cost. `vs-008-twin-learning.integration.test.ts`, test 6: each fact equals what the job recorded. **No single test runs all three together** |
+| 3. Offline, refused, failed and "not available" leave a working form | Browser: "AC-3" (three tests) and "offline" |
+| 4. A technician not assigned is refused | `label-read.integration.test.ts`: "only the assigned technician the work order", "a technician whose assignment has ended is refused" |
+
+## 5. Open, not decided here
+
+- Real use waits for FIX-DIAG-013, OD-W2-09, OD-W12-04 (counsel: a technician's photo in a customer's home), OD-W12-10 and the wording of D-10.
+- **G-TECH-023-1.** With text at 200% on a phone, the app's header runs past the edge of the page and the labels of the bottom bar overlap. That is on every screen of this app and was so before. The panel itself fits.
+- After a part was recorded the form starts again, so the offer comes back also when label reading was "not available" before. One more press then says so again.
+- Applying the manifests adds one variable (`off`) to `technician-web`. Until then the check of the live settings reports the difference.
+
+## 6. Evidence
+
+Run on 2026-12-29 on one machine, with `PUBLIC_LABEL_PHOTO` on in the browser tests. The answer of the label read was scripted in every test; no provider was asked.
+
+- Technician app: 1,815 unit, component and source tests, lint, types. Deployment rules and release gates: 691 tests. Architecture, workspace rules, secrets, conflicts.
+- Browser (Chromium): 12 new tests; with the parts, "Fitted to" and accessibility baseline specs of this app, 142 passed.
+- Broken by hand, one at a time, each failing a named test: two attempts instead of one; typed text replaced; the field in use filled; the answer for another person used; a cancelled read still sent; the photo kept in the browser's storage; the setting accepted outside Development; Cancel not ending the read (browser).
+- The browser tests showed two faults, both fixed: with text at 200% the "Optional details" group left the page (also without the panel), and words ran out of the panel's buttons.
+- Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider.
+- Status: built, **not DONE** (section 5).
