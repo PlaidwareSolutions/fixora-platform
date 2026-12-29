@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { ConfigError, type ConfigFinding } from '@fixora/platform-config';
 import type { Logger } from '@fixora/platform-observability';
 import {
-  type ObjectStore,
   type StorageSettings,
   createR2ObjectStore,
   r2EndpointOrigin,
@@ -70,7 +69,7 @@ export async function composeMediaFromConfiguration(
     );
   }
   const settings: StorageSettings = processing.storage;
-  const store: ObjectStore = createR2ObjectStore({
+  const store = createR2ObjectStore({
     settings,
     ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
