@@ -141,12 +141,21 @@ export function RecordPage<T>({
         </Empty>
       )}
       {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}
-      {valid && state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <PaymentNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <PaymentNotice refusal={state.stale} />
+        <PaymentNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && deps !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           {children(state.data, { ...handlers, deps }, notice)}
         </ShellContext.Provider>
       ) : null}
