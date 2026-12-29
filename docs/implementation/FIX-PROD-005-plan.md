@@ -295,7 +295,7 @@ Tests only. P2-2 searches the lines of the commands, consumers and jobs; these a
 |---|---|
 | Batches, a stop, a failed read, counts only in the log | `domains/trust-risk/src/application/commands/deletion-sweep-job.test.ts` |
 | The whole decision path with the scheduled sweep, and a hold placed after a failed late check | `apps/worker/src/identity-deletion.integration.test.ts` |
-| The real worker, off: the request waits and nobody decides. On: a hold vetoes, a released hold starts the check again. Nothing is erased in either | `apps/worker/src/account-erasure.integration.test.ts` |
+| The real worker, off: the request is recorded and nobody decides; it stays undecided until engineering publishes it again. On: a hold vetoes, a released hold starts the check again. Nothing is erased in either | `apps/worker/src/account-erasure.integration.test.ts` |
 | The switch, and the refusal in Production before anything opens | `apps/worker/src/account-erasure-config.test.ts`, `bootstrap.test.ts` |
 | Off in every manifest; on or sealed in Production is refused | `scripts/railway/manifest.test.mjs` |
 
