@@ -104,7 +104,11 @@ describe('the authoritative report builds', () => {
 });
 
 describe('the page carries the report content and navigation', () => {
-  const { model } = parseReport(readFileSync(reportPath, 'utf8'));
+  const reportText = readFileSync(reportPath, 'utf8');
+  const { model } = parseReport(reportText);
+  // read from the text itself, not through the model the page is built from
+  const blockedLine = /^blocked: (.+)$/m.exec(reportText)[1];
+  const blocked = blockedLine === 'none' ? [] : blockedLine.split(',');
   const html = generate().files['index.html'];
 
   const panelRows = (panelId) => {
@@ -255,7 +259,6 @@ describe('the page carries the report content and navigation', () => {
     assert.equal(gate.wave, board.wave);
     assert.equal(shown.wave, board.wave, 'the status view describes the wave the ledger covers');
     // the committed report may name blocked requirements or none; the page says which
-    const { blocked } = model.claims;
     const blockedText =
       blocked.length === 0
         ? 'Nothing is blocked.'
@@ -347,8 +350,11 @@ describe('the page carries the report content and navigation', () => {
       blocked.length === 0 ? 0 : 1,
       'a tile only when something is blocked',
     );
-    for (const id of blocked) {
-      assert.ok(blockedTile[0].includes(`<code class="req">${id}</code>`), `the tile names ${id}`);
+    if (blocked.length > 0) {
+      const tile = blockedTile[0].slice(0, blockedTile[0].indexOf('</div>'));
+      assert.ok(tile.includes(`<p class="tile-value">${blocked.length}</p>`), 'its number');
+      const named = [...tile.matchAll(/<code class="req">([^<]+)<\/code>/g)].map(([, id]) => id);
+      assert.deepEqual(named, blocked, 'its names');
     }
   });
 
@@ -404,11 +410,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(!labels.includes('Delivery timeline'), 'the timeline is in the live row');
     assert.deepEqual(
       labels.slice(4),
-      [
-        'Founder decisions',
-        'Hosting spend',
-        ...(model.claims.blocked.length === 0 ? [] : ['Blocked']),
-      ],
+      ['Founder decisions', 'Hosting spend', ...(blocked.length === 0 ? [] : ['Blocked'])],
       labels.join(' | '),
     );
     // Owner request of 2026-11-02: the wave, exit gate and whole plan share one tile, and next up
