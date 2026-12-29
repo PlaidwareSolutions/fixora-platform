@@ -411,7 +411,7 @@ export function UploadStatus({
         )}
         <p className="help">
           Support reference: <code data-testid="support-reference">{state.reference}</code>. Quote
-          it when you contact Fixora support.
+          it when you <Link href={ROUTES.support}>contact Fixora support</Link>.
         </p>
       </div>
     );

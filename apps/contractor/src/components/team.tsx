@@ -227,6 +227,7 @@ function Review({
   identity,
   after,
   onBack,
+  onSend,
   onDone,
 }: {
   readonly organizationId: string;
@@ -234,6 +235,8 @@ function Review({
   readonly identity: Identity;
   readonly after: readonly PartnerRole[];
   readonly onBack: () => void;
+  /** The change is sent: what was said of an earlier one is over. */
+  readonly onSend: () => void;
   /** `changed`: the server confirmed the change. */
   readonly onDone: (changed: boolean) => void;
 }) {
@@ -256,6 +259,7 @@ function Review({
       refusal={refusal}
       onBack={onBack}
       onConfirm={() => {
+        onSend();
         void command
           .submit((intent) =>
             api.call('changeOrganizationMemberRoles', {
@@ -286,11 +290,13 @@ function Row({
   organizationId,
   member,
   identity,
+  onSend,
   reload,
 }: {
   readonly organizationId: string;
   readonly member: Member;
   readonly identity: Identity;
+  readonly onSend: () => void;
   /** `now`: the roles the server confirmed. */
   readonly reload: (now: readonly PartnerRole[] | undefined) => void;
 }) {
@@ -337,6 +343,7 @@ function Row({
           onBack={() => {
             setStep({ kind: 'edit' });
           }}
+          onSend={onSend}
           onDone={(changed) => {
             setStep({ kind: 'view' });
             reload(changed ? selection : undefined);
@@ -401,11 +408,14 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
             organizationId={organizationId}
             member={member}
             identity={identityOf(member.user_id, self)}
+            onSend={() => {
+              setChanged(undefined);
+            }}
             reload={(now) => {
               setChanged(
                 now === undefined
                   ? undefined
-                  : `Member ${memberRef(member.user_id)} now has: ${wordsOf(now)}.`,
+                  : `Member ${memberRef(member.user_id)}${member.user_id === self ? ' (you)' : ''} was changed to: ${wordsOf(now)}.`,
               );
               members.retry();
             }}
