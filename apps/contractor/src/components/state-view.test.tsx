@@ -7,11 +7,11 @@ const html = (props: Parameters<typeof StateView>[0]): string =>
   renderToStaticMarkup(<StateView {...props} />);
 
 describe('StateView', () => {
-  it('shows the support reference and no link on any state but loading (review 13)', () => {
+  it('shows the support reference and the way to support on any state but loading (review 13)', () => {
     for (const state of ['unexpected', 'forbidden', 'not_found', 'unavailable'] as const) {
       const markup = html({ state, reference: 'ref-1234' });
       expect(markup).toContain('ref-1234');
-      expect(markup).not.toContain('href=');
+      expect(markup).toContain('href="/support"');
     }
     expect(html({ state: 'loading', reference: 'ref-1234' })).not.toContain('ref-1234');
     expect(html({ state: 'unexpected' })).not.toContain('support-reference');

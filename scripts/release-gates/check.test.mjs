@@ -431,19 +431,22 @@ describe('detection', () => {
   });
 });
 
-describe('the homeowner support page, in this repository', () => {
-  it('still blocks release while its contact details are examples (RG-20)', () => {
+describe('the support pages, in this repository', () => {
+  it('still block release while their contact details are examples (RG-20)', () => {
     const out = [];
     const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     const { open, stale, unregistered } = JSON.parse(out.join('\n'));
-    const page = 'apps/homeowner/src/app/support/page.tsx';
+    const pages = [
+      'apps/homeowner/src/app/support/page.tsx',
+      'apps/contractor/src/app/support/page.tsx',
+    ];
     assert.equal(code, 1);
     assert.deepEqual(
       open.find(({ id }) => id === 'RG-20')?.found.map(({ file }) => file),
-      [page],
+      pages,
     );
     assert.deepEqual(
-      [...stale, ...unregistered].filter(({ file }) => file === page),
+      [...stale, ...unregistered].filter(({ file }) => pages.includes(file)),
       [],
     );
   });
