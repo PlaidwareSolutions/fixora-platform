@@ -15,6 +15,7 @@ import {
   type Stubs,
   axe,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   signOut,
   stub,
@@ -340,6 +341,44 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     expect(second?.key).toBe(first?.key);
     expect(second?.body).toEqual(first?.body);
     expect(fs.violations).toEqual([]);
+  });
+
+  test('a flag that changed on a slow connection, then with a failed read: read again is said only of a newer read', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const fs = new FlagsStub();
+    const answer = fs.handler;
+    const stubs = await enter(page, fs);
+    await ready(page);
+    const id = `change-${NEW_FLOW}`;
+    await page.locator(`#${id}-rule-1-enabled`).selectOption('off');
+    await review(page, id, 'Pause staging');
+    fs.applyBehind(NEW_FLOW, [
+      { target: { environment: 'staging' }, enabled: true, percentage: 50 },
+    ]);
+    const letGo = await holdReads(page, '/manage/feature-flags');
+    await panel(page, id)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    const said = page.locator('[data-refusal="conflict"]');
+    await expect(said).toContainText('The page is being read again.');
+    await expect(said).not.toContainText(/read again just now|Check what you see/);
+    stubs.handler = (request) =>
+      request.method === 'GET' && request.path.endsWith('/manage/feature-flags')
+        ? {
+            status: 503,
+            body: {
+              error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+            },
+          }
+        : answer(request);
+    letGo();
+    await expect(said).toContainText('The page could not be read again just now. ');
+    await expect(said).toContainText('Refresh before you act.');
+    stubs.handler = answer;
+    await page.getByRole('button', { name: 'Refresh the flags' }).click();
+    await expect(said).toContainText(/was read again\. Check what you see/);
   });
 
   test('offline: no change control is offered; back online the flags are read again', async ({

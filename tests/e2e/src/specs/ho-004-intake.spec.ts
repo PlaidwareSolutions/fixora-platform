@@ -284,7 +284,7 @@ test('AC-09: a person with no access to the property is denied by the API and th
   await page.goto(`/diagnose?property=${propertyId}`);
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
-  await expect(page.getByText('You do not have access')).toBeVisible();
+  await expect(page.getByText('Your account does not have access to do this.')).toBeVisible();
   await expect(page).toHaveURL(/\/diagnose\?property=/);
   await checkAccessibility();
 });

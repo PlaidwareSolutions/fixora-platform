@@ -7,6 +7,7 @@ import {
 } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 
 /**
@@ -147,7 +148,7 @@ export type FeedbackResult =
   | { readonly kind: 'conflict' }
   /** The session ended: sign in, then send again. */
   | { readonly kind: 'step_up' }
-  /** 403: refused, with no reason (the server states none). */
+  /** 403: refused, with no reason (the server states none), and no earlier try is left open. */
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the answers. */
   | { readonly kind: 'invalid' }
@@ -159,7 +160,8 @@ export type FeedbackResult =
 
 export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult {
   if (outcome.ok) return { kind: 'sent', correlationId: outcome.intent.correlationId };
-  switch (outcome.state) {
+  const state = stateToSay(outcome);
+  switch (state) {
     case 'session_expired':
       return { kind: 'step_up' };
     case 'conflict':
@@ -171,7 +173,7 @@ export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult
     case 'offline':
       return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      return { kind: 'failed', state, reference: outcome.failure.correlationId };
   }
 }
 
@@ -226,11 +228,10 @@ export const FEEDBACK_WORDS = Object.freeze({
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
   reading: 'This changed in the meantime. Reading it again.',
-  conflict:
-    'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
-  // the same, while the request could not be read again: the page then shows nothing newer
-  conflictNotRead:
-    'Nothing new was recorded, and the newest details could not be read just now. Wait a moment, then send your feedback again.',
+  /** Followed by what the page shows since (`withNewest`), and then by `conflictNext`. */
+  conflict: 'Nothing new was recorded.',
+  conflictNext: 'Check it, then try again.',
+  readAgain: 'Try again',
   refused: 'You do not have access to do this. Nothing was recorded.',
   empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',

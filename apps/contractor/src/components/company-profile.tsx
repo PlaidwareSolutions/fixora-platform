@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { AGREEMENT_STATUS_COPY, acceptedAt, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
+import { stateToSay } from '../lib/commands';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
@@ -181,13 +182,16 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
         onSubmit={(legalName) => {
           setSaved(false);
           setSent(legalName);
+          const request = {
+            params: { contractorId },
+            body: { expected_version: company.version, legal_name: legalName },
+          };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('updateContractorProfile', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { expected_version: company.version, legal_name: legalName },
               }),
             )
             .then((outcome) => {
@@ -225,7 +229,8 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         <StateView state="conflict" reference={failed.failure.correlationId} />
       ) : (
         <StateView
-          state={failed.state}
+          state={stateToSay(failed)}
+          change
           reference={failed.failure.correlationId}
           retryAfterMs={failed.retryAfterMs}
         />
@@ -234,13 +239,13 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         agreement={result.data}
         pending={command.pending}
         onAccept={(versionLabel) => {
+          const request = { params: { contractorId }, body: { version_label: versionLabel } };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('acceptContractorAgreement', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { version_label: versionLabel },
               }),
             )
             .then((outcome) => {

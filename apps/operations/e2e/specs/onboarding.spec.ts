@@ -505,7 +505,7 @@ test('a staff block cleared while the same press was tried again is not placed a
   };
   await page.getByLabel(/^Your reason for blocking the company/).fill(REASON);
   await confirm(page, 'place-block-company');
-  await done(page).toContainText('go by what it shows now', { timeout: 30_000 });
+  await done(page).toContainText('go by what it shows', { timeout: 30_000 });
   await done(page).not.toContainText('is placed');
   await expect(page.getByTestId('blocks-company').locator('.chip')).toHaveText('Cleared');
   const sent = cs.requestsTo(/^POST .*\/eligibility-blocks$/);

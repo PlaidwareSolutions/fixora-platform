@@ -15,7 +15,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 1. Open the payment at the provider and look at its disputes.
 2. **A dispute is open:** leave the item open. It is what stops the payout and any refund. Handle the dispute at the provider.
-3. **A dispute has ended:** leave the item open and ask the commerce lead. The rule for ended disputes covers only a dispute that Fixora recorded.
+3. **A dispute has ended:** leave the item open and ask the commerce lead (for a charge that two people recorded, see below). The rule for ended disputes covers only a dispute that Fixora recorded.
 4. **There is no dispute of this charge:** close the item (`ResolveReconciliationItem`) and write in the reason what you looked at and when.
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
@@ -34,6 +34,24 @@ If there is no dispute, close the item about it. What comes next depends on the 
 | It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then another staff member than the one who closed the dispute's item sends the same refund again (`SEND_AGAIN`). Do not ask for a new one. It is sent only within 23 hours of the first try; later the request is closed instead, and its item can be closed after you have looked at the provider. If a dispute came in while it was being sent and the refund was paid, a second item says so (`PROVIDER_FACT_REFUSED`) |
 
 Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item, and a colleague sends the refund again. Maria gets her $120 once.
+
+## A dispute of a charge that two people recorded (G-COM-005-16)
+
+Such a payment shows what the customer authorized and what is still to be given back. It has no payout, so the dispute stops none. While the outcome is not clear, no refund is taken.
+
+1. Handle the dispute at the provider, and wait until it has ended.
+2. Check that the provider shows the same outcome as Fixora, and close the items about the dispute.
+3. Read "Still to be given back" on the payment. **`LOST`:** the bank gave the disputed amount back, so it no longer counts; refund only the rest, if there is any. **`WON`, or an inquiry that ended:** nothing was given back, so refund the whole amount shown.
+
+Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. 
+
+**Fixora could not record the dispute** (`DISPUTE_NOT_RECORDED`, or `PROVIDER_FACT_REFUSED` about a dispute), or its reports contradict each other: closing the item does not let a refund go. The page keeps saying that the outcome is not known.
+
+1. One person uses "Check the disputes at the provider". On such a charge it works also when the payment does not read `DISPUTED`.
+2. When it shows that every dispute ended, that person closes the items about it.
+3. The page now shows "Given back by the bank". **Another person,** who asked for no check and closed no item about the dispute, refunds what is left. Everybody else gets `SECOND_PERSON_NEEDED`.
+
+If a new report comes in after the check, check again. If the check keeps saying `OPEN`, `UNKNOWN_DISPUTE` or `MISSING_DISPUTE`, tell the commerce lead.
 
 ## A dispute that waits more than 30 days
 
@@ -67,7 +85,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing the item alone does not change that.
 
-1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`. On the staff payment page it is the button "Check the disputes at the provider".
+1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`, or carry a charge that two people recorded and of which a dispute was reported. On the staff payment page it is the button "Check the disputes at the provider".
 2. Read the answer on the payment (`dispute_check`). It appears shortly after you ask.
 3. Do what the table says.
 
@@ -91,13 +109,15 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout, and asked for no check of the disputes. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear. One reason: the provider never answered an earlier request, even if it reported that payout as failed. Then no button moves the payout, and pressing again does not help (G-COM-005-26). Do not pay the contractor another way: tell the commerce lead.
 
+**Since 2026-12-29: the reports about a payout contradict each other,** or an earlier request was never answered. The payout's page then says so and offers "Ask the provider what happened to this payout". One person asks. **Another person** confirms what the provider shows, on the same page. The payout then reads paid or failed, as the provider shows it, and its item is closed. If it failed, another person than the one who confirmed can ask to send it again. If the page offers no question to the provider, nothing can be read: tell the commerce lead.
+
 **A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
 
 | What happened | What you can do |
 | --- | --- |
 | The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
 | The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | A hold: see "The card was held for another amount than asked" below. A charge: look at it at the provider and tell the commerce lead |
-| The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+| The charge was sent more than once and then declined | 23 hours after the first try, one person presses **Check with the provider**. If the page says that the card was not charged, **another** person confirms it with a reason. A third person, or the one who asked, can then charge the card again. If the hold shows as cancelled, press **Confirm that the hold is gone**. In every other case tell the commerce lead (G-COM-005-12) |
 | Nothing proves that the charge took no money: its answer was lost, or only a report or the provider's record said declined | Open the payment and press **Check with the provider**. If the hold shows as cancelled, press **Confirm that the hold is gone**. The payment ends without a charge, and the homeowner can enter a card again |
 | The provider declined the charge once (`PROVIDER_DECLINED`) | Charge the card again within seven days of the hold. Later, press **Check with the provider** and confirm that the hold is gone |
 | The charge was never sent (`PROVIDER_CALL_NOT_SENT`, `WORK_ORDER_NOT_CHARGEABLE`) | Wait until the hold is seven days old, then close the item: that ends the payment, and the homeowner can enter a card again |

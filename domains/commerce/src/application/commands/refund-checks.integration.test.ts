@@ -391,6 +391,36 @@ describe('a second refund of a payment', () => {
     expect(sent()).toBe(before + 1);
   });
 
+  /** How the provider reports it: by the refund's own reference, with no request named (sandbox run). */
+  const reportFailed = (reference: string, amount: Money) =>
+    report({
+      subject: 'REFUND',
+      outcome: 'DECLINED',
+      providerReference: reference,
+      amount,
+      occurredAt: new Date(AT.getTime() + 65_000),
+      operationId: null,
+    });
+
+  test('G-COM-005-37: the report alone that a paid refund failed reaches a person, moves nothing and holds back the next one', async () => {
+    const paymentId = await captured();
+    const of = await askRefund(paymentId);
+    fake.scripts.refund.script(answer('SUCCEEDED', of.reference, FIFTY));
+    expect(await app.providerCalls.advance(of.ask)).toMatchObject({ kind: 'APPLIED' });
+    const before = await paymentOf(paymentId);
+    await reportFailed(of.reference, FIFTY);
+
+    expect(await openKinds(paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+    // only two people take a recorded refund back (`refund-failed.integration`): the record stays, nothing is sent
+    const after = await paymentOf(paymentId);
+    expect(after.state).toBe(before.state);
+    expect(after.refunds).toMatchObject([{ status: 'COMPLETED', in_question: true }]);
+    expect(await refusal(paymentId)).toEqual({ precondition: 'EARLIER_ANSWER_IN_CONFLICT' });
+    expect(await refusal(paymentId, OTHER_STAFF)).toEqual({
+      precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+    });
+  });
+
   test('an answer that was lost: one person checks and another asks', async () => {
     const paymentId = await captured();
     const of = await askRefund(paymentId);

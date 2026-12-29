@@ -1,7 +1,8 @@
-import { isZero, toWire } from '@fixora/money';
+import { isZero, toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   paymentCallRepeatableUntil,
 } from '@fixora/platform-payments';
@@ -9,7 +10,9 @@ import {
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
@@ -52,6 +55,8 @@ export async function readPaymentFacts(
     }
   }
   const owed = amountsStillOwed({ refunds, notPaid });
+  const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
+  const recorded = recordedChargeJob !== null;
   return Object.freeze({
     payment,
     authorizations,
@@ -59,7 +64,16 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
-    reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
+    recordedChargeJob,
+    disputeReturn: recorded ? await disputeReturnOf(runtime, tx, payment) : zero(payment.currency),
+    otherPaymentCharged:
+      recorded &&
+      (await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)).some(
+        (other) =>
+          other.id !== paymentId &&
+          !other.besideLive &&
+          PAYMENT_STATES_CHARGED.includes(other.state),
+      ),
     refundsNotPaid: notPaid,
     refundsInQuestion: inQuestion,
     refundsCovered: new Set([...owed].filter(([, left]) => isZero(left)).map(([id]) => id)),
@@ -72,17 +86,19 @@ export async function readPaymentFacts(
   });
 }
 
-/** The newest read of any request about the hold: an older one is not confirmed any more. */
-function newestReadOfHold(
+/** The newest read of any request about the hold, in the order in which `confirmRead` asks for it. */
+async function newestReadOfHold(
+  tx: Transaction,
   intents: PaymentFacts['intents'],
   reads: ReadonlyMap<string, ClosedCallRead>,
-): ClosedCallRead | undefined {
-  let newest: ClosedCallRead | undefined;
-  for (const intent of intents.filter(isAboutHold)) {
-    const read = reads.get(intent.operationId);
-    if (read !== undefined && (newest === undefined || read.readAt > newest.readAt)) newest = read;
+): Promise<ClosedCallRead | undefined> {
+  const aboutHold = intents.filter(isAboutHold).map((intent) => intent.operationId);
+  for (const operationId of aboutHold) {
+    const read = reads.get(operationId);
+    if (read !== undefined && !(await isClosedCallReadReplaced(tx, read.id, aboutHold)))
+      return read;
   }
-  return newest;
+  return undefined;
 }
 
 /** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
@@ -93,7 +109,7 @@ async function reportedChargeOf(
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
   const toCheck = await isReportToCheck(runtime, tx, payment);
-  const newest = newestReadOfHold(intents, reads);
+  const newest = await newestReadOfHold(tx, intents, reads);
   let asked: string | null = null;
   let read: ClosedCallRead | undefined;
   let kept: FalseChargeRead | undefined;
@@ -221,17 +237,9 @@ export async function readStaffPaymentFacts(
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
+  const reports = await runtime.providerEvents.listDisputeReports(tx, paymentId);
   const latest = await runtime.providerEvents.latestDisputeCheck(tx, paymentId);
-  const disputeCheck =
-    latest === null
-      ? null
-      : {
-          ...latest,
-          stands: checkStands(
-            latest,
-            await runtime.providerEvents.listDisputeReports(tx, paymentId),
-          ),
-        };
+  const disputeCheck = latest === null ? null : { ...latest, stands: checkStands(latest, reports) };
   const payouts = await runtime.payoutRecords.listPayoutsOfPayment(
     tx,
     paymentId,
@@ -269,6 +277,7 @@ export async function readStaffPaymentFacts(
     items,
     itemSubjects,
     disputes,
+    disputeEvents: new Set(reports.map((report) => report.id)),
     disputeCheck,
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,

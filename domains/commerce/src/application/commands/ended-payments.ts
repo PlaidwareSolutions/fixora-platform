@@ -9,6 +9,7 @@ import {
   isHoldShownCharged,
   itemsAbout,
 } from './capture-attempts.js';
+import { isGivenBack } from './given-back.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -48,7 +49,8 @@ export async function isEverSaidCharged(
 }
 
 /**
- * Whether an ended payment of the same job may have been charged after all. Each is locked first. A
+ * Whether an ended payment of the same job may have been charged after all, or was recorded as charged beside
+ * this one and is not given back in full yet (G-COM-005-16). Each is locked first. A
  * report that names its request, or only a hold Fixora knows, locks it too before it is committed, and so
  * does a dispute that names that hold: it is seen here, or comes after the caller. Only a dispute that was
  * recorded while the payment still went on locks nothing.
@@ -59,9 +61,11 @@ export async function isEndedPaymentCharged(
   payment: Pick<Payment, 'id' | 'workOrderId'>,
 ): Promise<boolean> {
   for (const other of await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)) {
-    if (other.id === payment.id || other.state !== 'AUTH_FAILED') continue;
-    await runtime.payments.lockPayment(tx, other.id);
-    if (await isEverSaidCharged(runtime, tx, other)) return true;
+    if (other.id === payment.id || !(other.besideLive || other.state === 'AUTH_FAILED')) continue;
+    const locked = await runtime.payments.lockPayment(tx, other.id);
+    if (locked?.state === 'AUTH_FAILED') {
+      if (await isEverSaidCharged(runtime, tx, locked)) return true;
+    } else if (locked === undefined || !(await isGivenBack(runtime, tx, locked))) return true;
   }
   return false;
 }

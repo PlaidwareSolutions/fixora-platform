@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import { StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
@@ -39,8 +40,20 @@ const STATUS: Readonly<Record<string, string>> = Object.freeze({
   CLOSED: 'Closed',
 });
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => geographyCopy(refusal.id)} />;
+function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      reads={reads}
+      copyOf={(refusal) => geographyCopy(refusal.id)}
+    />
+  );
 }
 
 function Region({
@@ -238,18 +251,23 @@ export function MarketsScreen() {
           <>
             <p data-testid="no-create">
               Markets and regions cannot be created or activated here: that is not built yet, and
-              which markets open is the founder&apos;s decision (OD-W8-09).
+              which markets open is the founder&apos;s decision.
             </p>
             {WAITLIST_DEMAND.available ? null : (
               <p data-testid="no-demand">
                 Waitlist demand is not shown until a minimum count is decided, because a small count
-                can point at a person (OD-W8-11).
+                can point at a person.
               </p>
             )}
           </>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}
@@ -269,7 +287,9 @@ export function MarketsScreen() {
         />
       ) : null}
       {state.phase === 'ready' && state.data.markets.length === 0 ? (
-        <Empty icon="map" title="No markets." />
+        <Empty icon="map" title="No market yet.">
+          A market cannot be created on this page.
+        </Empty>
       ) : null}
       {state.phase === 'ready'
         ? state.data.markets.map((market) => (

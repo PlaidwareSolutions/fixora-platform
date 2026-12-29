@@ -244,6 +244,18 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
 
   const confirm = async (of: Asked, actor = OTHER_STAFF) =>
     reconcile(of, 'CONFIRM_NOT_TAKEN', actor, (await requestOf(of)).not_taken?.read?.id);
+  /** The charge asked for once more, by this person. */
+  const chargeAgain = async (of: Asked, actor: string) => {
+    const { version } = await paymentOf(of.id);
+    return inTx((tx) =>
+      app.commands.retryDeclinedCapture(tx, {
+        actor: person(actor),
+        paymentId: of.id,
+        expectedVersion: version,
+        reason: 'the card was not charged',
+      }),
+    );
+  };
   const closeConflict = async (of: Asked) => {
     const item = (await paymentOf(of.id)).reconciliation_items.find(
       (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.status === 'OPEN',
@@ -405,6 +417,12 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
         not_taken: { read: { nothing_taken: true } },
       });
       await confirm(of);
+      if (operation === 'capture') {
+        // whoever confirmed it does not also charge the card, whatever kind of item showed the request
+        expect(await refusalOf(chargeAgain(of, OTHER_STAFF))).toMatchObject({
+          precondition: 'SECOND_PERSON_NEEDED',
+        });
+      }
       await again(of);
     },
   );
@@ -1163,6 +1181,184 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     ]) {
       await expect(inTx((tx) => tx.query(sql))).rejects.toThrow();
     }
+  });
+
+  describe('G-COM-005-12 d: a charge that was sent twice, whose last answer was "declined"', () => {
+    const declined = (of: Asked) =>
+      succeed({
+        status: 'DECLINED' as const,
+        providerReference: of.hold,
+        amount: null,
+        occurredAt: AT,
+      });
+    /** Nobody answered the first try; the second one, under the same number, was declined. */
+    async function declinedAfterDoubt(): Promise<Asked> {
+      const of = await lost('capture', PROVIDER_UNAVAILABLE);
+      fake.scripts.capture.script(declined(of));
+      await app.providerCalls.advance(followUpOf(await reconcile(of, 'SEND_AGAIN', STAFF)), {
+        resolverUserId: STAFF,
+      });
+      expect(fake.scripts.capture.callCount).toBe(2);
+      expect((await requestOf(of)).resolution).toBe('RECONCILIATION');
+      return of;
+    }
+    /** One question. Its first read of the hold looks for a result to confirm, the second for the proof. */
+    async function ask(of: Asked, ...shows: readonly unknown[]) {
+      const sent = fake.scripts.capture.callCount;
+      fake.scripts.getPaymentStatus.reset();
+      fake.scripts.getPaymentStatus.script(...(shows as never[]));
+      await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ', STAFF)), {
+        resolverUserId: STAFF,
+      });
+      expect(fake.scripts.capture.callCount).toBe(sent);
+      return (await requestOf(of)).not_taken?.read ?? null;
+    }
+    const STANDS = succeed({ found: false as const, holdStands: true as const });
+    const shown = (of: Asked, status: 'SUCCEEDED' | 'DECLINED' | 'PENDING', amount: Money | null) =>
+      succeed({
+        found: true as const,
+        subject: 'CAPTURE' as const,
+        status,
+        providerReference: of.hold,
+        amount,
+        occurredAt: AT,
+      });
+
+    test('two people see at the provider that the card was not charged; a third one charges it, once', async () => {
+      const of = await declinedAfterDoubt();
+      expect(await refusalOf(chargeAgain(of, THIRD_STAFF))).toMatchObject({
+        precondition: 'DECLINE_NOT_PROVEN',
+      });
+      // the first try may still arrive
+      expect(await ask(of, STANDS)).toBeNull();
+      expect(
+        await refusalOf(reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, randomUUID())),
+      ).toEqual({ reason: 'READ_REPLACED' });
+
+      await age(of, WINDOW + 1);
+      expect(await ask(of, STANDS, STANDS)).toMatchObject({
+        nothing_taken: true,
+        read_by_user_id: STAFF,
+      });
+      // one person's look allows nothing
+      expect(await refusalOf(chargeAgain(of, THIRD_STAFF))).toMatchObject({
+        precondition: 'DECLINE_NOT_PROVEN',
+      });
+      expect(await refusalOf(confirm(of, STAFF))).toEqual({ reason: 'SECOND_PERSON_NEEDED' });
+      expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([
+        'PROVIDER_NOT_APPLIED:OPEN',
+      ]);
+      expect((await paymentOf(of.id)).state).toBe('CAPTURE_PENDING');
+      // whoever confirmed it does not also charge the card
+      expect(await refusalOf(chargeAgain(of, OTHER_STAFF))).toMatchObject({
+        precondition: 'SECOND_PERSON_NEEDED',
+      });
+      expect(fake.scripts.capture.callCount).toBe(2);
+      await again(of);
+      expect(fake.scripts.capture.callCount).toBe(3);
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([]);
+    });
+
+    test('plan R-11: the third person’s charge is declined as well: the decline is announced once for the payment', async () => {
+      const announced = (of: Asked) =>
+        world.recorded
+          .flatMap((r) => r.facts)
+          .filter((f) => f.kind === 'CAPTURE_DECLINED' && f.paymentId === of.id).length;
+      const of = await declinedAfterDoubt();
+      expect(announced(of)).toBe(1);
+      await age(of, WINDOW + 1);
+      await ask(of, STANDS, STANDS);
+      await confirm(of);
+      fake.scripts.capture.script(declined(of));
+      await app.providerCalls.advance(followUpOf(await chargeAgain(of, THIRD_STAFF)));
+      expect(fake.scripts.capture.callCount).toBe(3);
+      // a person is told of it all the same
+      expect(await itemsOf(of.id)).toContain('PROVIDER_DECLINED:OPEN');
+      expect(announced(of)).toBe(1);
+    });
+
+    test.each([
+      ['charged', (of: Asked) => shown(of, 'SUCCEEDED', of.amount)],
+      ['charged with less', (of: Asked) => shown(of, 'SUCCEEDED', usd(100n))],
+      ['gone: freed or run out', (of: Asked) => shown(of, 'DECLINED', null)],
+      ['still moving', (of: Asked) => shown(of, 'PENDING', null)],
+      ['not found', () => NOT_FOUND],
+      ['nothing, it did not answer', () => NO_ANSWER],
+    ])('the provider shows the hold as %s: no new charge comes from it', async (_name, shows) => {
+      const of = await declinedAfterDoubt();
+      await age(of, WINDOW + 1);
+      const read = await ask(of, shows(of), shows(of));
+      expect(read?.nothing_taken ?? false).toBe(false);
+      expect(
+        await refusalOf(reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id ?? randomUUID())),
+      ).toMatchObject({
+        reason: expect.stringMatching(/^(NOTHING_TO_CONFIRM|READ_REPLACED)$/) as unknown,
+      });
+      await appRejection(chargeAgain(of, THIRD_STAFF));
+      expect(fake.scripts.capture.callCount).toBe(2);
+    });
+
+    test('a charge was reported, or a report about the request came, after the read: it is not confirmed', async () => {
+      for (const outcome of ['CONFIRMED', 'DECLINED'] as const) {
+        const of = await declinedAfterDoubt();
+        await age(of, WINDOW + 1);
+        await ask(of, STANDS, STANDS);
+        await report({
+          subject: 'CAPTURE',
+          outcome,
+          providerReference: of.hold,
+          amount: outcome === 'CONFIRMED' ? of.amount : null,
+          operationId: of.ask.operationId,
+        });
+        await appRejection(confirm(of));
+        await appRejection(chargeAgain(of, THIRD_STAFF));
+        expect((await requestOf(of)).not_taken_at).toBeNull();
+        fake.scripts.capture.reset();
+      }
+    });
+
+    test('the hold is shown gone after an earlier proof: the proof does not count any more', async () => {
+      const of = await declinedAfterDoubt();
+      await age(of, WINDOW + 1);
+      const proof = await ask(of, STANDS, STANDS);
+      await ask(of, shown(of, 'DECLINED', null), shown(of, 'DECLINED', null));
+      await appRejection(reconcile(of, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, proof?.id));
+      await appRejection(chargeAgain(of, THIRD_STAFF));
+      expect(fake.scripts.capture.callCount).toBe(2);
+    });
+
+    test('a charge declined at its only try is not asked about: its answer is proven', async () => {
+      const job = seedJob(world);
+      const hold = `pi_${randomUUID().slice(0, 12)}`;
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const id = await newPayment(job);
+      fake.scripts.authorize.script(done(hold, job.price));
+      await app.providerCalls.advance(await askFor('authorize', job, id));
+      const once = { operation: 'capture' as const, job, id, hold, amount: job.price };
+      const request = { ...once, ask: await askFor('capture', job, id) };
+      fake.scripts.capture.script(declined(request));
+      await app.providerCalls.advance(request.ask);
+      await age(request, WINDOW + 1);
+      expect(await requestOf(request)).toMatchObject({
+        resolution: 'RECONCILIATION',
+        not_taken: null,
+      });
+    });
+
+    test('only a report said "declined": it can be asked about as any lost answer, and the report refuses', async () => {
+      const once = await lost('capture');
+      await report({
+        subject: 'CAPTURE',
+        outcome: 'DECLINED',
+        providerReference: once.hold,
+        amount: null,
+        operationId: once.ask.operationId,
+      });
+      await age(once, WINDOW + 1);
+      expect(await look(once)).toMatchObject({ nothing_taken: true });
+      expect(await refusalOf(confirm(once))).toEqual({ reason: 'REPORT_DISAGREES' });
+    });
   });
 
   describe('news that comes after two people ended it', () => {

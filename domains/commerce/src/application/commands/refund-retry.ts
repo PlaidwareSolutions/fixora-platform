@@ -19,6 +19,7 @@ import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { amountsStillOwed, refundsNotPaidOf } from './refund-cover.js';
 import { closeDeclinedItems } from './refund-owed-again.js';
 import { reasonText } from './reason-text.js';
+import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
 import {
   intentOfRefund,
   isDisputeOnlyReported,
@@ -88,6 +89,9 @@ export async function retryDeclinedRefundCommand(
     if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
+    }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
     // RS-16: nor does another declined one that others give back
@@ -111,6 +115,7 @@ export async function retryDeclinedRefundCommand(
       }),
       stillOwed: amountsStillOwed({ refunds, notPaid }).get(refundId) ?? null,
       requestedAt: runtime.clock(),
+      ...(await returnedOf(runtime, tx, payment)),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a

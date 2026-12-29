@@ -297,10 +297,10 @@ describe('uploadEvidence: one document never becomes two records', () => {
 });
 
 describe('the command hook binds once per mount (source scan)', () => {
-  it('useCommand sends on the mount binding and drops an aborted intent', () => {
+  it('useCommand sends on the mount binding and by the rule of `repeatOf`', () => {
     const source = readFileSync(resolve(__dirname, './use-server.ts'), 'utf8');
     expect(source).toContain('const [owner] = useState(() => session.bind());');
     expect(source).toMatch(/submitCommand\(\{\s*session: owner,/);
-    expect(source).toContain("result.ok || result.state === 'aborted' ? undefined : result.intent");
+    expect(source).toContain('...repeatOf(last.current, sent)');
   });
 });

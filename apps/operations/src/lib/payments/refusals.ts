@@ -182,6 +182,11 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'This company has finished its setup',
     `The provider says that the company’s account is ready, so it needs no setup address. ${NOTHING}`,
   ),
+  COMMERCE_PAYEE_PAYOUTS_NOT_HELD: entry(
+    'keep',
+    'The setup is finished, but one setting at the provider is wrong',
+    `The provider does not confirm that it waits for Fixora before it sends money to this company. A new setup address does not change that. Tell the commerce lead with the reference below: the setting is changed on the provider’s own pages. ${NOTHING}`,
+  ),
   COMMERCE_PAYEE_ONBOARDING_HELD: entry(
     'keep',
     'An open item about this company’s account comes first',
@@ -276,12 +281,12 @@ const BY_DETAIL: Readonly<
       DISPUTE_REPORTED: entry(
         'refetch',
         'The provider reported a dispute of this charge',
-        `An open item about it must be handled first. ${NOTHING}`,
+        `An open item about it must be handled first. If no item is open and this page still says that the outcome is not clear, use “Check the disputes at the provider”: only what it shows lets a refund go. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -336,7 +341,7 @@ const BY_DETAIL: Readonly<
       DECLINE_NOT_PROVEN: entry(
         'refetch',
         'It is not certain that the earlier charge or refund took no money',
-        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. Use “Check with the provider” on the payment’s page. When it shows that no money was taken, another staff member confirms that there, and then it can be tried again. If there is nothing to check or to confirm, look the payment up in the provider’s own records and tell the commerce lead what they show. ${NOTHING}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
         'refetch',
@@ -533,7 +538,7 @@ const BY_DETAIL: Readonly<
       NOT_DISPUTED: entry(
         'refetch',
         'This payment is not marked as disputed',
-        `Its disputes can be checked only while it is. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
+        `Its disputes can be checked only while it is, or while two staff members recorded its charge and a dispute of it was reported. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',
@@ -548,12 +553,17 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
         'The request may still reach the provider',
         `Nobody can end it yet, because it could still move money. The page says from when it cannot arrive any more. Ask the provider again after that. ${NOTHING}`,
+      ),
+      OTHER_REQUEST_UNDECIDED: entry(
+        'refetch',
+        'Another request of this payout may have paid too',
+        `A payout is paid once, so it cannot be recorded as paid while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
@@ -563,7 +573,12 @@ const BY_DETAIL: Readonly<
       FEES_DIFFER: entry(
         'keep',
         'Fixora cannot tell which fee was taken',
-        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
+        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests for this amount, or shows none although they differed. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
+      ),
+      JOB_UNKNOWN: entry(
+        'keep',
+        'Fixora cannot tell what became of the job',
+        `What this charge is for depends on whether the job ended, goes on or was completed, and the server got no clear answer. Try again in a few minutes. If it stays so, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

@@ -137,7 +137,7 @@ export function OperationalSearch() {
       {offline ? (
         <OfflineNotice>Search is switched off until you are back online.</OfflineNotice>
       ) : null}
-      {refusal === undefined ? null : <CaseNotice refusal={refusal} />}
+      {refusal === undefined ? null : <CaseNotice refusal={refusal} reads="unsaid" />}
       {answer === undefined ? null : <SearchResults answer={answer} />}
     </>
   );

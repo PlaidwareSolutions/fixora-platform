@@ -65,7 +65,8 @@ import {
  */
 
 const PAYMENT_COLUMNS = `id, work_order_id, payer_user_id, payee_organization_id, provider,
-  provider_payment_reference, currency, state, state_changed_at, version, created_at, updated_at`;
+  provider_payment_reference, currency, state, state_changed_at, version, created_at, updated_at,
+  beside_live`;
 const AUTHORIZATION_COLUMNS = `id, payment_id, currency, sequence_number, scope_version_id,
   amount_minor::text AS amount_minor, provider_reference, authorized_at, created_at`;
 const CAPTURE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor,
@@ -100,6 +101,7 @@ interface PaymentRow extends QueryRow {
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
+  readonly beside_live: boolean;
 }
 
 interface AuthorizationRow extends QueryRow {
@@ -210,6 +212,7 @@ const toPayment = (row: PaymentRow): Payment =>
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    besideLive: row.beside_live,
   });
 
 const toAuthorization = (row: AuthorizationRow): PaymentAuthorization =>
@@ -311,7 +314,7 @@ const SELECT_PAYMENT_SQL = `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments WHE
 const SAVE_PAYMENT_SQL = `UPDATE commerce.payments SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
   state = $2, provider_payment_reference = coalesce($3, provider_payment_reference),
-  updated_at = now(), version = version + 1
+  beside_live = beside_live OR $6, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 AND state = $5 RETURNING version`;
 const PAYMENT_VERSION_SQL = 'SELECT version FROM commerce.payments WHERE id = $1';
 const PAYEE_OF_PAYMENT_SQL = 'SELECT payee_organization_id FROM commerce.payments WHERE id = $1';
@@ -455,6 +458,7 @@ export function createPaymentRepository(): PaymentRepository {
           next.providerPaymentReference ?? null,
           next.version,
           next.from,
+          next.besideLive === true,
         ],
         notApplied: COMMERCE_WRITE_CONFLICT,
         currentVersionSql: PAYMENT_VERSION_SQL,

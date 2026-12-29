@@ -35,10 +35,12 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { certainlyBack, isGivenBack } from './given-back.js';
 
 /**
  * G-COM-005-37: a refund that the provider answered as paid and that failed there afterwards. A report alone moves
@@ -553,6 +555,28 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
     expect(await refusal(first.paymentId, THIRD_STAFF, 7_551)).toMatchObject(TOO_MUCH);
     await paid(7_550, first.paymentId, THIRD_STAFF);
     expect(await stateOf(first)).toBe('REFUNDED');
+  });
+
+  test('nobody counts on a refund that is said to have failed: the whole charge does not read as given back', async () => {
+    const first = await paid();
+    await paid(7_550, first.paymentId, OTHER_STAFF);
+    const runtime = runtimeFor(db(), world, fake.providers);
+    const back = () =>
+      inTx(async (tx) => {
+        const payment = await runtime.payments.loadPayment(tx, first.paymentId);
+        if (payment === undefined) throw new Error('no payment');
+        return [
+          await isGivenBack(runtime, tx, payment),
+          (await certainlyBack(runtime, tx, payment)).amountMinor,
+        ];
+      });
+    expect(await back()).toEqual([true, 12_550n]);
+    await reported(first, 'DECLINED', FIFTY);
+    expect(await stateOf(first)).toBe('REFUNDED');
+    expect(await back()).toEqual([false, 7_550n]);
+    await look(first, 'DECLINED');
+    await confirm(first);
+    expect(await back()).toEqual([false, 7_550n]);
   });
 
   test('a refund that was paid beside it before does not cover the one that failed', async () => {
