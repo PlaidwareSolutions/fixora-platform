@@ -72,7 +72,8 @@ interface FormProps {
 
 function evaluated(data: PayoutCommandResponse): string {
   const { eligibility } = data;
-  if (eligibility === undefined) return 'Checked. The payout was read again.';
+  if (eligibility === undefined)
+    return 'Checked. Once this page has been read again, go by what it shows.';
   if (eligibility.eligible) {
     return 'Every condition holds. The payout now waits for a staff member to send it; nothing was sent.';
   }
