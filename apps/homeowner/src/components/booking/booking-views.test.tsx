@@ -171,6 +171,17 @@ describe('outcomes and refusals', () => {
     for (const o of outcomes.filter((x) => x !== 'assigned'))
       expect(text(o, true)).toBe(text(o, false));
   });
+  it('a visit that has begun is no longer called scheduled; no other state changes its words', () => {
+    const text = (o: Outcome, visitBegun: boolean) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} visitBegun={visitBegun} stale={false} onRetry={noop} />,
+      );
+    expect(text('scheduled', false)).toContain('Your appointment is scheduled');
+    expect(text('scheduled', true)).not.toMatch(/scheduled(?!")/);
+    expect(text('scheduled', true)).toContain('How it stands now is shown below.');
+    for (const o of outcomes.filter((x) => x !== 'scheduled'))
+      expect(text(o, true)).toBe(text(o, false));
+  });
   it('a stale outcome is marked', () => {
     expect(
       renderToStaticMarkup(<RequestOutcomeView outcome="matching" stale onRetry={noop} />),

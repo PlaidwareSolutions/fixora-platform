@@ -878,6 +878,8 @@ test('a technician who set out in the meantime: the refusal, its way on and the 
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'enroute');
   const refused = page.getByTestId('cancel-request-refused');
   await expect(refused).toHaveAttribute('data-kind', 'under_way');
+  // the card above the visit does not say that it is still only planned
+  await expect(page.getByTestId('request-title')).toHaveText("Your technician's visit");
   await expect(refused).toContainText('only a person at Fixora can stop this visit');
   await expect(refused.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
     'href',
@@ -905,7 +907,65 @@ test('the choice goes away while the person is making it: the page says so and s
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('cancel-request-refused')).toContainText('Nothing was cancelled');
   await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  // the visit is under way now, so the page says who can still stop it
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toContainText('only a person at Fixora can stop this visit now');
+  await expect(refused.getByRole('link', { name: 'Contact support' })).toBeVisible();
   await expect(page.getByTestId('cancel-send')).toHaveCount(0);
+  expect(stub.posted).toEqual([]);
+});
+
+test('a refused cancel of a request that changed says who can stop the visit only when it is under way', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  for (const under of [true, false]) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await install(page, {
+      requestCancel: ['OTHER'],
+      posts: [
+        {
+          status: 409,
+          body: error('VERSION_CONFLICT'),
+          meanwhile: {
+            requestCancel: under ? [] : ['OTHER'],
+            appointments: { [APPT]: appointment({ state: under ? 'EN_ROUTE' : 'CONFIRMED' }) },
+          },
+        },
+      ],
+    });
+    await open(page);
+    await page.getByTestId('cancel-request-open').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('cancel-send').click();
+    const refused = page.getByTestId('cancel-request-refused');
+    await expect(refused).toHaveAttribute('data-kind', 'changed');
+    await expect(page.getByTestId('appointment')).toHaveAttribute(
+      'data-outcome',
+      under ? 'enroute' : 'scheduled',
+    );
+    const who = refused.getByText('only a person at Fixora can stop this visit now');
+    await expect(who).toHaveCount(under ? 1 : 0);
+    await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  }
+});
+
+test('a request that somebody else cancels while the form is open: the page says it is closed and takes the focus', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestCancel: ['OTHER'] });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  stub.requestState = 'CANCELLED';
+  stub.requestCancel = [];
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  await expect(page.locator('#request-heading')).toBeFocused();
   expect(stub.posted).toEqual([]);
 });
 

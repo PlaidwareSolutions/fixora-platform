@@ -348,9 +348,16 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
 };
 
+/** The request itself stays "scheduled" to its end: once the visit has begun, its own card says how it stands. */
+const VISIT_BEGUN = {
+  title: "Your technician's visit",
+  text: 'How it stands now is shown below.',
+};
+
 export function RequestOutcomeView({
   outcome,
   noVisit = false,
+  visitBegun = false,
   stale,
   onRetry,
   notice,
@@ -359,13 +366,15 @@ export function RequestOutcomeView({
   readonly outcome: Outcome;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
+  /** The visit is under way or its work has started. */
+  readonly visitBegun?: boolean;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
   /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
   readonly focusStep?: string;
 }) {
-  const copy = TITLES[outcome];
+  const copy = visitBegun && outcome === 'scheduled' ? VISIT_BEGUN : TITLES[outcome];
   const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
