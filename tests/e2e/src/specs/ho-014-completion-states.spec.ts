@@ -458,7 +458,7 @@ test('H-6: the creator signs off: the interim statement is labelled; Sign off op
   ]);
   // the re-read states no second sign-off, and the page says that this person signed off
   await expect(page.getByTestId('completion-signoff-signed')).toHaveText(
-    'You signed off on this work, and Fixora has recorded it.',
+    'Your sign-off on this work is recorded.',
   );
   await expect(page.getByTestId('completion-signoff-not-offered')).toHaveCount(0);
   // whether Fixora asks for feedback is read only now: before the sign-off it cannot

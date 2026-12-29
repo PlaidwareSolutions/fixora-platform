@@ -24,6 +24,7 @@ test.use({ timezoneId: 'UTC' });
 const REQUEST = '33333333-3333-4333-8333-333333333333';
 const APPT = '44444444-4444-4444-8444-444444444444';
 const APPT2 = '55555555-5555-4555-8555-555555555555';
+const WORK_ORDER = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '66666666-6666-4666-8666-666666666666';
 const W = [1, 2, 3].map((day) => ({
   starts_at: `2030-03-0${String(day)}T15:00:00.000Z`,
@@ -67,6 +68,10 @@ interface Stub {
   requestCancel: readonly string[];
   /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
   current: string | null;
+  /** The request's work order, by its state; without one the server lists none. */
+  workState?: string;
+  /** Set: reading this appointment fails while it stays so. */
+  unreadable?: string;
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
@@ -205,12 +210,28 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   });
   // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
-    answer(route, 200, { data: { work_orders: [] } }),
+    answer(route, 200, {
+      data: {
+        work_orders:
+          stub.workState === undefined
+            ? []
+            : [
+                {
+                  id: WORK_ORDER,
+                  service_request_id: REQUEST,
+                  state: stub.workState,
+                  state_changed_at: '2030-01-01T00:00:00.000Z',
+                  version: 1,
+                },
+              ],
+      },
+    }),
   );
   await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) => {
     const id = route.request().url().split('/').pop() ?? '';
     const held = stub.appointments[id];
     if (held === undefined) return answer(route, 403, error('AUTH_FORBIDDEN'));
+    if (stub.unreadable === id) return answer(route, 503, error('INTERNAL_UNEXPECTED'));
     return answer(route, 200, {
       data: {
         ...held,
@@ -999,6 +1020,95 @@ test('a request that somebody else cancels while the form is open: the page says
   await expect(page.getByTestId('cancel-request')).toHaveCount(0);
   await expect(page.locator('#request-heading')).toBeFocused();
   expect(stub.posted).toEqual([]);
+});
+
+test('a new visit after a cancelled one is never headed "No visit is planned now", also while it cannot be read', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+  });
+  await open(page);
+  const title = page.getByTestId('request-title');
+  await expect(title).toHaveText('No visit is planned now');
+  // the technician sets a new time: the request names another visit, whose own read fails
+  stub.current = APPT2;
+  stub.appointments[APPT2] = appointment({ id: APPT2 });
+  stub.unreadable = APPT2;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await expect(title).toHaveText('Your appointment is scheduled');
+  delete stub.unreadable;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
+  await expect(title).toHaveText('Your appointment is scheduled');
+});
+
+for (const [workState, title, underWay] of [
+  ['IN_PROGRESS', "Your technician's visit", true],
+  ['COMPLETED', "Your technician's visit is over", false],
+  ['CANCELLED', "Your technician's visit", false],
+] as const) {
+  test(`a refused cancel while the work is ${workState}: "on the way or has arrived" is said ${underWay ? '' : 'never '}then`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, {
+      requestCancel: ['OTHER'],
+      workState,
+      posts: [{ status: 409, body: error('VERSION_CONFLICT') }],
+    });
+    await open(page);
+    await expect(page.getByTestId('request-title')).toHaveText(title);
+    await page.getByTestId('cancel-request-open').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('cancel-send').click();
+    const refused = page.getByTestId('cancel-request-refused');
+    await expect(refused).toHaveAttribute('data-kind', 'changed');
+    await expect(refused.getByText('is on the way or has arrived')).toHaveCount(underWay ? 1 : 0);
+  });
+}
+
+for (const form of ['cancel', 'reschedule'] as const) {
+  test(`a request that somebody else cancels while the ${form} form of the visit is open: the heading takes the focus`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page);
+    await open(page);
+    await page.getByTestId(`${form}-open`).click();
+    await expect(page.getByTestId(`${form}-form`)).toBeVisible();
+    stub.requestState = 'CANCELLED';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+    await expect(page.locator('#request-heading')).toBeFocused();
+    expect(stub.posted).toEqual([]);
+  });
+}
+
+test('the focus is not taken once the form of the visit is done with', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await page.getByTestId('cancel-open').click();
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+  const support = page
+    .getByTestId('request-outcome')
+    .getByRole('link', { name: 'Contact support' });
+  await support.focus();
+  stub.requestState = 'CANCELLED';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(support).toBeFocused();
 });
 
 test('no screen of the flow shows a price, an estimate or a payment word', async ({

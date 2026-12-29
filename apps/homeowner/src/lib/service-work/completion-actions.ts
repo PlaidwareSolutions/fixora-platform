@@ -188,7 +188,7 @@ export const SIGNOFF_WORDS = Object.freeze({
   confirm: 'Yes, sign off',
   notOffered: 'This app does not offer you a sign-off now.',
   // the server states no time of the sign-off, so none is shown
-  signed: 'You signed off on this work, and Fixora has recorded it.',
+  signed: 'Your sign-off on this work is recorded.',
   support: 'Fixora support can help',
 });
 

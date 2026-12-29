@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
 import type { Outcome } from '../../lib/booking/request-view';
+import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { BookingEntryView } from './booking-entry';
 import {
   blockLabel,
@@ -13,7 +14,6 @@ import {
   RefusalView,
   RequestOutcomeView,
   SentView,
-  type VisitStage,
 } from './booking-views';
 
 const noop = () => undefined;

@@ -172,7 +172,7 @@ export interface FeedbackSectionProps {
   readonly workOrderId: string;
   /** The page's successful loads: each new one re-reads the request. */
   readonly pageRevision: number;
-  /** The server holds a feedback request for this person: they signed off on this work order. */
+  /** The server holds a feedback request for this person: their sign-off is recorded. */
   readonly onAsked: (workOrderId: string) => void;
 }
 

@@ -7,6 +7,7 @@ import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booki
 import type { Outcome } from '../../lib/booking/request-view';
 import type { Refusal } from '../../lib/booking/refusal';
 import { ROUTES } from '../../lib/routes';
+import type { VisitStage } from '../../lib/tracking/visit-stage';
 
 /**
  * The views of the request flow (FIX-HO-008 D4 to D7). The words written here are plain chrome:
@@ -357,7 +358,6 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
  * The request itself stays "scheduled" to its end, so what became of the visit gives the heading: its own
  * card, or the card of the work, says how it stands.
  */
-export type VisitStage = 'planned' | 'begun' | 'cancelled' | 'done';
 const STAGES: Readonly<Record<Exclude<VisitStage, 'planned'>, { title: string; text: string }>> = {
   begun: { title: "Your technician's visit", text: 'How it stands now is shown below.' },
   cancelled: {

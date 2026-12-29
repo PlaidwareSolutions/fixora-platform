@@ -49,7 +49,7 @@ export function CancelRequestView({
   open,
   sending,
   refusal,
-  visitBegun,
+  underWay,
   yields = false,
   reference,
   onOpen,
@@ -62,8 +62,8 @@ export function CancelRequestView({
   readonly open: boolean;
   readonly sending: boolean;
   readonly refusal: CancelRefusal | undefined;
-  /** The visit as read is under way: a request that changed cannot be cancelled here any more. */
-  readonly visitBegun: boolean;
+  /** The technician is on the way or there, as read: a request that changed cannot be cancelled here any more. */
+  readonly underWay: boolean;
   /** The person opened a form of the visit instead: it has the focus. */
   readonly yields?: boolean;
   readonly reference: string | undefined;
@@ -85,7 +85,7 @@ export function CancelRequestView({
       {refusal !== undefined ? (
         <div role="alert" data-testid="cancel-request-refused" data-kind={refusal}>
           <p>{REFUSED[refusal].text}</p>
-          {refusal === 'changed' && visitBegun ? (
+          {refusal === 'changed' && underWay ? (
             <p>
               Your technician is on the way or has arrived, so only a person at Fixora can stop this
               visit now.
@@ -150,7 +150,7 @@ export function CancelRequest({
   requestId,
   ends,
   reasons,
-  visitBegun,
+  underWay,
   yields,
   onForm,
   onSent,
@@ -160,7 +160,7 @@ export function CancelRequest({
   readonly requestId: string;
   readonly ends: Ends;
   readonly reasons: readonly string[];
-  readonly visitBegun: boolean;
+  readonly underWay: boolean;
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
   /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
@@ -189,7 +189,7 @@ export function CancelRequest({
       open={open}
       sending={state.phase === 'sending'}
       refusal={refusal}
-      visitBegun={visitBegun}
+      underWay={underWay}
       yields={yields}
       reference={failure?.correlationId}
       onOpen={setOpen}

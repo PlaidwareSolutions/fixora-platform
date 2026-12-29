@@ -14,16 +14,12 @@ import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
-import {
-  type AppointmentOutcome,
-  type AppointmentView,
-  isUnderway,
-  readAppointment,
-} from '../../lib/tracking/appointment-view';
+import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
+import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
 import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
-import { RequestOutcomeView, type VisitStage } from '../booking/booking-views';
+import { RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
@@ -57,8 +53,8 @@ function AppointmentPanel({
   /** The form for the whole request was opened: a form of this card closes. */
   readonly yields: boolean;
   readonly onForm: (open: boolean) => void;
-  /** The visit as read: the page's own words must agree with this card. */
-  readonly onOutcome: (outcome: AppointmentOutcome) => void;
+  /** The visit as read, with its id: the page's own words must agree with this card. */
+  readonly onOutcome: (read: VisitRead) => void;
 }) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad<{
@@ -92,10 +88,17 @@ function AppointmentPanel({
     // a poll tick only: the action state is read, not a trigger
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
-  const read = state.phase === 'success' ? state.data.model?.outcome : undefined;
+  const shown = state.phase === 'success' ? state.data.model : undefined;
+  const [readId, read] = [shown?.id, shown?.outcome];
   useEffect(() => {
-    if (read !== undefined) onOutcome(read);
-  }, [read, onOutcome]);
+    if (readId !== undefined && read !== undefined)
+      onOutcome({ appointmentId: readId, outcome: read });
+  }, [readId, read, onOutcome]);
+  /** Shows the visit or one of its forms, and says so to the page. */
+  const show = (next: Mode): void => {
+    setMode(next);
+    onForm(next !== 'view');
+  };
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
@@ -145,14 +148,14 @@ function AppointmentPanel({
         onBack={() => {
           setRefocus(true);
           reset();
-          setMode('view');
+          show('view');
           retry();
         }}
       />
     );
   }
   const readAgain = (result: 'answered' | 'unclear' | undefined): void => {
-    afterAction(result, { setMode, retryAppointment: retry, retryRequest: onChanged });
+    afterAction(result, { setMode: show, retryAppointment: retry, retryRequest: onChanged });
   };
   return (
     <>
@@ -165,8 +168,7 @@ function AppointmentPanel({
         statement={statementOf(acted, model)}
         onMode={(next) => {
           forget();
-          setMode(next);
-          onForm(next !== 'view');
+          show(next);
         }}
         focusOnMount={refocus}
         yields={yields}
@@ -196,7 +198,7 @@ function ServiceWork({
 }: {
   readonly requestId: string;
   readonly tick: number;
-  readonly onWork: (work: 'none' | 'started' | 'done') => void;
+  readonly onWork: (work: WorkStage) => void;
   readonly children: (started: boolean) => ReactNode;
 }) {
   const { api, session } = useServices();
@@ -220,8 +222,18 @@ function ServiceWork({
     [session],
   );
   const started = startedFor(STARTED_MEMORY, requestId, work);
-  const stage =
-    work?.kind === 'work' && workCompleted(work.outcome) ? 'done' : started ? 'started' : 'none';
+  const stage: WorkStage =
+    work?.kind !== 'work' || work.outcome === 'neutral'
+      ? started
+        ? 'started'
+        : 'none'
+      : work.outcome === 'cancelled'
+        ? 'cancelled'
+        : workCompleted(work.outcome)
+          ? 'done'
+          : started
+            ? 'in_progress'
+            : 'none';
   useEffect(() => {
     onWork(stage);
   }, [stage, onWork]);
@@ -277,8 +289,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const [left, setLeft] = useState(0);
   // one form at a time: the visit's own, or the one for the whole request
   const [form, setForm] = useState<'visit' | 'request' | undefined>(undefined);
-  const [visit, setVisit] = useState<AppointmentOutcome | undefined>(undefined);
-  const [work, setWork] = useState<'none' | 'started' | 'done'>('none');
+  /** A form says that it closed: only its own turn ends, never that of the other one. */
+  const onForm = (which: 'visit' | 'request', open: boolean): void => {
+    setForm((now) => (open ? which : now === which ? undefined : now));
+  };
+  const [visit, setVisit] = useState<VisitRead | undefined>(undefined);
+  const [work, setWork] = useState<WorkStage>('none');
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -329,16 +345,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const appointmentId = state.data.currentAppointmentId;
-  const visitStage: VisitStage =
-    state.data.outcome !== 'scheduled'
-      ? 'planned'
-      : work === 'done'
-        ? 'done'
-        : work === 'started' || (visit !== undefined && (isUnderway(visit) || visit === 'closed'))
-          ? 'begun'
-          : visit === 'cancelled'
-            ? 'cancelled'
-            : 'planned';
+  const { stage: visitStage, underWay } = visitStageOf({
+    request: state.data.outcome,
+    currentAppointmentId: appointmentId,
+    visit,
+    work,
+  });
   return (
     <>
       <RequestOutcomeView
@@ -348,8 +360,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         stale={state.stale}
         onRetry={retry}
         focusStep={
-          // also when somebody else cancelled it while the person had the form open
-          (cancelSent || form === 'request') && state.data.outcome === 'cancelled'
+          // also when somebody else cancelled it while the person had a form open
+          (cancelSent || form !== undefined) && state.data.outcome === 'cancelled'
             ? 'cancelled'
             : `read:${String(left)}`
         }
@@ -365,7 +377,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                 onChanged={retry}
                 yields={form === 'request'}
                 onForm={(open) => {
-                  setForm(open ? 'visit' : undefined);
+                  onForm('visit', open);
                 }}
                 onOutcome={setVisit}
               />
@@ -385,10 +397,10 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
                 : 'request'
           }
           reasons={state.data.cancelReasons}
-          visitBegun={visitStage === 'begun' || visitStage === 'done'}
+          underWay={underWay}
           yields={form === 'visit'}
           onForm={(open) => {
-            setForm(open ? 'request' : undefined);
+            onForm('request', open);
           }}
           onSent={() => {
             setCancelSent(true);

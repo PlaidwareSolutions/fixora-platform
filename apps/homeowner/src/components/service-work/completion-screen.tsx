@@ -70,7 +70,8 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const [confirming, setConfirming] = useState<CompletionAction | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
   // the work order whose sign-off Fixora holds: from the answer to it, or because the server asks this
-  // person for feedback, which it does only after they signed off
+  // person for feedback, which it does only once their sign-off is recorded (by them, or by staff on
+  // their instruction)
   const [signed, setSigned] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<StatementProblem | undefined>(undefined);
