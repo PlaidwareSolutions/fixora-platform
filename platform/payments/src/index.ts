@@ -139,6 +139,8 @@ export {
   type ClosedCallDoubt,
   closedCallDoubts,
   closedCallLastShown,
+  closedCallShowedCharge,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
 } from './closed-calls.js';

@@ -50,6 +50,8 @@ import {
 import {
   closedCallDoubts,
   closedCallLastShown,
+  closedCallShowedCharge,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
 } from './closed-calls.js';
@@ -2713,6 +2715,62 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         amount,
         needsConfirmation: true,
       });
+    });
+
+    test('G-COM-005-12: a charge of whatever amount counts until that hold is shown gone, and a newer read replaces an older one, also of another request', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const other = USD(ASKED - 1n);
+      const refused = async (reference: string) => {
+        const operationId = randomUUID();
+        fake.scripts.capture.script(declinedAnswer(reference));
+        await run(fake, capture(amount, operationId));
+        return operationId;
+      };
+      const read = async (operationId: string, answered: ReturnType<typeof shows>) => {
+        fake.scripts.getPaymentStatus.script(answered);
+        await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          ...SCOPE,
+          holdReference: 'pi_hold',
+        });
+        const kept = await latest(operationId);
+        if (kept === undefined) throw new Error('the read was not kept');
+        return kept;
+      };
+      const charged = (operationId: string, since: Date | null = null) =>
+        db().transaction((tx) => closedCallShowedCharge(tx, operationId, since));
+      const replaced = (readId: string, operationIds: readonly string[]) =>
+        db().transaction((tx) => isClosedCallReadReplaced(tx, readId, operationIds));
+
+      const first = await refused('pi_hold');
+      const second = await refused('pi_hold');
+      expect(await charged(first)).toBe(false);
+      const steps = [
+        [shows('SUCCEEDED', 'pi_other', other, 'CAPTURE'), false],
+        [shows('SUCCEEDED', 'pi_hold', other, 'CAPTURE'), true],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), true],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), true],
+        [shows('DECLINED', 'pi_hold', null, 'CAPTURE'), false],
+        [shows('SUCCEEDED', 'pi_hold', amount, 'CAPTURE'), true],
+      ] as const;
+      for (const [answered, expected] of steps) {
+        await read(first, answered);
+        expect(await charged(first)).toBe(expected);
+      }
+      // each request answers for its own reads only, and `since` leaves out what two people settled
+      expect(await charged(second)).toBe(false);
+      const old = await latest(first);
+      if (old === undefined) throw new Error('no read');
+      expect(await charged(first, old.readAt)).toBe(true);
+      expect(await charged(first, new Date(old.readAt.getTime() + 1_000))).toBe(false);
+
+      expect(await replaced(old.id, [first, second])).toBe(false);
+      // whatever the newer read found, nothing at all as well
+      const newer = await read(second, scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'));
+      expect(await replaced(old.id, [first, second])).toBe(true);
+      expect(await replaced(old.id, [first])).toBe(false);
+      expect(await replaced(newer.id, [first, second])).toBe(false);
+      expect(await replaced(old.id, [])).toBe(false);
     });
 
     test('G-COM-005-15: a hold is read only for being gone, by its own reference, and gives no fact', async () => {

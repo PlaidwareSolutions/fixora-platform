@@ -3,7 +3,12 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
-import { isCaptureAttempt, isChargeReported, itemsAbout } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isChargeReported,
+  isHoldShownCharged,
+  itemsAbout,
+} from './capture-attempts.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -32,21 +37,14 @@ export async function isEverSaidCharged(
   for (const intent of intents) {
     if (await isHoldReportedCharged(runtime, tx, intent)) return true;
   }
+  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-  if (authorizations.length === 0) return false;
+  // a hold that Fixora never recorded: only its request was read
+  if (authorizations.length === 0) return isHoldShownCharged(runtime, tx, payment.id, since);
   const attempts = intents.filter(isCaptureAttempt);
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about, since)) {
-    return true;
-  }
-  return runtime.providerEvents.isDisputedCharge(tx, {
-    provider: payment.provider,
-    references: authorizations.flatMap((a) =>
-      a.providerReference === null ? [] : [a.providerReference],
-    ),
-  });
+  return isChargeReported(runtime, tx, payment, authorizations, attempts, about, since);
 }
 
 /**

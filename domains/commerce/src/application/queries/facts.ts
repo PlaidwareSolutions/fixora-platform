@@ -4,6 +4,7 @@ import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-paym
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
+import { isAboutHold } from '../commands/capture-attempts.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
@@ -37,6 +38,19 @@ export async function readPaymentFacts(
   });
 }
 
+/** The newest read of any request about the hold: an older one is not confirmed any more. */
+function newestReadOfHold(
+  intents: PaymentFacts['intents'],
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): ClosedCallRead | undefined {
+  let newest: ClosedCallRead | undefined;
+  for (const intent of intents.filter(isAboutHold)) {
+    const read = reads.get(intent.operationId);
+    if (read !== undefined && (newest === undefined || read.readAt > newest.readAt)) newest = read;
+  }
+  return newest;
+}
+
 /** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
@@ -45,20 +59,23 @@ async function reportedChargeOf(
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
   const toCheck = await isReportToCheck(runtime, tx, payment);
+  const newest = newestReadOfHold(intents, reads);
   let asked: string | null = null;
   let read: ClosedCallRead | undefined;
   let kept: FalseChargeRead | undefined;
   for (const intent of intents) {
-    if (toCheck && intent.providerOperation !== 'authorize') continue;
     const latest = reads.get(intent.operationId);
     const forTwo =
       latest === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, latest.id);
+    const waitsForTwo = forTwo !== undefined && !forTwo.confirmed && latest?.id === newest?.id;
     // while the payment waits, one person confirms what a read shows, unless it was kept for two
-    if (!toCheck && (forTwo === undefined || forTwo.confirmed)) continue;
+    if (!waitsForTwo && !(toCheck && intent.providerOperation === 'authorize')) continue;
+    // the newest answer about the hold is the one to confirm, whichever request it was asked for
+    if (asked !== null && !waitsForTwo) continue;
     if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
     asked = intent.operationId;
-    read = latest;
-    kept = forTwo;
+    read = waitsForTwo ? latest : undefined;
+    kept = waitsForTwo ? forTwo : undefined;
   }
   if (!toCheck && asked === null) return null;
   const shown =
