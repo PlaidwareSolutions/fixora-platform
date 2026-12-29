@@ -94,6 +94,7 @@ import type {
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
   TechnicianEquipmentListResponse,
+  TechnicianServiceAddressResponse,
   TechnicianPropertyContextResponse,
 } from '../application/queries/dto.js';
 import {
@@ -104,6 +105,7 @@ import {
   getPropertyTwin,
   getProvenanceHistory,
   getTechnicianPropertyContext,
+  getServiceAddressForTechnician,
   listEquipmentForTechnician,
   listEquipment,
   listPropertiesByIds,
@@ -315,6 +317,10 @@ export interface HomeIntelligenceQueries {
   readonly listEquipmentForTechnician: (
     propertyId: string,
   ) => Promise<TechnicianEquipmentListResponse>;
+  /** OD-W4-09 (recommendation A): `GetServiceAddressForTechnician`, one line. The caller authorises. */
+  readonly getServiceAddressForTechnician: (
+    propertyId: string,
+  ) => Promise<TechnicianServiceAddressResponse>;
   // FIX-HOME-006
   readonly checkServiceability: (postalCode: unknown) => Promise<ServiceabilityResponse>;
   readonly listMyWaitlistEntries: (userId: string) => Promise<WaitlistEntryListResponse>;
@@ -423,6 +429,8 @@ export function createHomeIntelligenceApplication(
     getPropertyContextForTechnician: (propertyId, equipmentId) =>
       getTechnicianPropertyContext(reads, propertyId, equipmentId),
     listEquipmentForTechnician: (propertyId) => listEquipmentForTechnician(reads, propertyId),
+    getServiceAddressForTechnician: (propertyId) =>
+      getServiceAddressForTechnician(reads, propertyId),
     checkServiceability: (postalCode) => checkServiceability(geographyReads, postalCode),
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
@@ -499,6 +507,7 @@ export {
   PART_INSTALLED_EQUIPMENT_FACTS_CONSUMER,
   createEquipmentFactConsumer,
 } from '../infrastructure/projections/equipment-fact-consumer.js';
+export type { TechnicianServiceAddressResponse } from '../application/queries/dto.js';
 export type { TechnicianEquipmentListResponse } from '../application/queries/dto.js';
 export {
   SERVICE_HISTORY_PAGE_LIMIT,

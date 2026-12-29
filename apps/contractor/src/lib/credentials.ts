@@ -78,7 +78,8 @@ export function formProblems(form: CredentialForm): Partial<Record<FormField, st
       problems.issuingAuthority = 'Enter who issued the licence (up to 200 characters).';
     }
     if (!JURISDICTION_PATTERN.test(form.jurisdiction.trim())) {
-      problems.jurisdiction = 'Enter the jurisdiction as two letters, a hyphen and a code.';
+      problems.jurisdiction =
+        'Enter the country and the state as letters, with a hyphen between them, for example US-TX.';
     }
   }
   if (form.issuedOn !== '' && !validDate(form.issuedOn)) problems.issuedOn = 'Enter a valid date.';
@@ -162,11 +163,11 @@ export const UPLOAD_UNCONFIRMED =
 
 /** The line under the list: no promise about who reviews or when (OD-W3-11 is partial). */
 export const REVIEW_NOTE =
-  'A credential counts only when it shows Verified. Fixora reviews what you submit; submitting or uploading a document does not approve it.';
+  'Fixora reviews what you send. A credential counts only when it shows Verified; sending it does not approve it.';
 
 /** Shown when no document upload is composed (no storage origin): the credential record still works. */
 export const UPLOAD_OFF_NOTE = UPLOAD_PROBLEM_COPY.not_available;
 
 /** The code field's hint: no list of required credentials has been published, so none is shown. */
 export const CODE_HINT =
-  'The list of required credentials has not been published yet. A code that no requirement names counts toward nothing.';
+  'Use the code Fixora gave you. If you have none, ask Fixora support. The list of required credentials has not been published yet, and a credential with any other code does not count toward a requirement.';

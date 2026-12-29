@@ -20,9 +20,10 @@ import { INCIDENT_REPORTS } from '../complaints/labels';
 import { WorkOrderField, workOrderOf } from '../complaints/work-order-field';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
@@ -144,7 +145,7 @@ export function IncidentList() {
   const { state, refresh, busy, offline } = useIncidentList(workOrderId);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
+  const code = useSecondFactor(refresh);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/incidents' });
@@ -158,11 +159,8 @@ export function IncidentList() {
       : state.phase === 'ready'
         ? state.stale
         : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead title="Incidents" lead="Safety and loss events that happened during service.">
@@ -235,7 +233,7 @@ export function IncidentList() {
         // opening does not depend on the list, so only a lost connection switches it off
         <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
           <OpenIncidentForm
-            onBlock={setBlocked}
+            onBlock={code.onBlock}
             onOpened={(opened) => {
               if (opened === workOrderId) refresh();
               else setLookup(opened);

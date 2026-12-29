@@ -1,6 +1,5 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -12,6 +11,7 @@ import type { PaymentContext } from './payment-forms';
 import { PaymentNotice } from './payment-notice';
 import { Empty, Loading } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * What the payment and the payout page share (FIX-OPSW-008 D-10): the read's states, the second factor,
@@ -19,30 +19,21 @@ import { PageHead, RefreshButton } from '../page-head';
  * browser is offline, after a failed re-read and while a read is in flight.
  */
 
-export function SecondFactorNeeded({ reference }: { readonly reference: string }) {
-  const { retryAccess } = useShell();
-  return (
-    <>
-      <StateView state="second_factor_required" reference={reference} />
-      {retryAccess === undefined ? null : (
-        <button type="button" onClick={retryAccess}>
-          Enter the code
-        </button>
-      )}
-    </>
-  );
-}
-
 /** The server's last answer, shown where the focus can go to, and what the actions tell the page. */
-export function useAnswers(refresh: () => void): {
-  readonly blocked: PaymentRefusal | undefined;
+export function useAnswers(
+  refresh: () => void,
+  /** Every read of the screen, once the code may have been entered. */
+  readAgain = refresh,
+): {
+  /** What to show in place of the screen when a command or one of these reads needs the code. */
+  readonly codeNeeded: ReturnType<typeof useSecondFactor>['needed'];
   readonly done: ReactNode;
   readonly notice: ReactNode;
   readonly handlers: Omit<PaymentContext, 'deps'>;
 } {
-  const [blocked, setBlocked] = useState<PaymentRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<PaymentRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  const code = useSecondFactor(readAgain, setNotice);
   /** Counts the server's answers, also two with the same words. */
   const [answers, setAnswers] = useState(0);
   const answer = useRef<HTMLDivElement>(null);
@@ -57,7 +48,7 @@ export function useAnswers(refresh: () => void): {
   }, [answers]);
 
   return {
-    blocked,
+    codeNeeded: code.needed,
     done:
       done === undefined ? null : (
         <div ref={answer} tabIndex={-1}>
@@ -79,7 +70,7 @@ export function useAnswers(refresh: () => void): {
         refresh();
       },
       onRefetch: refresh,
-      onBlock: setBlocked,
+      onBlock: code.onBlock,
       onNotice: (refusal) => {
         setNotice(refusal);
         if (refusal === undefined) return;
@@ -110,7 +101,7 @@ export function RecordPage<T>({
   const deps: PaymentDeps | undefined = usePaymentDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const { blocked, done, notice, handlers } = useAnswers(refresh);
+  const { codeNeeded, done, notice, handlers } = useAnswers(refresh);
   const valid = isUuid(recordId);
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/payments' });
@@ -118,9 +109,8 @@ export function RecordPage<T>({
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
-  if (secondFactor !== undefined) return <SecondFactorNeeded reference={secondFactor.reference} />;
+  const code = codeNeeded(readRefusal);
+  if (code !== undefined) return code;
 
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
   return (

@@ -206,7 +206,7 @@ the review screens' mechanics (one `Idempotency-Key` per submission, renewal onc
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
-`MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
+`MATCHING` list the candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
 candidate or a technician by identifier; eligibility is checked again by the server, never waived);
 `ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
 request, never of an earlier answer: after a command everything is read again, and actions are off while a

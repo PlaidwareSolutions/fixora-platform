@@ -36,7 +36,7 @@ describe('the zone list', () => {
     );
     expect(markup).toContain('data-coverage="covered"');
     expect(markup).toContain('data-coverage="outside"');
-    expect(markup).toContain('Outside coverage');
+    expect(markup).toContain('Fixora does not work here yet');
     expect(markup).toContain('ZIP 55501');
     expect(markup).toContain('every trade');
     expect((markup.match(/>Remove</g) ?? []).length).toBe(2);

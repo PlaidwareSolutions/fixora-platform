@@ -169,9 +169,9 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await expect(page).toHaveURL(/\/insurance$/);
   await expect(page.getByRole('heading', { name: 'Insurance', level: 1 })).toBeVisible();
   await expect(page.getByTestId('insurance-row')).toHaveCount(1);
-  await expect(page.getByTestId('insurance-expiry')).toHaveText('expires Jan 1, 2001');
+  await expect(page.getByTestId('insurance-expiry')).toHaveText('Expires Jan 1, 2001');
   // the app computes no expiry state: the status is the server's
-  await expect(page.getByTestId('insurance-status')).toHaveText('Submitted');
+  await expect(page.getByTestId('insurance-status')).toHaveText('Waiting for review');
   // in the open: a person sees it without opening anything
   await expect(page.getByTestId('insurance-note')).toBeVisible();
   await expect(page.getByTestId('insurance-note')).toContainText('has not published');

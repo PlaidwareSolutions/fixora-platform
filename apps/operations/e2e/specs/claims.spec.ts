@@ -142,7 +142,7 @@ test('a claim from open to closed through every step (AC-1): each request is wha
 
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its reference').fill(incidentId(1));
+  await evidence.getByLabel('Reference of that record').fill(incidentId(1));
   await confirm(page, 'claim-evidence');
   await decided(page, 'evidence reference is recorded');
   await expect(status(page)).toHaveText('Gathering evidence');
@@ -470,10 +470,10 @@ test('an unknown incident reference is refused with its own text', async ({ page
   await enter(page, cs, workbench(1));
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its reference').fill(incidentId(9));
+  await evidence.getByLabel('Reference of that record').fill(incidentId(9));
   await confirm(page, 'claim-evidence');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'evidence_reference_unknown');
   await expect(refusal(page)).toContainText('no record of that kind');
-  await expect(evidence.getByLabel('Its reference')).toHaveValue(incidentId(9));
+  await expect(evidence.getByLabel('Reference of that record')).toHaveValue(incidentId(9));
   noViolations(cs);
 });
