@@ -16,7 +16,7 @@ import {
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import {
-  type ObjectStore,
+  type ListableObjectStore,
   createPrivacyExportStorage,
   createR2ObjectStore,
   optionalStorageSection,
@@ -46,6 +46,11 @@ import {
   createTelemetry,
 } from '@fixora/platform-observability';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import {
+  createStandInPartner,
+  integrationScriptedPartnerSection,
+  scriptedPartnerSwitchFrom,
+} from '@fixora/platform-integrations';
 import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
@@ -180,6 +185,7 @@ import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import { createBookingAreaReader } from './composition/booking-area.js';
 import { readBookingCase } from './composition/diagnosis-booking.js';
 import { apiRoutes } from './routes/index.js';
+import { testReceiverComposition } from './routes/integrations-webhook.js';
 
 export interface ApiBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
@@ -283,6 +289,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       engagementUnsubscribeSection,
       paymentsSection,
       labelReadingSection,
+      integrationScriptedPartnerSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
@@ -300,11 +307,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     environment: config.runtime.APP_ENV,
     ...(options.labelReaderFetch === undefined ? {} : { fetch: options.labelReaderFetch }),
   });
+  // FIX-VS-012 Part 2b (OD-W10-03 A): the scripted partner and its test receiver; off unless set, and
+  // refused here, before anything opens, in production or without its secret
+  const scriptedPartner = scriptedPartnerSwitchFrom(
+    config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
   const storageSettings = optionalStorageSettingsFrom(config.storage);
-  const objectStore: ObjectStore | undefined =
+  const objectStore: ListableObjectStore | undefined =
     storageSettings === undefined
       ? undefined
       : (options.createObjectStore ?? createR2ObjectStore)({ settings: storageSettings });
@@ -675,16 +688,28 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
       ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
     });
-    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
-    // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
-    // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
-    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. The
+    // credential variables are read by name only from the process environment's INTEGRATION_SECRET_*
+    // variables; the destination guard resolves through the operating system's resolver. Since
+    // FIX-ECO-004 its events go through the outbox. A partner is composed only while FIX-VS-012's
+    // switch is on (OD-W10-03 A)
     const ecosystem = composeEcosystem({
       database,
       outbox,
       logger,
       telemetry,
       source: options.source,
+      // the API tests a connection and reads a catalogue; it delivers nothing, so it has no transport
+      ...(scriptedPartner.on
+        ? {
+            adapters: [
+              createStandInPartner({
+                environment: config.runtime.APP_ENV,
+                mode: scriptedPartner.mode,
+              }),
+            ],
+          }
+        : {}),
     });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
@@ -746,6 +771,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           engagement: { application: engagement },
           ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
+          // FIX-VS-012 Part 2b (FIX-ECO-006 D-17): the test receiver, only while the switch is on;
+          // without it there is no route under `/webhooks/integrations/`
+          ...(scriptedPartner.on
+            ? {
+                integrations: [
+                  testReceiverComposition({
+                    keyring: scriptedPartner.receiverKeyring,
+                    now: () => new Date(),
+                  }),
+                ],
+              }
+            : {}),
           // FIX-COM-006 Part 2 (P2-D10, P2-D11): `/webhooks/payments/stripe`, only with the provider;
           // the signature is verified before any statement (ADR-0019 PC-8), then Commerce records it
           ...(payments === undefined
@@ -994,6 +1031,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
         flag_source: flagSource.name, // FIX-PLAT-010 D-4
       });
+      if (scriptedPartner.on) {
+        logger.warn('fixora-api started with the SCRIPTED PARTNER (not the product)', {
+          scripted_partner: scriptedPartner.mode,
+        });
+      }
       if (config.stytch.AUTH_PROVIDER === 'unselected') {
         logger.warn(
           'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',

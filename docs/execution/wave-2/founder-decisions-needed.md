@@ -190,6 +190,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 > **Counsel approved the implemented default (round 14, 2026-11-11).** The rights list and the export approach are approved as implemented.
 >
 > **Round 15 (owner, 2026-11-14) set the concrete values** (`docs/01-business/founder-decisions/founder-round-15.md`): one zip archive of per-domain JSON files plus an index; generated asynchronously with a 24-hour target and a 30-day outer deadline; other household members' personal data excluded (only the references the requester already sees). Export file retention is 7 days (OD-ID-006-02). FIX-ID-006 Part C builds to these values.
+>
+> **Content widened 2026-12-28 (recommended option, confirmed by the part-owner on 2026-12-28; G-PROD-005-3).** The copy also holds the person's requests, jobs and own problem reports; somebody whose account is closed gets only what they wrote themselves. Format, deadline and the 7 days are unchanged. No retention time and no legal wording is decided by it.
 
 - **Question.** What does "a copy of my data" contain, in what format, and how quickly?
 - **Why it matters.** FIX-ID-006 builds it; `PrivacyExportPreparation` is named in the Customer & Identity specification (section 16) but its content and timing are not. The export has to reach several domains, which is a design question (see proposed amendment A-5 in the Wave 2 execution sequence).
