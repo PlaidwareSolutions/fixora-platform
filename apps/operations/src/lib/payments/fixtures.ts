@@ -114,6 +114,7 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     way_out: null,
     stuck_step: null,
     unmatched_dispute_open: false,
+    set_up_by_user_ids: [],
     ...overrides,
   };
 }

@@ -3458,6 +3458,7 @@ export type StaffPayoutResponse = {
   readonly way_out: "SEND_SAME_AGAIN" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
+  readonly set_up_by_user_ids?: readonly string[];
 };
 
 /** The newest payment of a work order the caller's request created, or null. */

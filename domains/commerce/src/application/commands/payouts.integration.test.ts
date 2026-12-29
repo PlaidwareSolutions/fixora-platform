@@ -1085,6 +1085,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
       expect(await intents(s.payout.id)).toEqual([]);
       expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+      // the page says so before anybody presses
+      expect((await app.queries.getPayoutAsStaff(s.payout.id)).set_up_by_user_ids).toEqual([
+        OTHER_STAFF,
+      ]);
       // another company's account does not count
       await setUpBy({ ...s, payeeOrganizationId: randomUUID() }, STAFF);
       expect((await release(s.payout.id, STAFF)).outcome).toBe('changed');

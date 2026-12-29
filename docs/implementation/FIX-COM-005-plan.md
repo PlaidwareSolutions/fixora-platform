@@ -1297,14 +1297,14 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 | PP-4 | The database refuses it as well, for a release and for a repeat, as it already does when one person releases and repeats | The rule holds whatever command comes later |
 | PP-5 | It holds for good and for this one company; there is no command to lift it | An address may work longer than anybody remembers it |
 | PP-6 | The homeowner who pays for the job, should they also be staff, releases and retries no payout of it. Starting again and repeating refused that already | One rule for all four commands |
-| PP-7 | Staff read it before they press: each of these forms says that another person will have to send the payouts | Nobody should find out only when a payout waits |
+| PP-7 | Staff read it before they press: each of these forms says that another person will have to send the payouts. On a waiting payout the page tells such a person why, in place of the button | Nobody should be stuck without knowing why |
 
 **Already there before this rule.** The migration counts everybody who asked for an account. Who only asked for another address before it is in the audit record, not in the new list. No real account exists.
 
 **Open, by area.** No number is invented here.
 
 - **G-COM-005-35:** what Fixora learns when a company's bank account changes later, and what then happens to its payouts.
-- **G-COM-005-36:** how many card setups and refused cards one person may have. No decision gives a number (OD-SEC-002-01).
-- With one person only on duty who also set up the company, its payouts wait for a second one.
+- **G-COM-005-36:** how many card setups and refused cards one person may have. To be counted, per person: card pages asked for, cards refused. The owner sets for each how many in which time, and what then happens (OD-SEC-002-01). Until then nothing is limited and no number is assumed.
+- **A small team.** With only one or two people who can do both, a company's payouts may find nobody who may send them. They then wait and are not lost: each stays in its state, and its page says to those people why they cannot send it, who can, and to tell the commerce lead if nobody can. The way out is to give one more person the right to send payouts, or to let the same one person do every company's setup. The rule has no switch. Which people these are is the owner's choice (OD-COM-002-06, OD-W6-08).
 
 Tests: PP = `payouts.integration.test.ts`, `payee-onboarding.integration.test.ts`, `payee-account.integration.test.ts`, `payee-setup-address.integration.test.ts`.

@@ -43199,6 +43199,10 @@ components:
           type: [string, 'null']
           enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
         unmatched_dispute_open: { type: boolean }
+        set_up_by_user_ids:
+          description: 'OD-COM-002-06: the staff members who had a hand in setting up the account of the company. The server refuses each of them every command that sends this payout (PAYEE_SET_UP_BY_YOU). An older server leaves it out.'
+          type: array
+          items: { type: string, format: uuid }
     PaymentStatusResponse:
       description: "The newest payment of a work order the caller's request created, or null."
       type: object

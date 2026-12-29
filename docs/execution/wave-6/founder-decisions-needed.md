@@ -1523,7 +1523,7 @@ Not a founder decision yet. The bank account of a company is kept by the payment
 
 ### G-COM-005-36 How many card setups and refused cards one person may have (lead item, 2026-12-29)
 
-Waits for a number: OD-SEC-002-01. **Now:** no such limit is set, and none is assumed. **Remedy:** count them per person where the card page is asked for, with a configured limit, once the owner gives the numbers. Beside TM-A-56.
+Waits for the owner: OD-SEC-002-01. **To be counted, per person:** card pages asked for, and cards refused. **The owner sets** for each how many in which time, and what then happens (wait, or a staff member looks). **Now:** no such limit is set, and none is assumed. **Remedy:** count them, with a configured limit, once the numbers are given. Beside TM-A-56.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

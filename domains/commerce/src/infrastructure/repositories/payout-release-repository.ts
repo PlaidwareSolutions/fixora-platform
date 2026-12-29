@@ -156,6 +156,17 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       );
     },
 
+    async listPayeeSetupPeople(tx: Transaction, input) {
+      const operation = 'listPayeeSetupPeople';
+      assertTransaction(tx, operation);
+      const { rows } = await tx.query<{ readonly user_id: string } & QueryRow>(
+        `SELECT user_id FROM commerce.payee_setup_people
+         WHERE payee_organization_id = $1 AND provider = $2 ORDER BY first_at, user_id`,
+        [input.payeeOrganizationId, input.provider],
+      );
+      return Object.freeze(rows.map((row) => row.user_id));
+    },
+
     async isPayeeSetupPerson(tx: Transaction, input) {
       requireSetupPerson(tx, 'isPayeeSetupPerson', input);
       const { rows } = await tx.query(

@@ -143,6 +143,8 @@ export interface StaffPayoutDto extends PayoutDto {
    * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
    */
   readonly unmatched_dispute_open: boolean;
+  /** OD-COM-002-06: who had a hand in setting up the company's account. None of them sends this payout. */
+  readonly set_up_by_user_ids: readonly string[];
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -227,6 +229,7 @@ export async function getPayoutAsStaff(
       release_requests: Object.freeze(requests),
       ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
+      set_up_by_user_ids: await runtime.payeeReferences.listPayeeSetupPeople(tx, payout),
     });
   });
 }

@@ -1878,6 +1878,11 @@ export interface PayeeReferenceRepository {
   ): Promise<PayeeProviderReference | undefined>;
   /** OD-COM-002-06: this person has a hand in setting up the company's account; once is enough. */
   recordPayeeSetupPerson(tx: Transaction, input: PayeeSetupPerson): Promise<void>;
+  /** Their user ids, the first one first. */
+  listPayeeSetupPeople(
+    tx: Transaction,
+    input: Pick<PayeeSetupPerson, 'payeeOrganizationId' | 'provider'>,
+  ): Promise<readonly string[]>;
   /** Such a person never releases a payout of that company (the schema refuses it too). */
   isPayeeSetupPerson(tx: Transaction, input: Omit<PayeeSetupPerson, 'at'>): Promise<boolean>;
 }
