@@ -430,8 +430,8 @@ test('an open request the server names: other times can be chosen again, and tha
   // the person never asked for a second request, so the open one is shown again
   await expect(open).toBeVisible();
   expect(stub.created[1]?.body).not.toHaveProperty('known_request_ids');
-  expect(stub.created[1]?.body['availability_windows']).not.toEqual(
-    stub.created[0]?.body['availability_windows'],
+  expect(stub.created[1]?.body.availability_windows).not.toEqual(
+    stub.created[0]?.body.availability_windows,
   );
   await open.getByTestId('booking-another').click();
   await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQUEST}$`));
