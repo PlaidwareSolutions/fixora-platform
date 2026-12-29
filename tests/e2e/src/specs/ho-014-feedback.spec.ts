@@ -241,6 +241,16 @@ test("P4-9: the founder's five questions, none preselected; Send (keyboard) send
   await expect(section.locator('input[type="radio"]:checked')).toHaveCount(0);
   await expect(section.locator('textarea, input[type="text"]')).toHaveCount(0);
   await checkAccessibility();
+  // feedback is asked for only after this person's sign-off: the page says that they gave it
+  await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
+  // no answer chosen: nothing is sent, nobody is thanked, and the page says what is missing
+  await page.getByTestId('completion-feedback-send').click();
+  const notice = page.getByTestId('completion-feedback-notice');
+  await expect(notice).toHaveText(
+    'Choose an answer to at least one question first. Nothing was sent.',
+  );
+  await expect(notice).toBeFocused();
+  expect(stub.sent).toEqual([]);
   await page.getByTestId('completion-feedback-arrived_in_window-NO').check();
   await page.getByTestId('completion-feedback-problem_fixed-TOO_EARLY_TO_TELL').check();
   await page.getByTestId('completion-feedback-send').focus();

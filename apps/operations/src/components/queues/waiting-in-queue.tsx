@@ -75,5 +75,7 @@ export function useWaitingQueue(route: string) {
   const { permissions = [] } = useShell();
   const allowed = holdsAny(permissions, OPS_QUEUE_PERMISSION);
   const report = useMemo(() => ({ name: 'queue_list_load_failed', route }), [route]);
-  return { ...useQueues(allowed, report), allowed };
+  const queues = useQueues(allowed, report);
+  // a count that is never asked for is not being read: it must not hold the page's Refresh
+  return { ...queues, busy: allowed && queues.busy, allowed };
 }

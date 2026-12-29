@@ -1005,13 +1005,26 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           organizationId === undefined
             ? new Set<VisitAction>()
             : await heldActions(request, 'TECHNICIAN', { organizationId });
+        const appointment = await queries.getTechnicianAppointment(
+          userId,
+          appointmentId,
+          permitted,
+          proved.technicianId,
+        );
+        // OD-W4-09: absent unless the switch is on and every rule holds; the reason is never said. The
+        // visit does not depend on it: an address that cannot be told now is stated beside the visit
+        const disclosure = await queries.discloseCustomer({
+          userId,
+          appointmentId,
+          technicianId: proved.technicianId,
+          readWork: (requestId) => workOfRequests([requestId]),
+        });
         return ok(
-          await queries.getTechnicianAppointment(
-            userId,
-            appointmentId,
-            permitted,
-            proved.technicianId,
-          ),
+          disclosure === undefined
+            ? appointment
+            : 'status' in disclosure
+              ? { ...appointment, customer_disclosure_status: disclosure.status }
+              : { ...appointment, customer_disclosure: disclosure },
         );
       },
     }),
@@ -1369,6 +1382,56 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           nextStep: body.next_step,
           reasonCode: body.reason_code,
           workStartedSeen: seen,
+          readWork: () => workOfRequests([requestId]),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/homeowner-contacts',
+      operationId: 'recordHomeownerContact',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['channel', 'outcome']);
+        const result = await commands.recordHomeownerContact(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          channel: body.channel,
+          outcome: body.outcome,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/close-before-work',
+      operationId: 'closeServiceRequestBeforeWork',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+        error('FULFILLMENT_POLICY_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['expected_version', 'reason_code']);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
+        const result = await commands.closeServiceRequestBeforeWork(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          reasonCode: body.reason_code,
           readWork: () => workOfRequests([requestId]),
         });
         return ok(result.data);

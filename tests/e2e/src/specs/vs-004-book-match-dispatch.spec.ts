@@ -31,6 +31,7 @@ import {
   seedContractorAdmin,
   setFulfillmentConsumers,
   test,
+  visitDayHasCome,
 } from '../harness/index.js';
 
 /**
@@ -331,7 +332,10 @@ test.describe
     outcome: 'scheduled' | 'enroute' | 'arrived',
     title: string,
   ) => {
-    await homeownerSees(requestId, 'scheduled', 'Your appointment is scheduled');
+    // once the visit is under way the page above its card no longer calls it scheduled
+    const pageTitle =
+      outcome === 'scheduled' ? 'Your appointment is scheduled' : "Your technician's visit";
+    await homeownerSees(requestId, 'scheduled', pageTitle);
     const card = home.getByTestId('appointment');
     await expect(card).toHaveAttribute('data-outcome', outcome);
     await expect(card.getByRole('heading', { level: 2 })).toHaveText(title);
@@ -683,6 +687,21 @@ test.describe
 
     // phase 8: arrived before en route is refused; then on the way and arrived from the buttons
     const page = technician.page;
+    // G-FUL-007-1: days before the visit "on the way" is not offered, and a press made anyway is refused
+    await expect(page.getByTestId('appointment-actions')).toBeVisible();
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
+    const daysBefore = await api(
+      technician.person,
+      'POST',
+      `/technician/appointments/${appointmentId}/en-route`,
+      {},
+    );
+    expect([daysBefore.status, daysBefore.body.error?.code]).toEqual([
+      409,
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+    ]);
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
     await expect(page.getByTestId('arrived')).toHaveCount(0);
     const early = await api(
@@ -887,6 +906,8 @@ test.describe
     await acceptOnScreen(technician, offer, 'T');
     const appointmentId = await setVisitTime(technician, t, 'T');
     const page = technician.page;
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
 
     // the suspension, a real staff decision; the worker's consumers flag the visit

@@ -338,6 +338,12 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
     return null;
   // the hold ended before it was charged: nothing is taken
   if (facts.payment.state === 'AUTH_FAILED') return null;
+  // the request ended with a person: nobody knows what is charged, so no amount is given (as the company is
+  // told, `outcomeOf` in contractor-payouts.ts)
+  const withPerson = facts.intents.some(
+    (i) => i.keptHoldDecisionId === decided.id && i.resolution === 'RECONCILIATION',
+  );
+  if (capture === undefined && withPerson) return null;
   return Object.freeze({
     amount: toWire(capture?.amount ?? charge.amount),
     charged_for: charge.chargedFor,

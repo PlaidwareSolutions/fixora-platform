@@ -27,8 +27,11 @@ export interface StatusCopy {
   readonly support: boolean;
 }
 
+/** `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. */
+export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking';
+
 /** Each server state's words. A state the contract adds fails `status.test.ts` until placed. */
-export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>> = Object.freeze({
+export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.freeze({
   CREATED: {
     title: 'Not authorized yet',
     text: 'Fixora holds no authorization from your card for this work.',
@@ -58,8 +61,16 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   },
   CAPTURE_PENDING: {
     title: 'Fixora asked to charge your card',
-    text: 'Fixora asked the card provider to charge the held amount and is waiting for its answer.',
+    // the held amount, or less of it for work that was not completed
+    text: 'Fixora asked the card provider to charge your card and is waiting for its answer.',
     support: false,
+  },
+  // CAPTURE_PENDING with no request waiting: it was declined or never sent, or something else came in, and
+  // a person has it. Nobody knows more than that no charge is recorded
+  chargeChecking: {
+    title: 'A person at Fixora is checking this payment',
+    text: 'Fixora has recorded no charge of your card. A person at Fixora checks this payment, and the page shows what Fixora then records.',
+    support: true,
   },
   CAPTURED: {
     title: 'Your card was charged',
@@ -83,9 +94,10 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   },
 });
 
-/** The copy of a payment: an unclear authorization reads as "a person is checking it", never success. */
-export function copyKey(payment: PaymentView): PaymentState | 'checking' {
+/** The copy of a payment: one that a person has reads as "a person is checking it", never as waiting. */
+export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
+  if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
   return payment.state;
 }
 

@@ -62,6 +62,8 @@ export interface VisitFacts {
   /** The appointment's own assignment, live or ended. */
   readonly assignment: Assignment;
   readonly now: Date;
+  /** The zone of the request's area, for the day of "on the way"; `null` when it is not known. */
+  readonly zone: string | null;
 }
 
 export interface VisitViewer {
@@ -112,7 +114,7 @@ export function allowedVisitActions(
   ) {
     return Object.freeze([]);
   }
-  const { appointment, request, assignment, now } = facts;
+  const { appointment, request, assignment, now, zone } = facts;
   // the progress taps are made as the assignment's technician, exactly as `progress` builds its actor
   const actor = { kind: 'TECHNICIAN' as const, technicianId: assignment.technicianId };
   const checks: Readonly<Record<VisitAction, () => boolean>> = {
@@ -130,7 +132,7 @@ export function allowedVisitActions(
       ),
     CANCEL: () => accepts(() => cancelAppointment(appointment, { request, now })),
     MARK_EN_ROUTE: () =>
-      accepts(() => markTechnicianEnRoute(appointment, { request, actor, assignment, now })),
+      accepts(() => markTechnicianEnRoute(appointment, { request, actor, assignment, now, zone })),
     MARK_ARRIVED: () =>
       accepts(() => markTechnicianArrived(appointment, { request, actor, assignment, now })),
   };

@@ -19,6 +19,7 @@ closeClaim
 closeComplaint
 closeOpsCase
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -170,6 +171,7 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recordHomeownerContact
 recoverCustomerRecord
 recoverIntegration
 recoverPayeeAccount

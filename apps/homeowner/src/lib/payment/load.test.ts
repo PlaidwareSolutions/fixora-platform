@@ -230,6 +230,17 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
       ]);
     });
 
+    it('a decided charge that a person checks is told too, on a request nobody is on and beside a new payment', async () => {
+      const checked = paymentBody({ state: 'CAPTURE_PENDING', requests: ['RESOLVED'] });
+      const ended = await load(byWork('CANCELLED', two, { [WO]: checked }).api);
+      expect(ended.kind === 'ended' ? ended.charges.map((c) => c.id) : ended.kind).toEqual([PAY]);
+      const next = paymentBody({ id: PAY_2, workOrderId: WO_2, state: 'AUTHORIZED', holds: [100] });
+      const beside = await load(byWork('SCHEDULED', two, { [WO]: checked, [WO_2]: next }).api);
+      expect(beside.kind === 'payment' ? beside.earlier.map((c) => c.id) : beside.kind).toEqual([
+        PAY,
+      ]);
+    });
+
     it('a new work order took its place: the earlier charge stands beside the current payment', async () => {
       const seen = await load(
         byWork('SCHEDULED', two, {

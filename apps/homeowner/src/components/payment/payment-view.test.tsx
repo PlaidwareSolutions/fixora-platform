@@ -96,7 +96,11 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
   });
 
   it('standing alone it also says what became of the charge, and lists its refunds', () => {
-    const pending = view({ state: 'CAPTURE_PENDING', unfinished: { minor: 4050 } });
+    const pending = view({
+      state: 'CAPTURE_PENDING',
+      requests: ['WAITING'],
+      unfinished: { minor: 4050 },
+    });
     const waiting = renderToStaticMarkup(<UnfinishedChargeSection payment={pending} standalone />);
     expect(waiting).toContain(STATUS_COPY.CAPTURE_PENDING.title);
     expect(waiting).not.toContain(STATUS_COPY.CAPTURED.title);
@@ -109,6 +113,28 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
     const html = renderToStaticMarkup(<UnfinishedChargeSection payment={back} standalone />);
     expect(html).toContain(STATUS_COPY.REFUNDED.title);
     expect(html).toContain('data-testid="payment-refund"');
+  });
+
+  it('a decided charge on its way is never told as a charge of the whole hold', () => {
+    expect(STATUS_COPY.CAPTURE_PENDING.text).not.toContain('held amount');
+  });
+
+  it('a decided charge that a person has: checked, with no amount and no answer awaited', () => {
+    const payment = view({ state: 'CAPTURE_PENDING', holds: [12550], requests: ['RESOLVED'] });
+    const alone = renderToStaticMarkup(<UnfinishedChargeSection payment={payment} standalone />);
+    const status = renderToStaticMarkup(
+      <StatusSection payment={payment} stale={false} onRetry={() => undefined} />,
+    );
+    for (const html of [alone, status]) {
+      expect(html).toContain('A person at Fixora is checking this payment');
+      expect(html).toContain('Fixora has recorded no charge of your card');
+      expect(html).toContain('href="/support"');
+      expect(html).not.toContain('waiting for its answer');
+      expect(html).not.toContain('Fixora decided to charge');
+    }
+    expect(alone).not.toContain('$');
+    // beside the page's own status it is not said twice
+    expect(renderToStaticMarkup(<UnfinishedChargeSection payment={payment} />)).toBe('');
   });
 
   it('a charge nobody decided is never told as a decision of Fixora', () => {

@@ -1302,6 +1302,34 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         await app.queries.getContractorPayouts(of.job.payeeOrganizationId)
       ).unfinished_jobs.map((job) => [job.outcome, job.amount]),
     });
+    /** What the homeowner's page goes by: a request that waits, or a person who has it. */
+    const payerSees = async (of: Kept) => {
+      const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+      const { state, requests } = await app.queries.getPayment(payer, of.paymentId);
+      return { state, waiting: requests.some((request) => request.status === 'WAITING') };
+    };
+    test.each([
+      ['a report that the hold was charged', (of: Kept) => chargeReported(of)],
+      ['a report of another amount', (of: Kept) => chargeReported(of, usd(700n))],
+      ['a dispute of the hold', (of: Kept) => disputeReported(of)],
+    ] as const)(
+      '%s stops a decided charge: neither the homeowner nor the company is given the decided amount any more',
+      async (_name, news) => {
+        const of = await kept();
+        await propose(of, 1_000n);
+        const asked = followUpOf(await confirm(of));
+        expect(await told(of)).toMatchObject({
+          payer: { amount: wire(usd(1_000n)) },
+          company: [['BEING_CHARGED', wire(usd(1_000n))]],
+        });
+        expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: true });
+        await news(of);
+        await app.providerCalls.advance(asked);
+        expect(await told(of)).toEqual({ payer: null, company: [['BEING_CHECKED', null]] });
+        expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: false });
+      },
+    );
+
     const chargeAgain = async (of: Kept) => {
       const { version } = await view(of.paymentId);
       return followUpOf(
@@ -1326,8 +1354,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         await propose(of, 1_000n);
         fake.scripts.capture.script(answer('DECLINED', of.hold, null));
         await app.providerCalls.advance(followUpOf(await confirm(of)));
-        // the provider took nothing: a person looks, and no amount is given as charged
-        expect((await told(of)).company).toEqual([['BEING_CHECKED', null]]);
+        // the provider took nothing: a person looks, and nobody is given an amount as charged
+        expect(await told(of)).toEqual({ payer: null, company: [['BEING_CHECKED', null]] });
+        expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: false });
         if (proposedAgain) await propose(of, 900n);
         completed(of.job);
         const again = await chargeAgain(of);

@@ -541,6 +541,19 @@ Recommended option, confirmed by the part-owner on 2026-12-28: once the technici
 - **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
 - **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
 
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (staff close a job before its work starts)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statements 2 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The text above is unchanged. No migration, fee or founder value is added.**
+
+- **Section 7, Commands.** `RecordHomeownerContact` (`POST /api/v1/manage/service-requests/{requestId}/homeowner-contacts`; permission `dispatch.assign`, two factors) records one try to reach the homeowner: the channel and what came of it, each from a closed list, never a number, an address or free text.
+- **Section 7, Commands.** `CloseServiceRequestBeforeWork` (`POST /api/v1/manage/service-requests/{requestId}/close-before-work`; the same permission and a sign-in within 15 minutes) closes the request for one of two reasons. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as far apart, and as much time since the first of them, as the active version of the policy fulfillment.unreached-homeowner asks for. HOMEOWNER_ASKED needs the last recorded talk to be the homeowner's wish to close.
+- **Section 5, Service request.** One move is added, MANUAL_DISPATCH to CANCELLED by this command. Both commands work only in MANUAL_DISPATCH: a job with a technician comes there first by the takeover or by the ending of its visit.
+- **Fail closed (section 17).** No version of the rule, or one marked as a placeholder in Production, closes nothing (CONTACT_RULE_NOT_SET). No number is decided. A tie to the job, work that has started for any assignment of the request, and a fact that cannot be read each refuse, with nothing written.
+- **Concurrency (section 13).** Both commands claim the request row, so a recorded try moves its version and a close that did not see it is refused. The state of the work is read a second time as the last step, so work committed meanwhile refuses the close.
+- **The reads (section 8).** GetDispatchRequest also returns the recorded tries since the request last came to a person. GetServiceRequest tells the household that a person at Fixora closed the request, with the reason only when it is one of these two.
+- **Section 9, Domain Events Produced.** `REQUEST_CLOSED_BEFORE_WORK` version 1: the request, its state, the reason code and the instant. Engagement tells the homeowner from it.
+- **Not touched.** The hold on the card, any fee, and the request's old work order.
+
 # Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
 
 Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
@@ -554,3 +567,24 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 - **Section 8, Query contract.** `GetArrivedVisits` (new query, internal; no route): the visits of one assignment on which the technician arrived, each with its id and the time. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No person, address or reason.
 - **After `EndVisitUnderWay` with work started** (amendment of G-FUL-002-1 step 3 above): the command itself still neither frees nor charges the hold. What becomes of it is decided by staff in Commerce (Commerce specification, amendment 2026-12-28): one person frees it, or two people charge a part or all of it, once.
+
+# Amendment 2026-12-28: what the assigned technician is told of the customer (OD-W4-09, recommendation A)
+
+Built off, under the open decision OD-W4-09, which is with counsel; no value is chosen and the decision stays open. The text above is unchanged and reads together with it. Plan: `docs/implementation/customer-disclosure-plan.md`. It adds no table, no event, no route and no permission key.
+
+- **Section 18, address exposure.** An offer shows the area only. The technician of a live assignment is told the address of the job in `customer_disclosure` of their own `GetAppointment`, and nowhere else, while the technician is `ACTIVE`, the visit is not over, and the work is not started or under way with a work order that is not cancelled. In every other case the section is absent, the visit reads as before, and the answer does not say why.
+- **Section 11, a synchronous dependency added.** Home Intelligence `GetServiceAddressForTechnician` through `ServiceAddressPort` (declared in the manifest's `ports:`; composed by `fixora-api` only). How far the work is comes from the route, as for `EndVisitUnderWay`; Service Execution now also says whether the work order is cancelled. When the address, the state of the work or the audit row fails, the visit is answered without the address and with `customer_disclosure_status: UNAVAILABLE`, only to the active technician of the live assignment.
+- **Audit.** Every answer that carries the section writes one row, `appointment.disclose_customer`: the reader, the visit, the request, the technician and the names of the fields, never a value. The rules are proved again after the address was read, the live assignment in the transaction of that row, and the address is answered only after it committed.
+- **Contact.** `contact_name` and `contact_phone` are in the contract and nothing fills them: Fixora holds no name and no phone number of a homeowner.
+- **The switch.** `TECHNICIAN_CUSTOMER_DISCLOSURE`, off by default. It starts in Development and Staging only, on made-up homes; Production refuses it at the start and in the manifest check (gate RG-37).
+
+# Amendment 2026-12-28: G-FUL-007-1 ("on the way" on the day of the visit)
+
+**Recorded as the recommended option taken under the part-owner's standing instruction. The text above is unchanged; no command, state, event, error code, route or migration is added, and no number of hours is decided.**
+
+- **The rule (section 7).** `MarkTechnicianEnRoute` is refused before the visit's own calendar day, in the time zone of its area, with `FULFILLMENT_PRECONDITION_NOT_MET` and the precondition `VISIT_DAY_NOT_REACHED`. Nothing is written. From the start of that day it is accepted as before, also long before the arrival window and after it.
+- **Why.** Once the technician is on the way, the homeowner can neither move nor cancel the visit, nor cancel the request (amendment of 2026-12-26). One early tap, a week ahead for example, took that from them.
+- **No zone (section 17).** The zone is that of the area's market in Home Intelligence. The command asks for it while its transaction is open, over the separate connections kept for decisions; the technician's read asks after its transaction. When it is not known or cannot be read, only what is certain in every zone is refused: a visit 25 hours ahead or more, the longest local day. A failed read therefore never stops a technician on the right day.
+- **What the technician is shown (section 8).** `GetAppointment` for the technician lists `MARK_EN_ROUTE` by the same rule. `ListMyAppointments` makes no outside read and so knows no zone: in the 25 hours before a visit it can still list the word. The command decides.
+- **Limit.** A visit that starts just after midnight cannot be set out for on the evening before. No offered block starts at such an hour today.
+- **A mistaken tap on the day itself** has no undo by the technician. Staff end the visit (`EndVisitUnderWay`, `REPLACE`) and assign again.

@@ -13,6 +13,7 @@ import {
   type FeedbackRead,
   type FeedbackResult,
   clearChoice,
+  feedbackAnswers,
   keepsFeedback,
   loadFeedback,
   sendFeedback,
@@ -49,6 +50,8 @@ export function feedbackNotice(result: FeedbackResult | undefined): string | und
       return FEEDBACK_WORDS.refused;
     case 'invalid':
       return FEEDBACK_WORDS.invalid;
+    case 'empty':
+      return FEEDBACK_WORDS.empty;
     case 'offline':
       return FEEDBACK_WORDS.offline;
     case 'step_up':
@@ -169,9 +172,11 @@ export interface FeedbackSectionProps {
   readonly workOrderId: string;
   /** The page's successful loads: each new one re-reads the request. */
   readonly pageRevision: number;
+  /** The server holds a feedback request for this person: their sign-off is recorded. */
+  readonly onAsked: (workOrderId: string) => void;
 }
 
-export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionProps) {
+export function FeedbackSection({ workOrderId, pageRevision, onAsked }: FeedbackSectionProps) {
   const { api } = useServices();
   const { state, retry } = useRevalidatingLoad(
     (correlationId, signal) => loadFeedback(api, workOrderId, correlationId, signal),
@@ -197,6 +202,11 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
     retry();
   }, [pageRevision, retry]);
 
+  const asked = state.phase === 'success' && state.data.kind !== 'none';
+  useEffect(() => {
+    if (asked) onAsked(workOrderId);
+  }, [asked, onAsked, workOrderId]);
+
   if (state.phase !== 'success') {
     // loading, pending or a failed read: no section (feedback is optional and never blocks the page)
     return null;
@@ -206,6 +216,12 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
   async function send(): Promise<void> {
     // a second tap in the same tick, or while a send is in flight, sends nothing
     if (sending.current || read.kind !== 'requested') return;
+    // every question is optional, but a send without one answer would tell Fixora nothing
+    if (Object.keys(feedbackAnswers(choices)).length === 0) {
+      setResult({ kind: 'empty' });
+      setFocus((last) => ({ id: FEEDBACK_IDS.notice, n: (last?.n ?? 0) + 1 }));
+      return;
+    }
     sending.current = true;
     setBusy(true);
     setResult(undefined);

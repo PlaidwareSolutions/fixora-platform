@@ -87,6 +87,8 @@ export interface WorldOptions {
   readonly database?: Pick<Database, 'transaction'>;
   /** G-FUL-002-1: an app that nobody told who has a tie to a job. */
   readonly noParties?: boolean;
+  /** G-FUL-002-1, Q7a: whether a placeholder rule acts, as everywhere but in Production (the default). */
+  readonly acceptPlaceholderValues?: boolean;
   /** Where a refused new visit is told to staff; the world's database by default, `null` for none. */
   readonly refusalDatabase?: Pick<Database, 'transaction'> | null;
   /** FIX-TECH-020: the zone port of this app (absent: every zone is unknown). */
@@ -255,6 +257,7 @@ export function createWorld(env: {
       // FIX-FUL-006: the fixture zone port by default (only the two fixture regions are known)
       regionTimeZones: options.regionTimeZones ?? FIXTURE_REGION_ZONES,
       ...(options.noParties === true ? {} : { jobParties }),
+      acceptPlaceholderValues: options.acceptPlaceholderValues ?? true,
       clock: options.clock ?? (() => clockNow),
     });
     return { app, policy: port };
@@ -431,6 +434,22 @@ export function createWorld(env: {
   };
   const offersOf = (id: string) => inTx((tx) => jobOfferRepository.listOffersForRequest(tx, id));
 
+  /**
+   * G-FUL-007-1: the technician sets out on the visit's own day. The visit moves four whole weeks back in
+   * the store, so the clock of the fixture (offers, windows, ages) stays where it is.
+   */
+  async function visitDayHasCome(appointmentId: string): Promise<void> {
+    await env.db().transaction((tx) =>
+      tx.query(
+        `UPDATE fulfillment.appointments
+            SET window_starts_at = window_starts_at - interval '28 days',
+                window_ends_at = window_ends_at - interval '28 days'
+          WHERE id = $1`,
+        [appointmentId],
+      ),
+    );
+  }
+
   return {
     inTx,
     build,
@@ -456,6 +475,7 @@ export function createWorld(env: {
     suspended,
     parties,
     companyOf,
+    visitDayHasCome,
     setNow: (date: Date) => {
       clockNow = date;
     },

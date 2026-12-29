@@ -2581,6 +2581,9 @@ export type HomeownerServiceRequestResponse = {
       readonly reason_codes: readonly string[];
     };
   };
+  readonly closed_by_staff?: {
+    readonly reason_code: string | null;
+  };
 };
 
 /** The request a command returned. */
@@ -2633,6 +2636,32 @@ export type DispatchRequestResponse = {
   readonly postal_code: string | null;
   readonly reason: string | null;
   readonly version: number;
+  readonly homeowner_contacts?: readonly HomeownerContact[];
+};
+
+/** One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when. */
+export type HomeownerContact = {
+  readonly channel: string;
+  readonly outcome: string;
+  readonly recorded_at: string;
+};
+
+/** The request and the tries to reach its homeowner since it last came to a person, oldest first. */
+export type HomeownerContactsResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly homeowner_contacts: readonly HomeownerContact[];
+};
+
+/** One try to reach the homeowner. Closed codes only. */
+export type RecordHomeownerContactRequest = {
+  readonly channel: "PHONE" | "TEXT_MESSAGE" | "EMAIL";
+  readonly outcome: "NOT_REACHED" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";
+};
+
+/** The version the person read, and why the job is closed. */
+export type CloseBeforeWorkRequest = {
+  readonly expected_version: number;
+  readonly reason_code: "HOMEOWNER_NOT_REACHED" | "HOMEOWNER_ASKED";
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -2700,7 +2729,7 @@ export type HomeownerAppointmentAllowance = {
   };
 };
 
-/** An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position. */
+/** An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. The customer only in customer_disclosure, on getTechnicianAppointment; no position. */
 export type TechnicianAppointmentResponse = {
   readonly id: string;
   readonly service_request_id: string;
@@ -2710,12 +2739,21 @@ export type TechnicianAppointmentResponse = {
   readonly version: number;
   readonly allowed_actions: TechnicianAppointmentActions;
   readonly time_zone?: string | null;
+  readonly customer_disclosure?: TechnicianCustomerDisclosure;
+  readonly customer_disclosure_status?: "UNAVAILABLE";
+};
+
+/** What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values. */
+export type TechnicianCustomerDisclosure = {
+  readonly address: string;
+  readonly contact_name?: string;
+  readonly contact_phone?: string;
 };
 
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };
@@ -3107,7 +3145,7 @@ export type WorkRecordReference = {
   readonly id: string;
 };
 
-/** FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided or nothing will be taken. */
+/** FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided, when nothing will be taken, or while a person checks a decided charge that was not made. */
 export type UnfinishedWorkCharge = {
   readonly amount: PositiveMoney;
   readonly charged_for: "WORK" | "MATERIALS" | "WORK_AND_MATERIALS" | null;
@@ -6551,6 +6589,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
+  readonly closeServiceRequestBeforeWork: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: CloseBeforeWorkRequest;
+    readonly data: HomeownerContactsResponse;
+  };
   readonly endVisitUnderWay: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -6568,6 +6612,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: MatchingResponse;
+  };
+  readonly recordHomeownerContact: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: RecordHomeownerContactRequest;
+    readonly data: HomeownerContactsResponse;
   };
   readonly offerJob: {
     readonly params: { readonly requestId: string; };

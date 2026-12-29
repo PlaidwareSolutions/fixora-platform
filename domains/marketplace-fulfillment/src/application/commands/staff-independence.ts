@@ -30,15 +30,27 @@ export async function independenceOf(
   userId: string,
   job: {
     readonly request: Pick<ServiceRequest, 'requesterUserId' | 'propertyId'>;
-    readonly technicianId: string;
+    /** The technician of the job, or the last one it had; `null` when it never had one. */
+    readonly technicianId: string | null;
   },
 ): Promise<Independence> {
   const { parties, logger } = source;
   if (job.request.requesterUserId === userId) return 'TIED';
   if (parties === undefined) return 'NOT_KNOWN';
+  const { technicianId } = job;
+  if (technicianId === null) {
+    const own = await readFact(
+      logger,
+      'homes of the staff member',
+      () => parties.propertyIdsOfUser(userId),
+      isList,
+    );
+    if (own === undefined) return 'NOT_KNOWN';
+    return own.includes(job.request.propertyId) ? 'TIED' : 'INDEPENDENT';
+  }
   const [homes, technician, companies] = await Promise.all([
     readFact(logger, 'homes of the staff member', () => parties.propertyIdsOfUser(userId), isList),
-    readFact(logger, 'technician of the job', () => parties.technician(job.technicianId), isParty),
+    readFact(logger, 'technician of the job', () => parties.technician(technicianId), isParty),
     readFact(
       logger,
       'companies of the staff member',

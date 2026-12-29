@@ -147,11 +147,13 @@ import {
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
+import type { FulfillmentRoutesOptions } from '../routes/fulfillment.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import {
   type CandidatePoolPort,
   type FulfillmentPolicyPort,
+  type ServiceAddressPort,
   composeFulfillmentApplication,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -160,6 +162,7 @@ import {
   createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
+import { createServiceAddressAdapter } from '../composition/customer-disclosure.js';
 import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
@@ -643,7 +646,17 @@ export interface StartIdentityApiOptions {
    * Fulfillment application's clock (an offer's expiry), the system clock by default. The suite's
    * `declared` must include the Fulfillment and technician compliance definitions.
    */
-  readonly fulfillmentReal?: { readonly clock?: () => Date };
+  readonly fulfillmentReal?: {
+    readonly clock?: () => Date;
+    /** G-FUL-002-1, Q7a: `false` as in Production; a placeholder rule acts by default. */
+    readonly acceptPlaceholderValues?: boolean;
+  };
+  /** OD-W4-09: turns the address for the assigned technician on; the suite may wrap the real port. */
+  readonly serviceAddresses?: (real: ServiceAddressPort) => ServiceAddressPort;
+  /** Wraps the real read of how far the work is, so a suite can make it fail. */
+  readonly workOfRequests?: (
+    real: FulfillmentRoutesOptions['workOfRequests'],
+  ) => FulfillmentRoutesOptions['workOfRequests'];
   /** FIX-OPSW-014: mounts the Operations queue and case streams with these settings; none by default. */
   readonly operationsStream?: StreamSettings;
   /**
@@ -1170,11 +1183,20 @@ export async function startIdentityApi(
     outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
     // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
     regionTimeZones: zonePort,
+    // OD-W4-09: off as the bootstrap's default; a suite turns it on over the real address
+    ...(options.serviceAddresses === undefined
+      ? {}
+      : {
+          serviceAddresses: options.serviceAddresses(
+            createServiceAddressAdapter(homeOnDecisionPool.queries),
+          ),
+        }),
     // G-FUL-002-1: as the bootstrap, on the decision pool
     jobParties: createJobPartiesAdapter(
       createMarketplaceSupplyFacade({ database: decision }),
       identityFacade,
     ),
+    acceptPlaceholderValues: options.fulfillmentReal?.acceptPlaceholderValues ?? true,
     // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
     // (no port replaced after it); without them, the signed-in user's own technician through the
     // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
@@ -1516,7 +1538,9 @@ export async function startIdentityApi(
           activeTechnicianIdsOfUser: activeTechnicianIdsOf(
             createMarketplaceSupplyFacade({ database: faults }),
           ),
-          workOfRequests: createServiceExecutionVisitWork({ database: decision }).workOfRequests,
+          workOfRequests: (options.workOfRequests ?? ((real) => real))(
+            createServiceExecutionVisitWork({ database: decision }).workOfRequests,
+          ),
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>

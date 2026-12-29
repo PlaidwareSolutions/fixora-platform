@@ -102,3 +102,11 @@ export interface ManualDispatchRequiredPayloadV1 {
   readonly ended_assignment_id?: string;
   readonly assignment_end_reason?: 'STAFF_TAKEOVER';
 }
+
+/** G-FUL-002-1, Q7a: staff closed the job before its work started. */
+export interface ServiceRequestClosedBeforeWorkPayloadV1 {
+  readonly service_request_id: string;
+  readonly state: 'CANCELLED';
+  readonly reason_code: 'HOMEOWNER_NOT_REACHED' | 'HOMEOWNER_ASKED';
+  readonly closed_at: string;
+}

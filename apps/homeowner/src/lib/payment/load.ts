@@ -13,6 +13,7 @@ import {
   parsePayment,
   parsePaymentStatus,
 } from './read';
+import { copyKey } from './status';
 
 /**
  * The payment page's read (FIX-HO-013 D-2): the request (the FIX-HO-009 gating), its current work
@@ -59,7 +60,7 @@ const CHARGED: ReadonlySet<PaymentState> = new Set<PaymentState>([
   'DISPUTED',
 ]);
 
-/** The payments of ended work orders that carry a charge for unfinished work. */
+/** The payments of ended work orders that carry a charge for unfinished work, or one that a person checks. */
 async function unfinishedCharges(
   api: Caller,
   workOrderIds: readonly string[],
@@ -76,7 +77,10 @@ async function unfinishedCharges(
     if (!payment.ok) return payment;
     const read = parsePayment(payment.data, parsed.id, workOrderId);
     if (read.kind === 'unreadable') return { ok: true, data: 'unreadable' };
-    if (read.view.unfinishedCharge !== null) found.push(read.view);
+    // a charge that a person checks has no amount yet, and is told all the same
+    if (read.view.unfinishedCharge !== null || copyKey(read.view) === 'chargeChecking') {
+      found.push(read.view);
+    }
   }
   return { ok: true, data: Object.freeze(found) };
 }

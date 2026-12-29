@@ -92,6 +92,16 @@ describe('the state table (FIX-HO-008 D7)', () => {
     inherited.state = 'SCHEDULED';
     expect(readRequest(inherited)?.currentAppointmentId).toBeUndefined();
   });
+  it('reads that Fixora closed the request, with a reason it knows or none', () => {
+    const closed = (over: object) =>
+      readRequest({ id: ID, state: 'CANCELLED', ...over })?.closedByFixora;
+    expect(closed({})).toBeUndefined();
+    expect(closed({ closed_by_staff: null })).toBeUndefined();
+    for (const known of ['HOMEOWNER_NOT_REACHED', 'HOMEOWNER_ASKED'])
+      expect(closed({ closed_by_staff: { reason_code: known } })).toBe(known);
+    for (const other of [null, 'SAFETY_CONCERN', 'toString', 7])
+      expect(closed({ closed_by_staff: { reason_code: other } })).toBeNull();
+  });
   it('offers a cancellation only with the reasons the server lists (G-FUL-002-1 step 1b)', () => {
     const reasons = (over: object) =>
       readRequest({ id: ID, state: 'MANUAL_DISPATCH', ...over })?.cancelReasons;

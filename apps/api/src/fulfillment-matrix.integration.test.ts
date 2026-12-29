@@ -266,7 +266,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       await sql(
         `INSERT INTO fulfillment.appointments
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
+         VALUES ($1, $2, $3, $4, $5, now() - $6::int * interval '1 day', now() - $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 = 'EN_ROUTE' THEN now() END)`,
         [
           appointmentId,
@@ -527,6 +527,30 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['staff'], status: 200 },
     },
     {
+      // G-FUL-002-1, Q7a: a note about a try to reach the homeowner. The answer names the channel, one
+      // word of a fixed list, never a number or an address; the scan below looks for those words, so
+      // this row uses the channel whose name holds none of them
+      operationId: 'recordHomeownerContact',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/homeowner-contacts`,
+      body: () => ({ channel: 'TEXT_MESSAGE', outcome: 'NOT_REACHED' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // Q7a: no rule and no recorded wish, so the command itself refuses and nothing closes
+      operationId: 'closeServiceRequestBeforeWork',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/close-before-work`,
+      body: () => ({ expected_version: 1, reason_code: 'HOMEOWNER_ASKED' }),
+      allow: { who: ['staff'], status: 409, code: 'FULFILLMENT_PRECONDITION_NOT_MET' },
+    },
+    {
       operationId: 'listVisitsForStaff',
       permission: 'dispatch.exception.read',
       staff: true,
@@ -723,8 +747,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     );
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
     // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
-    // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff)
-    expect(ROWS).toHaveLength(36);
+    // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff), and +2 for its Q7a
+    expect(ROWS).toHaveLength(38);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {

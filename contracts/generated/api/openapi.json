@@ -29376,7 +29376,7 @@
       "get": {
         "operationId": "getTechnicianAppointment",
         "summary": "My appointment",
-        "description": "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. No address, name, contact or position. Permission technician.appointment.read.",
+        "description": "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. The address of the job in customer_disclosure, only where that is switched on (OD-W4-09; never in Production today); when it cannot be told now, customer_disclosure_status says so and the rest of the visit is answered as usual; no position. Permission technician.appointment.read.",
         "security": [
           {
             "bearerAuth": []
@@ -30226,7 +30226,7 @@
       "post": {
         "operationId": "markTechnicianEnRoute",
         "summary": "Mark en route",
-        "description": "MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Permission technician.appointment.progress.",
+        "description": "MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Before the calendar day of the visit, in the time zone of its area, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_DAY_NOT_REACHED and nothing is written (G-FUL-007-1): once a technician is on the way the homeowner cannot cancel any more. When the zone is not known, only a visit 25 hours ahead or more is refused so. Permission technician.appointment.progress.",
         "security": [
           {
             "bearerAuth": []
@@ -30978,6 +30978,258 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/homeowner-contacts": {
+      "post": {
+        "operationId": "recordHomeownerContact",
+        "summary": "Record a try to reach the homeowner",
+        "description": "RecordHomeownerContact (G-FUL-002-1, Q7a): staff keep one try to reach the homeowner of a request in MANUAL_DISPATCH: the way (channel) and what came of it (outcome), never a number, an address or what was said. The version of the request moves. Tries count from the moment the request last came to a person. Any other state is FULFILLMENT_PRECONDITION_NOT_MET (REQUEST_NOT_MANUAL_DISPATCH). A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be checked, 503. The try is audited. Permission dispatch.assign.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordHomeownerContactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request as it now is, and the tries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HomeownerContactsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/close-before-work": {
+      "post": {
+        "operationId": "closeServiceRequestBeforeWork",
+        "summary": "Close a job before its work starts",
+        "description": "CloseServiceRequestBeforeWork (G-FUL-002-1, Q7a): staff close a request in MANUAL_DISPATCH under the version they read; it becomes CANCELLED. HOMEOWNER_NOT_REACHED needs as many tries without an answer, as many minutes apart for each to count, and as many hours after the first of them, as the active version of fulfillment.unreached-homeowner asks for; HOMEOWNER_ASKED needs a recorded try with the outcome ASKED_TO_CLOSE and nothing later against it. Refused with FULFILLMENT_PRECONDITION_NOT_MET and nothing written: CONTACT_ATTEMPTS_TOO_FEW, CONTACT_ATTEMPTS_TOO_RECENT, CONTACT_RULE_NOT_SET (no version in force, or a placeholder in Production), HOMEOWNER_DID_NOT_ASK, WORK_STARTED, WORK_COMPLETED. A request with a technician is taken over, or its visit ended, first. A person with a tie to the job answers FULFILLMENT_ACTOR_NOT_PERMITTED; a check that cannot be made answers 503. No fee, payment or hold is touched; the homeowner is told in the app. Audited. Permission dispatch.assign and a recent sign-in.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseBeforeWorkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The closed request, and the tries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HomeownerContactsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
           "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
@@ -57310,6 +57562,22 @@
                 }
               }
             }
+          },
+          "closed_by_staff": {
+            "description": "Sent only when a person at Fixora closed the request (G-FUL-002-1, Q7a). `reason_code` is HOMEOWNER_NOT_REACHED or HOMEOWNER_ASKED when it was closed before the work, and null when staff closed it for another reason, which is not told here. A client that does not know a value shows none.",
+            "type": "object",
+            "required": [
+              "reason_code"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reason_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       },
@@ -57509,6 +57777,104 @@
           },
           "version": {
             "type": "integer"
+          },
+          "homeowner_contacts": {
+            "description": "Only in the answer of getDispatchRequest: the tries to reach the homeowner since the request last came to a person, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeownerContact"
+            }
+          }
+        }
+      },
+      "HomeownerContact": {
+        "description": "One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when.",
+        "type": "object",
+        "required": [
+          "channel",
+          "outcome",
+          "recorded_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HomeownerContactsResponse": {
+        "description": "The request and the tries to reach its homeowner since it last came to a person, oldest first.",
+        "type": "object",
+        "required": [
+          "request",
+          "homeowner_contacts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ServiceRequestResponse"
+          },
+          "homeowner_contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeownerContact"
+            }
+          }
+        }
+      },
+      "RecordHomeownerContactRequest": {
+        "description": "One try to reach the homeowner. Closed codes only.",
+        "type": "object",
+        "required": [
+          "channel",
+          "outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PHONE",
+              "TEXT_MESSAGE",
+              "EMAIL"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "NOT_REACHED",
+              "ASKED_TO_CLOSE",
+              "WANTS_TO_GO_ON"
+            ]
+          }
+        }
+      },
+      "CloseBeforeWorkRequest": {
+        "description": "The version the person read, and why the job is closed.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "HOMEOWNER_NOT_REACHED",
+              "HOMEOWNER_ASKED"
+            ]
           }
         }
       },
@@ -57764,7 +58130,7 @@
         }
       },
       "TechnicianAppointmentResponse": {
-        "description": "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position.",
+        "description": "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. The customer only in customer_disclosure, on getTechnicianAppointment; no position.",
         "type": "object",
         "required": [
           "id",
@@ -57815,6 +58181,40 @@
               "null"
             ],
             "maxLength": 64
+          },
+          "customer_disclosure": {
+            "$ref": "#/components/schemas/TechnicianCustomerDisclosure"
+          },
+          "customer_disclosure_status": {
+            "description": "On getTechnicianAppointment only, and only for a caller who may be told: the address could not be read, or its record could not be written, so it is not told now. Asking again may help. Never together with customer_disclosure.",
+            "type": "string",
+            "enum": [
+              "UNAVAILABLE"
+            ]
+          }
+        }
+      },
+      "TechnicianCustomerDisclosure": {
+        "description": "What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values.",
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address of the job as one line.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 640
+          },
+          "contact_name": {
+            "description": "Absent: Fixora holds no name of a homeowner today.",
+            "type": "string"
+          },
+          "contact_phone": {
+            "description": "Absent: Fixora holds no phone number of a homeowner today.",
+            "type": "string"
           }
         }
       },
@@ -57834,7 +58234,7 @@
         }
       },
       "AppointmentListResponse": {
-        "description": "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority.",
+        "description": "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it.",
         "type": "object",
         "required": [
           "appointments"
@@ -59436,7 +59836,7 @@
         }
       },
       "UnfinishedWorkCharge": {
-        "description": "FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided or nothing will be taken.",
+        "description": "FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided, when nothing will be taken, or while a person checks a decided charge that was not made.",
         "type": [
           "object",
           "null"
