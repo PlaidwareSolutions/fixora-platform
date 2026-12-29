@@ -102,15 +102,9 @@ describe('AC-07 (PE-2): the scope value object refuses a malformed path with POL
       'malformed-identifier',
     ],
     ['an empty market', { geography: { ...TX, market: '' } }, 'malformed-identifier'],
-    // any trade node
-    ['a trade node at the Global scope', { trade: MARKET_ID }, 'trade-not-supported'],
-    [
-      'a trade node with a full geography',
-      { geography: { ...TX, market: MARKET_ID }, trade: REGION_ID },
-      'trade-not-supported',
-    ],
-    ['a malformed trade node', { geography: TX, trade: 'plumbing' }, 'trade-not-supported'],
-    ['a trade object', { trade: { id: MARKET_ID } }, 'trade-not-supported'],
+    // a trade is a Marketplace & Supply id, never a code
+    ['a malformed trade node', { geography: TX, trade: 'plumbing' }, 'malformed-identifier'],
+    ['a trade object', { trade: { id: MARKET_ID } }, 'malformed-identifier'],
     // unknown level or shape
     ['a county level', { geography: { ...TX, county: 'Harris' } }, 'unknown-level'],
     ['a city level', { geography: { ...TX, city: 'Houston' } }, 'unknown-level'],
@@ -132,22 +126,40 @@ describe('AC-07 (PE-2): the scope value object refuses a malformed path with POL
     }
   });
 
-  test('the table covers every reason of the closed set', () => {
-    expect(new Set(cases.map(([, , reason]) => reason))).toEqual(
+  test('the table covers every reason of the closed set but the one that depends on the policy', () => {
+    // `trade-not-supported` is raised by CreatePolicyVersion, which knows the policy (C-10)
+    expect(new Set([...cases.map(([, , reason]) => reason), 'trade-not-supported'])).toEqual(
       new Set(POLICY_SCOPE_INVALID_REASONS),
     );
     expect(Object.isFrozen(POLICY_SCOPE_INVALID_REASONS)).toBe(true);
   });
 
-  test('several faults report the first in a fixed order: shape, trade, format, ancestors, prefix', () => {
+  test('several faults report the first in a fixed order: shape, format, ancestors, prefix', () => {
     expect(refusal({ geography: { county: 'x' }, trade: MARKET_ID }).reason).toBe('unknown-level');
-    expect(refusal({ geography: { country: 'us' }, trade: MARKET_ID }).reason).toBe(
-      'trade-not-supported',
-    );
+    expect(refusal({ geography: { country: 'us' }, trade: 'x' }).reason).toBe('malformed-country');
     expect(refusal({ geography: { state: 'tx' } }).reason).toBe('malformed-state');
     expect(
       refusal({ geography: { country: 'MX', state: 'US-TX', serviceRegion: REGION_ID } }).reason,
     ).toBe('missing-ancestor');
+  });
+});
+
+describe('C-10 (PE-2 as amended): one trade beside any geography', () => {
+  test.each([
+    ['everywhere', {}],
+    ['a state', { geography: TX }],
+    ['a market', { geography: { ...TX, market: MARKET_ID } }],
+  ])('%s', (_name, geography) => {
+    const scope = PolicyScope.create({ ...geography, trade: REGION_ID.toUpperCase() });
+    expect(scope.trade).toBe(REGION_ID.toLowerCase());
+    expect(Object.isFrozen(scope)).toBe(true);
+    expect(PolicyScope.create(scope)).toEqual(scope);
+    // the same place for every trade, or for another one, is another scope
+    expect(PolicyScope.sameScope(scope, PolicyScope.create(geography))).toBe(false);
+    expect(
+      PolicyScope.sameScope(scope, PolicyScope.create({ ...geography, trade: MARKET_ID })),
+    ).toBe(false);
+    expect(PolicyScope.sameScope(scope, PolicyScope.create(scope))).toBe(true);
   });
 });
 

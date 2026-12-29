@@ -256,7 +256,7 @@ Not in the copy, and said so in the list: photos and files of a job, tasks, sign
 
 ## 18. The log lines of the API program, a sign-in and the AI worker
 
-Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2-2 searches the lines of the commands, consumers and jobs; these are the programs around them.
+Tests only. P2-2 searches the lines of the commands, consumers and jobs; these are the programs around them.
 
 | Program | How | Found |
 |---|---|---|

@@ -278,8 +278,8 @@ export function readMinimumRefusal(details: unknown): MinimumPriceRefusal {
 export function belowMinimumWords({ minimum, placeholder }: MinimumPriceRefusal): string {
   const lowest =
     minimum === null
-      ? 'It is below the lowest total Fixora accepts for a job.'
-      : `The lowest total Fixora accepts for a job is ${formatAmount(minimum)}.`;
+      ? 'It is below the lowest total Fixora accepts for this job.'
+      : `The lowest total Fixora accepts for this job is ${formatAmount(minimum)}.`;
   return `${lowest} Nothing was saved. Your words and amounts are kept below; change the price and send it again.${
     placeholder ? ' (Placeholder)' : ''
   }`;

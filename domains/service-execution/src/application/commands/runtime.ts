@@ -37,6 +37,7 @@ import type { MinimumPriceAlertPort } from '../ports/minimum-price-alert.js';
 import type { ServicePolicyPort } from '../ports/policy.js';
 import type { ServicePropertyAccessPort } from '../ports/property-access.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
+import type { ServiceTradePort } from '../ports/trades.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
 /**
@@ -85,6 +86,8 @@ export interface ServiceRuntime {
   readonly concerns: CustomerConcernRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
+  /** C-10: absent, the trade of a job is unknown to the price check (fail closed). */
+  readonly trades: ServiceTradePort | undefined;
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
   readonly policy: ServicePolicyPort | undefined;
   readonly outcomeCodes: ServiceOutcomeCodesPort;

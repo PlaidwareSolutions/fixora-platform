@@ -171,7 +171,8 @@ status and source, subject and attribute key, and the fact it superseded with it
 event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id`,
 `state` (`CANCELLED`), `cause` (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and
 `cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
-staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
+staff reason. Its consumers are the Operations timeline (FIX-OPS-004 D-14) and Commerce
+(`commerce.work-order-cancelled`, G-COM-004-1 step 3), which frees the card hold.
 
 **`PAYMENT_AUTHORIZATION_VOIDED` (G-COM-004-1 step 3; ADR-0023).** Version 1, producer `commerce`,
 aggregate `Payment`, `CONFIDENTIAL`: the payment, its work order, the amount that was held and `state`

@@ -611,3 +611,12 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 14, Policy integration.** ApprovePolicyVersion and ActivatePolicyVersion refuse a version whose values hold `placeholder: true` in Production (and with any other or missing APP_ENV) with POLICY_TEST_VALUES_NOT_PERMITTED, before any write, as they already refuse TEST_ values. Only `service.minimum-job-price` has that parameter today (`docs/implementation/G-SVC-006-1-plan.md`, D-4). In a policy with that parameter a value that waits for a decision (`unresolved`) is refused in the same way. In every other policy it may still be in force in Production: those commands fail closed on it.
 - **Section 14, facade.** A read lists the versions in force of an allowlisted policy with their values, none for a version that waits for a decision (`listActivePolicyValues`). A caller learns from it whether a version exists; which one applies is still the answer of an evaluation alone.
+
+# Amendment 2026-12-28: C-10 (a policy version for one trade)
+
+Recorded under the amendment of ADR-0010 of the same date (founder direction of 2026-12-28, point 6). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **`CreatePolicyVersion` (section 7).** The scope may name one trade beside its geography node, for a policy declared with `tradeScopes`. Every other policy refuses it with `POLICY_SCOPE_INVALID`.
+- **Resolution and conflicts.** ADR-0010 PE-4, PE-5 and PE-7 as written; stored versions now can have a trade.
+- **`ListPolicies`, `ListPolicyVersions`, `GetPolicyVersion` (section 8).** They state whether a policy takes a trade, and the trade of a version. `listActivePolicyValues` of the public facade also states how far each version is narrowed.
+- **`POLICY_VERSION_ACTIVATED`, `POLICY_VERSION_RETIRED` (section 9).** `scope.trade` is present only for a version of one trade.
