@@ -213,7 +213,7 @@ export function refundInWords(
   if (refund.covered === true) {
     return refund.given_back === true
       ? 'did not go through, and another refund gave this money back'
-      : 'did not go through, and was asked for again: see the newer refund';
+      : 'did not go through, and a newer refund counts in its place: see that one';
   }
   if (refund.not_paid !== undefined) {
     if (refund.not_paid === 'CLOSED') return 'did not go through, and a staff member closed it';

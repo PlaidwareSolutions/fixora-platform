@@ -1095,6 +1095,83 @@ describe('a refund that the provider shows otherwise', () => {
       expect(await givenBack(of)).toBe(5_000);
     });
 
+    test('two are owed, the smaller one is sent again and paid: all of the other one is still owed, and goes out', async () => {
+      const a = await declinedOf(await captured(), 4_500);
+      const b = await declinedOf(a.paymentId, 2_500);
+      await payAgain(b, 2_500);
+      expect(await refundOf(a)).toMatchObject({ not_paid: 'OWED' });
+      expect(await refundOf(a)).not.toHaveProperty('still_owed_amount');
+      expect(await payerReads(a)).toMatchObject({ one: 'OWED' });
+      expect((await payerSees(a)).find((r) => r.id === a.refundId)).not.toHaveProperty(
+        'still_owed_amount',
+      );
+      await checkAll(a.paymentId);
+      await payAgain(a, 4_500);
+      expect(await givenBack(a)).toBe(7_000);
+      expect(await openKinds(a.paymentId)).toEqual([]);
+    });
+
+    test('the reverse order: the later and larger one is sent again and paid, and nothing more is owed', async () => {
+      const small = await declinedOf(await captured(), 2_500);
+      const large = await declinedOf(small.paymentId, 4_500);
+      await payAgain(large, 4_500);
+      expect(await refundOf(small)).toMatchObject({ covered: true, given_back: true });
+      expect(await refused(sendAgain(small))).toEqual(COVERED);
+    });
+
+    test('three are owed, and two are sent again and paid: the first one is still owed whole', async () => {
+      const a = await declinedOf(await captured(), 4_500);
+      const b = await declinedOf(a.paymentId, 2_500);
+      const c = await declinedOf(a.paymentId, 1_000);
+      await payAgain(c, 1_000);
+      expect(await refundOf(b)).not.toHaveProperty('still_owed_amount');
+      await checkAll(a.paymentId);
+      await payAgain(b, 2_500);
+      expect(await refundOf(a)).toMatchObject({ not_paid: 'OWED' });
+      expect(await refundOf(a)).not.toHaveProperty('still_owed_amount');
+      await checkAll(a.paymentId);
+      await payAgain(a, 4_500);
+      expect(await givenBack(a)).toBe(8_000);
+    });
+
+    test('the one that took its place was never sent and is withdrawn: the earlier one is owed again, and a person is told', async () => {
+      const of = await declinedOf(await captured(), 5_000);
+      later();
+      const instead = await askRefund(of.paymentId, OTHER_STAFF);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await refundOf(of)).toMatchObject({ covered: true });
+      // a dispute is reported just before the send, so nothing is sent
+      const charge = await inTx((tx) =>
+        tx.query<{ provider_reference: string }>(
+          'SELECT provider_reference FROM commerce.payment_captures WHERE payment_id = $1',
+          [of.paymentId],
+        ),
+      );
+      await report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        amount: null,
+        occurredAt: AT,
+        dispute: { stage: 'OPENED', disputedReference: String(charge.rows[0]?.provider_reference) },
+      });
+      const before = sent();
+      expect(await app.providerCalls.advance(instead.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      expect(sent()).toBe(before);
+      await withdraw(instead);
+      expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+      expect(await refundOf(of)).not.toHaveProperty('covered');
+      expect(await openKinds(of.paymentId)).toContain('PROVIDER_DECLINED');
+      const audit = (await readAuditEvents(db(), { actorId: OTHER_STAFF })).filter(
+        (row) => row.resource_id === of.paymentId && row.action === 'payment.refund.withdraw',
+      );
+      expect(audit).toMatchObject([
+        { after_summary: { opened_reconciliation_item_ids: expect.any(String) as string } },
+      ]);
+    });
+
     test('its own item is still open: no second one is opened', async () => {
       const of = await declinedOf(await captured(), 5_000);
       const instead = await declinedOf(of.paymentId, 5_000);

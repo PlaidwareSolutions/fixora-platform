@@ -48,6 +48,8 @@ interface Line {
   readonly owedSince: Date;
   /** It is sent again for the same amount only. */
   readonly amount: bigint;
+  /** Whether a try of it was declined and it was sent again, so it was owed for itself. */
+  readonly isSentAgain: boolean;
   readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED';
   readonly gives: bigint;
 }
@@ -60,7 +62,8 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
       // one that counts again although it was sent again, because it was said to be paid, stands by itself
       const tries = replacedRefunds(refunds, last.id);
       const paidAfterAll = tries.findIndex((r) => r.status !== 'FAILED');
-      const first = (paidAfterAll < 0 ? tries : tries.slice(0, paidAfterAll)).at(-1) ?? last;
+      const declined = paidAfterAll < 0 ? tries : tries.slice(0, paidAfterAll);
+      const first = declined.at(-1) ?? last;
       const isUnpaid = last.status === 'REQUESTED' && notPaid.has(last.id);
       const isMoved = !isUnpaid && last.status !== 'FAILED';
       const gives = isMoved && last.status !== 'COMPLETED' && paidOnly ? null : last;
@@ -69,6 +72,7 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
         askedAt: first.requestedAt,
         owedSince: last.takenBackAt ?? first.requestedAt,
         amount: last.amount.amountMinor,
+        isSentAgain: declined.length > 0 || replaced.has(last.id),
         standing: isUnpaid
           ? ('UNPAID' as const)
           : isMoved
@@ -102,18 +106,19 @@ function allocate(
     return owedSince < at && (endedAt === null || endedAt > at);
   };
   for (const later of lines) {
-    let { gives } = later;
+    let { gives, amount: place } = later;
     // one that was not paid either, or was withdrawn once it was given back, only passes the place on
     const passesOn = later.standing !== 'MOVED';
     for (const earlier of lines) {
       if (earlier === later || !wasOwed(earlier, later.askedAt)) continue;
       const isMoved = earlier.standing === 'MOVED';
       if (passesOn) {
-        // that one was paid after all, so as much less is owed for the one that was to replace it. A smaller
-        // one did not replace it
+        // that one was paid after all, so as much less is owed for the one that was to replace it. It replaced it
+        // only as a whole, with what is left of it beside the others that it replaced
         if (isMoved) {
-          if (later.standing === 'UNPAID' && earlier.amount <= later.amount) {
-            take(later, smaller(gives, earlier.gives));
+          if (later.standing === 'UNPAID' && earlier.amount <= gives) {
+            take(later, smaller(earlier.amount, earlier.gives));
+            gives -= earlier.amount;
           }
           continue;
         }
@@ -122,6 +127,16 @@ function allocate(
         if (setAside.has(later) || !isWhole) continue;
         gives -= take(earlier, gives);
         continue;
+      }
+      if (later.isSentAgain) {
+        // it was owed beside the earlier one, or had its place as a whole (above), and being paid changes
+        // neither: what is paid for it is for itself. Only what the provider gave beyond the asked amount is free
+        const whole = left.get(earlier) ?? 0n;
+        if (place < whole) {
+          if (gives > place) gives -= take(earlier, gives - place);
+          continue;
+        }
+        place -= whole;
       }
       gives -= take(earlier, gives);
     }
@@ -135,7 +150,8 @@ function allocate(
  * The one rule for money that is still owed for refunds that were not paid (RS-14): the payer's page, the staff
  * page, the items and the commands all ask it. The answer is what is left to give back for each of them. A
  * refund that is asked for while others are owed goes against them, the oldest first, and what goes against one
- * is not there for the next. So one is owed no more when
+ * is not there for the next. One that is sent again is paid for itself, and takes the place of an earlier one only
+ * as a whole, as it did while it was owed. So one is owed no more when
  *
  * - refunds that were asked for since, and are paid or on their way, give back all of it, together with `asking`,
  *   the one that is asked for now;

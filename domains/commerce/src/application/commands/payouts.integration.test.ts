@@ -10619,7 +10619,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await lookedAt(s);
         expect(await reasonsNow(s)).toEqual([]);
         await paidOnce(s);
-        // nobody withdrew it (owner decision 2026-12-24: a refund that was sent never is). It is only not
+        // nobody withdrew it (C-20, adopted by the lead: a refund that was sent never is). It is only not
         // promised any more, because a person closed its item (G-COM-002-16)
         expect(before?.not_paid).toBe('OWED');
         expect(await refundOf(s, refund)).toEqual({ ...before, not_paid: 'CLOSED' });

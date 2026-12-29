@@ -1777,7 +1777,7 @@ async function requireRepeatWindow(
  * under the item it has. What became of it is asked of the provider's own record, and "done" is confirmed
  * (`ReconcilePayment`). Otherwise a raise can be asked for again; the payment of a charge ends once its
  * hold is gone (G-COM-005-14); and a refund goes on counting, so it can never be paid twice, because one
- * that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+ * that was sent is never withdrawn (C-20, adopted by the lead; G-COM-002-29).
  */
 async function endAfterRepeatWindow(
   runtime: CommerceRuntime,

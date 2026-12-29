@@ -128,14 +128,6 @@ export async function getRefund(
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
     const facts = await readPaymentFacts(runtime, tx, id);
     if (viewer.kind === 'staff') return toStaffRefundDto(found, facts);
-    const isCovered = facts.refundsCovered.has(found.id);
-    const notPaid = facts.refundsNotPaid.get(found.id);
-    // nothing is promised to the payer while the bank decides a dispute
-    const isClosed = isCovered || payment.state === 'DISPUTED';
-    return toPayerRefundDto(found, {
-      notPaid: notPaid !== undefined && isClosed ? 'CLOSED' : notPaid,
-      stillOwed: facts.refundsStillOwed.get(found.id),
-      inQuestion: facts.refundsInQuestion.has(found.id),
-    });
+    return toPayerRefundDto(found, facts);
   });
 }
