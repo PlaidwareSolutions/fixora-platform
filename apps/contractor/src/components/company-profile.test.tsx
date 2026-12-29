@@ -79,12 +79,12 @@ describe('the profile form', () => {
     const markup = form();
     expect(markup).toContain('Legal name of the company');
     expect(markup).toContain('value="Acme Plumbing LLC"');
-    expect(markup).toContain('Save profile');
+    expect(markup).toContain('Save name');
     expect(markup).not.toContain('profile-saved');
   });
 
   it('confirms a save and shows a problem as an alert tied to the field', () => {
-    expect(form({ saved: true })).toContain('Profile saved.');
+    expect(form({ saved: true })).toContain('Name saved.');
     const problem = form({ problem: 'Check the legal name and try again.' });
     expect(problem).toContain('role="alert"');
     expect(problem).toContain('aria-invalid="true"');

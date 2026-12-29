@@ -260,7 +260,7 @@ test('a reviewer of the technician’s own company (AC-2): the server’s refusa
   await axe(page);
 
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('checked with the company');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'override_company_person');
@@ -371,7 +371,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   await enter(page, cs, workbench(1));
   await expect(page.getByTestId('eligibility-reasons')).toContainText('FIXTURE_BLOCKED');
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('issued for the wrong technician');
   await confirm(page, `clear-${blockId(1)}`);
   // the gate shows the sign-in form in place with the notice of the power action
@@ -384,7 +384,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   const again = panel(page, `clear-${blockId(1)}`);
   // what was typed is kept above the gate (amendment A-43)
   await expect(again.getByLabel(/Your reason/)).toHaveValue('issued for the wrong technician');
-  await expect(again.getByLabel('Clear reason')).toHaveValue('MANUAL_STAFF_CLEAR');
+  await expect(again.getByLabel('Reason for clearing')).toHaveValue('MANUAL_STAFF_CLEAR');
   await confirm(page, `clear-${blockId(1)}`);
   await decided(page, 'is cleared');
   await expect(page.getByTestId('history-technician')).toContainText('Block cleared');
@@ -411,7 +411,7 @@ test('the server’s policy refusals: the clear-reason mismatch, the step gate w
   cs.blocks = [staffBlock(1)];
   await enter(page, cs, workbench(1));
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('CREDENTIAL_RENEWED');
+  await clear.getByLabel('Reason for clearing').selectOption('CREDENTIAL_RENEWED');
   await clear.getByLabel(/Your reason/).fill('renewed');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'clear_reason_mismatch');

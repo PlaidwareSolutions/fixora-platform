@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { ROLE_LABEL, ROLE_NOTE, type OrgView, offersSection } from '../lib/org-context';
 import { ROUTES } from '../lib/routes';
 import { StateView } from './state-view';
@@ -28,9 +30,14 @@ const GROUPS = [
         href: ROUTES.technicians,
         icon: 'team',
         title: 'Technicians',
-        note: 'Your team and their progress',
+        note: 'Who does the jobs, and who is ready',
       },
-      { href: ROUTES.team, icon: 'key', title: 'Team and roles', note: 'Who can do what here' },
+      {
+        href: ROUTES.team,
+        icon: 'key',
+        title: 'Team and roles',
+        note: 'Who can use Fixora for your company',
+      },
     ],
   },
   {
@@ -63,9 +70,12 @@ const GROUPS = [
 export function OrganizationView({
   view,
   retry,
+  children,
 }: {
   readonly view: OrgView;
   readonly retry: () => void;
+  /** What stands between the company's name and the ways on: the dashboard's to-do list. */
+  readonly children?: ReactNode;
 }) {
   switch (view.phase) {
     case 'signed_out':
@@ -83,11 +93,10 @@ export function OrganizationView({
       return (
         <section aria-labelledby="no-org-heading" className="empty" data-state="no_organization">
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
-          <h1 id="no-org-heading">No organization yet</h1>
+          <h1 id="no-org-heading">You are not part of a company yet</h1>
           <p>
-            Your account is not part of a service company on Fixora, so there is nothing to show
-            here. If you expected to see a company, ask your company administrator to invite you, or
-            contact Fixora support.
+            There is nothing to show until your account belongs to a service company on Fixora. Ask
+            your company administrator to invite you, or contact Fixora support.
           </p>
         </section>
       );
@@ -95,10 +104,10 @@ export function OrganizationView({
       return (
         <section aria-labelledby="ambiguous-heading" className="empty" data-state="ambiguous">
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
-          <h1 id="ambiguous-heading">We could not choose your organization</h1>
+          <h1 id="ambiguous-heading">We could not tell which company to show</h1>
           <p>
-            Your account appears to belong to more than one service company, which this app does not
-            support yet. Nothing is shown. Contact Fixora support.
+            Your account belongs to more than one service company, and this app can show only one.
+            Contact Fixora support for help.
           </p>
         </section>
       );
@@ -115,6 +124,7 @@ export function OrganizationView({
             </div>
             <WorkPicture />
           </div>
+          {children}
           <div className="board">
             {GROUPS.map((group) => {
               const sections = group.sections.filter((section) =>

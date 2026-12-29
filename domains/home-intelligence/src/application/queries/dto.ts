@@ -165,6 +165,14 @@ export interface TechnicianEquipmentListResponse {
   readonly systems: readonly { readonly category_key: string }[];
 }
 
+/**
+ * OD-W4-09 (recommendation A): the address of a home as one line, for the technician who works there.
+ * `null`: no address is recorded. Nothing else of the home, not even its id.
+ */
+export interface TechnicianServiceAddressResponse {
+  readonly address: string | null;
+}
+
 export interface EquipmentListResponse {
   readonly property_id: string;
   readonly equipment: readonly EquipmentResponse[];

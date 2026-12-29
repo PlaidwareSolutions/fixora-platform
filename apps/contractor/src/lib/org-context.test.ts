@@ -146,15 +146,15 @@ describe('navigation (D-8)', () => {
   it('lists only entries that name the role, and the dashboard is for both partner roles', () => {
     expect(navFor('contractor_admin').map((e) => e.href)).toEqual([
       '/dashboard',
-      '/technicians',
+      '/jobs',
+      '/payouts',
       '/availability',
+      '/technicians',
+      '/team',
       '/profile',
       '/service-zones',
       '/credentials',
       '/insurance',
-      '/team',
-      '/jobs',
-      '/payouts',
     ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);

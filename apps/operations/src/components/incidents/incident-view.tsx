@@ -10,9 +10,10 @@ import { useIncident } from '../../lib/complaints/use-complaint-data';
 import { useShell } from '../../lib/shell-context';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
-import { Coded, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { Coded, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One incident (FIX-OPSW-009 Part 2 D-13): the Trust & Risk record. An incident has one state and no
@@ -21,6 +22,7 @@ import { PageHead, RefreshButton } from '../page-head';
 export function IncidentView({ incidentId }: { readonly incidentId: string }) {
   const valid = isUuid(incidentId);
   const { state, refresh, busy, offline } = useIncident(valid ? incidentId : undefined);
+  const code = useSecondFactor(refresh);
   const shell = useShell();
   const { reporter } = useServices();
 
@@ -30,9 +32,8 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  if (readRefusal?.effect === 'second_factor') {
-    return <SecondFactorNeeded reference={readRefusal.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead

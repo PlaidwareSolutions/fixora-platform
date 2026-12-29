@@ -40,7 +40,7 @@ import {
   useExceptionReport,
   useReason,
 } from './payment-forms';
-import { SecondFactorNeeded, useAnswers } from './payment-frame';
+import { useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
 import { useSetupAddresses } from './setup-address';
 import { Cell, Empty, Loading, Records, RowHead } from '../blocks';
@@ -335,7 +335,10 @@ export function PaymentList() {
   const items = useOpenItems();
   const cases = usePaymentCases(queues);
   const deps = usePaymentDeps();
-  const { blocked, done, notice, handlers } = useAnswers(items.refresh);
+  const { codeNeeded, done, notice, handlers } = useAnswers(items.refresh, () => {
+    items.refresh();
+    cases.refresh();
+  });
   const { take, panels } = useSetupAddresses();
   /** The company whose account somebody here settled last. */
   const [settled, setSettled] = useState<string | undefined>(undefined);
@@ -348,8 +351,8 @@ export function PaymentList() {
   const refusals = [items.state, cases.state].map((state) =>
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined,
   );
-  const secondFactor = blocked ?? refusals.find((refusal) => refusal?.effect === 'second_factor');
-  if (secondFactor !== undefined) return <SecondFactorNeeded reference={secondFactor.reference} />;
+  const code = codeNeeded(...refusals);
+  if (code !== undefined) return code;
 
   const { state } = items;
   const mayClose = permissions.includes(ACTION_KEY.close);
