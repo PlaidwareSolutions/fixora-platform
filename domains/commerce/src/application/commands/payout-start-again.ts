@@ -183,6 +183,10 @@ export async function mayStartAgain(
 /**
  * Locks every request of the payout, oldest first, and answers the last. A send claims its call under
  * the same lock and only while its request is open, so a request read as closed here is never sent.
+ *
+ * The list is read before the locks, and a request that appears after it is not locked. A caller must
+ * read the payout and the list again once this has returned, and decide on those; one that read the
+ * payout before must save it by that version, so that a payout that changed meanwhile refuses.
  */
 export async function lockReleaseRequests(
   runtime: Pick<PayoutRuntime, 'releaseIntents'>,
