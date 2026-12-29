@@ -372,6 +372,8 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
   await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  // the part that waited is gone, and the focus is on what became of it, not at the top of the page
+  await expect(page.getByRole('group', { name: 'What you did last' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent).toHaveLength(4);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
@@ -459,9 +461,12 @@ test('two commands under way, and the last one is refused: the page does not say
   rs.failNext = { match: /\/complete$/, answer: unroutable };
   refuse();
   await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  const other = page.getByText('Something else you confirmed was sent too.');
+  await expect(other).toBeVisible();
   await expect(page.getByTestId('typed-not-shown')).toBeVisible();
   await claimsNothingOfTheText(page);
   release();
+  await expect(other).toHaveCount(0);
 });
 
 test('a result that is recorded after the case left the page: the page says so', async ({
@@ -491,6 +496,25 @@ test('a case that leaves while something is typed: the page says that it is no l
   );
   await claimsNothingOfTheText(page);
   expect(rs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+});
+
+test('evidence refused once the case is no longer under review', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  // the safety questions read again at any moment and may say the same, so the proof is the answer to
+  // the evidence itself; the page then says it once for all its parts
+  const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const answer = await evidence;
+  expect(answer.status()).toBe(409);
+  expect(await answer.json()).toMatchObject({ error: { code: 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW' } });
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toContainText('no longer under review');
+  await expect(page.locator('main img, main video, main audio')).toHaveCount(0);
 });
 
 test('Refresh after the case left the review reads the queue again, and shows the review when it is back', async ({
