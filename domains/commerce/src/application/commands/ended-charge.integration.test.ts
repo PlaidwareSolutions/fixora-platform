@@ -318,16 +318,32 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     expect(await refused(of, () => closeLast(of))).toEqual(notApplicable('REQUEST_STUCK'));
   });
 
-  test('a charge was reported, before or after the read: the payment does not end', async () => {
+  test('a charge was reported, before or after the read: one person does not end the payment', async () => {
     for (const first of [true, false]) {
       const of = await waiting('DECLINED');
       if (first) await chargeReported(of);
       fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
       await look(of);
       if (!first) await chargeReported(of);
-      expect(await refused(of, () => confirm(of))).toEqual(notApplicable('CHARGE_REPORTED'));
+      expect(await refused(of, () => confirm(of, STAFF))).toEqual(
+        notApplicable(first ? 'SECOND_PERSON_NEEDED' : 'CHARGE_REPORTED'),
+      );
       expect((await paymentOf(of.id)).state).toBe('CAPTURE_PENDING');
     }
+  });
+
+  test('FIX-COM-005 box 4: the report was false: one person asks, another confirms, and a card can be entered again', async () => {
+    const of = await waiting('DECLINED');
+    await chargeReported(of);
+    fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+    await look(of);
+    await confirm(of);
+    expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+    expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([]);
+    await holdCard(of.job, await newPayment(of.job));
+    // and a report after that read counts again: the new card is not charged
+    await chargeReported(of);
+    expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN')).length).toBeGreaterThan(0);
   });
 
   test('two confirmations at once: one ends it', async () => {

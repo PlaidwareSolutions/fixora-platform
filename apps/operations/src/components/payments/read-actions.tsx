@@ -3,7 +3,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, readAmount } from '../../lib/payments/money';
-import { type ReadOffer, readInWords } from '../../lib/payments/read-offer';
+import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
 import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
@@ -163,22 +163,82 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
   );
 }
 
+/** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
+function reportedWords(
+  payment: StaffPaymentResponse,
+  { command }: ReadOffer['request'],
+  hold: string,
+) {
+  const ended = payment.state === 'AUTH_FAILED';
+  const toFree = command === 'ReleaseAuthorization';
+  // the payment waited for this hold or this charge, so it ends once the hold is gone
+  const waited = command === 'CapturePayment' || payment.state === 'AUTHORIZATION_PENDING';
+  const shown = payment.reported_charge?.shown ?? null;
+  if (shown === 'CHARGED') {
+    const charged = amountText(payment.reported_charge?.charged_amount ?? null);
+    if (command === 'CapturePayment') {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. The server refuses it when a newer report says something else.`,
+        applied: 'The charge is recorded.',
+      };
+    }
+    return {
+      shown: `this hold was charged: ${charged}`,
+      title: `Confirm that the hold was charged: ${charged}`,
+      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
+      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back: refund the customer after that, a part first and then the rest. No payout to the company follows from it. The server refuses it when a newer report says something else.`,
+      applied:
+        'The charge is recorded. Refund the customer now if nothing should have been charged: a part first, then the rest.',
+    };
+  }
+  const where = shown === 'HELD' ? 'still on the card' : 'gone';
+  if (toFree) {
+    return {
+      shown: `the hold of ${hold} is gone and was not charged`,
+      title: `Confirm that the hold is gone: ${hold}`,
+      found: `showed that the hold of ${hold} is gone and was not charged, although something had said that it was charged.`,
+      effect:
+        'Confirming sets every earlier report aside and records the hold as freed, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. Nothing can be charged on this payment any more.',
+      applied: 'The hold is recorded as freed. Nothing was charged.',
+    };
+  }
+  const next = ended
+    ? `The payment stays ended. ${NEW_CARD}`
+    : waited
+      ? `The payment ends without a charge. ${NEW_CARD}`
+      : 'After that staff decide what becomes of the hold.';
+  return {
+    shown: `the hold of ${hold} is ${where} and was not charged`,
+    title: `Confirm that the reported charge of ${hold} was not made`,
+    found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
+    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. ${next}`,
+    applied: `The report is set aside. ${next}`,
+  };
+}
+
 /**
- * A charge that was reported after the payment had ended, and that may be false (FIX-COM-005): one person asks,
- * another one confirms. Until then no card can be entered for the job.
+ * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
+ * the job, or of the kept hold of an ended job, so nobody can decide about it. The same while a payment
+ * waits, when what the provider showed does not fit what it said before. One person asks the provider,
+ * another one confirms what it showed.
  */
 function ReportedActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const { userId } = useShell();
-  const shown = amountText(request.amount);
+  const hold = amountText(request.amount);
   const same = { context, payment, request };
   const id = request.operation_id;
   const mine = userId !== undefined && payment.reported_charge?.read_by_user_id === userId;
+  const words = reportedWords(payment, request, hold);
+  const charged = payment.reported_charge?.shown === 'CHARGED';
   return (
     <>
       {confirm === undefined ? null : mine ? (
         <p data-testid={`reported-second-person-${id}`}>
-          You asked the provider, and it showed that the hold of {shown} is gone and was not
-          charged. Another staff member must confirm that.
+          You asked the provider, and it showed that {words.shown}. Another staff member must
+          confirm that.
         </p>
       ) : (
         <ConfirmReadForm
@@ -187,11 +247,11 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           read={confirm}
           id={`reported-confirm-${id}`}
           testId={`reported-found-${id}`}
-          reportAs="confirm_report_false"
-          title={`Confirm that the reported charge of ${shown} was not made`}
-          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold of ${shown} is gone and was not charged, although a charge of it had been reported.`}
-          effect={`Confirming sets every earlier report aside, under your name, and closes the open items about it. The payment stays ended. The server refuses it when a newer report came or the charge was disputed. ${NEW_CARD}`}
-          applied={`The report is set aside. ${NEW_CARD}`}
+          reportAs={charged ? 'confirm_charge_made' : 'confirm_report_false'}
+          title={words.title}
+          found={`Asked ${when(confirm.read_at)}, the provider ${words.found}`}
+          effect={words.effect}
+          applied={words.applied}
         />
       )}
       {check ? (
@@ -200,10 +260,14 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           id={`reported-check-${id}`}
           testId={`reported-read-${id}`}
           reportAs="check_reported_charge"
-          title={`Check with the provider whether the hold was charged: ${shown}`}
-          about="whether the hold of this ended payment was charged, as something reported"
-          next="If the provider shows that it was not, another staff member confirms that next. If it was, tell the commerce lead: the customer must get the money back."
-          found={readInWords(request, 'reported')}
+          title={`Check with the provider whether the hold was charged: ${hold}`}
+          about="whether this hold was charged, as something reported"
+          next={
+            payment.state === 'AUTH_FAILED'
+              ? 'If the provider shows that it was not, another staff member confirms that next. If it was, tell the commerce lead: the customer must get the money back.'
+              : 'Whatever the provider shows clearly, a charge or none, another staff member confirms next.'
+          }
+          found={reportedInWords(payment, request)}
         />
       ) : null}
     </>

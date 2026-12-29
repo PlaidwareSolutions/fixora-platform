@@ -271,6 +271,9 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['payout-reconcile', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/reconcile$/],
 ];
 
+/** Less than the hold: it is recorded as it is. */
+export const REPORTED_AMOUNT = { amount_minor: 4500, currency: 'USD' };
+
 export class PaymentStub {
   payments: StubPayment[] = [];
   payouts: StubPayout[] = [];
@@ -289,6 +292,10 @@ export class PaymentStub {
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** The same about a charge or a hold whose request was closed. */
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
+  reportedShows: 'GONE' | 'HELD' | 'CHARGED' | null = 'GONE';
+  /** What the read of a refused release shows when it needs a second person (`REPORTED_AMOUNT` if charged). */
+  releaseShows: 'GONE' | 'CHARGED' | null = null;
   /** The tries to charge carried different fees: the server lets nobody record the charge. */
   feesDiffer = false;
   /** The hold of another amount was reported as charged. */
@@ -790,12 +797,25 @@ export class PaymentStub {
     if (reported !== null && reported.operation_id === intent.operation_id) {
       if (fields.action === 'READ') {
         this.readProvider(payment, intent.operation_id, this.requestRead);
-        payment.reported_charge = { ...reported, read_by_user_id: ME_ID };
+        payment.reported_charge = {
+          ...reported,
+          read_by_user_id: ME_ID,
+          shown: this.reportedShows,
+          charged_amount: this.reportedShows === 'CHARGED' ? { ...REPORTED_AMOUNT } : null,
+        };
         return this.waiting({ payment });
       }
       if (reported.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
       payment.reported_charge = null;
-      this.closeItems(payment, itemId(1));
+      // a false report leaves the kept hold for staff to decide about
+      if (payment.state === 'AUTH_FAILED' || reported.shown === 'CHARGED') {
+        this.closeItems(payment, itemId(1));
+      }
+      if (reported.shown === 'CHARGED') {
+        payment.version += 1;
+        payment.state = 'CAPTURED';
+        payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
+      }
       return ok({ payment, result: 'APPLIED' });
     }
     if (intent.resolution !== null) return refused('RESOLVED');
@@ -1079,8 +1099,28 @@ export class PaymentStub {
       };
       this.waitingReads.push(() => {
         payment.hold_release_request = { ...release, provider_read };
+        if (this.releaseShows === null) return;
+        payment.reported_charge = {
+          operation_id: release.operation_id,
+          read_by_user_id: ME_ID,
+          shown: this.releaseShows,
+          charged_amount: this.releaseShows === 'CHARGED' ? { ...REPORTED_AMOUNT } : null,
+        };
       });
       return this.waiting({ payment });
+    }
+    const byTwo = payment.reported_charge;
+    if (byTwo?.read_by_user_id === ME_ID) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'SECOND_PERSON_NEEDED' });
+    }
+    payment.reported_charge = null;
+    if (byTwo?.shown === 'CHARGED') {
+      payment.version += 1;
+      payment.state = 'CAPTURED';
+      payment.hold_release = null;
+      payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
+      this.closeItems(payment, release.reconciliation_item_id);
+      return ok({ payment, result: 'APPLIED' });
     }
     if (release.provider_read?.found === 'SUCCEEDED') {
       payment.version += 1;

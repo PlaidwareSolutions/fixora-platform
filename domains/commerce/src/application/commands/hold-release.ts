@@ -101,7 +101,10 @@ export async function jobEndOf(runtime: CommerceRuntime, workOrderId: string): P
 }
 
 /** This charge took nothing for certain: closed, and never sent, or not taken at its only attempt. */
-async function chargeTookNothing(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
+export async function chargeTookNothing(
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
   if (intent.resolution !== 'RECONCILIATION') return false;
   const call = await readPaymentCallStanding(tx, intent.operationId);
   return call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
