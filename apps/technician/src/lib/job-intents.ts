@@ -2,7 +2,7 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 import type { SessionController } from '@fixora/auth-client';
 
 import { canonical } from './action-intents';
-import { createSendMemory, storageHolds } from './shown-send';
+import { createSendMemory, madeSince, storageHolds } from './shown-send';
 
 /**
  * The persisted, owner-bound store of a job's ONE unresolved send (FIX-TECH-007 D-6, generalised by
@@ -178,7 +178,7 @@ export function createJobIntentStore<Action extends string, Body>(
   options: {
     readonly now?: () => number;
     readonly generateId?: IdGenerator;
-    /** When the page was opened; unset, everything of another person is removed on a load. */
+    /** When the page was opened or last signed in to; unset, everything of another person is removed on a load. */
     readonly openedAt?: number;
     /** The keys of the sends the page itself made or showed, shared by its stores. */
     readonly sends?: Set<string>;
@@ -187,20 +187,21 @@ export function createJobIntentStore<Action extends string, Body>(
   type Intent = JobIntent<Action, Body>;
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  const openedAt = options.openedAt ?? Number.POSITIVE_INFINITY;
   const holds = (sendKey: string): boolean | undefined =>
     storageHolds(storage, kind.storageKey, sendKey);
   const memory = createSendMemory<Intent>(holds, options.sends);
   /**
    * For a screen being loaded, right after the server named the person. Of what is not theirs, deleted
-   * is: what was on the device before this page was opened (another person, no owner, malformed), and
-   * what this page itself made or showed for the person before. What somebody else sent since, in
+   * is: what was on the device before this page was opened or signed in to (another person, no owner,
+   * malformed), and what this page itself made or showed for the person before. What somebody else sent since, in
    * another tab, stays: it is still needed there. Never for a button or a send.
    */
   const claim = (ownerId: string): void => {
     if (storage !== undefined) {
       const kept = readAll<Action, Body>(kind, storage, now()).filter(
-        (i) => i.ownerId === ownerId || (i.createdAt > openedAt && !memory.knows(i.idempotencyKey)),
+        (i) =>
+          i.ownerId === ownerId ||
+          (madeSince(options.openedAt, i.createdAt, now()) && !memory.knows(i.idempotencyKey)),
       );
       let raw: string | null;
       try {

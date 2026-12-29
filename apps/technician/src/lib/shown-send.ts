@@ -1,3 +1,5 @@
+import type { SessionController } from '@fixora/auth-client';
+
 /**
  * Two rules of every store that keeps an unresolved send on this device, when the app is open in more
  * than one tab (or an old screen is still on the page):
@@ -8,8 +10,8 @@
  *   tab's memory does not bring it back. A send the device never kept lives in memory only.
  * And one rule when two people use the same browser: a button or a send never touches what another
  * person's send left on the device. Only a screen being loaded, right after the server named the
- * person, removes it, and only what was there before this page was opened, or what this page itself
- * made or showed for the person before: any other was made by somebody who signed in in another tab
+ * person, removes it, and only what was there before this page was opened or last signed in to, or what
+ * this page itself made or showed for the person before: any other was made by somebody who signed in in another tab
  * since, and is still needed there.
  */
 interface Send {
@@ -18,17 +20,44 @@ interface Send {
 
 /** What the stores of this device know about the page they are on, whichever screen made them. */
 export interface PageFacts {
-  /** When the page was opened (epoch milliseconds, device clock). */
+  /** When the page was opened or, if later, last signed in to (epoch milliseconds, device clock). */
   readonly openedAt: number;
   /** The keys of the sends the page itself made or showed. */
   readonly sends: Set<string>;
 }
 
+let openedAt = typeof performance === 'undefined' ? Date.now() : performance.timeOrigin;
 const page: PageFacts = Object.freeze({
-  openedAt: typeof performance === 'undefined' ? Date.now() : performance.timeOrigin,
+  get openedAt() {
+    return openedAt;
+  },
   sends: new Set<string>(),
 });
 export const thisPage = (): PageFacts => page;
+
+/**
+ * Somebody who signs in on a page that is already open is as new to the device as a page opened now:
+ * what others left there until then goes when a screen is loaded. A page that only takes up its session
+ * again (a reload, a renewal) is not a sign-in.
+ */
+export function followSignIns(
+  session: Pick<SessionController, 'getState' | 'subscribe'>,
+  now: () => number = () => Date.now(),
+): () => void {
+  let before = session.getState().status;
+  return session.subscribe(({ status }) => {
+    if (status === 'signed_in' && (before === 'signing_in' || before === 'session_expired'))
+      openedAt = Math.max(openedAt, now());
+    before = status;
+  });
+}
+
+/**
+ * Whether a send was made after the page was opened or signed in to. One dated later than now was made
+ * while the device's clock was ahead: nobody can tell, and it would stay for ever, so it does not count.
+ */
+export const madeSince = (since: number | undefined, createdAt: number, nowMs: number): boolean =>
+  since !== undefined && createdAt > since && createdAt <= nowMs;
 
 /** The stored send, only when it is the one shown (or begun); otherwise nothing is sent or removed. */
 export function stillStored<T extends Send>(

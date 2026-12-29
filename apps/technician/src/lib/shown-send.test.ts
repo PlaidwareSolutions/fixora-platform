@@ -1,10 +1,11 @@
+import type { SessionState, SessionStatus } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
 import { createActionIntentStore } from './action-intents';
 import { createFindingIntentStore } from './finding-intents';
 import { createIntentStore } from './pending-intents';
 import { beginStep } from './profile-onboarding';
-import { stillStored, storedOutcome } from './shown-send';
+import { followSignIns, stillStored, storedOutcome, thisPage } from './shown-send';
 
 const A = 'user-a';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
@@ -175,6 +176,26 @@ describe.each(Object.entries(SHARED))('two people, two tabs of one device: %s', 
     open(storage, now, 100, sends).begin(A);
     expect(open(storage, now, 100, sends).load(B)).toBeUndefined();
     expect(open(storage, now, 100).press(A)).toBeUndefined();
+  });
+
+  it('what another person left while the device’s clock was ahead does not stay for ever', () => {
+    const storage = device();
+    clock = 9000;
+    const key = open(storage, now, 50).begin(A) ?? '';
+    clock = 300;
+    const next = open(storage, now, 200);
+    expect(next.press(B)).toBeUndefined();
+    expect(open(storage, now, 200).press(A)).toBe(key);
+    expect(next.load(B)).toBeUndefined();
+    expect(open(storage, now, 200).press(A)).toBeUndefined();
+  });
+
+  it('a send made in the very moment of another tab’s read stays', () => {
+    const storage = device();
+    clock = 300;
+    const key = open(storage, now, 250).begin(B);
+    expect(open(storage, now, 200).load(A)).toBeUndefined();
+    expect(open(storage, now, 250).press(B)).toBe(key);
   });
 
   it('a send the device took, and could not be read back at once, is on the device all the same', () => {
@@ -372,3 +393,92 @@ describe('a button means the send its screen shows', () => {
     });
   });
 });
+
+describe('a sign-in on an open page counts as opening it', () => {
+  function session(first: SessionStatus) {
+    let state: SessionState = { status: first };
+    const listeners = new Set<(state: SessionState) => void>();
+    return {
+      getState: () => state,
+      subscribe: (listener: (state: SessionState) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      to: (status: SessionStatus) => {
+        state = { status };
+        for (const listener of listeners) listener(state);
+      },
+    };
+  }
+
+  it('from the sign-in page or over an ended session, and not when the page takes its session up again', () => {
+    const opened = thisPage().openedAt;
+    let clock = opened + 1000;
+    const page = session('restoring');
+    const stop = followSignIns(page, () => clock);
+    page.to('signed_in');
+    expect(thisPage().openedAt).toBe(opened);
+    page.to('unavailable');
+    page.to('signed_in');
+    expect(thisPage().openedAt).toBe(opened);
+    page.to('session_expired');
+    expect(thisPage().openedAt).toBe(opened);
+    page.to('signed_in');
+    expect(thisPage().openedAt).toBe(opened + 1000);
+    clock = opened + 2000;
+    page.to('signed_out');
+    page.to('signing_in');
+    page.to('signed_in');
+    expect(thisPage().openedAt).toBe(opened + 2000);
+    // a clock set back never makes the page older
+    clock = opened;
+    page.to('signing_in');
+    page.to('signed_in');
+    expect(thisPage().openedAt).toBe(opened + 2000);
+    stop();
+  });
+
+  it.each(Object.entries(SHARED))('a store already made follows it: %s', (_name, open) => {
+    const storage = device();
+    const start = thisPage().openedAt;
+    let clock = start + 10;
+    const now = () => clock;
+    // somebody else's tab sent this after the page was opened, and got no answer
+    const theirs = open(storage, now, start + 5);
+    const key = theirs.begin(B);
+    const facts = { openedAt: start };
+    const mine = openLive[_name as keyof typeof openLive](storage, now, facts);
+    clock = start + 20;
+    mine(A);
+    expect(theirs.press(B)).toBe(key);
+    facts.openedAt = start + 15;
+    mine(A);
+    expect(open(storage, now, start).press(B)).toBeUndefined();
+  });
+});
+
+/** The load of one store that is handed the page itself, as the stores of the device are. */
+const openLive = {
+  offers: (storage: ReturnType<typeof device>, now: () => number, page: { openedAt: number }) => {
+    const store = createIntentStore(storage, live(now, page));
+    return (who: string) => store.get('offer-1', who);
+  },
+  visits: (storage: ReturnType<typeof device>, now: () => number, page: { openedAt: number }) => {
+    const store = createActionIntentStore(storage, live(now, page));
+    return (who: string) => store.get('visit-1', who);
+  },
+  jobs: (storage: ReturnType<typeof device>, now: () => number, page: { openedAt: number }) => {
+    const store = createFindingIntentStore(storage, live(now, page));
+    return (who: string) => store.get(REQUEST, who);
+  },
+};
+function live(now: () => number, page: { openedAt: number }) {
+  return {
+    now,
+    get openedAt() {
+      return page.openedAt;
+    },
+  };
+}

@@ -1671,6 +1671,8 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     // the home screen shows no stored send, so it removes them itself
     const home = code(join(SRC, 'components/technician-context.tsx'));
     expect(home).toMatch(/store\.claim\(fresh\.userId\);/);
+    // and a sign-in on an open page counts as opening it
+    expect(code(join(SRC, 'lib/app-context.tsx'))).toMatch(/\bfollowSignIns\(session\);/);
   });
 
   it('G-OWNER-BIND-1: every gated send goes out on gate.session and its answer is used only after gate.stopped()', () => {
