@@ -289,9 +289,16 @@ describe('a second refund of a payment', () => {
   test.each<readonly [string, () => void]>([
     [
       'the list could not be read',
-      () => fake.scripts.listRefunds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listRefunds')),
+      () => {
+        fake.scripts.listRefunds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listRefunds'));
+      },
     ],
-    ['the list is not whole', () => fake.scripts.listRefunds.script(succeed({ complete: false }))],
+    [
+      'the list is not whole',
+      () => {
+        fake.scripts.listRefunds.script(succeed({ complete: false }));
+      },
+    ],
   ])('%s: that is no check', async (_what, script) => {
     const of = await plainNo('declined');
     fake.scripts.getPaymentStatus.script(nothingOf(of, 'declined'));
