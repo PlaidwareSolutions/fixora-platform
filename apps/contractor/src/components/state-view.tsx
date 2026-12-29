@@ -1,6 +1,9 @@
 'use client';
 
 import type { ClientState } from '@fixora/api-client';
+import Link from 'next/link';
+
+import { ROUTES } from '../lib/routes';
 
 /**
  * The shared state view (FIX-CON-001 D-1; Client Standard sections 21 and 22): one rendering per
@@ -144,7 +147,7 @@ export function StateView({
       {state !== 'loading' && reference !== undefined ? (
         <p className="help">
           Support reference: <code data-testid="support-reference">{reference}</code>. Quote it when
-          you contact Fixora support.
+          you <Link href={ROUTES.support}>contact Fixora support</Link>.
         </p>
       ) : null}
     </section>
