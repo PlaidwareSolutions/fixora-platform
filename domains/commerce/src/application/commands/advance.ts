@@ -2186,6 +2186,25 @@ async function tellOfUnclearHold(
   });
 }
 
+/**
+ * A question about a request that the provider did not take and that may not be sent any more ends it, as a
+ * try to send it would. `undefined` while it may still be sent.
+ */
+async function endIfRepeatWindowOver(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('advance: the intent vanished');
+  if (intent.resolution !== null || (await isPaymentCallInRepeatWindow(tx, operationId))) {
+    return undefined;
+  }
+  if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+  return endAfterRepeatWindow(runtime, tx, intent, actor);
+}
+
 async function advanceInContext(
   runtime: CommerceRuntime,
   operationId: string,
@@ -2341,6 +2360,19 @@ async function advanceInContext(
     }
   } else {
     const recorded = await recordedOutcome(runtime, operationId);
+    if (
+      onlyReads &&
+      recorded?.kind === 'RESULT' &&
+      recorded.result.status === 'NOT_APPLIED' &&
+      recorded.result.retryable
+    ) {
+      const ended = await database.transaction((tx) =>
+        endIfRepeatWindowOver(runtime, tx, operationId, run.actor),
+      );
+      if (ended !== undefined) {
+        return (await askTheRecord(runtime, operationId, run.actor)) ?? ended;
+      }
+    }
     if (recorded === undefined) {
       // never claimed, so never sent (PC-3); without the method reference it cannot be sent now,
       // and the sweep sends nothing at all (D-7)

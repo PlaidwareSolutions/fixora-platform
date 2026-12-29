@@ -466,8 +466,6 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_decisions.decided_by_user_id',
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
-        // G-COM-005-13 (0172)
-        'refund_checks.read_by_user_id',
         'refund_checks.read_by_user_id',
       ].sort(),
     );

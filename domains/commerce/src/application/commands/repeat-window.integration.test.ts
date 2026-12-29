@@ -191,15 +191,15 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
     return { job, id, hold, ask, amount };
   }
 
-  /** A person's READ, as the button does it. */
-  async function look(of: Asked, actor = STAFF) {
+  /** A person's READ, as the button does it; with `SEND_AGAIN` the order to send a refund again. */
+  async function look(of: Asked, actor = STAFF, action: 'READ' | 'SEND_AGAIN' = 'READ') {
     const { version } = await paymentOf(of.id);
     const asked = await inTx((tx) =>
       app.commands.reconcilePayment(tx, {
         actor: person(actor),
         paymentId: of.id,
         operationId: of.ask.operationId,
-        action: 'READ',
+        action,
         reason: 'what became of it',
         expectedVersion: version,
       }),
@@ -252,7 +252,13 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
       const of = await notTaken(operation);
       await age(of, WINDOW - 60);
       fake.scripts[operation].script(answer('SUCCEEDED', of.hold, of.amount));
-      expect(await look(of)).toMatchObject({ kind: 'APPLIED' });
+      if (operation === 'refund') {
+        // a question about a refund never sends it (FIX-COM-005 box 2)
+        await look(of);
+        expect(fake.scripts.refund.callCount).toBe(1);
+      }
+      const order = operation === 'refund' ? 'SEND_AGAIN' : 'READ';
+      expect(await look(of, STAFF, order)).toMatchObject({ kind: 'APPLIED' });
       const sent = fake.sentInputs(operation).slice(-2) as { readonly operationId: string }[];
       expect(sent.map((s) => s.operationId)).toEqual([of.ask.operationId, of.ask.operationId]);
       expect(await itemsOf(of.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
@@ -293,8 +299,9 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
     test('a second try inside the time does not start it again', async () => {
       const of = await notTaken(operation);
       fake.scripts[operation].script(scriptedFailure(PROVIDER_UNAVAILABLE, operation));
-      await look(of);
+      await look(of, STAFF, operation === 'refund' ? 'SEND_AGAIN' : 'READ');
       const before = fake.scripts[operation].callCount;
+      expect(before).toBe(2);
       await age(of, WINDOW + 1);
       if (operation !== 'adjustAuthorization') fake.scripts.getPaymentStatus.script(nothing);
       await look(of);
@@ -324,6 +331,16 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
   });
 
   describe('a refund', () => {
+    test('ordered to be sent after the time: nothing is sent, and the request ends', async () => {
+      const of = await notTaken('refund');
+      await age(of, WINDOW + 1);
+      fake.scripts.getPaymentStatus.script(nothing);
+      await look(of, STAFF, 'SEND_AGAIN');
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect(await requestOf(of)).toMatchObject({ resolution: 'RECONCILIATION' });
+      expect(await itemsOf(of.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+    });
+
     test('that did arrive: the same READ finds it, and a person records it', async () => {
       const of = await notTaken('refund');
       await age(of, WINDOW + 1);
