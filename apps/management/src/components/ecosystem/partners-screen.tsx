@@ -73,8 +73,14 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-export function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={ecosystemRefusalCopy} />;
+export function OutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome;
+  readonly readFailed: boolean;
+}) {
+  return <OutcomeNotice outcome={outcome} readFailed={readFailed} copyOf={ecosystemRefusalCopy} />;
 }
 
 function ReadNotice({
@@ -568,7 +574,9 @@ export function PartnersScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReadNotice refusal={state.stale} what="The partners" />
       ) : null}

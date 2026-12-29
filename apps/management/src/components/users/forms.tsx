@@ -64,8 +64,14 @@ export const REQUEST_REPORTS: ActionReportNames = Object.freeze({
 
 export type UserFormContext = CommonFormContext<UserRefusal>;
 
-export function UserOutcomeView({ outcome }: { readonly outcome: Outcome<UserRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={userRefusalCopy} />;
+export function UserOutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome<UserRefusal>;
+  readonly readFailed: boolean;
+}) {
+  return <OutcomeNotice outcome={outcome} readFailed={readFailed} copyOf={userRefusalCopy} />;
 }
 
 function ReasonField({

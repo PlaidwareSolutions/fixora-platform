@@ -1,15 +1,22 @@
 'use client';
 
-import { withEarlier } from '@fixora/staff-shell';
+import { withEarlier, withReadAgain } from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import type { Refusal, RefusalCopy } from '../../lib/commands/refusals';
 import type { Outcome } from './command';
 import { RefusalNotice } from './refusal-notice';
 
-function saidOf<R extends Refusal<string>>(refusal: R, copyOf: (refusal: R) => RefusalCopy) {
+function saidOf<R extends Refusal<string>>(
+  refusal: R,
+  copyOf: (refusal: R) => RefusalCopy,
+  readFailed: boolean,
+) {
   const copy = copyOf(refusal);
-  return { ...copy, body: withEarlier(copy.body, refusal.earlierUnknown) };
+  return {
+    ...copy,
+    body: withReadAgain(withEarlier(copy.body, refusal.earlierUnknown), readFailed),
+  };
 }
 
 /**
@@ -19,9 +26,12 @@ function saidOf<R extends Refusal<string>>(refusal: R, copyOf: (refusal: R) => R
  */
 export function OutcomeNotice<R extends Refusal<string>>({
   outcome,
+  readFailed,
   copyOf,
 }: {
   readonly outcome: Outcome<R>;
+  /** The last read of the screen did not answer, so nothing on it was read again. */
+  readonly readFailed: boolean;
   readonly copyOf: (refusal: R) => RefusalCopy;
 }) {
   const place = useRef<HTMLDivElement>(null);
@@ -40,7 +50,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
       {outcome.kind === 'refused' ? (
         <RefusalNotice
           id={outcome.refusal.id}
-          copy={saidOf(outcome.refusal, copyOf)}
+          copy={saidOf(outcome.refusal, copyOf, readFailed)}
           reference={outcome.refusal.reference}
         />
       ) : (

@@ -39,8 +39,20 @@ const STATUS: Readonly<Record<string, string>> = Object.freeze({
   CLOSED: 'Closed',
 });
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => geographyCopy(refusal.id)} />;
+function OutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome;
+  readonly readFailed: boolean;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      readFailed={readFailed}
+      copyOf={(refusal) => geographyCopy(refusal.id)}
+    />
+  );
 }
 
 function Region({
@@ -249,7 +261,9 @@ export function MarketsScreen() {
           </>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}

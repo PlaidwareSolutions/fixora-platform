@@ -238,7 +238,9 @@ export function AnalyticsScreen() {
           )
         }
       />
-      {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AnalyticsOutcomeView outcome={outcome} readFailed={readRefusal !== undefined} />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the analytics.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

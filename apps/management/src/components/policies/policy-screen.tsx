@@ -503,7 +503,9 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           disabled: reading,
         }}
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the versions.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

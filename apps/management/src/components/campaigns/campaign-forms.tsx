@@ -77,8 +77,20 @@ export const SECOND_PERSON_TEXT =
 /** A time as the server sent it, in UTC. */
 export const at = (value: string | null): string => whenText(value, 'not yet');
 
-export function CampaignOutcomeView({ outcome }: { readonly outcome: Outcome<CampaignRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => campaignCopy(refusal.id)} />;
+export function CampaignOutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome<CampaignRefusal>;
+  readonly readFailed: boolean;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      readFailed={readFailed}
+      copyOf={(refusal) => campaignCopy(refusal.id)}
+    />
+  );
 }
 
 function TextField({
@@ -642,7 +654,8 @@ const RUN_FORMS: Readonly<
     reasonLabel: 'Reason to start the run',
     done: {
       title: 'The run was started',
-      detail: 'Recipients are now checked for consent and eligibility. The counts are shown below.',
+      detail:
+        'Recipients are now checked for consent and eligibility. The counts are below once the page has been read again.',
     },
   },
   pause: {

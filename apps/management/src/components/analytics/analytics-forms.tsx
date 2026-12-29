@@ -63,8 +63,20 @@ export type AnalyticsFormContext = CommonFormContext<AnalyticsRefusal>;
 export const REBUILD_LOSS_TEXT =
   'A rebuild deletes every stored count and figure and works them out again from the events the platform still holds. Events are held for 30 days, so any figure for an earlier period is gone for good.';
 
-export function AnalyticsOutcomeView({ outcome }: { readonly outcome: Outcome<AnalyticsRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => analyticsCopy(refusal.id)} />;
+export function AnalyticsOutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome<AnalyticsRefusal>;
+  readonly readFailed: boolean;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      readFailed={readFailed}
+      copyOf={(refusal) => analyticsCopy(refusal.id)}
+    />
+  );
 }
 
 /** What a version counts, in one sentence made of the events' own words. */

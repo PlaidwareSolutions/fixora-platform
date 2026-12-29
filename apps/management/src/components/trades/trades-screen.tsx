@@ -30,8 +30,20 @@ import {
  * whole permission check on the client; the server decides each command.
  */
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => tradeCopy(refusal.id)} />;
+function OutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome;
+  readonly readFailed: boolean;
+}) {
+  return (
+    <OutcomeNotice
+      outcome={outcome}
+      readFailed={readFailed}
+      copyOf={(refusal) => tradeCopy(refusal.id)}
+    />
+  );
 }
 
 function State({
@@ -192,7 +204,9 @@ export function TradesScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView outcome={outcome} readFailed={listRefusal !== undefined} />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}

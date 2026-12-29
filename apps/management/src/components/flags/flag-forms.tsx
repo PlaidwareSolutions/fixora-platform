@@ -66,8 +66,14 @@ export type FlagFormContext = CommonFormContext<FlagRefusal>;
 export const SECOND_PERSON_TEXT =
   'Nothing changes when this is confirmed: it records a proposal, and the flag changes only when another administrator, not the proposer, approves it.';
 
-export function FlagOutcomeView({ outcome }: { readonly outcome: Outcome<FlagRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={flagRefusalCopy} />;
+export function FlagOutcomeView({
+  outcome,
+  readFailed,
+}: {
+  readonly outcome: Outcome<FlagRefusal>;
+  readonly readFailed: boolean;
+}) {
+  return <OutcomeNotice outcome={outcome} readFailed={readFailed} copyOf={flagRefusalCopy} />;
 }
 
 /** A rule list in plain words, in the order the server applies it (the first match wins). */
