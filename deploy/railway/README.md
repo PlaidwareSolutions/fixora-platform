@@ -190,6 +190,14 @@ one secret, `INTEGRATION_SECRET_TEST_RECEIVER`, to the same value on both servic
 switch to `answering` or `down`. Both programs refuse to start on an unknown value, or without the
 secret while it is on. Production refuses every value but `off`, in the programs and in the rules.
 
+### The address of a job for its technician (OD-W4-09)
+
+`TECHNICIAN_CUSTOMER_DISCLOSURE` of `fixora-api` is **set in no manifest**, which is `off`: no address is
+read for a technician. `test-data` is accepted in Development and Staging, where every home is made up. Nothing checks that:
+tell testers not to enter a real address before the switch goes on.
+`fixora-api` refuses to start with it in Production, and the rules refuse it there, until counsel's
+answer is recorded.
+
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 
 `fixora-ai-worker` selects its AI provider with `DIAGNOSIS_AI_PROVIDER`, **`none` in both manifests**
