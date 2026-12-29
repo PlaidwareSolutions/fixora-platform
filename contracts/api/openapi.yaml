@@ -1123,7 +1123,7 @@ paths:
     post:
       operationId: reconcilePayment
       summary: 'Reconcile a payment call (staff)'
-      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise, a charge or a refund the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise or a charge the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). A READ of a refund never sends it: SEND_AGAIN (202) does, for the same 23 hours, and only for a refund whose request is open and which the provider did not take (NOTHING_TO_SEND otherwise), never while a dispute of the payment waits for a person (DISPUTE_REPORTED), never by the person who dealt with one (SECOND_PERSON_NEEDED), and not before an earlier refund was checked by another person than the one who asked for this one (EARLIER_REFUND_NOT_CHECKED). The same for a request to free the hold that the provider answered with a charge (FIX-COM-005, test money): READ keeps whether the hold was charged and at which amount, and CONFIRM takes that charge into the record, so an ordinary refund can follow. And for a payment that ended while a report said that its hold was charged: once a read newer than the last report shows that nothing was charged, CONFIRM by another person than the one who asked for the read (SECOND_PERSON_NEEDED) sets the report aside, so a card can be entered again; a dispute can never be set aside. The same for the kept hold of an ended job that was reported as charged or disputed, on the request of that hold: when the read shows it gone or still on the card, CONFIRM by another person sets the report aside and staff decide about the hold; when it shows a charge, CONFIRM by another person records exactly that amount, also less than the hold, with no fee and no payout. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -1684,7 +1684,7 @@ paths:
     post:
       operationId: refundPayment
       summary: 'Refund part of a payment (staff)'
-      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Refused (COMMERCE_PRECONDITION_NOT_MET, EARLIER_REFUND_NOT_CHECKED) while an earlier refund of the payment that was sent and is not recorded as paid was not checked: a staff member asks with ReconcilePayment READ, and the provider must show that this refund and no other one unknown to Fixora was paid. When the outcome of the earlier refund was ever in doubt, another person than the one who checked asks for the new one (SECOND_PERSON_NEEDED; FIX-COM-005 box 2). The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
       security:
         - bearerAuth: []
       parameters:
@@ -1781,7 +1781,7 @@ paths:
     post:
       operationId: retryDeclinedRefund
       summary: 'Send a declined refund again (staff)'
-      description: 'RetryDeclinedRefund (FIX-COM-005; OD-COM-003-03, test money only: a staff member may send a declined refund again, nothing sends one again on its own). The same amount, none in the body. In one transaction the declined refund is marked failed and stops counting against what can still be refunded, and a new refund with a new operation id replaces it; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) once anything reported the refund, or one it replaced, as paid (REFUND_REPORTED_PAID); unless the provider itself declined it or refused to take it (G-COM-005-17) and the refund was sent exactly once (DECLINE_NOT_PROVEN); while another alert about the payment is open (RECONCILIATION_ITEM_OPEN); for the person who closed an alert about conflicting answers to this refund (SECOND_PERSON_NEEDED); and when the refund was replaced or completed already (REFUND_NOT_REQUESTED). A member of the company the payment pays is refused. Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      description: 'RetryDeclinedRefund (FIX-COM-005; OD-COM-003-03, test money only: a staff member may send a declined refund again, nothing sends one again on its own). The same amount, none in the body. In one transaction the declined refund is marked failed and stops counting against what can still be refunded, and a new refund with a new operation id replaces it; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) once anything reported the refund, or one it replaced, as paid (REFUND_REPORTED_PAID); unless the provider itself declined it or refused to take it (G-COM-005-17) and the refund was sent exactly once (DECLINE_NOT_PROVEN); while another alert about the payment is open (RECONCILIATION_ITEM_OPEN); for the person who closed an alert about conflicting answers to this refund (SECOND_PERSON_NEEDED); and when the refund was replaced or completed already (REFUND_NOT_REQUESTED). An earlier refund is checked first, as for RefundPayment. A member of the company the payment pays is refused. Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
       security:
         - bearerAuth: []
       parameters:
@@ -41564,7 +41564,8 @@ components:
           type: array
           items:
             type: object
-            required: [id, technician_id, eligibility_result, rank, withdrawn]
+            required:
+              [id, technician_id, eligibility_result, rank, withdrawn, assignment_ended_by_takeover]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
@@ -41572,6 +41573,9 @@ components:
               eligibility_result: { type: string }
               rank: { type: [integer, 'null'] }
               withdrawn: { type: boolean }
+              assignment_ended_by_takeover:
+                description: "The technician's latest assignment to this request was ended by a staff takeover."
+                type: boolean
     DispatchExceptionsResponse:
       description: 'Requests that automation could not place, oldest first.'
       type: object
@@ -42582,14 +42586,14 @@ components:
             proposed_by_you: { type: boolean }
             confirm_refusal: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
     ReconcilePaymentRequest:
-      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ, CONFIRM or SEND_AGAIN (a refund only), and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ and SEND_AGAIN (G-COM-005-13, G-COM-005-12, G-COM-005-15).'
       type: object
       required: [expected_version, operation_id, action, reason]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
         operation_id: { type: string, format: uuid }
-        action: { type: string, enum: [READ, CONFIRM] }
+        action: { type: string, enum: [READ, CONFIRM, SEND_AGAIN] }
         reason: { type: string, minLength: 1, maxLength: 500 }
         provider_read_id: { type: string, format: uuid }
     ReconcilePayoutRequest:
@@ -43281,13 +43285,21 @@ components:
         unfinished_work_charge:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, and something said since that its hold was charged, so no card can be entered for the job; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or, for a hold that Fixora asked to free, a charge of another amount than the hold or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
           type: [object, 'null']
-          required: [operation_id, read_by_user_id]
+          required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false
           properties:
             operation_id: { type: [string, 'null'], format: uuid }
             read_by_user_id: { type: [string, 'null'], format: uuid }
+            shown: { type: [string, 'null'], enum: [GONE, HELD, CHARGED, null] }
+            charged_amount:
+              type: [object, 'null']
+              required: [amount_minor, currency]
+              additionalProperties: false
+              properties:
+                amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                currency: { type: string, pattern: '^[A-Z]{3}$' }
         kept_hold_decisions:
           description: 'What staff decided about a kept hold, oldest first (FIX-COM-005).'
           type: array
@@ -43462,6 +43474,10 @@ components:
               enum: [ALL_WON, OPEN, LOST, OTHER, UNKNOWN_DISPUTE, MISSING_DISPUTE, NOT_READ]
             allows_payout: { type: boolean }
             checked_at: { type: string, format: date-time }
+        refund_list_operation_id:
+          description: "FIX-COM-005: the request to ask about (reconcilePayment, READ) to have the provider's list of refunds read again. Present from when that list did not agree with Fixora's records until two different staff members have seen it agree since. No further refund goes out before another staff member than the one who asks for it has seen it agree. Its refund is recorded as paid: only the list is read, nothing is sent and nothing moves."
+          type: string
+          format: uuid
         payouts:
           description: 'FIX-OPSW-008: the payouts of this payment, oldest first, at most 50; getPayoutAsStaff has the rest of each.'
           type: array

@@ -79,6 +79,7 @@ CAPTURE_PENDING -> VOID_PENDING
 VOID_PENDING -> AUTHORIZED
 VOID_PENDING -> CAPTURE_PENDING
 VOID_PENDING -> CAPTURED
+AUTHORIZED -> CAPTURED
 CAPTURE_PENDING -> AUTHORIZED
 
 Payout:
@@ -1162,14 +1163,45 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **A lost answer** goes the existing way: unknown, `READ`, `CONFIRM`. It is never sent a second time.
 - **The fee** is taken from the amount really charged, at the recorded policy version. The payout of such a charge stays refused, because the work was not completed (invariant 5); how the company is paid for it is open (register).
 
-**2. The provider answered a release with "the hold was charged".** Staff ask the provider (`ReconcilePayment`, `READ`). When that read shows exactly the held amount as charged under the hold, `CONFIRM` of it records the charge: `VOID_PENDING -> CAPTURED`. Fixora never asked for this charge, so it records no fee and no company share, and no payout follows from it. Then the ordinary refund applies. Another amount, or a report that disagrees, is refused (`REPORT_DISAGREES`).
+**2. The provider answered a release with "the hold was charged".** Staff ask the provider (`ReconcilePayment`, `READ`). When that read shows exactly the held amount as charged under the hold, `CONFIRM` of it records the charge: `VOID_PENDING -> CAPTURED`. Fixora never asked for this charge, so it records no fee and no company share, and no payout follows from it. Then the ordinary refund applies. Another amount, or something that contradicts the read, needs a second person (point 4b).
 
 **3. A release that was asked for and never done, while the work was completed.** The way back of the amendment of 2026-12-25 now also covers a request that the provider itself answered with "not done" every time, and one it refused: a person's `READ` finds the work completed and takes the request back. The completed work is then charged at the agreed price. Never when any answer is missing or a report is about the request.
 
 **4. A false report that the hold of an ended payment was charged.** Such a report refuses every new card of the job (`CHARGE_REPORTED`). One person asks the provider with `READ`; when it shows the hold gone, another person confirms exactly that read (`SECOND_PERSON_NEEDED`; here there is no exception). Reports from before the read then no longer count, and the homeowner may enter a card again. A report made since the read began refuses the confirmation, and a dispute is never set aside.
+
+**4a. The kept hold of an ended job was reported as charged, or disputed, while nobody had charged it** (decision of 2026-12-28 under the part-owner's standing instruction; test money only). Every decision of point 1 is refused then (`CHARGE_REPORTED`), so staff need the provider's own record. Possible only while the `HOLD_NOT_RELEASED` item is open, every charge that Fixora asked for certainly took nothing, and no request of the hold is unclear.
+
+- **Two different people, always.** One asks with `READ`, another confirms exactly that read with `CONFIRM` (`SECOND_PERSON_NEEDED`; no exception, and the database holds it too). Neither is the payer or a member of the paid company. No money moves by either step.
+- **The provider shows a charge.** It is recorded as it is, also when it is less than the hold: `AUTHORIZED -> CAPTURED` or `CAPTURE_PENDING -> CAPTURED`. No fee, no company share and no payout follow. A decision that was open ends. More than the hold is refused. Then the ordinary refund applies.
+- **The provider shows the hold still on the card, or gone, without a charge.** The report is false: reports from before the read no longer count. The payment does not move and the item of the kept hold stays open, so staff decide about the hold as in point 1. Never when the charge was disputed.
+- **A report since the read began** that says something else refuses the confirmation (`REPORT_DISAGREES`): the provider is read once more.
+- **A dispute stays.** The charge it is about is recorded, and the regular check then joins the dispute to it, or a person gets it.
+- The homeowner is told the charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount.
+
+**4b. Any other payment that waits, when what the provider shows does not fit what it said before, or what Fixora asked for** (same decision). The same two people and the same rules as in 4a. One person's `READ` keeps the case; the confirmation of that read by one person alone is refused from then on (`SECOND_PERSON_NEEDED`).
+
+- **The hold is gone, although something said that it was charged:** a charge that waits ends without a charge, a hold that was to be freed is recorded as freed, a hold of another amount than asked ends.
+- **A hold that Fixora asked to free was charged,** with the held amount against an earlier report, or with less than the hold: recorded as it is, no fee, no payout.
+- **A charge that staff decided for an unfinished job was made with another amount,** up to the hold: recorded as it is, no fee, no payout.
+- **A charge was made exactly as asked, although an answer or a report names another amount:** recorded the ordinary way, with the fee that was asked.
+- **A release whose answer was lost and that is found done, although something said that the hold was charged:** its request is closed with a person, and the hold itself is read. One person never settles it.
+- **Never:** after a dispute, when the provider shows no charge (only a charge can be disputed); more than the hold; when a report or an answer names **another hold** as charged, because a read of this one says nothing about it; when the provider shows nothing at all; when the provider's fee is not known (`FEES_DIFFER`, G-COM-005-21).
+- **Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.
+- Every combination is listed in `docs/implementation/FIX-COM-005-plan.md`, "Every payment that waits".
 
 **5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
 
 - **Section 8, Query contract.** `GetKeptHoldOptions` (new query, staff): what may be decided about the hold now, the reason when not, the hold, the limit and the records of the job. It suggests no amount.
 - **What the API says.** Staff see the decisions of a payment. The homeowner sees the amount, what it is for, the date, and how to object: through Fixora support, where staff open a problem report, which can lead to a refund. It is told in the app; no message is sent yet. The company sees the decision and the amount. Neither sees the staff member's reason or name. **What was really charged always comes first:** when a hold that was to be freed turns out to be charged, the homeowner is told that charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount after a staff decision to free the hold. While a person checks a request, the company sees `BEING_CHECKED` and no amount. A staff member who is the payer or a member of the paid company gets the refusals only: no records, no proposal and no words of the first person.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`, a freed hold by `PAYMENT_AUTHORIZATION_VOIDED`.
+
+# Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission changes.
+
+- **Section 7.** `RefundPayment` and `RetryDeclinedRefund` are refused with `EARLIER_REFUND_NOT_CHECKED` until every earlier refund of the payment that was sent and is not recorded as paid was checked at the provider: `ReconcilePayment` with `READ` on its request. The provider must show that it paid nothing, and its list of refunds must agree with Fixora's records. A check counts only if it began after every earlier one that was not clear was kept. The same is asked just before the send; when it no longer holds, nothing is sent and the request stays open for a person. This also holds for a payment that ended.
+- **Two people.** If the outcome of the earlier refund was ever in doubt, whoever asks for the new one is not the only person who checked (`SECOND_PERSON_NEEDED`). A refund whose only request the provider itself declined or rejected needs no second person. Code holds this rule, not the database.
+- **A question never sends a refund.** `ReconcilePayment` has a third action, `SEND_AGAIN`, for an open refund that the provider did not take or that was never sent (`NOTHING_TO_SEND` otherwise). It is refused while an item about a dispute is open (`DISPUTE_REPORTED`), to whoever closed one (`SECOND_PERSON_NEEDED`), and while an earlier refund is not checked (`EARLIER_REFUND_NOT_CHECKED`). `READ` still sends a raise or a charge again.
+- **A list that does not agree with Fixora's records** opens a `PROVIDER_ANSWER_CONFLICT` item and stops every further refund of the payment, whatever becomes of the refund that was asked about, until a later list agrees. For a refund recorded as paid, `READ` then reads only the list (`refund_list_operation_id`), until two different people have seen it agree; no other action is accepted on it.
+- **Section 15.** `payment.refund.send-again` records who sent a refund again.
+- **Section 16.** `commerce.refund_checks` (migration `0172`): who checked which request and when, whether the answer was clear, and whether the list agreed. Rows are never changed.

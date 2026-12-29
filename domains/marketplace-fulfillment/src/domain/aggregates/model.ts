@@ -325,6 +325,11 @@ export interface AssignmentRepository {
   createAssignment(tx: Transaction, input: NewAssignment): Promise<Assignment>;
   loadAssignment(tx: Transaction, id: string): Promise<Assignment | undefined>;
   loadActiveAssignment(tx: Transaction, serviceRequestId: string): Promise<Assignment | undefined>;
+  /**
+   * The technicians whose latest assignment to the request was ended by a staff takeover. One who was
+   * assigned again since is not among them, under whichever admission.
+   */
+  listTechniciansTakenOff(tx: Transaction, serviceRequestId: string): Promise<ReadonlySet<string>>;
   /** FIX-FUL-007 M3: several assignments in one statement, by id. */
   loadAssignments(
     tx: Transaction,

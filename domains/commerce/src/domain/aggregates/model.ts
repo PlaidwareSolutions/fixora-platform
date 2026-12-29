@@ -283,6 +283,35 @@ export interface NewDisputeCheck extends DisputeCheck {
   readonly askedByUserId: string;
 }
 
+/**
+ * What the provider showed when a staff member asked about a refund that did not go through, and for every
+ * refund of its payment (G-COM-005-13; migration `0172`).
+ */
+export interface RefundCheck {
+  /** That refund was not paid, and the provider keeps no paid or pending one Fixora did not record. */
+  readonly clear: boolean;
+  readonly refundsShown: RefundsShown;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  /** Fixora's time (database clock) when the answer was kept. */
+  readonly keptAt: Date;
+  readonly readByUserId: string;
+  readonly operationId: string;
+}
+
+/**
+ * The provider's list of refunds beside Fixora's records, without the refund the read itself found:
+ * `DIFFERENT`: a paid or pending one Fixora did not record, or a recorded one that is not there as recorded.
+ * `NOT_WHOLE`: the list proves nothing.
+ */
+export type RefundsShown = 'AS_RECORDED' | 'DIFFERENT' | 'NOT_WHOLE';
+
+export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
+  /** `null`: only the list was read, for a refund that is recorded as paid. */
+  readonly providerReadId: string | null;
+  readonly paymentId: string;
+}
+
 export interface NewDispute {
   readonly id?: string;
   readonly amount: Money;
@@ -1021,6 +1050,12 @@ export interface ProviderEventRepository {
    * Fixora's is known for, and that no person has dealt with.
    */
   hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
+  /** When the newest report of such a refund was recorded, whoever dealt with it; `null` when none was. */
+  latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
+  /** Append only: what one check of a refund found. */
+  recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
+  /** The checks of every refund of this payment, in the order they were kept. */
+  listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,
@@ -1090,7 +1125,7 @@ export interface ProviderEventRepository {
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
   /** G-COM-005-5: the database clock, read just before the provider is asked for the disputes. */
-  disputeCheckStart(tx: Transaction): Promise<Date>;
+  providerAskStart(tx: Transaction): Promise<Date>;
   /** Append only: what one check found. */
   recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
   /** The check that started last, or `null` when nobody asked. */
@@ -1573,13 +1608,21 @@ export interface NewKeptHoldDecision {
   readonly decided: boolean;
 }
 
-/** A read that showed the hold of an ended payment gone although a charge of it was reported. */
+/** What a read showed of a hold that was reported as charged: `FALSE`, it was not; `CHARGED`, it was. */
 export interface FalseChargeRead {
   readonly providerReadId: string;
   readonly paymentId: string;
   readonly readAt: Date;
   readonly readByUserId: string;
+  readonly result: 'FALSE' | 'CHARGED';
   readonly confirmed: boolean;
+}
+
+/** A charge that only the provider reported and two people took into the record, as the company sees it. */
+export interface PayeeReportedCharge {
+  readonly workOrderId: string;
+  readonly captured: Money;
+  readonly capturedAt: Date;
 }
 
 /** One decision with the job it is about, as the company sees it. */
@@ -1629,6 +1672,7 @@ export interface KeptHoldRepository {
       readonly operationId: string;
       readonly readAt: Date;
       readonly readByUserId: string;
+      readonly result: FalseChargeRead['result'];
     },
   ): Promise<void>;
   loadFalseChargeRead(
@@ -1641,8 +1685,16 @@ export interface KeptHoldRepository {
     providerReadId: string,
     input: { readonly userId: string; readonly at: Date },
   ): Promise<boolean>;
-  /** When the latest confirmed such read of the payment began; null when there is none. */
+  /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
   falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
+  /** Whether the payment's charge is one that two people took into the record from the provider's. */
+  isReportedChargeConfirmed(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** Such charges on payments to this company, newest first, at most `limit`. */
+  listReportedChargesOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayeeReportedCharge[]>;
 }
 
 // FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------

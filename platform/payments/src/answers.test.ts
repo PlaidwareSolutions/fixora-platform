@@ -240,6 +240,12 @@ describe('the other answers', () => {
     expect(readPayeeStatusAnswer({ status: 'ACTIVE', occurredAt: AT }).status).toBe('ACTIVE');
     invalid(() => readPayeeStatusAnswer({ status: 'VERIFIED', occurredAt: AT }));
     expect(readStatusAnswer({ found: false })).toEqual({ found: false });
+    // the hold still stands: only when the provider says exactly that (FIX-COM-005 box 4)
+    expect(readStatusAnswer({ found: false, holdStands: true })).toEqual({
+      found: false,
+      holdStands: true,
+    });
+    expect(readStatusAnswer({ found: false, holdStands: 'yes' })).toEqual({ found: false });
     expect(
       readStatusAnswer({
         found: true,

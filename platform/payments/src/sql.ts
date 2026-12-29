@@ -138,10 +138,24 @@ export const LATEST_PAYOUT_FAILURE_READ_SQL =
 export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
 export const INSERT_CLOSED_CALL_READ_SQL =
   'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at, showed, showed_reference) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7) RETURNING read_id::text AS read_id';
+/** FIX-COM-005 box 4: what a read about a hold showed as charged. */
+export const INSERT_CLOSED_CALL_CHARGE_SQL =
+  'INSERT INTO platform.payment_closed_call_charges (read_id, provider_reference, currency, amount_minor, provider_occurred_at) VALUES ($1::uuid, $2, $3, $4::bigint, $5::timestamptz)';
 export const LATEST_CLOSED_CALL_READ_SQL =
-  'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+  'SELECT r.read_id::text AS read_id, r.finding, r.provider_reference, r.provider_occurred_at, r.started_at, r.showed, c.provider_reference AS charge_reference, c.currency AS charge_currency, c.amount_minor::text AS charge_minor, c.provider_occurred_at AS charge_occurred_at FROM platform.payment_closed_call_reads r LEFT JOIN platform.payment_closed_call_charges c ON c.read_id = r.read_id WHERE r.operation_id = $1::uuid ORDER BY r.started_at DESC, r.id DESC LIMIT 1';
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING'";
+
+/**
+ * Whether a read of a hold, for whatever request, showed it charged for whatever amount, and no newer read of
+ * the same request showed that hold gone. `$2`: only reads that began then or later; null for every one.
+ */
+export const CLOSED_CALL_SHOWED_CHARGE_SQL =
+  "SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND (r.finding = 'SUCCEEDED' OR r.showed = 'CHARGED') AND ($2::timestamptz IS NULL OR r.started_at >= $2::timestamptz) AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = coalesce(r.provider_reference, r.showed_reference) AND (n.started_at, n.id) > (r.started_at, r.id))) AS charged";
+
+/** Whether a read of one of these requests began after this one. */
+export const CLOSED_CALL_READ_REPLACED_SQL =
+  'SELECT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n JOIN platform.payment_closed_call_reads r ON r.read_id = $1::uuid WHERE n.operation_id = ANY($2::uuid[]) AND (n.started_at, n.id) > (r.started_at, r.id)) AS replaced';
 
 /**
  * What earlier reads showed that no newer one has cleared. "Not paid" clears it when it is about the same

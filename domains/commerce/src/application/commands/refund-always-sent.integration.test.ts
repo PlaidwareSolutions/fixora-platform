@@ -43,6 +43,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 import { requestInTheWay } from './earlier-requests.js';
 
@@ -142,6 +143,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
 
   const refund = async (id: string, minor: number) => {
     const { version } = await paymentOf(id);
+    await inTx((tx) => seenUnpaid(tx, id));
     return inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -300,6 +302,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     await app.providerCalls.advance(followUpOf(second));
     const retry = async (asked: typeof old) => {
       const { version } = await paymentOf(id);
+      await inTx((tx) => seenUnpaid(tx, id));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),

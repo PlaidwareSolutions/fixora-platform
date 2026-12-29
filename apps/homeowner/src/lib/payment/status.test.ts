@@ -152,7 +152,7 @@ describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
     expect(offerOf(data(view({ state: 'CREATED', release: 'RELEASED' })))).toBe('none');
     expect(offerOf(data(view({ state: 'AUTHORIZED', release: 'PENDING' })))).toBe('none');
     expect(offerOf({ kind: 'unreadable' })).toBe('none');
-    expect(offerOf({ kind: 'ended', charges: [view({ state: 'CAPTURED' })] })).toBe('none');
+    expect(offerOf({ kind: 'ended', past: [view({ state: 'CAPTURED' })] })).toBe('none');
   });
 });
 
@@ -188,7 +188,7 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     // FIX-COM-005 box 4: the charge of an ended job, as any other charge
     const ended = (...o: Parameters<typeof view>[0][]): ServicePayment => ({
       kind: 'ended',
-      charges: o.map(view),
+      past: o.map(view),
     });
     expect(
       refreshDelay(
@@ -197,6 +197,18 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     ).toBe(PAYMENT_POLL.waitingMs);
     expect(refreshDelay(ended({ state: 'CAPTURED' }))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(ended({ state: 'REFUNDED' }))).toBeUndefined();
+    // beside a current payment that nothing moves, an earlier one that moves is still read again
+    const beside = data(view({ state: 'AUTH_FAILED' }));
+    if (beside.kind !== 'payment') throw new Error('fixture');
+    const with_ = (o: Parameters<typeof view>[0]): ServicePayment => ({
+      ...beside,
+      earlier: [view(o)],
+    });
+    expect(refreshDelay(with_({ state: 'REFUNDED' }))).toBeUndefined();
+    expect(refreshDelay(with_({ state: 'CAPTURE_PENDING' }))).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay(with_({ state: 'CAPTURE_PENDING', requests: ['WAITING'] }))).toBe(
+      PAYMENT_POLL.waitingMs,
+    );
   });
 
   it('H-5: 5 s while the server says the raise waits, also when the payment read moments later has its answer', () => {

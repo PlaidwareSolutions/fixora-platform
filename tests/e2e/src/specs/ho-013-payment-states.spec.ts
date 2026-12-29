@@ -906,6 +906,57 @@ test('FIX-COM-005 box 4: a charge for work that was not completed is told after 
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
 });
 
+test('FIX-COM-005 box 4: the payment of an ended job stays on the page, whatever a person records', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const asked = {
+    ...created(PAY),
+    state: 'CAPTURE_PENDING',
+    version: 6,
+    holds: [18550],
+    requests: ['RESOLVED' as const],
+  };
+  const stub = await install(page, { requestState: 'CANCELLED', payment: asked });
+  await page.goto(`/service/${REQUEST}/payment`);
+  const past = page.getByTestId('payment-past');
+  await expect(past).toHaveAttribute('data-standing', 'checking');
+  await expect(past.getByRole('heading')).toHaveText('A person at Fixora is checking this payment');
+  const recorded: readonly (readonly [PaymentState, string, string])[] = [
+    [
+      { ...asked, state: 'CAPTURED', version: 7, capture: 12050 },
+      'charge',
+      'Your card was charged',
+    ],
+    [
+      { ...asked, state: 'AUTH_FAILED', version: 7 },
+      'ended',
+      'Your card is no longer held for this work',
+    ],
+    [
+      { ...asked, state: 'CREATED', version: 7, holds: [], release: 'RELEASED' },
+      'ended',
+      'Your card is no longer held for this work',
+    ],
+    [{ ...asked, state: 'AUTHORIZED', version: 7 }, 'held', 'Amount held for work that ended'],
+  ];
+  for (const [payment, standing, title] of recorded) {
+    stub.payment = payment;
+    await page.reload();
+    await expect(past).toHaveAttribute('data-standing', standing);
+    await expect(past.getByRole('heading')).toHaveText(title);
+    await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+    await expect(page.getByTestId('payment-inactive')).toHaveCount(0);
+    if (standing === 'charge') {
+      await expect(past.getByTestId('payment-capture-amount')).toHaveText('$120.50');
+    }
+    await checkAccessibility();
+  }
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
 test('D-15: the FIX-HO-020 baseline (A1 to A6) on the payment states, at 320 and 1280', async ({
   page,
   signInAs,

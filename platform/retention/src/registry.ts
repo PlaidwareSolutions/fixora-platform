@@ -800,6 +800,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-refund-check',
+    'commerce.refund_checks',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1050,6 +1056,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-call-answer-amount',
         'platform.payment_call_answer_amounts',
         'The amount the payment provider own answer to one attempt of a money call named (G-COM-005-13).',
+      ],
+      [
+        'payment-closed-call-charge',
+        'platform.payment_closed_call_charges',
+        'The amount the payment provider showed as charged when a staff member asked about a card hold (FIX-COM-005 box 4).',
       ],
       [
         'payment-closed-call-read',

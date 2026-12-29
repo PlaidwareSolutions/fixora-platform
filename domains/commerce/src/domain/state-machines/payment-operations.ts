@@ -1,4 +1,4 @@
-import { type Money, add, compare, equals, sum } from '@fixora/money';
+import { type Money, add, compare, equals, isZero, sum } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -767,6 +767,14 @@ export interface ConfirmCaptureInput {
   /** A decided charge of a kept hold: the amount asked for, at most the hold. Else the whole hold. */
   readonly decidedAmount?: Money;
 }
+
+export type ConfirmReportedChargeInput = Omit<ConfirmCaptureInput, 'decidedAmount'> & {
+  /**
+   * What the request asked for by which two people read and confirmed the charge: the hold itself, or its
+   * release. Any amount up to the hold is then recorded as it is. Without it, exactly the hold.
+   */
+  readonly heldAsk?: Money;
+};
 export type CaptureConfirmation =
   | (PaymentResult & { readonly capture: NewPaymentCapture; readonly hold: CapturedHold })
   | AlreadyApplied;
@@ -783,18 +791,24 @@ export const confirmCapture = (payment: Payment, input: ConfirmCaptureInput): Ca
  * FIX-COM-005 box 4: the provider answered the release of a hold with "it was charged", and a person confirms
  * its own record, which shows exactly the held amount as charged. Fixora never asked for that charge, so it
  * records the money and no fee: nobody knows which one was taken, and none is invented. It can be refunded.
+ * Another amount, or one that something contradicts, needs two people (`heldAsk`).
+ * From `AUTHORIZED` or `CAPTURE_PENDING` nobody asked to free the hold: the caller proves that a job ended with
+ * it, that a report said it was charged, and that two people read and confirmed that (`heldAsk`).
  */
 export function confirmReportedCharge(
   payment: Payment,
-  input: Omit<ConfirmCaptureInput, 'decidedAmount'>,
+  input: ConfirmReportedChargeInput,
 ): CaptureConfirmation {
-  assertThat(input.confirmer !== undefined, 'confirmReportedCharge', 'confirmer', 'a person');
+  const operation = 'confirmReportedCharge';
+  assertThat(input.confirmer !== undefined, operation, 'confirmer', 'a person');
+  const kept = payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING';
+  assertThat(!kept || input.heldAsk !== undefined, operation, 'heldAsk', 'the ask of the hold');
   return captureConfirmed(payment, input, 'confirmReportedCharge');
 }
 
 function captureConfirmed(
   payment: Payment,
-  input: ConfirmCaptureInput,
+  input: ConfirmCaptureInput & Pick<ConfirmReportedChargeInput, 'heldAsk'>,
   operation: 'confirmCapture' | 'confirmReportedCharge',
 ): CaptureConfirmation {
   assertPayment(payment, operation);
@@ -810,7 +824,9 @@ function captureConfirmed(
       askedUnder: input.askedUnder,
     });
     const held = latestHold(input.authorizations);
-    if (held !== undefined) requireRecordedAsk(fact, input.decidedAmount ?? held.amount);
+    if (held !== undefined) {
+      requireRecordedAsk(fact, input.heldAsk ?? input.decidedAmount ?? held.amount);
+    }
     const reported = reportedAmount(fact);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -820,7 +836,12 @@ function captureConfirmed(
     if (decided !== undefined && compare(decided, latest.amount) > 0) {
       throw amountRefused('CHARGE_ABOVE_LIMIT');
     }
-    const captured = requireFactAmount(fact, decided ?? latest.amount);
+    let captured = reported;
+    if (input.heldAsk === undefined) {
+      captured = requireFactAmount(fact, decided ?? latest.amount);
+    } else if (isZero(reported) || compare(reported, latest.amount) > 0) {
+      throw amountRefused('CHARGE_ABOVE_LIMIT');
+    }
     return Object.freeze({
       ...move(payment, operation, fact),
       capture: Object.freeze({

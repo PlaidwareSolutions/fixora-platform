@@ -161,6 +161,60 @@ for (const form of ['address', 'numbers'] as const) {
   });
 }
 
+test('an item without a number: refused as out of date it can be saved again only with the new version', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const item = await furnace(owner, propertyId);
+  await page.goto(`/property/equipment/${item}?property=${propertyId}`);
+  const form = page.getByTestId('identify-equipment');
+  await form.getByLabel('Model number').fill('FX-99');
+  const { version } = await homeOf(owner, propertyId);
+  data(
+    await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+      expected_version: version,
+      category_key: 'plumbing',
+    }),
+    201,
+    'addPropertySystem',
+  );
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/properties\/[^/]+$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const sent: number[] = [];
+  await page.route(/\/equipment\/[^/]+\/identification$/, (route) => {
+    if (route.request().method() === 'POST')
+      sent.push((route.request().postDataJSON() as { expected_version: number }).expected_version);
+    return route.continue();
+  });
+  const save = form.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(form.getByTestId('changed-reading')).toHaveText(
+    'Your home changed in the meantime. Reading it again.',
+  );
+  await save.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(save).toBeDisabled();
+  await checkAccessibility();
+  expect(sent).toEqual([version]);
+  release();
+  await expect(form.locator('[data-state="conflict"]')).toBeVisible();
+  await expect(form.getByTestId('changed-reading')).toHaveText('');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form.getByLabel('Model number')).toHaveCount(0);
+  expect(sent).toEqual([version, version + 1]);
+});
+
 test('equipment: only what fits the chosen system is offered, and what is chosen first is accepted', async ({
   page,
   signInAs,

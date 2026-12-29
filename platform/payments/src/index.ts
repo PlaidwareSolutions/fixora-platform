@@ -60,6 +60,8 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  RefundListAnswer,
+  RefundListItem,
   StatusAnswer,
   StatusQuery,
   StatusReadScope,
@@ -115,6 +117,7 @@ export {
   observeProviderFact,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
 } from './reads.js';
@@ -139,6 +142,8 @@ export {
   type ClosedCallDoubt,
   closedCallDoubts,
   closedCallLastShown,
+  closedCallShowedCharge,
+  isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
 } from './closed-calls.js';

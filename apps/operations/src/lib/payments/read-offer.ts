@@ -1,6 +1,6 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { isSameAmount } from './money';
+import { amountText, isSameAmount } from './money';
 import { type PaymentIntent, type ProviderRequest, requestsOf, stateOf } from './offer';
 
 /**
@@ -12,7 +12,8 @@ import { type PaymentIntent, type ProviderRequest, requestsOf, stateOf } from '.
 export type ProviderRead = NonNullable<PaymentIntent['provider_read']>;
 /**
  * `release`: the hold of an ended job that the provider refused to free, or answered with a charge
- * (G-COM-004-1). `reported`: a charge that was reported after the payment had ended, and may be false.
+ * (G-COM-004-1). `reported`: a charge that only a report tells of, after the payment had ended or of the kept hold
+ * of an ended job. It may be false. The same while a payment waits, once a read showed something that needs two people.
  */
 export type ReadSubject = 'charge' | 'hold' | 'release' | 'reported';
 
@@ -32,8 +33,8 @@ const SETTLES: Readonly<Record<ReadSubject, readonly ProviderRead['found'][]>> =
   charge: ['SUCCEEDED', 'DECLINED'],
   hold: ['DECLINED'],
   release: ['SUCCEEDED', 'DECLINED'],
-  // one that is shown as charged is a real charge: nobody sets that report aside
-  reported: ['DECLINED'],
+  // the server says what the read showed (`reported_charge.shown`)
+  reported: [],
 });
 
 const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
@@ -51,14 +52,14 @@ const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
-  if (stateOf(payment) === 'VOID_PENDING') {
+  if (stateOf(payment) === 'VOID_PENDING' && payment.reported_charge === null) {
     const request = requestsOf(payment).find((i) => i.command === 'ReleaseAuthorization');
     // open, it is asked about or sent again (`callOffer`)
     return !request?.resolution || !wasSent(request) ? undefined : { subject: 'release', request };
   }
   if (payment.reported_charge !== null) {
     const { operation_id: asked } = payment.reported_charge;
-    const request = payment.intents.find((i) => i.operation_id === asked);
+    const request = requestsOf(payment).find((i) => i.operation_id === asked);
     return request === undefined ? undefined : { subject: 'reported', request };
   }
   if (payment.state === 'CAPTURE_PENDING') {
@@ -86,12 +87,12 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   const { status } = request.provider_answer;
   // the hold was made as asked, so its request was applied: what is asked is what became of it since
   if (subject === 'reported') {
-    const seen = payment.reported_charge?.read_by_user_id === null ? null : request.provider_read;
+    const shown = payment.reported_charge?.shown ?? null;
     return {
       subject,
       request,
       check: true,
-      confirm: seen !== null && SETTLES.reported.includes(seen.found) ? seen : undefined,
+      confirm: shown === null ? undefined : (request.provider_read ?? undefined),
     };
   }
   // applied, or its call may still answer
@@ -133,6 +134,21 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
         'The provider did not show that the hold is gone. It may still be on the card, or it may have been charged. Look at it at the provider',
     }),
   });
+
+/** What the latest read showed of a hold that was reported as charged; `undefined` when nobody asked. */
+export function reportedInWords(
+  payment: StaffPaymentResponse,
+  request: ProviderRequest,
+): string | undefined {
+  const reported = payment.reported_charge;
+  if (reported?.shown === 'HELD') {
+    return 'The provider showed the hold still on the card and not charged';
+  }
+  if (reported?.shown === 'CHARGED') {
+    return `The provider showed that this hold was charged: ${amountText(reported.charged_amount)}`;
+  }
+  return readInWords(request, 'reported');
+}
 
 /** What a read of a charge or a hold found; `undefined` for a request of another kind. */
 export function readInWords(

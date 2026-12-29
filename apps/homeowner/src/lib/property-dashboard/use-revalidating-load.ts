@@ -17,6 +17,7 @@ import {
   reduceKeyed,
   viewKeyed,
 } from './revalidating-load';
+import { useAttempts } from './use-attempts';
 
 /**
  * Server data of one screen (FIX-HO-003 D6): component state only, no shared cache, no storage.
@@ -36,6 +37,8 @@ export function useRevalidatingLoad<T>(
   readonly state: DataState<T>;
   /** Reads again. `answered` settles once that read, or a newer one in its place, has ended. */
   readonly retry: () => ReadStarted;
+  /** `retry`, with a promise that is settled once that read has answered, whatever it answered. */
+  readonly reread: () => Promise<void>;
   /** A read is in flight. */
   readonly reading: boolean;
   /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
@@ -55,9 +58,7 @@ export function useRevalidatingLoad<T>(
     },
     [key],
   );
-  const [attempt, setAttempt] = useState(0);
-  const latest = useRef(0);
-  const waiting = useRef<{ readonly attempt: number; readonly settle: () => void }[]>([]);
+  const { attempt, again: run, reread, settled } = useAttempts();
   const turn = `${key}#${String(attempt)}`;
   const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loader = useRef(load);
@@ -65,31 +66,7 @@ export function useRevalidatingLoad<T>(
     loader.current = load;
   });
   const expiredLoad = useRef(false);
-  const run = useCallback(() => {
-    latest.current += 1;
-    setAttempt(latest.current);
-  }, []);
-  /** Settles the waits for this read or an earlier one; an older read says nothing about a newer. */
-  const settled = useCallback((upTo: number) => {
-    const done = waiting.current.filter((wait) => wait.attempt <= upTo);
-    waiting.current = waiting.current.filter((wait) => wait.attempt > upTo);
-    for (const wait of done) wait.settle();
-  }, []);
-  const retry = useCallback((): ReadStarted => {
-    run();
-    return {
-      answered: new Promise((settle) => {
-        waiting.current.push({ attempt: latest.current, settle });
-      }),
-    };
-  }, [run]);
-  // nobody waits for a page that is gone
-  useEffect(
-    () => () => {
-      settled(Infinity);
-    },
-    [settled],
-  );
+  const retry = useCallback((): ReadStarted => ({ answered: reread() }), [reread]);
 
   useEffect(
     () =>
@@ -159,5 +136,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry, reading: answered !== turn, revision: view.loads, fail };
+  return { state, retry, reread, reading: answered !== turn, revision: view.loads, fail };
 }
