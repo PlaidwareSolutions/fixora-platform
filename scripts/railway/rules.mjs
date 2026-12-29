@@ -349,6 +349,13 @@ export const LABEL_READING_REQUIRED_KEYS = Object.freeze([
   'LABEL_READING_RATE_LIMIT',
   'LABEL_READING_RATE_WINDOW_MS',
 ]);
+/** The day's limits: a placeholder stands in for a missing one everywhere but in Production (D-47). */
+export const LABEL_READING_DAY_LIMIT_KEYS = Object.freeze([
+  'LABEL_READING_PERSON_DAILY_LIMIT',
+  'LABEL_READING_HOME_DAILY_LIMIT',
+  'LABEL_READING_DAILY_LIMIT',
+  'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
+]);
 /** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
 export const PROCESSING_SETTING_KEYS = Object.freeze([
   'DIAGNOSIS_PROCESSING_CONCURRENCY',
@@ -1104,7 +1111,10 @@ function checkCrossField(service, variables) {
   }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
-    const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
+    const absent = [
+      ...LABEL_READING_REQUIRED_KEYS,
+      ...(variables.APP_ENV === 'production' ? LABEL_READING_DAY_LIMIT_KEYS : []),
+    ].filter((key) => variables[key] === undefined);
     if (absent.length > 0) {
       fail(`LABEL_READING_PROVIDER is on without ${absent.join(', ')} (the API refuses to start)`);
     }

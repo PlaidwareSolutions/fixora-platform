@@ -507,7 +507,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
       mediaLimits: settings.mediaLimits,
-      ...(labelReading === undefined ? {} : { labelReading: labelReading.composition }),
+      ...(labelReading === undefined || labelReads === undefined
+        ? {}
+        : {
+            labelReading: { ...labelReading.composition, dayAllowance: labelReads.dayAllowance },
+          }),
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
@@ -1020,6 +1024,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         log_level: settings.logLevel,
         auth_provider: config.stytch.AUTH_PROVIDER,
         label_reading: config.labelReading.LABEL_READING_PROVIDER,
+        label_reading_placeholder_limits: labelReading?.placeholderLimits ?? false, // FIX-DIAG-013 D-47
         authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)

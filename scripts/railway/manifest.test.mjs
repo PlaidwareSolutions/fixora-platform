@@ -62,6 +62,7 @@ import {
 } from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
+  LABEL_READING_DAY_LIMIT_KEYS,
   LABEL_READING_REQUIRED_KEYS,
   checkLabelPhoto,
   LIMIT_SETTINGS,
@@ -2931,7 +2932,7 @@ describe('verify', () => {
         const api = byName(shipped, 'fixora-api');
         assert.equal(api.variables.LABEL_READING_PROVIDER, 'none', file);
         // while it is off nobody decided a limit, and the API holds no Redis address
-        for (const name of [KEY, ...LABEL_READING_REQUIRED_KEYS]) {
+        for (const name of [KEY, ...LABEL_READING_REQUIRED_KEYS, ...LABEL_READING_DAY_LIMIT_KEYS]) {
           assert.equal(Object.hasOwn(api.variables, name), false, `${file} ${name}`);
         }
         assert.equal(api.sealedVariables.includes(KEY), file !== 'production.json', file);
@@ -4174,6 +4175,18 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'label reading on (FIX-DIAG-013)',
       (m) => (byName(m, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic'),
       'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'label reading on without a decided limit of the day (FIX-DIAG-013 D-47)',
+      (m) =>
+        Object.assign(byName(m, 'fixora-api').variables, {
+          LABEL_READING_PROVIDER: 'anthropic',
+          REDIS_URL: reference('redis.REDIS_URL'),
+          LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '20000000',
+          LABEL_READING_RATE_LIMIT: '7',
+          LABEL_READING_RATE_WINDOW_MS: '60000',
+        }),
+      'RAILWAY_VARIABLE_INVALID fixora-api',
     ],
     ...['answering', 'down'].flatMap((value) =>
       ['fixora-api', 'fixora-worker'].map((service) => [
