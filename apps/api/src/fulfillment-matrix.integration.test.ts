@@ -220,6 +220,11 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     if (found === undefined) throw new Error('no staff');
     return found;
   };
+  const personOf = (kind: Kind): Person => {
+    const found = people[kind];
+    if (found === undefined) throw new Error(`no ${kind}`);
+    return found;
+  };
   const rowOf = (operationId: string): Row => {
     const found = ROWS.find((r) => r.operationId === operationId);
     if (found === undefined) throw new Error(`no row ${operationId}`);
@@ -927,6 +932,58 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect(mismatches).toEqual([]);
     const staff = await call(row, unknown, 'staff');
     expect([staff.status, staff.code]).toEqual([404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND']);
+  });
+
+  test('the request names its home and its case only to the household of that home: nobody else, not a former member, and the names open nothing by themselves', async () => {
+    const row = rowOf('getServiceRequest');
+    const seeded = await seed(row.seed);
+    for (const kind of KINDS) {
+      const got = await call(row, seeded, kind);
+      if (kind === 'owner' || kind === 'member') {
+        expect(got.data, kind).toMatchObject({
+          property_id: propertyId,
+          diagnostic_case_id: seeded.caseId,
+        });
+        continue;
+      }
+      const text = JSON.stringify(got.body);
+      expect(text, kind).not.toContain(propertyId);
+      expect(text, kind).not.toContain(seeded.caseId);
+    }
+    const read = (operationId: string, path: string, principal: Person['principal']) =>
+      a().call({ operationId, method: 'GET', path: `/api/v1${path}`, principal });
+    const home = (who: Person) => read('getProperty', `/properties/${propertyId}`, who.principal);
+    const problem = (id: string, who: Person) =>
+      read('getDiagnosticCase', `/diagnostics/${id}`, who.principal);
+    // the home: the reads of the home decide, as before
+    expect((await home(personOf('member'))).status).toBe(200);
+    for (const kind of ['otherHomeowner', 'stranger', 'tech', 'adminA'] as const)
+      expect((await home(personOf(kind))).status, kind).not.toBe(200);
+    // the case: a request that names a case of another home does not open it, for the owner either
+    const foreign = await seed({ state: 'CREATED', brief: true });
+    expect((await call(row, foreign, 'owner')).data.diagnostic_case_id).toBe(publishedCaseId);
+    for (const kind of ['owner', 'member', 'otherHomeowner', 'tech', 'adminA'] as const)
+      expect((await problem(publishedCaseId, personOf(kind))).status, kind).toBe(404);
+
+    // a person who left the household reads neither the request nor anything it names
+    const former = await world.user();
+    await sql(
+      `INSERT INTO identity.household_members (household_id, user_id, household_role)
+       SELECT household_id, $1, 'member' FROM identity.household_members WHERE user_id = $2`,
+      [former.userId, ownerUserId],
+    );
+    const asFormer = () => read('getServiceRequest', row.path(seeded), former.principal);
+    expect((await asFormer()).status).toBe(200);
+    // a membership ends only when its account closes
+    await sql("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", [former.userId]);
+    await sql('UPDATE identity.household_members SET ended_at = now() WHERE user_id = $1', [
+      former.userId,
+    ]);
+    const after = await asFormer();
+    expect([after.status, after.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(JSON.stringify(after.body)).not.toContain(propertyId);
+    expect(JSON.stringify(after.body)).not.toContain(seeded.caseId);
+    expect((await home(former)).status).not.toBe(200);
   });
 
   test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {

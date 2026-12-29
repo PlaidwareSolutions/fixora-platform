@@ -560,3 +560,9 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
 - **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.
+
+# Amendment 2026-12-28: the request names its home and its case
+
+The text above is unchanged and reads together with it. Plan: `docs/implementation/request-names-home-and-problem-plan.md`.
+
+- **Section 8.** `GetServiceRequest`, as the household reads it, also names the property and the diagnostic case of the request, by id only. Who may read a request is unchanged. The ids open nothing: the owning domains answer for the home and the case, each under its own permission.

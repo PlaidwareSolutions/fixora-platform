@@ -71,6 +71,21 @@ describe('the state table (FIX-HO-008 D7)', () => {
     expect(readRequest(null)).toBeUndefined();
   });
 
+  it('takes the home and the case only as ids', () => {
+    const read = (value: unknown) => {
+      const view = readRequest({
+        id: ID,
+        state: 'SCHEDULED',
+        property_id: value,
+        diagnostic_case_id: value,
+      });
+      return [view?.propertyId, view?.caseId];
+    };
+    expect(read(ID)).toEqual([ID, ID]);
+    for (const bad of [undefined, null, 7, 'x', '../me'])
+      expect(read(bad), JSON.stringify(bad)).toEqual([undefined, undefined]);
+  });
+
   it('FIX-FUL-007 D-6: reads the current appointment id the server names, only as a well-formed id', () => {
     const APPT = '44444444-4444-4444-8444-444444444444';
     expect(
