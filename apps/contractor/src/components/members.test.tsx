@@ -39,7 +39,7 @@ describe('the member row (FIX-CON-004)', () => {
 
   it('asks before removing and names the consequence', () => {
     const markup = row({ confirming: true });
-    expect(markup).toContain('Their access to the company ends on their next request.');
+    expect(markup).toContain('They lose access to the company the next time they use the app.');
     expect(markup).toContain('Yes, remove');
     expect(markup).toContain('Keep');
   });

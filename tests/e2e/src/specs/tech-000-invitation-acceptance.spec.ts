@@ -431,7 +431,7 @@ test('the contractor bounce says so on a malformed or missing link and forwards 
   await expect(page).toHaveURL(`${CONTRACTOR_ORIGIN}/organization-invitations/accept`);
   await checkAccessibility();
   await page.goto(`${CONTRACTOR_ORIGIN}/organization-invitations/accept`);
-  await expect(page.getByText('Open the link from your email to accept')).toBeVisible();
+  await expect(page.getByText('Open the link your company sent you to accept')).toBeVisible();
 });
 
 test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {

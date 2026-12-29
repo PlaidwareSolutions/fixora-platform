@@ -197,7 +197,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
   const placed = cs.blocks[0]?.eligibility_block_id ?? '';
   const clear = panel(page, `clear-${placed}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/^Your reason/).fill('checked');
   await confirm(page, `clear-${placed}`);
   await done(page).toContainText('is cleared');
