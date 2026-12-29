@@ -482,6 +482,39 @@ test('changes that are not saved are not dropped without a question', async ({
   expect(world.saves).toEqual([]);
 });
 
+test('another page of the menu asks first while areas are not saved', async ({ page }) => {
+  const world = newWorld();
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  await addArea(page, '55501');
+  const area = page.getByRole('button', { name: 'Remove Fixture region ZIP 55501' });
+  const support = page.getByRole('navigation', { name: 'Main' }).getByRole('link', {
+    name: 'Support',
+  });
+  await support.click();
+  const question = page.getByTestId('leave-unsaved');
+  await expect(question).toBeFocused();
+  await expect(question).toContainText('Leaving this page drops them.');
+  await expect(page).toHaveURL(/\/service-zones$/);
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(area).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await expect(save).toBeFocused();
+  await support.click();
+  await page.getByRole('button', { name: 'Drop them' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+  expect(world.saves).toEqual([]);
+  // once saved, nothing is asked
+  await page.goBack();
+  await addArea(page, '55502');
+  await save.click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  await support.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+});
+
 test('technicians on a later page of the list can be chosen too', async ({ page }) => {
   await mockServer(page, newWorld(), 'contractor_admin');
   const other = '12345678-1111-4111-8111-111111111111';

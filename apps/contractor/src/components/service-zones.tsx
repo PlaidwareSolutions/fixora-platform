@@ -5,6 +5,7 @@ import type {
   SupplyServiceZonesResponse,
   TechniciansResponse,
 } from '@fixora/api-client';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -25,6 +26,7 @@ import {
 } from '../lib/service-zones';
 import { everyTechnician } from '../lib/every-technician';
 import { shortId } from '../lib/technician-status';
+import { useLeaveQuestion } from '../lib/use-leave-question';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
 import { CommandFailure } from './command-failure';
@@ -244,6 +246,8 @@ export function ZoneAdder({
   );
 }
 
+const SAVE_ID = 'save-service-areas';
+
 /** One set being edited; remounted (keyed by the contractor version) whenever the latest set loads. */
 function ZoneEditor({
   saved,
@@ -301,6 +305,7 @@ function ZoneEditor({
         <div className="actions save-bar">
           <button
             type="button"
+            id={SAVE_ID}
             disabled={pending || !changed}
             onClick={() => {
               onSave(zones);
@@ -455,11 +460,17 @@ function ScopePicker({
   );
 }
 
-/** Asked before the areas of someone else take the place of changes that are not saved. */
+/** What was pressed while changes were not saved: the areas of someone else, or another page. */
+type Wanted = { readonly scope: string } | { readonly href: string };
+
+/** Asked before changes that are not saved are dropped. */
 export function LeaveUnsaved({
+  page = false,
   onStay,
   onLeave,
 }: {
+  /** Another page was pressed, not other areas. */
+  readonly page?: boolean;
   readonly onStay: () => void;
   readonly onLeave: () => void;
 }) {
@@ -472,7 +483,10 @@ export function LeaveUnsaved({
       aria-label="Changes that are not saved"
       data-testid="leave-unsaved"
     >
-      <p>The changes you made below are not saved. Showing other areas drops them.</p>
+      <p>
+        The changes you made below are not saved.{' '}
+        {page ? 'Leaving this page drops them.' : 'Showing other areas drops them.'}
+      </p>
       <div className="actions">
         <button type="button" onClick={onStay}>
           Keep my changes
@@ -489,7 +503,12 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
   const { api } = useServices();
   const [scopeValue, setScopeValue] = useState('company');
   const [unsaved, setUnsaved] = useState(false);
-  const [wanted, setWanted] = useState<string | undefined>(undefined);
+  const [wanted, setWanted] = useState<Wanted | undefined>(undefined);
+  const router = useRouter();
+  const askToLeave = useCallback((href: string) => {
+    setWanted({ href });
+  }, []);
+  useLeaveQuestion(unsaved, askToLeave);
   const onUnsaved = useCallback((now: boolean) => {
     setUnsaved(now);
     // saved, or dropped: the question is answered
@@ -514,18 +533,23 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
         contractorId={contractorId}
         value={scopeValue}
         onChange={(value) => {
-          if (unsaved) setWanted(value);
+          if (unsaved) setWanted({ scope: value });
           else setScopeValue(value);
         }}
       />
       {wanted === undefined ? null : (
         <LeaveUnsaved
+          // asked again for something else: a new question, which takes the focus
+          key={'href' in wanted ? wanted.href : wanted.scope}
+          page={'href' in wanted}
           onStay={() => {
             setWanted(undefined);
+            document.getElementById(SAVE_ID)?.focus();
           }}
           onLeave={() => {
             setWanted(undefined);
-            setScopeValue(wanted);
+            if ('href' in wanted) router.push(wanted.href);
+            else setScopeValue(wanted.scope);
           }}
         />
       )}
