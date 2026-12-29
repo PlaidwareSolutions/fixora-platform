@@ -249,10 +249,34 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   expect(world.listed).toBeGreaterThanOrEqual(2);
   // and says what was done, where the focus lands
   await expect(page.getByTestId('roles-changed')).toHaveText(
-    'Member abcdef01 now has: Administrator.',
+    'Member abcdef01 was changed to: Administrator.',
   );
   await expect(page.getByTestId('roles-changed')).toBeFocused();
   await checkAccessibility();
+});
+
+test('a second change without a clear answer: the page no longer says what the first one did', async ({
+  page,
+}) => {
+  const world = newWorld();
+  world.answers = ['ok', 'fail'];
+  await mockServer(page, world);
+  await signIn(page);
+  await openTeam(page);
+  const change = async (role: string): Promise<void> => {
+    const row = rowOf(page, '55555555');
+    await row.getByRole('button', { name: 'Change roles of member 55555555' }).click();
+    await row.getByLabel(role).click();
+    await row.getByRole('button', { name: 'Review change' }).click();
+    await row.getByRole('button', { name: 'Yes, change roles' }).click();
+  };
+  await change('Technician');
+  await expect(page.getByTestId('roles-changed')).toHaveText(
+    'Member 55555555 (you) was changed to: Administrator, Technician.',
+  );
+  await change('Technician');
+  await expect(page.getByTestId('member-refusal')).toContainText('We could not confirm');
+  await expect(page.getByTestId('roles-changed')).toHaveCount(0);
 });
 
 test('AC: a sole proprietor can hold both roles, and a person cannot be left with none', async ({

@@ -399,6 +399,7 @@ test('AC: with no regions set up the screen says so and offers no form', async (
   await openZones(page);
   await expect(page.getByTestId('no-regions')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add area' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save service areas' })).toHaveCount(0);
   await checkAccessibility();
 });
 
@@ -477,8 +478,118 @@ test('changes that are not saved are not dropped without a question', async ({
   await picker.selectOption({ value: TECH });
   await page.getByRole('button', { name: 'Drop them' }).click();
   await expect(picker).toHaveValue(TECH);
+  await expect(picker).toBeFocused();
   await expect(area).toHaveCount(0);
   expect(world.saves).toEqual([]);
+});
+
+test('while a save is on its way nothing is offered to be dropped, and an answer that is not clear is not called "not saved"', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  await mockServer(page, world, 'contractor_admin');
+  let arrive = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/service-zones`, async (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    world.saves.push({ scope: 'company', body: route.request().postDataJSON(), key: undefined });
+    await held;
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await openZones(page);
+  const picker = page.getByLabel('Show service areas for');
+  const question = page.getByTestId('leave-unsaved');
+  const wait = page.getByTestId('leave-wait');
+  await addArea(page, '55501');
+  await page.getByRole('button', { name: 'Save service areas' }).click();
+  await expect.poll(() => world.saves.length).toBeGreaterThan(0);
+  await picker.selectOption({ value: TECH });
+  await expect(wait).toContainText('being saved');
+  await expect(question).toHaveCount(0);
+  await expect(picker).toHaveValue('company');
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Support' })
+    .click();
+  await expect(wait).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page).toHaveURL(/\/service-zones$/);
+  arrive();
+  await expect(page.getByTestId('command-failure')).toBeVisible();
+  await expect(wait).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('not saved');
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await picker.selectOption({ value: TECH });
+  await expect(question).toContainText('We could not confirm whether');
+  await expect(page.locator('main')).not.toContainText('not saved');
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Go on' }).click();
+  await expect(picker).toHaveValue(TECH);
+  await expect(picker).toBeFocused();
+});
+
+test('another page of the menu asks first while areas are not saved', async ({ page }) => {
+  const world = newWorld();
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  await addArea(page, '55501');
+  const area = page.getByRole('button', { name: 'Remove Fixture region ZIP 55501' });
+  const support = page.getByRole('navigation', { name: 'Main' }).getByRole('link', {
+    name: 'Support',
+  });
+  await support.click();
+  const question = page.getByTestId('leave-unsaved');
+  await expect(question).toBeFocused();
+  await expect(question).toContainText('Leaving this page drops them.');
+  await expect(page).toHaveURL(/\/service-zones$/);
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(area).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await expect(save).toBeFocused();
+  await support.click();
+  await page.getByRole('button', { name: 'Drop them' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+  // an administrator is offered what they can look up
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
+  expect(world.saves).toEqual([]);
+  // once saved, nothing is asked
+  await page.goBack();
+  await addArea(page, '55502');
+  await save.click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  await support.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible();
+});
+
+test('technicians on a later page of the list can be chosen too', async ({ page }) => {
+  await mockServer(page, newWorld(), 'contractor_admin');
+  const other = '12345678-1111-4111-8111-111111111111';
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/technicians*`, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('after') === other) return route.fallback();
+    return answer(route, 200, {
+      data: {
+        contractor_id: ORG,
+        technicians: [{ id: other, contractor_id: ORG, version: 1, status: 'ACTIVE' }],
+        next_after: other,
+      },
+      meta,
+    });
+  });
+  await signIn(page);
+  await openZones(page);
+  await expect(page.getByLabel('Show service areas for').getByRole('option')).toHaveText([
+    'The company',
+    'Technician 12345678',
+    'Technician abcdef12',
+  ]);
 });
 
 test('technicians that cannot be listed are said to be missing, and can be read again', async ({
