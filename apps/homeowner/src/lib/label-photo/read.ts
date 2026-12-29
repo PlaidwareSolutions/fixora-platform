@@ -22,6 +22,8 @@ export type LabelProblem =
   | 'refused_picture'
   | 'offline'
   | 'too_many'
+  /** No more reads today, for this person, this home or Fixora: the server does not say which. */
+  | 'day_full'
   | 'failed';
 
 export type LabelOutcome =
@@ -70,6 +72,8 @@ export function labelOutcome(
       return { kind: 'not_available' };
     case 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED':
       return { kind: 'consent' };
+    case 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED':
+      return problem('day_full');
     case 'DIAGNOSIS_LABEL_PHOTO_REFUSED':
     case 'API_BODY_TOO_LARGE':
       return problem('refused_picture');

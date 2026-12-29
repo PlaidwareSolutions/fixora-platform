@@ -3,6 +3,7 @@ import { type LabelProposal, judgeReading } from '../../domain/value-objects/lab
 import type {
   LabelAccessPort,
   LabelCallAccount,
+  LabelCallPermission,
   LabelReaderPort,
   LabelSubject,
 } from '../ports/label-reader.js';
@@ -28,7 +29,13 @@ export interface LabelReading {
 export interface LabelReadingDependencies {
   readonly access: LabelAccessPort;
   /** `undefined` where no provider is composed: fails closed. */
-  readonly reading: (LabelReading & { readonly account: LabelCallAccount }) | undefined;
+  readonly reading:
+    | (LabelReading & {
+        readonly account: LabelCallAccount;
+        /** Counts this read for the person and the home; only `ALLOWED` lets it go on. */
+        readonly takeOfDay: () => Promise<'ALLOWED' | 'LIMIT_PERSON' | 'LIMIT_HOME'>;
+      })
+    | undefined;
   /**
    * OD-W12-04 is with counsel: a technician's photo is read as synthetic test data only, and refused
    * otherwise.
@@ -47,13 +54,18 @@ export interface LabelReadingRequest {
   readonly onReaderCall?: () => void;
 }
 
-/** Why a read is refused before the photo is looked at. */
+/** Whose day is full: the person's, the home's, or the whole environment's. */
+const LIMITS = Object.freeze(['LIMIT_PERSON', 'LIMIT_HOME', 'LIMIT_DAY'] as const);
+type LabelLimit = (typeof LIMITS)[number];
+
+/** Why a read is refused before the photo is sent. */
 export type LabelRefusal =
   | 'NOT_ALLOWED'
   | 'PURPOSE_NOT_PERMITTED'
   | 'CONSENT_REQUIRED'
   | 'CHECK_UNAVAILABLE'
-  | 'NOT_AVAILABLE';
+  | 'NOT_AVAILABLE'
+  | LabelLimit;
 
 export type LabelReadingAnswer =
   | { readonly kind: 'READ'; readonly proposal: LabelProposal }
@@ -129,15 +141,16 @@ export async function labelReadRefusal(
   return mayCall(checkTimeoutMs, () => reading.account.available());
 }
 
-/** No active rollout, or no money left, is "not available"; an answer that cannot be had refuses too. */
+/** Only `ALLOWED` lets a read go on. An answer that cannot be had refuses, and an unknown word too. */
 async function mayCall(
   checkTimeoutMs: number,
-  ask: () => Promise<boolean>,
-): Promise<'NOT_AVAILABLE' | 'CHECK_UNAVAILABLE' | undefined> {
+  ask: () => Promise<LabelCallPermission | LabelLimit>,
+): Promise<LabelLimit | 'NOT_AVAILABLE' | 'CHECK_UNAVAILABLE' | undefined> {
   try {
-    const allowed: unknown = await within(checkTimeoutMs, ask);
-    if (allowed === TIMED_OUT) return 'CHECK_UNAVAILABLE';
-    return allowed === true ? undefined : 'NOT_AVAILABLE';
+    const answer = await within(checkTimeoutMs, ask);
+    if (answer === TIMED_OUT) return 'CHECK_UNAVAILABLE';
+    if (answer === 'ALLOWED') return undefined;
+    return LIMITS.find((limit) => limit === answer) ?? 'NOT_AVAILABLE';
   } catch {
     return 'CHECK_UNAVAILABLE';
   }
@@ -151,7 +164,8 @@ export async function extractEquipmentIdentity(
   if (refusal !== undefined) return { kind: refusal };
   const { reading } = dependencies;
   if (reading === undefined) return { kind: 'NOT_AVAILABLE' };
-  const { reader, account, maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels, timeoutMs } = reading;
+  const { reader, account, takeOfDay, maxPhotoBytes, maxPhotoPixels, maxPhotoSidePixels } = reading;
+  const { timeoutMs } = reading;
   if (photo.byteLength === 0) return { kind: 'PHOTO_REFUSED', reason: 'EMPTY' };
   if (photo.byteLength > maxPhotoBytes) return { kind: 'PHOTO_REFUSED', reason: 'TOO_LARGE' };
   // the phone's position and device are in the file, not in the picture: they go no further
@@ -165,7 +179,9 @@ export async function extractEquipmentIdentity(
   const gone = (): boolean => signal?.aborted === true;
   if (gone()) return { kind: 'CHECK_UNAVAILABLE' };
   // recorded before it is sent; what stops between the two leaves a call counted that was not made
-  const refused = await mayCall(dependencies.checkTimeoutMs, () => account.begin());
+  const refused =
+    (await mayCall(dependencies.checkTimeoutMs, takeOfDay)) ??
+    (await mayCall(dependencies.checkTimeoutMs, () => account.begin()));
   if (refused !== undefined) return { kind: refused };
   if (gone()) return { kind: 'CHECK_UNAVAILABLE' };
 
