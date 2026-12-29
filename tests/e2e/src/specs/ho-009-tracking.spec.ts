@@ -1147,10 +1147,10 @@ test('a refused cancel while the request cannot be read again never says that th
   await expect(refused).toContainText(
     'Nothing was cancelled. The newest details could not be read just now.',
   );
-  await expect(refused).not.toContainText('shows how it stands');
+  await expect(refused).not.toContainText('now shows');
   stub.requestDown = false;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(refused).toContainText('This page shows how it stands now.');
+  await expect(refused).toContainText('This page now shows what Fixora has on record.');
 });
 
 test('a refused cancel of a request that changed says who can stop the visit only when it is under way', async ({

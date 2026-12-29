@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AttentionItemResponse,
   EntitlementV2Response,
@@ -73,8 +74,14 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-export function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={ecosystemRefusalCopy} />;
+export function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={ecosystemRefusalCopy} />;
 }
 
 function ReadNotice({
@@ -568,7 +575,12 @@ export function PartnersScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReadNotice refusal={state.stale} what="The partners" />
       ) : null}

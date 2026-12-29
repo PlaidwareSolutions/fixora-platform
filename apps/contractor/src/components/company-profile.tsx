@@ -181,13 +181,16 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
         onSubmit={(legalName) => {
           setSaved(false);
           setSent(legalName);
+          const request = {
+            params: { contractorId },
+            body: { expected_version: company.version, legal_name: legalName },
+          };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('updateContractorProfile', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { expected_version: company.version, legal_name: legalName },
               }),
             )
             .then((outcome) => {
@@ -234,13 +237,13 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         agreement={result.data}
         pending={command.pending}
         onAccept={(versionLabel) => {
+          const request = { params: { contractorId }, body: { version_label: versionLabel } };
           void command
-            .submit((intent) =>
+            .submit(request, (intent) =>
               api.call('acceptContractorAgreement', {
-                params: { contractorId },
+                ...request,
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,
-                body: { version_label: versionLabel },
               }),
             )
             .then((outcome) => {

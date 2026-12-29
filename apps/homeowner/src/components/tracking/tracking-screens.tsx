@@ -306,7 +306,7 @@ function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
  */
 function RequestScreen({ requestId }: { readonly requestId: string }) {
   const { api, reporter, settings } = useServices();
-  const { state, retry } = useRevalidatingLoad(async (correlationId) => {
+  const { state, retry, reading } = useRevalidatingLoad(async (correlationId) => {
     const answer = await api.call('getServiceRequest', {
       params: { requestId },
       correlationId,
@@ -487,7 +487,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }
           reasons={state.data.cancelReasons}
           underWay={underWay}
-          stale={state.stale}
+          reads={{ failed: state.stale, running: reading }}
           yields={form === 'visit'}
           onForm={(open) => {
             onForm('request', open);
