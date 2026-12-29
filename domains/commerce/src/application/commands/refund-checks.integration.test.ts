@@ -221,6 +221,15 @@ describe('a second refund of a payment', () => {
     expect([(await paymentOf(paymentId)).refunds.length, sent()]).toEqual(before);
     return error.details;
   }
+  const clearOf = async (of: Asked) => {
+    const kept = await inTx((tx) =>
+      tx.query<{ clear: boolean }>(
+        'SELECT clear FROM commerce.refund_checks WHERE operation_id = $1 ORDER BY id',
+        [of.ask.operationId],
+      ),
+    );
+    return kept.rows.map((row) => row.clear);
+  };
   const NOT_CHECKED = { precondition: 'EARLIER_REFUND_NOT_CHECKED' };
   const SECOND_PERSON = { precondition: 'SECOND_PERSON_NEEDED' };
 
@@ -520,6 +529,74 @@ describe('a second refund of a payment', () => {
       expect(await sendAgain(of, OTHER_STAFF)).toMatchObject({ kind: 'APPLIED' });
       expect(sent()).toBe(3);
     });
+  });
+
+  test('the request itself shown as paid is no check, also when the list leaves it out', async () => {
+    const of = await plainNo('declined');
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'SUCCEEDED',
+        providerReference: of.reference,
+        amount: FIFTY,
+        occurredAt: AT,
+      }),
+    );
+    fake.scripts.listRefunds.script(listed());
+    await ask(of, STAFF);
+    expect(await clearOf(of)).toEqual([false]);
+  });
+
+  test('a look from before the provider could no longer answer is no check', async () => {
+    const of = await plainNo('declined');
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO commerce.refund_checks
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, started_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, true, now() - interval '1 hour')`,
+        [of.paymentId, of.ask.operationId, OTHER_STAFF],
+      ),
+    );
+    expect(await refusal(of.paymentId)).toEqual(NOT_CHECKED);
+  });
+
+  test('refused at a second try: the first one may have paid, so another person must ask', async () => {
+    const of = await askRefund(await captured());
+    fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+    await app.providerCalls.advance(of.ask);
+    const { version } = await paymentOf(of.paymentId);
+    const again = await inTx((tx) =>
+      app.commands.reconcilePayment(tx, {
+        actor: person(STAFF),
+        paymentId: of.paymentId,
+        operationId: of.ask.operationId,
+        action: 'SEND_AGAIN',
+        reason: 'the provider works again',
+        expectedVersion: version,
+      }),
+    );
+    fake.scripts.refund.script(answer('DECLINED', of.reference, null));
+    await app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF });
+    await check(of, 'declined');
+    await closeItems(of.paymentId, OTHER_STAFF);
+    expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+    await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+  });
+
+  test('once reported as paid under its own number: a clear check later is judged by another person', async () => {
+    const of = await plainNo('declined');
+    await report({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: of.reference,
+      amount: FIFTY,
+      occurredAt: AT,
+      operationId: of.ask.operationId,
+    });
+    await check(of, 'declined');
+    await closeItems(of.paymentId, OTHER_STAFF);
+    expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
   });
 
   test('a check is kept as it was made', async () => {
