@@ -58,6 +58,11 @@ describe('FIX-HO-009 source scans', () => {
     expect(scanned).toBeGreaterThan(40);
     expect(free).toBe(1);
   });
+  it('gives the page the trade the server names, and the focus back to a refused visit once only', () => {
+    const screens = code(resolve(SRC, 'components/tracking/tracking-screens.tsx'));
+    expect(screens).toMatch(/tradeCode=\{state\.data\.tradeCode\}/);
+    expect(screens).toMatch(/onFocusTaken=\{\(\) => \{\s*setBackTo\(undefined\);\s*\}\}/);
+  });
   it('has no ETA, no live location and no stream (FIX-HO-010)', () => {
     for (const f of files) {
       const t = code(f);

@@ -16,8 +16,8 @@ export const WORK_COPY: Readonly<
   Record<WorkOutcome, { readonly title: string; readonly text: string; readonly support: boolean }>
 > = Object.freeze({
   reviewing: {
-    title: 'The scope of work is not confirmed',
-    text: 'Your technician confirms the scope of work before any work starts. Fixora holds no confirmed scope for this visit.',
+    title: 'The scope of work is not confirmed yet',
+    text: 'Your technician confirms the scope of work before any work starts.',
     support: false,
   },
   confirmed: {
@@ -27,7 +27,7 @@ export const WORK_COPY: Readonly<
   },
   in_progress: {
     title: 'Work in progress',
-    text: "Fixora's record shows your technician has started the work.",
+    text: 'Your technician marked the work as started.',
     support: false,
   },
   change_waiting: {
@@ -38,7 +38,7 @@ export const WORK_COPY: Readonly<
   },
   change_approved: {
     title: 'The change to the scope of work was approved',
-    text: "Fixora's record shows the change approved. Your technician has not resumed the work.",
+    text: 'Your technician has not gone back to work yet.',
     support: false,
   },
   change_declined: {
@@ -63,7 +63,7 @@ export const WORK_COPY: Readonly<
   },
   neutral: {
     title: 'We could not show where the work stands',
-    text: 'This app could not read the state Fixora holds for the work on this visit.',
+    text: 'Something went wrong while reading it.',
     support: true,
   },
 });

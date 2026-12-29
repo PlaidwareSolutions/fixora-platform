@@ -214,7 +214,7 @@ export function CompletionNoWorkOrder() {
     >
       <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h2 id="completion-no-work-order-heading">No work recorded yet</h2>
-      <p>Fixora holds no work for this visit yet.</p>
+      <p>Your technician has not recorded any work for this visit yet.</p>
     </section>
   );
 }
@@ -223,7 +223,7 @@ export function CompletionUnreadable({ onRetry }: { readonly onRetry: () => void
   return (
     <section data-testid="completion-unreadable" aria-labelledby="completion-unreadable-heading">
       <h2 id="completion-unreadable-heading">We could not show the completed work</h2>
-      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
           Try again
