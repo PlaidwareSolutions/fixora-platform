@@ -613,7 +613,7 @@
       "title": "The real AI provider is refused in Production",
       "who": "Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit)",
       "stage": "unpaid beta and paid pilot",
-      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch. Reading a label also needs its four day limits: nobody has decided them, and with a provider named the API does not start in Production without them (FIX-DIAG-013 D-47).",
+      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch. Reading a label also needs its four day limits: nobody has decided them, and with a provider named the API does not start in Production without them (FIX-DIAG-013 D-47). Those \"required in Production\" lines are a lasting rule: when this gate is lifted they move to a protection.",
       "code": [
         {
           "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
@@ -1541,8 +1541,8 @@
     {
       "id": "PR-06",
       "class": "protection",
-      "title": "Production refuses test values, self-approval, and deciding a claim one opened or a card hold one proposed",
-      "why": "Trust & Risk separation of duties; Development or Staging only relax it. The decision to charge or free a kept card hold uses the same rule (FIX-COM-005 box 4): in Production the person who proposed it cannot confirm it.",
+      "title": "Production refuses test values, self-approval, and deciding a claim one opened or a card hold charge one proposed",
+      "why": "Trust & Risk separation of duties; Development or Staging only relax it. The decision to charge a kept card hold uses the same rule (FIX-COM-005 box 4): in Production the person who proposed it cannot confirm it.",
       "code": [
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",

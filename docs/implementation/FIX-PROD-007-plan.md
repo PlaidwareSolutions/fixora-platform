@@ -109,6 +109,6 @@ A count was behind as well: checklist line Z-27 said nineteen policies. The code
 | Pull request | What was added | Registered as |
 | --- | --- | --- |
 | #1093 | Label reading has four limits a day. Nobody has decided them; with a provider named, the API does not start in Production without them (three lines) | The gate `RG-12`: it already waits for the owner's spending limit, so no new gate is counted |
-| #1075 | Whoever proposed what happens to a kept card hold may confirm it alone outside Production only (three lines) | The protection `PR-06`: the same rule, for one more decision |
+| #1075 | Whoever proposed to charge a kept card hold may confirm it alone outside Production only (three lines) | The protection `PR-06`: the same rule, for one more decision |
 
 The result again is 37 gates open, 0 unregistered, 0 stale, 0 disagreements. The class of each is an engineering classification, not an owner decision.
