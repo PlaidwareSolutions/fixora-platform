@@ -2,8 +2,9 @@ import { equals } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type KeptClosedCallRead,
-  type PaymentCallStanding,
   type RefundListAnswer,
+  type RefundListItem,
+  latestClosedCallRead,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
@@ -12,19 +13,22 @@ import type {
   ProviderCallIntent,
   Refund,
   RefundCheck,
+  RefundsShown,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import type { CommerceEventActor } from '../ports/ports.js';
+import { tookNothing } from './capture-attempts.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
- * A second refund only when it is certain that the earlier one paid nothing (FIX-COM-005 box 2;
- * G-COM-005-13 point 5, G-COM-002-23). A provider can refuse or decline a refund and pay it all the same,
- * at once or later, and the refund it keeps may name no request of Fixora. So the answer to the request is
- * no proof, and neither is an item that one person closed. What counts is a check: a staff member asks the
- * provider about that request and for every refund of the payment. When the outcome was ever in doubt, another
- * staff member than the one who checked asks for the new refund.
+ * When a further refund of a payment may go out (FIX-COM-005 box 2; G-COM-005-13 point 5, G-COM-002-23). What
+ * counts is a check: a staff member asks the provider about the earlier request and for every refund of the
+ * payment. When an outcome was ever in doubt, another staff member than the one who checked asks for the new
+ * refund. Code holds the rule of two people here, not the database.
+ *
+ * Checks can overlap. So one replaces another only if it BEGAN after the other was KEPT: whatever the
+ * other saw, this one asked later.
  */
 
 /** What a staff member's question about a closed refund brought: the request, and every refund. */
@@ -35,85 +39,154 @@ export interface RefundCheckInput {
 }
 
 /** The refunds that took money at the provider, or still may. */
-const mayHavePaid = (listed: RefundListAnswer) =>
-  listed.complete ? listed.refunds.filter((r) => r.status !== 'DECLINED') : [];
+const mayHavePaid = (refunds: readonly RefundListItem[]) =>
+  refunds.filter((r) => r.status !== 'DECLINED');
 
-const isRecorded =
-  (refunds: readonly Refund[]) =>
-  (shown: ReturnType<typeof mayHavePaid>[number]): boolean =>
-    shown.status === 'SUCCEEDED' &&
-    refunds.some(
-      (r) =>
-        r.status === 'COMPLETED' &&
-        r.providerReference === shown.providerReference &&
-        r.amount.currency === shown.amount.currency &&
-        equals(r.amount, shown.amount),
-    );
+const isSame = (refund: Refund, shown: RefundListItem): boolean =>
+  shown.status === 'SUCCEEDED' &&
+  refund.providerReference === shown.providerReference &&
+  refund.amount.currency === shown.amount.currency &&
+  equals(refund.amount, shown.amount);
 
 /**
- * Whether the provider shows that this request paid nothing and that every refund it paid is one Fixora
- * recorded. Anything else is not clear: a read that failed or could not be read, a list that is not whole,
- * a refund that is pending, one Fixora does not know, or a recorded one that the provider does not show.
+ * The provider's list beside the refunds Fixora recorded as paid. `own` is the refund the read itself found
+ * paid, which a person confirms next. A recorded refund that is not there is one too, unless it was recorded
+ * while the provider was being asked: then the list says nothing about it.
  */
-export function isRefundCheckClear(
-  read: Pick<KeptClosedCallRead, 'finding' | 'showed' | 'failureCode'>,
-  listed: RefundListAnswer,
+export function refundsShown(
+  { startedAt, listed }: RefundCheckInput,
   refunds: readonly Refund[],
-): boolean {
-  if (read.failureCode !== null || read.finding === 'SUCCEEDED' || read.showed !== null) {
-    return false;
-  }
-  if (!listed.complete) return false;
-  const shown = mayHavePaid(listed);
+  own: string | null,
+): RefundsShown {
+  if (!listed.complete) return 'NOT_WHOLE';
+  const shown = mayHavePaid(listed.refunds);
   const recorded = refunds.filter((r) => r.status === 'COMPLETED');
-  return shown.length === recorded.length && shown.every(isRecorded(recorded));
+  if (shown.some((one) => one.providerReference !== own && !recorded.some((r) => isSame(r, one)))) {
+    return 'DIFFERENT';
+  }
+  const missing = recorded.filter((r) => !shown.some((one) => isSame(r, one)));
+  if (missing.length === 0) return 'AS_RECORDED';
+  return missing.some((r) => r.updatedAt < startedAt) ? 'DIFFERENT' : 'NOT_WHOLE';
 }
 
 /**
- * Keeps the check in the transaction that keeps the read. Only a person's question is one. Answers whether
- * the provider keeps a paid or pending refund that Fixora has no record of, so that a person is told. The
- * caller holds the intent's lock; the payment is locked here, as every report about a refund locks it.
+ * Keeps the check in the transaction that keeps the read. Only a person's question is one. `read` is
+ * `undefined` when only the list was read. The caller holds the intent's lock; the payment is locked here,
+ * as every report about a refund locks it.
  */
 export async function keepRefundCheck(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
   actor: CommerceEventActor,
-  read: KeptClosedCallRead,
-  { startedAt, listed }: RefundCheckInput,
-): Promise<{ readonly unknownRefund: boolean }> {
+  read: KeptClosedCallRead | undefined,
+  input: RefundCheckInput,
+): Promise<RefundsShown> {
   await runtime.payments.lockPayment(tx, intent.paymentId);
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+  const latest =
+    read?.finding === 'SUCCEEDED' ? await latestClosedCallRead(tx, intent.operationId) : undefined;
+  const own = latest?.id === read?.readId ? (latest?.fact?.providerReference ?? null) : null;
+  const shown = refundsShown(input, refunds, own);
   if (actor.type === 'user') {
     await runtime.providerEvents.recordRefundCheck(tx, {
-      providerReadId: read.readId,
+      providerReadId: read?.readId ?? null,
       paymentId: intent.paymentId,
       operationId: intent.operationId,
       readByUserId: actor.id,
-      clear: isRefundCheckClear(read, listed, refunds),
-      startedAt,
+      // this request paid nothing, and every refund the provider keeps is one Fixora recorded
+      clear:
+        read?.failureCode === null &&
+        read.finding !== 'SUCCEEDED' &&
+        read.showed === null &&
+        shown === 'AS_RECORDED',
+      refundsShown: shown,
+      startedAt: input.startedAt,
     });
   }
-  return { unknownRefund: !mayHavePaid(listed).every(isRecorded(refunds)) };
+  return shown;
+}
+
+/** The latest moment one of these checks was kept, or `null`. */
+const lastKept = (checks: readonly RefundCheck[]): Date | null =>
+  checks.reduce<Date | null>(
+    (last, { keptAt }) => (last === null || keptAt > last ? keptAt : last),
+    null,
+  );
+
+/** Whether the provider was asked only after all of this. */
+const beganAfter = (check: RefundCheck, moments: readonly (Date | null)[]): boolean =>
+  moments.every((moment) => moment === null || check.startedAt > moment);
+
+/**
+ * Who saw the provider's list agree with Fixora's records since it last did not; `undefined` when it never
+ * disagreed. It is about the payment, so it holds whatever became of the refund that was asked about.
+ */
+function listSeenRightBy(
+  checks: readonly RefundCheck[],
+  reported: Date | null,
+): readonly string[] | undefined {
+  const different = checks.filter((check) => check.refundsShown === 'DIFFERENT');
+  if (different.length === 0) return undefined;
+  const since = lastKept(different);
+  return checks
+    .filter((c) => c.refundsShown === 'AS_RECORDED' && beganAfter(c, [since, reported]))
+    .map((c) => c.readByUserId);
 }
 
 /**
- * Whether the provider itself refused or declined this refund, at its only attempt, and nothing ever said
- * anything else: no report that it was paid, no report of a refund that no request is known for since it
- * was asked for, and no check that was not clear. The answer alone is no proof, but with a clear check the
- * provider's answer and its record agree.
+ * The request to ask about when the provider's list did not agree with Fixora's records and nobody saw it
+ * agree since; `undefined` when nothing of the kind stands in the way.
+ */
+export async function refundListToCheck(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<string | undefined> {
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  if (listSeenRightBy(checks, reported)?.length !== 0) return undefined;
+  return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
+}
+
+/** Whether a question about this refund, recorded as paid, reads the provider's list again. */
+export async function isRefundListAsked(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  tx: Transaction,
+  intent: Pick<ProviderCallIntent, 'paymentId' | 'providerOperation' | 'refundId'>,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund') return false;
+  const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'COMPLETED') return false;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('isRefundListAsked: the intent names no payment');
+  return (await refundListToCheck(runtime, tx, payment)) !== undefined;
+}
+
+type InTheWay = Extract<Precondition, 'EARLIER_REFUND_NOT_CHECKED' | 'SECOND_PERSON_NEEDED'>;
+
+/** `askedBy` is `null` when nobody is known, and then no other person can be told apart. */
+function seenByAnother(seenBy: readonly string[], askedBy: string | null): InTheWay | undefined {
+  if (seenBy.length === 0) return 'EARLIER_REFUND_NOT_CHECKED';
+  return askedBy !== null && seenBy.some((userId) => userId !== askedBy)
+    ? undefined
+    : 'SECOND_PERSON_NEEDED';
+}
+
+/**
+ * Whether the provider's own answer proves that this refund paid nothing (`tookNothing`), and nothing ever
+ * said anything else: no report that it was paid, no report of a refund that no request is known for since
+ * it was asked for, and no check that was not clear.
  */
 async function wasPlainlyRefused(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'createdAt'>,
-  call: PaymentCallStanding,
+  intent: ProviderCallIntent,
   checks: readonly RefundCheck[],
   reported: Date | null,
 ): Promise<boolean> {
   return (
-    (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED') &&
-    call.attempts === 1 &&
+    (await tookNothing(tx, intent)) !== null &&
     checks.every((check) => check.clear) &&
     (reported === null || reported < intent.createdAt) &&
     !(await wasRefundSaidPaid(runtime, tx, intent.operationId))
@@ -122,46 +195,37 @@ async function wasPlainlyRefused(
 
 /**
  * Why an earlier refund that was sent and is not recorded as paid still stands in the way, or `undefined`.
- * Its newest check must be clear and must count: it began after the request could no longer be answered,
- * and after the newest report of a refund that no request of Fixora is known for, because such a report may
- * be about this payment, whoever closed its item.
+ * It needs a clear check that began after the request could no longer be answered, after every check of it
+ * that was not clear was kept, and after the newest report of a refund that no request of Fixora is known
+ * for, because such a report may be about this payment, whoever closed its item.
  *
  * Who may have made that check depends on what is known. Anybody, for a refund the provider plainly
  * refused. A person other than the one who asks for the new refund, for one whose outcome was ever in
- * doubt. `askedBy` is `null` when nobody is known, and then no other person can be told apart.
+ * doubt.
  */
 async function refundCheckInTheWay(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
-  payment: Pick<Payment, 'provider'>,
   refund: Pick<Refund, 'status'>,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'createdAt'>,
+  intent: ProviderCallIntent,
+  checks: readonly RefundCheck[],
+  reported: Date | null,
   askedBy: string | null,
-): Promise<
-  Extract<Precondition, 'EARLIER_REFUND_NOT_CHECKED' | 'SECOND_PERSON_NEEDED'> | undefined
-> {
+): Promise<InTheWay | undefined> {
   if (refund.status === 'COMPLETED') return undefined;
   const call = await readPaymentCallStanding(tx, intent.operationId);
   // never sent: it cannot have been paid
   if (call === undefined) return undefined;
-  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  // newest first
-  const checks = await runtime.providerEvents.listRefundChecks(tx, intent.operationId);
-  const clearBy: string[] = [];
-  for (const check of checks) {
-    if (!check.clear || check.startedAt <= call.answerPossibleUntil) break;
-    if (reported !== null && check.startedAt <= reported) break;
-    clearBy.push(check.readByUserId);
+  const since = [call.answerPossibleUntil, lastKept(checks.filter((c) => !c.clear)), reported];
+  const clearBy = checks.filter((c) => c.clear && beganAfter(c, since)).map((c) => c.readByUserId);
+  if (clearBy.length > 0 && (await wasPlainlyRefused(runtime, tx, intent, checks, reported))) {
+    return undefined;
   }
-  if (clearBy.length === 0) return 'EARLIER_REFUND_NOT_CHECKED';
-  if (await wasPlainlyRefused(runtime, tx, intent, call, checks, reported)) return undefined;
-  return askedBy !== null && clearBy.some((userId) => userId !== askedBy)
-    ? undefined
-    : 'SECOND_PERSON_NEEDED';
+  return seenByAnother(clearBy, askedBy);
 }
 
 /**
- * The first earlier refund of the payment that still needs a check. Asked last, because its answer says
+ * What still needs a check: the first earlier refund of the payment that does, or the list as a whole. Asked last, because its answer says
  * what to do: when a person asks for a refund, and in the claim just before the send, because news can
  * arrive in between. So nothing is refunded while anything may have been paid that Fixora does not know
  * of, and the limit of the refunds rests on that. `except` is the request about to be sent. The state of
@@ -172,16 +236,27 @@ export async function uncheckedRefundInTheWay(
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
   by: { readonly askedBy: string | null; readonly except?: string },
-): ReturnType<typeof refundCheckInTheWay> {
+): Promise<InTheWay | undefined> {
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
     if (intent.providerOperation !== 'refund' || intent.operationId === by.except) continue;
     const refund = refunds.find((r) => r.id === intent.refundId);
     if (refund === undefined) throw new Error('uncheckedRefundInTheWay: a request with no refund');
-    const reason = await refundCheckInTheWay(runtime, tx, payment, refund, intent, by.askedBy);
+    const reason = await refundCheckInTheWay(
+      runtime,
+      tx,
+      refund,
+      intent,
+      checks.filter((check) => check.operationId === intent.operationId),
+      reported,
+      by.askedBy,
+    );
     if (reason !== undefined) return reason;
   }
-  return undefined;
+  const seenRight = listSeenRightBy(checks, reported);
+  return seenRight === undefined ? undefined : seenByAnother(seenRight, by.askedBy);
 }
 
 /** Refuses a new refund of the payment while an earlier one still needs a check. */

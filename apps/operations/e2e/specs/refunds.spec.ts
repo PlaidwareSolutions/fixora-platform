@@ -22,6 +22,7 @@ import {
 
 const REFUSED_STATUS = /Failed to load resource/;
 const REASON = 'Looked at the refund';
+const AT = '2026-12-21T09:30:00.000Z';
 const REFUND = operationId(70);
 const REFUND_PATH = `/api/v1/manage/payments/${paymentId(1)}/refunds/${REFUND}`;
 const RECONCILE = `/api/v1/manage/payments/${paymentId(1)}/reconcile`;
@@ -239,6 +240,53 @@ test('sending again before the first refund was checked: refused with the next s
   await expect(refusal).toContainText('“Check with the provider”');
   await expect(panel(page, 'check')).toBeVisible();
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  expect(ps.payment(1).refunds).toHaveLength(1);
+  expect(ps.violations).toEqual([]);
+});
+
+test('the list of refunds did not match: the look at the whole list is offered at the paid refund, until it matches', async ({
+  page,
+}) => {
+  const ps = refunded('CONFIRMED');
+  const stored = ps.payment(1);
+  stored.state = 'PARTIALLY_REFUNDED';
+  stored.refunds = stored.refunds.map((r) => ({ ...r, status: 'COMPLETED', completed_at: AT }));
+  stored.intents = stored.intents.map((i) => ({ ...i, resolution: 'APPLIED', resolved_at: AT }));
+  stored.reconciliation_items = [];
+  stored.refund_list_operation_id = stored.intents[0]?.operation_id ?? '';
+  await open(page, ps);
+  await expect(panel(page, 'check')).toHaveCount(0);
+  await expect(panel(page, 'list')).toContainText('no further refund of this payment can be made');
+  await expect(await review(page, 'list')).toContainText('nothing is sent again');
+  await axe(page);
+  await confirm(page, 'list');
+  await expect(panel(page, 'list')).toHaveCount(0);
+  expect(posts(ps).map(([, body]) => (body as { action: string }).action)).toEqual(['READ']);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a refund held back before it was sent: refused with the next step, then sent once', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('NOT_ASKED');
+  const stored = ps.payment(1);
+  stored.intents = stored.intents.map((i) => ({ ...i, resolution: null, resolved_at: null }));
+  ps.refundNotChecked = true;
+  await open(page, ps);
+  const send = page.locator(`[data-action="ask-${stored.intents[0]?.operation_id ?? ''}"]`);
+  await expect(send).toContainText('Send the refund that was held back');
+  await send.getByLabel('Reason (required)').fill(REASON);
+  await send.getByRole('button', { name: 'Review and confirm' }).click();
+  await axe(page);
+  await send.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'Check the earlier refund first',
+  );
+  ps.refundNotChecked = false;
+  await send.getByRole('button', { name: 'Review and confirm' }).click();
+  await send.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(send).not.toContainText('Send the refund that was held back');
   expect(ps.payment(1).refunds).toHaveLength(1);
   expect(ps.violations).toEqual([]);
 });

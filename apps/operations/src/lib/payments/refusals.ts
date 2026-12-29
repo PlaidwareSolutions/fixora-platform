@@ -311,7 +311,7 @@ const BY_DETAIL: Readonly<
       EARLIER_REFUND_NOT_CHECKED: entry(
         'refetch',
         'Check the earlier refund first',
-        `An earlier refund of this payment did not go through, but the provider may still have paid it. Use “Check with the provider” beside that refund. When the provider shows that nothing was paid, ask for the refund here. If the check changes nothing, or shows a refund that is not listed here, tell the commerce lead: the customer may already have the money. ${NOTHING}`,
+        `An earlier refund of this payment did not go through, but the provider may still have paid it, or the provider’s list of refunds did not match the one here. On the payment’s page use “Check with the provider” beside that refund, or “Check all refunds of this payment with the provider”. Another person than the one who asks for the new refund should check. When the provider shows that nothing else was paid, ask again. If the check changes nothing, or shows a refund that is not listed here, tell the commerce lead: the customer may already have the money. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',

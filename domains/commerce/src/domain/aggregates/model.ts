@@ -290,15 +290,26 @@ export interface NewDisputeCheck extends DisputeCheck {
 export interface RefundCheck {
   /** That refund was not paid, and the provider keeps no paid or pending one Fixora did not record. */
   readonly clear: boolean;
+  readonly refundsShown: RefundsShown;
   /** Fixora's time (database clock) just before the provider was asked. */
   readonly startedAt: Date;
+  /** Fixora's time (database clock) when the answer was kept. */
+  readonly keptAt: Date;
   readonly readByUserId: string;
+  readonly operationId: string;
 }
 
-export interface NewRefundCheck extends RefundCheck {
-  readonly providerReadId: string;
+/**
+ * The provider's list of refunds beside Fixora's records, without the refund the read itself found:
+ * `DIFFERENT`: a paid or pending one Fixora did not record, or a recorded one that is not there as recorded.
+ * `NOT_WHOLE`: the list proves nothing.
+ */
+export type RefundsShown = 'AS_RECORDED' | 'DIFFERENT' | 'NOT_WHOLE';
+
+export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
+  /** `null`: only the list was read, for a refund that is recorded as paid. */
+  readonly providerReadId: string | null;
   readonly paymentId: string;
-  readonly operationId: string;
 }
 
 export interface NewDispute {
@@ -1043,8 +1054,8 @@ export interface ProviderEventRepository {
   latestUnplacedRefundReportAt(tx: Transaction, provider: string): Promise<Date | null>;
   /** Append only: what one check of a refund found. */
   recordRefundCheck(tx: Transaction, input: NewRefundCheck): Promise<void>;
-  /** The checks of this refund request, the one that started last first. */
-  listRefundChecks(tx: Transaction, operationId: string): Promise<readonly RefundCheck[]>;
+  /** The checks of every refund of this payment, in the order they were kept. */
+  listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,

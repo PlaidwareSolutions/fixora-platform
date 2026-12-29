@@ -9,9 +9,10 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   lapseTestPaymentCall,
   paymentWebhookData,
@@ -42,8 +43,8 @@ import {
 } from './application.test-support.js';
 
 /**
- * FIX-COM-005 box 2 (G-COM-005-13 point 5, G-COM-002-23): a second refund only when the provider's record
- * shows that the earlier one paid nothing, on a real PostgreSQL with the scripted provider. STAFF asks for
+ * FIX-COM-005 box 2 (G-COM-005-13 point 5, G-COM-002-23): the checks before a further refund
+ * (rules RC-1 to RC-10 of docs/implementation/FIX-COM-005-plan.md), on a real PostgreSQL with the scripted provider. STAFF asks for
  * the first refund and checks it, unless a test says otherwise. Test amounts and references only.
  */
 const AT = new Date('2026-12-28T09:59:58.000Z');
@@ -245,7 +246,7 @@ describe('a second refund of a payment', () => {
   });
 
   describe.each(['declined', 'refused'] as const)('the provider %s the first one', (how) => {
-    test('the answer alone is no proof; once its record agrees, the same person may refund again', async () => {
+    test('RC-1: not before a check; after a clear one the same person may refund again', async () => {
       const of = await plainNo(how);
       expect(await refusal(of.paymentId)).toEqual(NOT_CHECKED);
       expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
@@ -257,29 +258,26 @@ describe('a second refund of a payment', () => {
     });
 
     test.each<readonly [string, (of: Asked) => Shown[]]>([
-      ['a paid refund that Fixora does not know', () => [shown('re_nameless', 'SUCCEEDED')]],
-      ['a pending refund that Fixora does not know', () => [shown('re_nameless', 'PENDING')]],
-      ['this refund as paid', (of) => [shown(of.reference, 'SUCCEEDED')]],
-    ])(
-      'the provider shows %s: a person is told, and nobody refunds again',
-      async (_what, refunds) => {
-        const of = await plainNo(how);
-        expect(await check(of, how, refunds(of))).toMatchObject({
-          reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
-        });
-        expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
-        // whoever closes the item, what the provider showed still counts
-        await closeItems(of.paymentId, OTHER_STAFF);
-        expect(await refusal(of.paymentId, STAFF)).toEqual(NOT_CHECKED);
-        expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
-      },
-    );
-
-    test('the provider shows it paid, and later as it was: now another person than the one who checked must ask', async () => {
+      ['RC-2, first difference', () => [shown('re_other', 'SUCCEEDED')]],
+      ['RC-2, second difference', () => [shown('re_other', 'PENDING')]],
+      ['RC-2, third difference', (of) => [shown(of.reference, 'SUCCEEDED')]],
+    ])('%s: a person is told, and nobody refunds again', async (_what, refunds) => {
       const of = await plainNo(how);
-      await check(of, how, [shown('re_nameless', 'PENDING')]);
+      expect(await check(of, how, refunds(of))).toMatchObject({
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
+      });
+      expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
+      // whoever closes the item, what the provider showed still counts
       await closeItems(of.paymentId, OTHER_STAFF);
-      await check(of, how, [shown('re_nameless', 'DECLINED')]);
+      expect(await refusal(of.paymentId, STAFF)).toEqual(NOT_CHECKED);
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+    });
+
+    test('RC-4: not clear, and clear later: now another person than the one who checked must ask', async () => {
+      const of = await plainNo(how);
+      await check(of, how, [shown('re_other', 'PENDING')]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      await check(of, how, [shown('re_other', 'DECLINED')]);
       expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
       // their own check does not make the one who asks a second person
       await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
@@ -336,8 +334,8 @@ describe('a second refund of a payment', () => {
     await expect(askRefund(paymentId, OTHER_STAFF, 2_000)).resolves.toBeDefined();
   });
 
-  /** The provider reports a paid refund that names no request, as the one it keeps after a refusal does. */
-  const reportNameless = () =>
+  /** A report that nothing connects. */
+  const reportUnconnected = () =>
     report({
       subject: 'REFUND',
       outcome: 'CONFIRMED',
@@ -367,10 +365,10 @@ describe('a second refund of a payment', () => {
     });
   }
 
-  test('a report of a paid refund that names no request ends the check; a newer one counts, by another person', async () => {
+  test('RC-3: a report that nothing connects ends the check; a newer one counts, by another person', async () => {
     const of = await plainNo('refused');
     await check(of, 'refused');
-    await reportNameless();
+    await reportUnconnected();
     expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
     await check(of, 'refused');
     expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
@@ -381,7 +379,7 @@ describe('a second refund of a payment', () => {
     const of = await plainNo('refused');
     await check(of, 'refused');
     const second = await askRefund(of.paymentId, OTHER_STAFF);
-    await reportNameless();
+    await reportUnconnected();
     const before = sent();
     await app.providerCalls.advance(second.ask);
     expect(sent()).toBe(before);
@@ -538,7 +536,7 @@ describe('a second refund of a payment', () => {
     });
   });
 
-  test('the request itself shown as paid is no check, also when the list leaves it out', async () => {
+  test('RC-2: the request itself shows something: that is no check, whatever the list shows', async () => {
     const of = await plainNo('declined');
     fake.scripts.getPaymentStatus.script(
       succeed({
@@ -560,15 +558,15 @@ describe('a second refund of a payment', () => {
     await inTx((tx) =>
       tx.query(
         `INSERT INTO commerce.refund_checks
-           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, started_at)
-         VALUES (gen_random_uuid(), $1, $2, $3, true, now() - interval '1 hour')`,
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, true, 'AS_RECORDED', now() - interval '1 hour')`,
         [of.paymentId, of.ask.operationId, OTHER_STAFF],
       ),
     );
     expect(await refusal(of.paymentId)).toEqual(NOT_CHECKED);
   });
 
-  test('refused at a second try: the first one may have paid, so another person must ask', async () => {
+  test('RC-4: sent twice, so another person must ask', async () => {
     const of = await askRefund(await captured());
     fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
     await app.providerCalls.advance(of.ask);
@@ -591,7 +589,7 @@ describe('a second refund of a payment', () => {
     await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
   });
 
-  test('once reported as paid under its own number: a clear check later is judged by another person', async () => {
+  test('RC-4: a report once said otherwise, so another person must ask', async () => {
     const of = await plainNo('declined');
     await report({
       subject: 'REFUND',
@@ -604,6 +602,324 @@ describe('a second refund of a payment', () => {
     await check(of, 'declined');
     await closeItems(of.paymentId, OTHER_STAFF);
     expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+  });
+
+  /** A person's question whose list of refunds is answered only when `finish` says what it shows. */
+  async function slowCheck(of: Asked, actor: string) {
+    const { gateway, payouts } = fake.providers;
+    let begun: () => void = () => undefined;
+    let answerWith: (refunds: readonly Shown[]) => void = () => undefined;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const gate = new Promise<readonly Shown[]>((resolve) => (answerWith = resolve));
+    const slow = composeFor(
+      db(),
+      world,
+      registerPaymentProviders({
+        gateway: Object.freeze({
+          ...gateway,
+          listRefunds: async () => {
+            begun();
+            return { complete: true as const, refunds: await gate };
+          },
+        }),
+        payouts,
+      }),
+    );
+    const { version } = await paymentOf(of.paymentId);
+    const read = await inTx((tx) =>
+      slow.commands.reconcilePayment(tx, {
+        actor: person(actor),
+        paymentId: of.paymentId,
+        operationId: of.ask.operationId,
+        action: 'READ',
+        reason: 'looked at the provider',
+        expectedVersion: version,
+      }),
+    );
+    const done = slow.providerCalls.advance(followUpOf(read), { resolverUserId: actor });
+    done.catch(() => undefined);
+    await Promise.race([started, done]);
+    return async (refunds: readonly Shown[]) => {
+      fake.scripts.getPaymentStatus.script(nothingOf(of, 'declined'));
+      answerWith(refunds);
+      return done;
+    };
+  }
+  const UNKNOWN = [shown('re_other', 'SUCCEEDED')];
+  const THIRD_STAFF = randomUUID();
+
+  describe('RC-9: checks that overlap', () => {
+    test('one that began before another was kept does not replace it, whichever is kept last', async () => {
+      const of = await plainNo('declined');
+      const first = await slowCheck(of, STAFF);
+      const third = await slowCheck(of, THIRD_STAFF);
+      await check(of, 'declined', [], OTHER_STAFF);
+      await first(UNKNOWN);
+      expect(await openKinds(of.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT');
+      await closeItems(of.paymentId, OTHER_STAFF);
+      for (const actor of [STAFF, OTHER_STAFF, THIRD_STAFF]) {
+        expect(await refusal(of.paymentId, actor)).toEqual(NOT_CHECKED);
+      }
+      // clear and kept last, but the provider was asked before the first answer was kept
+      await third([]);
+      expect(await clearOf(of)).toEqual([true, false, true]);
+      for (const actor of [STAFF, OTHER_STAFF, THIRD_STAFF]) {
+        expect(await refusal(of.paymentId, actor)).toEqual(NOT_CHECKED);
+      }
+      await check(of, 'declined', [], STAFF);
+      expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+      expect(sent()).toBe(1);
+    });
+
+    test('one kept after the next refund was asked for: it is not sent', async () => {
+      const of = await plainNo('declined');
+      const slow = await slowCheck(of, STAFF);
+      await check(of, 'declined', [], OTHER_STAFF);
+      const second = await askRefund(of.paymentId, STAFF);
+      await slow(UNKNOWN);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      await app.providerCalls.advance(second.ask);
+      expect(sent()).toBe(1);
+    });
+
+    test('one that never ends leaves nothing, and stands in nobody’s way', async () => {
+      const of = await plainNo('declined');
+      await slowCheck(of, STAFF);
+      await check(of, 'declined', [], OTHER_STAFF);
+      expect(await clearOf(of)).toEqual([true]);
+      await expect(askRefund(of.paymentId, STAFF)).resolves.toBeDefined();
+    });
+
+    test('one that began before a report and was kept after it does not count', async () => {
+      const of = await plainNo('declined');
+      const slow = await slowCheck(of, OTHER_STAFF);
+      await reportUnconnected();
+      await slow([]);
+      expect(await clearOf(of)).toEqual([true]);
+      expect(await refusal(of.paymentId, STAFF)).toEqual(NOT_CHECKED);
+      await check(of, 'declined', [], OTHER_STAFF);
+      await expect(askRefund(of.paymentId, STAFF)).resolves.toBeDefined();
+    });
+  });
+
+  describe('RC-10: the list as a whole, whatever became of the refund that was asked about', () => {
+    /** The provider shows this refund as paid, and these others beside it. */
+    async function foundPaid(of: Asked, others: readonly Shown[], actor = STAFF) {
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'REFUND',
+          status: 'SUCCEEDED',
+          providerReference: of.reference,
+          amount: FIFTY,
+          occurredAt: AT,
+        }),
+      );
+      fake.scripts.listRefunds.script(listed(shown(of.reference, 'SUCCEEDED'), ...others));
+      return ask(of, actor);
+    }
+    async function confirmPaid(of: Asked, actor = STAFF) {
+      const payment = await paymentOf(of.paymentId);
+      const read = payment.intents.find(
+        (i) => i.operation_id === of.ask.operationId,
+      )?.provider_read;
+      await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(actor),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'CONFIRM',
+          reason: 'the provider shows it as paid',
+          expectedVersion: payment.version,
+          providerReadId: read?.id,
+        }),
+      );
+    }
+    const reportPaid = (of: Asked) =>
+      report({
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        providerReference: of.reference,
+        amount: FIFTY,
+        occurredAt: AT,
+        operationId: of.ask.operationId,
+      });
+    async function readList(of: Asked, refunds: readonly Shown[], actor = STAFF) {
+      fake.scripts.listRefunds.script(listed(...refunds));
+      return ask(of, actor);
+    }
+    const listToAsk = async (of: Asked) =>
+      (await paymentOf(of.paymentId)).refund_list_operation_id ?? null;
+
+    test('nothing else in the list: once it is confirmed, the same person may refund more', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, []);
+      expect(await openKinds(of.paymentId)).not.toContain('PROVIDER_ANSWER_CONFLICT');
+      await confirmPaid(of);
+      expect(await openKinds(of.paymentId)).toEqual([]);
+      expect(await listToAsk(of)).toBeNull();
+      expect(await appRejection(readList(of, []))).toMatchObject({
+        details: { reason: 'RESOLVED' },
+      });
+      await expect(askRefund(of.paymentId, STAFF, 2_000)).resolves.toBeDefined();
+    });
+
+    test('something else in it: a person is told, before and after the confirmation, and the list is asked for again', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, UNKNOWN);
+      expect(await openKinds(of.paymentId)).toEqual(
+        expect.arrayContaining(['CONFIRMATION_REQUIRED', 'PROVIDER_ANSWER_CONFLICT']),
+      );
+      expect(await listToAsk(of)).toBeNull();
+      await confirmPaid(of);
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      expect(await listToAsk(of)).toBe(of.ask.operationId);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        expect(await refusal(of.paymentId, actor, 2_000)).toEqual(NOT_CHECKED);
+      }
+      // still there: told again
+      const own = shown(of.reference, 'SUCCEEDED');
+      expect(await readList(of, [own, ...UNKNOWN])).toMatchObject({
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
+      });
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await refusal(of.paymentId, OTHER_STAFF, 2_000)).toEqual(NOT_CHECKED);
+      // not whole: that proves nothing
+      fake.scripts.listRefunds.script(succeed({ complete: false }));
+      await ask(of, STAFF);
+      expect(await refusal(of.paymentId, OTHER_STAFF, 2_000)).toEqual(NOT_CHECKED);
+      // it agrees now: another person than the one who looked may refund
+      await readList(of, [own, shown('re_other', 'DECLINED')]);
+      expect(await listToAsk(of)).toBeNull();
+      expect(await refusal(of.paymentId, STAFF, 2_000)).toEqual(SECOND_PERSON);
+      expect(sent()).toBe(1);
+      await expect(askRefund(of.paymentId, OTHER_STAFF, 2_000)).resolves.toBeDefined();
+    });
+
+    test('the same with a report of that refund beside it', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, UNKNOWN);
+      await reportPaid(of);
+      await confirmPaid(of);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        expect(await refusal(of.paymentId, actor, 2_000)).toEqual(NOT_CHECKED);
+      }
+    });
+
+    test('the list alone, asked for by two at once: the one that began earlier does not replace what the other kept', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, UNKNOWN);
+      await confirmPaid(of);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      const own = shown(of.reference, 'SUCCEEDED');
+      const slow = await slowCheck(of, OTHER_STAFF);
+      await readList(of, [own, ...UNKNOWN]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      await slow([own]);
+      expect(await refusal(of.paymentId, STAFF, 2_000)).toEqual(NOT_CHECKED);
+      expect(sent()).toBe(1);
+    });
+
+    test('the other order: the answer kept last does not agree, so the look that ended before it does not count', async () => {
+      const of = await plainNo('declined');
+      await foundPaid(of, UNKNOWN);
+      await confirmPaid(of);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      const own = shown(of.reference, 'SUCCEEDED');
+      const slow = await slowCheck(of, OTHER_STAFF);
+      await readList(of, [own]);
+      await slow([own, ...UNKNOWN]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      for (const actor of [STAFF, OTHER_STAFF, THIRD_STAFF]) {
+        expect(await refusal(of.paymentId, actor, 2_000)).toEqual(NOT_CHECKED);
+      }
+      expect(sent()).toBe(1);
+    });
+
+    test('seen while another refund of the payment was asked about', async () => {
+      const paymentId = await captured();
+      const one = await plainNo('declined', paymentId);
+      await check(one, 'declined', [], OTHER_STAFF);
+      const two = await plainNo('declined', paymentId);
+      await check(two, 'declined', UNKNOWN);
+      await closeItems(paymentId, OTHER_STAFF);
+      await check(one, 'declined', [shown(one.reference, 'DECLINED')], OTHER_STAFF);
+      // the first is clear again; the second was not asked about since
+      expect(await refusal(paymentId, STAFF, 2_000)).toEqual(NOT_CHECKED);
+      await check(two, 'declined', [], OTHER_STAFF);
+      await expect(askRefund(paymentId, STAFF, 2_000)).resolves.toBeDefined();
+    });
+
+    test.each<readonly [string, (reference: string) => Shown[]]>([
+      ['is not there', () => []],
+      ['is shown as declined', (reference) => [shown(reference, 'DECLINED')]],
+    ])('a recorded refund %s: a person is told, and it is asked for again', async (_what, now) => {
+      const paymentId = await captured();
+      const paid = await askRefund(paymentId, STAFF, 5_000);
+      fake.scripts.refund.script(answer('SUCCEEDED', paid.reference, FIFTY));
+      await app.providerCalls.advance(paid.ask);
+      const of = await plainNo('declined', paymentId);
+      await closeItems(paymentId, OTHER_STAFF);
+      expect(await check(of, 'declined', now(paid.reference))).toMatchObject({
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
+      });
+      expect(await openKinds(paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
+      await closeItems(paymentId, OTHER_STAFF);
+      expect(await refusal(paymentId, OTHER_STAFF, 2_000)).toEqual(NOT_CHECKED);
+      await check(of, 'declined', [shown(paid.reference, 'SUCCEEDED')]);
+      await expect(askRefund(paymentId, OTHER_STAFF, 2_000)).resolves.toBeDefined();
+    });
+  });
+
+  test('RC-4: a request that ended without the provider’s own no needs a second person', async () => {
+    const of = await askRefund(await captured());
+    fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+    await app.providerCalls.advance(of.ask);
+    await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, 24 * 3_600));
+    fake.scripts.getPaymentStatus.script(succeed({ found: false }), succeed({ found: false }));
+    fake.scripts.listRefunds.script(listed(), listed());
+    await ask(of, STAFF);
+    await ask(of, STAFF);
+    await closeItems(of.paymentId, OTHER_STAFF);
+    expect(await clearOf(of)).toContain(true);
+    expect(await refusal(of.paymentId, STAFF, 2_000)).toEqual(SECOND_PERSON);
+    await expect(askRefund(of.paymentId, OTHER_STAFF, 2_000)).resolves.toBeDefined();
+  });
+
+  test('RC-5: held back just before the send: a person is told, the order to send says why, and it goes after the check', async () => {
+    const of = await plainNo('refused');
+    await check(of, 'refused');
+    const second = await askRefund(of.paymentId, OTHER_STAFF);
+    await reportUnconnected();
+    await app.providerCalls.advance(second.ask);
+    await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000), batch: 1000 });
+    expect(await openKinds(of.paymentId)).toContain('PROVIDER_CALL_NOT_SENT');
+    const send = async () => {
+      const { version } = await paymentOf(of.paymentId);
+      return inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId: of.paymentId,
+          operationId: second.ask.operationId,
+          action: 'SEND_AGAIN',
+          reason: 'the check is done',
+          expectedVersion: version,
+        }),
+      );
+    };
+    expect((await appRejection(send())).details).toEqual(NOT_CHECKED);
+    // the one who asked for it checks alone: that is not another person
+    await check(of, 'refused', [], OTHER_STAFF);
+    expect((await appRejection(send())).details).toEqual(NOT_CHECKED);
+    await check(of, 'refused', [], STAFF);
+    fake.scripts.refund.script(answer('SUCCEEDED', second.reference, FIFTY));
+    expect(
+      await app.providerCalls.advance(followUpOf(await send()), { resolverUserId: STAFF }),
+    ).toMatchObject({ kind: 'APPLIED' });
+    expect(sent()).toBe(2);
   });
 
   test('a check is kept as it was made', async () => {

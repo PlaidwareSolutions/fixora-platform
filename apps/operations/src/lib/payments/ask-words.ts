@@ -14,7 +14,8 @@ import type { ProviderRequest } from './offer';
  * - `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
  * - `IN_PROGRESS`: as the answer turns out by then, so a raise or a charge may be sent again.
  *
- * A request never asked for (`NOT_ASKED`) has no such button (`callOffer`).
+ * A request never asked for (`NOT_ASKED`) has no such button (`callOffer`), but for a refund that was held
+ * back before it was sent (`isUnsentRefund`): that one can be ordered to be sent.
  */
 export interface AskWords {
   readonly title: string;
@@ -62,6 +63,13 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
   const firstHold = intent.command === 'AuthorizePayment';
   const refund = intent.command === 'RefundPayment';
   switch (intent.provider_answer.status) {
+    case 'NOT_ASKED':
+      return {
+        title: `Send the refund that was held back: ${what}`,
+        statement: `Fixora held back ${request} before it was sent, because an earlier refund had to be checked first. This sends it now, once. If the provider takes it, ${effectOf(intent)}. If the earlier refund still has to be checked, the server says so and sends nothing.`,
+        movesMoney: true,
+        action: 'SEND_AGAIN',
+      };
     case 'NOT_APPLIED':
       return firstHold
         ? only(

@@ -62,6 +62,7 @@ import {
 import { earlierRequestInTheWay } from './earlier-requests.js';
 import {
   type RefundCheckInput,
+  isRefundListAsked,
   keepRefundCheck,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
@@ -1901,29 +1902,60 @@ async function refundsAtProvider(
 }
 
 /**
- * Keeps what a staff member's question says about a second refund (`refund-checks.ts`), beside the read. A
- * paid or pending refund at the provider that Fixora has no record of may be the money of this very
- * request, so a person is told of it.
+ * Keeps what a staff member's question says about a further refund (`refund-checks.ts`), beside the read. When
+ * the provider's list does not agree with Fixora's records a person is told, also when the read itself found
+ * something. `read` is `undefined` when only the list was read.
  */
 async function onRefundChecked(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
   actor: CommerceEventActor,
-  read: KeptClosedCallRead,
+  read: KeptClosedCallRead | undefined,
   check: RefundCheckInput,
 ): Promise<AdvanceOutcome | undefined> {
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
-  const { unknownRefund } = await keepRefundCheck(runtime, tx, intent, actor, read, check);
-  // what the read itself showed has its item already
-  if (!unknownRefund || read.finding === 'SUCCEEDED' || read.showed !== null) return undefined;
+  const shown = await keepRefundCheck(runtime, tx, intent, actor, read, check);
+  if (shown !== 'DIFFERENT') return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
     reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, { actor }),
     resolved: true,
+  });
+}
+
+/**
+ * A person's READ about a refund that is recorded as paid, while the provider's list of refunds did not agree
+ * with Fixora's records and nobody saw it agree since (`refundListToCheck`): only the list is read again.
+ * Nothing is sent and nothing moves. `undefined` when there is nothing of the kind to ask.
+ */
+async function askForRefundList(
+  runtime: CommerceRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const asked = await database.transaction(async (tx) => {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    if (intent === undefined || !(await isRefundListAsked(runtime, tx, intent))) return undefined;
+    const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
+    return {
+      captureReference: capture?.providerReference ?? null,
+      startedAt: await runtime.providerEvents.providerAskStart(tx),
+    };
+  });
+  if (asked === undefined) return undefined;
+  const listed = await refundsAtProvider(runtime, asked.captureReference, {
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: NEVER_CANCELLED,
+  });
+  return database.transaction(async (tx) => {
+    const check = { startedAt: asked.startedAt, listed };
+    const told = await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
+    return told ?? resolutionOf(runtime, tx, operationId);
   });
 }
 
@@ -2258,6 +2290,7 @@ async function advanceInContext(
     return (
       (await withdrawRefusedRelease(runtime, operationId, { actor })) ??
       (await askTheRecord(runtime, operationId, actor)) ??
+      (await askForRefundList(runtime, operationId, actor)) ??
       Object.freeze(prepared)
     );
   }

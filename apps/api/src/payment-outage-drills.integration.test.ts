@@ -605,14 +605,14 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
   /** Long enough for a request that should not go out to go out. */
   const nothingMore = () => new Promise((resolve) => setTimeout(resolve, 2_000));
 
-  test('17. the provider refuses a refund and pays it all the same: the homeowner gets the money once', async () => {
+  test('17. G-COM-005-13, first order: the homeowner gets the money once', async () => {
     const job = await chargedJob();
     const moves = provider.moved.length;
     provider.nextRefund = 'refused-but-paid';
     ok(await refundTo(job, staff), 202);
     await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
     expect((await refundTo(job, secondStaff)).status).toBe(409);
-    // the provider lists a paid refund that names no request: a doubt, which no staff member can press away
+    // the provider's list does not agree: no staff member can press that away
     expect(await checkRefund(job, secondStaff)).toBe(false);
     expect(await openItems(job)).toContain('PROVIDER_ANSWER_CONFLICT');
     for (const who of [staff, secondStaff]) {
@@ -622,7 +622,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
   }, 120_000);
 
-  test('18. the provider declines a refund and pays it later: the homeowner gets the money once', async () => {
+  test('18. G-COM-005-13, second order: the homeowner gets the money once', async () => {
     const job = await chargedJob();
     const moves = provider.moved.length;
     provider.nextRefund = 'declined';
