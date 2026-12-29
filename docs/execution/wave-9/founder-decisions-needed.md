@@ -245,9 +245,9 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A. No price or fee is proposed.
 - **Placeholder until decided (fails closed).** The row stays in the sequence (15) and cannot be planned for build; no pricing route or screen exists.
 
-### G-MGMT-008-1 General business configuration, `/manage/config` (engineering; built, in review)
+### G-MGMT-008-1 General business configuration, `/manage/config` (engineering; built)
 
-- **Status: built by FIX-MGMT-008 Part 2, 2026-12-29; closed when that pull request merges.** Plan `docs/implementation/FIX-MGMT-008-part-2-plan.md`, record ADR-0024.
+- **Status: built by FIX-MGMT-008 Part 2, 2026-12-29; closed when pull request #1180 merges.** Plan `docs/implementation/FIX-MGMT-008-part-2-plan.md`, record ADR-0024.
 - **What was missing.** A screen and a store for a business value that is neither a policy nor a feature flag: draft, validation, approval, activation and going back.
 - **Recommended option taken under the part-owner's standing instruction:** option C of OD-W9-19, for one setting, the contact on the support pages. No owner was asked it separately.
 - **Not decided here.** The real phone number, email address and hours (FD-15, OD-W11-09). Until then staff can enter an example marked "(Placeholder)", which Production refuses.
