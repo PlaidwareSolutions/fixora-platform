@@ -493,6 +493,25 @@ test('a case that leaves while something is typed: the page says that it is no l
   expect(rs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
 });
 
+test('evidence refused once the case is no longer under review', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  // the safety questions read again at any moment and may say the same, so the proof is the answer to
+  // the evidence itself; the page then says it once for all its parts
+  const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const answer = await evidence;
+  expect(answer.status()).toBe(409);
+  expect(await answer.json()).toMatchObject({ error: { code: 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW' } });
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toContainText('no longer under review');
+  await expect(page.locator('main img, main video, main audio')).toHaveCount(0);
+});
+
 test('Refresh after the case left the review reads the queue again, and shows the review when it is back', async ({
   page,
 }) => {

@@ -420,7 +420,7 @@ export function CaptureView({
             </button>
           ) : null}
           {live ? (
-            <div data-testid="viewfinder">
+            <div className="viewfinder" data-testid="viewfinder">
               <video ref={videoRef} autoPlay muted playsInline aria-label="Camera view" />
               <p className="actions">
                 {device === 'recording' ? (
