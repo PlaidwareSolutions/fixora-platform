@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type net from 'node:net';
 
+import type { WireInteger } from '@fixora/money';
+
 type Obj = Record<string, unknown>;
 
 /**
@@ -29,7 +31,7 @@ export type ProviderMode =
 /** Money (or a hold on a card) that moved at the provider: once per key, however often it was asked. */
 export interface Movement {
   readonly kind: 'HOLD' | 'CHARGE' | 'REFUND' | 'PAYOUT';
-  readonly amount: number;
+  readonly amount: WireInteger;
   readonly key: string;
 }
 
@@ -92,7 +94,7 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
 
   /** What a changing request does the first time its key arrives. */
   function change(path: string, form: URLSearchParams, key: string): Obj {
-    const move = (kind: Movement['kind'], amount: number): void => {
+    const move = (kind: Movement['kind'], amount: WireInteger): void => {
       moved.push(Object.freeze({ kind, amount, key }));
     };
     const capture = /^\/v1\/payment_intents\/(\w+)\/capture$/.exec(path)?.[1];
