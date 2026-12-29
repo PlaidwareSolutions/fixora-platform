@@ -1368,7 +1368,7 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 | RF-10 | Taking a refund back sets aside only what was said about that very refund at the provider. Reports, answers of the call and the provider's list that tell of another one still count against the limit; the item about it stays open, and none is closed while the list does not agree | Another refund may have been paid under the same request |
 | RF-11 | No refund is asked for or sent while a recorded refund of the payment is said to have failed, whatever became of the alert (`EARLIER_REFUND_NOT_CHECKED`). Staff check it beside that refund, as in RF-3 | An alert may have been closed before this rule existed |
 | RF-12 | While "paid after all" is open, the payer reads that a person checks the refund, not that the card provider is waited for | It is a person who settles it |
-| RF-13 | Who may ask for the money again after two people settled a refund is one rule for both commands, OD-COM-002-05. It is not part of this change: it comes with the next one of this requirement, which keeps on the request who confirmed it | One rule in one place, not half of it here |
+| RF-13 | Who may ask for the money again after two people settled a refund is one rule for both commands, OD-COM-002-05. It is not part of this change: it comes with the next one of this requirement, which keeps on the request who confirmed it. **Deadline:** before live keys | One rule in one place, not half of it here |
 
 **What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
 

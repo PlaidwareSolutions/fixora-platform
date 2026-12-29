@@ -41,10 +41,17 @@ export async function closeRefundItem<T>(
   const before = await coveredRequests(runtime, tx, paymentId);
   const closed = await close();
   const after = await coveredRequests(runtime, tx, paymentId);
+  // one that was withdrawn is given up: nothing is owed for it
+  const requested = new Set(
+    (await runtime.payments.listRefunds(tx, paymentId))
+      .filter((r) => r.status === 'REQUESTED')
+      .map((r) => r.id),
+  );
   const openedItemIds: string[] = [];
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-    const { operationId } = intent;
+    const { operationId, refundId } = intent;
     if (!before.has(operationId) || after.has(operationId)) continue;
+    if (refundId === null || !requested.has(refundId)) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     if (items.some((item) => item.status === 'OPEN')) continue;
     const isDeclined = (await tookNothing(tx, intent)) === 'DECLINED';

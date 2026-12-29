@@ -1134,17 +1134,12 @@ describe('a refund that the provider shows otherwise', () => {
       expect(await givenBack(a)).toBe(8_000);
     });
 
-    test('the one that took its place was never sent and is withdrawn: the earlier one is owed again, and a person is told', async () => {
-      const of = await declinedOf(await captured(), 5_000);
-      later();
-      const instead = await askRefund(of.paymentId, OTHER_STAFF);
-      await closeItems(of.paymentId, OTHER_STAFF);
-      expect(await refundOf(of)).toMatchObject({ covered: true });
-      // a dispute is reported just before the send, so nothing is sent
+    /** The provider reports a dispute of the charge without an amount, so it is refused and a person gets it. */
+    const disputed = async (paymentId: string) => {
       const charge = await inTx((tx) =>
         tx.query<{ provider_reference: string }>(
           'SELECT provider_reference FROM commerce.payment_captures WHERE payment_id = $1',
-          [of.paymentId],
+          [paymentId],
         ),
       );
       await report({
@@ -1155,6 +1150,59 @@ describe('a refund that the provider shows otherwise', () => {
         occurredAt: AT,
         dispute: { stage: 'OPENED', disputedReference: String(charge.rows[0]?.provider_reference) },
       });
+    };
+
+    /** STAFF closes what was reported, and the provider shows no dispute at all. */
+    const settledAsNone = async (paymentId: string) => {
+      const { reconciliation_items } = await paymentOf(paymentId);
+      for (const item of reconciliation_items) {
+        if (item.status !== 'OPEN' || item.kind === 'PROVIDER_CALL_NOT_SENT') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item.id,
+            reason: 'there is no dispute at the provider',
+            expectedVersion: item.version,
+          }),
+        );
+      }
+      fake.scripts.listDisputes.script(succeed({ complete: true as const, disputes: [] }));
+      const { version } = await paymentOf(paymentId);
+      const { checkFollowUp } = await inTx((tx) =>
+        app.commands.checkPaymentDisputes(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reason: 'there is no dispute at the provider',
+          expectedVersion: version,
+        }),
+      );
+      await app.disputeChecks.run(checkFollowUp);
+    };
+
+    test('one that was never sent is withdrawn after a later one gave the money back: no item is opened for it', async () => {
+      const first = await askRefund(await captured(), STAFF);
+      await disputed(first.paymentId);
+      expect(await app.providerCalls.advance(first.ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      await settledAsNone(first.paymentId);
+      later();
+      await pay(await askRefund(first.paymentId, OTHER_STAFF), FIFTY);
+      expect(await refundOf(first)).toMatchObject({ covered: true, given_back: true });
+      expect(await openKinds(first.paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+      await withdraw(first);
+      expect(await openKinds(first.paymentId)).toEqual([]);
+    });
+
+    test('the one that took its place was never sent and is withdrawn: the earlier one is owed again, and a person is told', async () => {
+      const of = await declinedOf(await captured(), 5_000);
+      later();
+      const instead = await askRefund(of.paymentId, OTHER_STAFF);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await refundOf(of)).toMatchObject({ covered: true });
+      // a dispute is reported just before the send, so nothing is sent
+      await disputed(of.paymentId);
       const before = sent();
       expect(await app.providerCalls.advance(instead.ask)).toMatchObject({
         reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
