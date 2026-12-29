@@ -972,7 +972,7 @@
       "title": "No real payment is possible",
       "who": "Owner (live account, keys); CPA and counsel",
       "stage": "paid pilot",
-      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key.",
+      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider.",
       "code": [
         {
           "file": "apps/homeowner/src/lib/payment/entry.ts",
@@ -985,6 +985,50 @@
         {
           "file": "platform/payments-stripe/src/config.ts",
           "text": "export const LIVE_KEY_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze([]);"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYMENT_APPROVAL: ProductionPaymentApproval | null = null;"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export interface ProductionPaymentApproval {",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export function productionProvider(",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "approval: ProductionPaymentApproval | null,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "production: Object.freeze({",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "provider: productionProvider(PRODUCTION_PAYMENT_APPROVAL),",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_HOLD_RAISES: PaymentEnvironment['holdRaises'] = 'withheld';",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "holdRaises: PRODUCTION_HOLD_RAISES,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/adapter.ts",
+          "text": "if (raiseMode !== 'withheld' && raiseMode !== 'enabled') {",
+          "support": true
         }
       ],
       "settings": [
@@ -1007,12 +1051,22 @@
       "why": "R-15; OD-W6-07, OD-W6-11.",
       "code": [
         {
-          "file": "platform/payments-stripe/src/compose.ts",
-          "text": "export const DEPLOYED_PAYEE_ONBOARDING: StripePayeeOnboarding | null = null;"
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYEE_ONBOARDING: StripePayeeOnboarding | null = null;"
         },
         {
-          "file": "platform/payments-stripe/src/compose.ts",
-          "text": "export const DEPLOYED_PAYOUTS: 'withheld' | 'enabled' = 'withheld';"
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "export const PRODUCTION_PAYOUTS: PaymentEnvironment['payouts'] = 'withheld';"
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "payeeOnboarding: PRODUCTION_PAYEE_ONBOARDING,",
+          "support": true
+        },
+        {
+          "file": "platform/payments-stripe/src/environments.ts",
+          "text": "payouts: PRODUCTION_PAYOUTS,",
+          "support": true
         }
       ]
     },

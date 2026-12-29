@@ -42,7 +42,7 @@ import {
   sameAsRecorded,
 } from './common.js';
 import { mintChange } from './changes.js';
-import { disputeStands } from './dispute-result.js';
+import { disputeStands, isHeldByCheck } from './dispute-result.js';
 import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
 
 /**
@@ -204,7 +204,9 @@ export function evaluatePayoutEligibility(
       records.disputeCheck,
     );
     if (records.payment.state !== 'CAPTURED' && !stands) reasons.add('PAYMENT_NOT_CAPTURED');
-    if ((records.disputes.length > 0 || records.disputeReported) && !stands) {
+    // a dispute that the payment cannot show, and staff asked the provider about (G-COM-005-34)
+    const held = isHeldByCheck(records.payment, records.disputeReports, records.disputeCheck);
+    if (((records.disputes.length > 0 || records.disputeReported) && !stands) || held) {
       reasons.add('DISPUTE_RECORDED');
     }
   }
