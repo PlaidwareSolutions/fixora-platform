@@ -140,7 +140,7 @@ and sends the same request again after. Record: `docs/implementation/FIX-MGMT-00
 
 ## The policy screens (FIX-MGMT-004)
 
-`/manage/policies` lists every declared or registered policy with its owner and the versions in force
+`/manage/policies` lists every declared or registered policy with its owner and its activated versions
 (`listPolicies`) and, for a holder of `policy-decision.read`, looks up one recorded decision
 (`getPolicyDecision`). `/manage/policies/{policyName}` shows the policy's versions in every state with
 scope and window (`listPolicyVersions`), a version's values on request (`getPolicyVersion`), and, for a

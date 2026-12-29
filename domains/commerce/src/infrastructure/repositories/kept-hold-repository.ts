@@ -19,8 +19,12 @@ import {
   isPositiveAmount,
   isRecord,
   isUuid,
+  isProvider,
 } from '../../domain/value-objects/checks.js';
-import type { PaymentState } from '../../domain/value-objects/vocabulary.js';
+import {
+  PAYMENT_STATES_CHARGED,
+  type PaymentState,
+} from '../../domain/value-objects/vocabulary.js';
 import { amountOf, assertTransaction, write } from './sql.js';
 
 /**
@@ -267,6 +271,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
                          AND i.resolution = 'RECONCILIATION') AS with_person
          FROM ${FROM} JOIN commerce.payments p ON p.id = d.payment_id
         WHERE p.payee_organization_id = $1 AND d.status = 'DECIDED'
+          -- the work goes on or was completed after all, and the charge was recorded for it: its pay waits
+          AND NOT EXISTS (
+            SELECT 1 FROM commerce.false_charge_reviews r
+             WHERE r.payment_id = p.id AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+               AND r.job <> 'ENDED')
           -- the work was completed after all and charged on another payment: not an unfinished job
           AND NOT EXISTS (
             SELECT 1 FROM commerce.payments o
@@ -384,6 +393,55 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rows[0]?.job ?? null;
   },
 
+  async listRecordedCharges(tx: Transaction, input) {
+    const operation = 'listRecordedCharges';
+    assertTransaction(tx, operation);
+    const { provider, limit, afterPaymentId = null } = input;
+    assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+    assertThat(
+      afterPaymentId === null || isUuid(afterPaymentId),
+      operation,
+      'afterPaymentId',
+      'a lowercase uuid',
+    );
+    assertThat(
+      Number.isSafeInteger(limit) && limit >= 1 && limit <= 1000,
+      operation,
+      'limit',
+      'an integer from 1 to 1000',
+    );
+    const { rows } = await tx.query<
+      { readonly payment_id: string; readonly work_order_id: string } & QueryRow
+    >(
+      `SELECT DISTINCT p.id AS payment_id, p.work_order_id
+         FROM commerce.false_charge_reviews r JOIN commerce.payments p ON p.id = r.payment_id
+        WHERE p.provider = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+          AND r.job <> 'OTHER_PAYMENT' AND ($2::uuid IS NULL OR p.id > $2::uuid)
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
+        ORDER BY p.id LIMIT $3`,
+      [provider, afterPaymentId, limit],
+    );
+    return Object.freeze(
+      rows.map((row) =>
+        Object.freeze({ paymentId: row.payment_id, workOrderId: row.work_order_id }),
+      ),
+    );
+  },
+
+  async correctChargeJob(tx: Transaction, paymentId, job) {
+    const operation = 'correctChargeJob';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+    const { rowCount } = await write(
+      tx,
+      `UPDATE commerce.false_charge_reviews SET job = $2
+        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
+          AND job <> 'OTHER_PAYMENT' AND job <> $2`,
+      [paymentId, job],
+    );
+    return rowCount > 0;
+  },
+
   async listReportedChargesOfPayee(tx: Transaction, payeeOrganizationId, limit) {
     const operation = 'listReportedChargesOfPayee';
     assertTransaction(tx, operation);
@@ -438,21 +496,38 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       'an integer from 1 to 1000',
     );
     const { rows } = await tx.query<
-      { readonly work_order_id: string; readonly since: Date } & QueryRow
+      {
+        readonly payment_id: string;
+        readonly beside_live: boolean;
+        readonly work_order_id: string;
+        readonly since: Date;
+      } & QueryRow
     >(
-      `SELECT p.work_order_id, max(r.confirmed_at) AS since
+      `SELECT p.id AS payment_id, p.beside_live, p.work_order_id, max(r.confirmed_at) AS since
          FROM commerce.false_charge_reviews r
          JOIN commerce.payments p ON p.id = r.payment_id
         WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
-          -- a charge beside another payment stops that one only until all of it was given back
-          AND (r.job = 'APPROVED_PRICE' OR (r.job = 'OTHER_PAYMENT' AND p.state <> 'REFUNDED'))
+          -- a charge beside another payment stops that one only until all of it was given back, and not when that
+          -- one was charged before: the company's pay for it goes its ordinary way
+          AND (r.job = 'APPROVED_PRICE' OR (r.job = 'OTHER_PAYMENT' AND p.state <> 'REFUNDED'
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.payments o
+               WHERE o.work_order_id = p.work_order_id AND NOT o.beside_live
+                 AND o.state = ANY($3::text[]))))
           AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
-        GROUP BY p.work_order_id
-        ORDER BY since DESC, p.work_order_id LIMIT $2`,
-      [payeeOrganizationId, limit],
+        GROUP BY p.id
+        ORDER BY since DESC, p.id LIMIT $2`,
+      [payeeOrganizationId, limit, [...PAYMENT_STATES_CHARGED]],
     );
     return Object.freeze(
-      rows.map((row) => Object.freeze({ workOrderId: row.work_order_id, since: row.since })),
+      rows.map((row) =>
+        Object.freeze({
+          paymentId: row.payment_id,
+          besideLive: row.beside_live,
+          workOrderId: row.work_order_id,
+          since: row.since,
+        }),
+      ),
     );
   },
 });

@@ -530,7 +530,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
 `confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`,

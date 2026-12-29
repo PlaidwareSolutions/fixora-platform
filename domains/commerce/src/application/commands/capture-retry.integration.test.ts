@@ -61,6 +61,7 @@ import {
   person,
   seedJob,
   seedProfile,
+  seenUnpaid,
   usd,
 } from './application.test-support.js';
 
@@ -895,7 +896,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_FACT_REFUSED:RESOLVED']);
     });
 
-    test('a refund is not held back: its alert is closed, and the rest can then be refunded', async () => {
+    test('a refund paid with another amount: its alert can be closed, and the rest waits until the provider shows nothing unknown', async () => {
       const p = await held();
       const ask = await captureAsked(p);
       fake.scripts.capture.script(answer('SUCCEEDED', p.hold, p.job.price));
@@ -917,6 +918,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       fake.scripts.refund.script(answer('DECLINED', `re_${randomUUID().slice(0, 8)}`, null));
       await app.providerCalls.advance(first);
       await closeItems(p.paymentId);
+      await inTx((tx) => seenUnpaid(tx, p.paymentId));
       const second = await refund();
       fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID().slice(0, 8)}`, usd(400n)));
       await app.providerCalls.advance(second);
@@ -925,9 +927,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         details: { precondition: 'EARLIER_REQUEST_UNDECIDED' },
       });
       await closeItems(p.paymentId);
-      const rest = `re_${randomUUID().slice(0, 8)}`;
-      fake.scripts.refund.script(answer('SUCCEEDED', rest, usd(100n)));
-      expect(await app.providerCalls.advance(await refund(100))).toMatchObject({ kind: 'APPLIED' });
+      // no record says what was really paid back, so closing the alert frees nothing (G-COM-005-13)
+      await expect(refund(100)).rejects.toMatchObject({
+        details: { precondition: 'EARLIER_REFUND_NOT_CHECKED' },
+      });
+      expect(fake.scripts.refund.callCount).toBe(2);
     });
 
     test('only the last alert stays: another one about the same request can be closed, by two people at once too', async () => {

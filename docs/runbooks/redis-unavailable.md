@@ -13,6 +13,9 @@ The API keeps answering: it does not use Redis. Background work stops: events ar
 consumers, emails and other follow-ups wait, diagnosis media processing waits. Nothing is lost that
 was not yet published: every event stays in `platform.outbox_events` in PostgreSQL until Redis is back.
 
+**Staff:** where the Operations and Management apps have `REDIS_URL` (Development and Staging today), their
+sessions are in Redis. Staff cannot sign in or stay signed in there while it is away.
+
 ## Detection
 
 | Signal | Where |

@@ -175,8 +175,8 @@ export function NotComplete({
       >
         <h2 id="completion-not-complete-heading">The work is not recorded as complete</h2>
         <p>
-          Your technician&apos;s record of the completed work is shown here once Fixora holds the
-          work as complete.
+          Your technician&apos;s record of the completed work is shown here when the work is
+          recorded as complete.
         </p>
       </section>
     </>
@@ -193,8 +193,8 @@ export function CompletionInactive({ requestId }: { readonly requestId: string }
       <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h2 id="completion-inactive-heading">No completed work to show</h2>
       <p>
-        Fixora shows the completed work here while a technician is on this request. The request page
-        shows where it stands.
+        Fixora shows the completed work here while a technician is on this request. Your request
+        page shows where things stand.
       </p>
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
@@ -214,7 +214,7 @@ export function CompletionNoWorkOrder() {
     >
       <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h2 id="completion-no-work-order-heading">No work recorded yet</h2>
-      <p>Fixora holds no work for this visit yet.</p>
+      <p>Your technician has not recorded any work for this visit yet.</p>
     </section>
   );
 }
@@ -223,7 +223,7 @@ export function CompletionUnreadable({ onRetry }: { readonly onRetry: () => void
   return (
     <section data-testid="completion-unreadable" aria-labelledby="completion-unreadable-heading">
       <h2 id="completion-unreadable-heading">We could not show the completed work</h2>
-      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
           Try again

@@ -71,6 +71,10 @@ export interface ChargeDifferenceView {
   readonly authorized: Money;
   /** What is still owed back, as the server states it; `null` when nothing is. */
   readonly owedBack: Money | null;
+  /** The charge was disputed, and it is not known yet what that gave back. Until then nothing leaves. */
+  readonly undecided: boolean;
+  /** Another payment for the same work was charged already, so nothing about that one waits. */
+  readonly otherCharged: boolean;
 }
 
 /** The contract's bound of the scope words (`work_description`, as FIX-HO-011's `read.ts`). */
@@ -246,9 +250,12 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const reason = own(rawDifference, 'reason');
     const authorized = readAmount(own(rawDifference, 'authorized'), currency);
     const owedBack = readOwedBack(own(rawDifference, 'owed_back'), currency);
+    const undecided = own(rawDifference, 'dispute_undecided');
+    const otherCharged = own(rawDifference, 'other_payment_charged');
     if (!isDifferenceReason(reason) || authorized === undefined || owedBack === undefined)
       return bad;
-    difference = Object.freeze({ reason, authorized, owedBack });
+    if (typeof undecided !== 'boolean' || typeof otherCharged !== 'boolean') return bad;
+    difference = Object.freeze({ reason, authorized, owedBack, undecided, otherCharged });
   }
 
   // absent: an API older than this page, which says nothing about it

@@ -540,3 +540,40 @@ storage. Older entries are evicted first, and nothing in this change pays for ex
   run apart. The integration job is the longest anyway.
 - **Larger runners.** These are new spend and would need the owner's decision.
 
+## 12. The Commerce suite (2026-12-29)
+
+Commerce had become the longest part of the `rest` job: 943 to 1,224 s on GitHub, alone at the end
+for 1 to 5 minutes, in a job limited to 30 minutes. No workflow file, limit or required check changes,
+and no test is removed, skipped or loosened: 45 files and 1,884 tests before and after.
+
+**Where the time went** (one worker, local PostgreSQL 16 in a container, shared machine, 801 s):
+
+| Part | Time |
+| --- | --- |
+| `payouts.integration.test.ts`, one file | 331 s |
+| of it, five tests that try every order of up to three reports (5,910 rows each) | 225 s |
+| resetting the database before and after each file | 166 s |
+
+The five tests wait for the database, not for a clock: about 370,000 short statements each, most of
+the time in planning and round trips.
+
+**What changed**
+
+- `workers: 3` for the package, the same mechanism as section 3.2: each worker has its own database
+  (`<base>__domain_commerce_w1` to `_w3`) and still runs one file at a time. The package uses no Redis.
+  One wait that read `pg_stat_activity` for the whole server now names its own database; the others
+  already did.
+- `tearDown` of `@fixora/platform-database/testing` asks once which declared objects exist and drops
+  40 to a transaction, one statement each, in the same order, still never with `CASCADE` and after the
+  same marker check. Before, each of about 500 objects took two transactions. An empty reset fell from
+  about 450 ms to 10 ms and a full one from about 1.1 s to 0.3 s. Every package's suites gain this.
+- The five tests record the reports that rows have in common once, with a savepoint for each branch,
+  and use ten payouts side by side instead of six. Each now also checks that all 5,910 rows were
+  judged, once each.
+
+**Result:** old and new run one after the other on the same busy machine took 1,208 s and 438 s.
+Three runs with the files in random order passed (381, 483 and 495 s).
+
+**Not done:** a migrated template database per file, for the reason in section 7 (each file still
+proves that the migrations apply from empty; about 1.3 s a file). The payouts file is now the limit,
+since one file cannot be divided between workers; splitting it means moving its shared helpers.

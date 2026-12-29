@@ -679,3 +679,21 @@ export async function twoPeople(
       return [await endOf(ask()), await endOf(ask())];
   }
 }
+
+/**
+ * Another staff member saw at the provider that no earlier refund of this payment paid anything: the check
+ * a further refund needs (`refund-checks.ts`), as a test of another rule takes it for granted. How a check
+ * is made, and when it does not count, is in `refund-checks.integration.test.ts`.
+ */
+export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<void> {
+  await tx.query(
+    `INSERT INTO commerce.refund_checks
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+     SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
+            clock_timestamp() + interval '5 milliseconds'
+       FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
+      WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,
+    [paymentId, CHECKER],
+  );
+}
+const CHECKER = randomUUID();

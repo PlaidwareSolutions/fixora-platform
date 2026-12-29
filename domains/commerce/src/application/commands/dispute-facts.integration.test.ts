@@ -54,6 +54,7 @@ import {
   person,
   runtimeFor,
   seedJob,
+  seenUnpaid,
   settleOpenCaptures,
   seedProfile,
   usd,
@@ -1429,7 +1430,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           paymentId,
           askedByUserId: OTHER_STAFF,
           finding: 'ALL_WON',
-          startedAt: await providerEventRepository.disputeCheckStart(tx),
+          startedAt: await providerEventRepository.providerAskStart(tx),
           knownReports: 2,
         });
       });
@@ -1490,14 +1491,19 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             reason: 'no dispute of this charge at the provider',
           }),
         );
-      const readAgain = async (paymentId: string, operationId: string) => {
+      const askAgain = async (
+        paymentId: string,
+        operationId: string,
+        action: 'READ' | 'SEND_AGAIN',
+        userId: string = OTHER_STAFF,
+      ) => {
         const { version } = await app.queries.getPaymentAsStaff(paymentId);
         const read = await inTx((tx) =>
           app.commands.reconcilePayment(tx, {
-            actor: person(STAFF),
+            actor: person(userId),
             paymentId,
             operationId,
-            action: 'READ',
+            action,
             reason: 'send it again',
             expectedVersion: version,
           }),
@@ -1514,10 +1520,10 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           payouts,
         });
         return composeFor(db(), world, providers).providerCalls.advance(followUpOf(read), {
-          resolverUserId: STAFF,
+          resolverUserId: userId,
         });
       };
-      /** The ids under which `readAgain` sent a refund. */
+      /** The ids under which `askAgain` sent a refund. */
       const sentUnder: string[] = [];
       /** A refund tried `tries` times and never taken, and then a dispute report without an amount. */
       async function triedThenReported(tries: number) {
@@ -1535,7 +1541,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       }
 
       test.each([1, 2])(
-        'tried %i time(s): the request stays open, and is sent once the dispute item is closed',
+        'tried %i time(s): the request stays open, and another person sends it once the dispute item is closed',
         async (tries) => {
           const { paymentId, minor, asked, evt } = await triedThenReported(tries);
           for (let again = 0; again < 2; again += 1) {
@@ -1565,7 +1571,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
 
           // the same request goes out again, under its own id: the provider pays it at most once
           fake.scripts.refund.script(answer('SUCCEEDED', `re_${evt}`, usd(minor)));
-          expect(await readAgain(paymentId, asked.operationId)).toMatchObject({ kind: 'APPLIED' });
+          // a question never sends it, and whoever closed the item of the dispute does not send it either
+          await askAgain(paymentId, asked.operationId, 'READ');
+          expect(fake.scripts.refund.callCount).toBe(tries);
+          const byTheCloser = askAgain(paymentId, asked.operationId, 'SEND_AGAIN', STAFF);
+          expect((await appRejection(byTheCloser)).details).toEqual({
+            precondition: 'SECOND_PERSON_NEEDED',
+          });
+          expect(await askAgain(paymentId, asked.operationId, 'SEND_AGAIN')).toMatchObject({
+            kind: 'APPLIED',
+          });
           expect(fake.scripts.refund.callCount).toBe(tries + 1);
           expect(sentUnder.splice(0)).toEqual([asked.operationId]);
           expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
@@ -1589,7 +1604,13 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await dispute(evt, { reference, charge, stage: 'CLOSED_LOST', amount: job.price });
         expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('PARTIALLY_REFUNDED');
         const before = fake.scripts.refund.callCount;
-        expect(await readAgain(paymentId, asked.operationId)).toMatchObject({ resolved: false });
+        expect(await askAgain(paymentId, asked.operationId, 'READ')).toMatchObject({
+          resolved: false,
+        });
+        const sending = askAgain(paymentId, asked.operationId, 'SEND_AGAIN');
+        expect((await appRejection(sending)).details).toEqual({
+          precondition: 'DISPUTE_REPORTED',
+        });
         expect(fake.scripts.refund.callCount).toBe(before);
 
         const items = await openItems(paymentId);
@@ -1699,6 +1720,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       const { charge, reference, evt } = refs();
       const paymentId = await captured(job, charge);
       const retry = await declinedRefund(paymentId);
+      await inTx((tx) => seenUnpaid(tx, paymentId));
       const again = followUpOf(await retry());
       await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
       expect(await app.providerCalls.advance(again)).toMatchObject(NOT_SENT);

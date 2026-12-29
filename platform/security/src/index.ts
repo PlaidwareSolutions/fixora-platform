@@ -19,6 +19,7 @@
 export { RATE_LIMITED, RATE_LIMIT_UNAVAILABLE, SECURITY_ERRORS } from './errors.js';
 export { createRateLimiter } from './rate-limit.js';
 export type {
+  PeekingRateLimiter,
   RateLimitDecision,
   RateLimitIdentity,
   RateLimitRule,

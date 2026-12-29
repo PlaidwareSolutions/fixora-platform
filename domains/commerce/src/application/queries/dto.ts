@@ -1,4 +1,4 @@
-import { type MoneyWire, compare, subtract, sum, toWire, zero } from '@fixora/money';
+import { type Money, type MoneyWire, compare, subtract, sum, toWire, zero } from '@fixora/money';
 import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
 
 import type {
@@ -97,8 +97,15 @@ export interface ChargeDifferenceDto {
   readonly reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
   /** What the homeowner authorized on this card. */
   readonly authorized: MoneyWire;
-  /** What is still owed back once every confirmed refund is counted; zero when nothing is. */
+  /**
+   * What is still owed back once every confirmed refund is counted, and what the bank gave back when the
+   * homeowner disputed the charge; zero when nothing is.
+   */
   readonly owed_back: MoneyWire;
+  /** The homeowner disputed this charge, and it is not known yet what that gave back. Until then nothing leaves. */
+  readonly dispute_undecided: boolean;
+  /** Another payment of the job was charged already, so nothing about that one waits for this charge. */
+  readonly other_payment_charged: boolean;
 }
 
 /**
@@ -239,6 +246,11 @@ export interface StaffPaymentDto extends PaymentDto {
   readonly disputes: readonly DisputeDto[];
   /** Null when nobody asked. */
   readonly dispute_check: DisputeCheckDto | null;
+  /**
+   * The request to ask about (`READ`) to have the provider's list of refunds read again: it did not agree with
+   * Fixora's records, and nobody saw it agree since. Left out when there is none.
+   */
+  readonly refund_list_operation_id?: string;
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -273,6 +285,10 @@ export interface PaymentFacts {
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
   readonly chargeInDoubt: boolean;
+  /** What the disputes of such a charge gave back; `null` while nobody can tell. */
+  readonly disputeReturn: Money | null;
+  /** Whether another payment of the job was charged. */
+  readonly otherPaymentCharged: boolean;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -283,6 +299,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
   readonly disputes: readonly Dispute[];
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `refund_list_operation_id`. */
+  readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
   readonly payoutsTruncated: boolean;
   /** What the provider answered to each intent, by its operation id. */
@@ -351,6 +369,8 @@ const standingRelease = (facts: PaymentFacts): ProviderCallIntent | undefined =>
 
 function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
   const capture = facts.captures[0];
+  // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
+  if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
@@ -391,6 +411,7 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
     facts.intents.find((i) => i.providerOperation === 'authorize')?.amount;
   if (authorized === undefined) throw new Error('toPaymentDto: a charge without its request');
   const given = facts.refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount);
+  if (facts.disputeReturn !== null) given.push(facts.disputeReturn);
   const kept = sum(
     capture.amount.currency,
     reason === 'OTHER_PAYMENT' ? given : [...given, authorized],
@@ -400,6 +421,8 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
     reason,
     authorized: toWire(authorized),
     owed_back: toWire(owed ?? zero(capture.amount.currency)),
+    dispute_undecided: facts.disputeReturn === null,
+    other_payment_charged: facts.otherPaymentCharged,
   });
 }
 
@@ -480,6 +503,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
+    ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

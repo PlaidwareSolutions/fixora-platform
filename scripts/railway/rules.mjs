@@ -253,6 +253,8 @@ export const SECTION_SOURCES = Object.freeze({
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
+  // FIX-PROD-005: Trust & Risk's half of an account erasure, off in every manifest
+  accountErasureSection: 'apps/worker/src/account-erasure-config.ts',
   // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
   // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
@@ -1648,6 +1650,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   DIAGNOSIS_AI_PROVIDER: 'none',
   DIAGNOSIS_PROCESSING: 'off',
   FULFILLMENT_MATCHING_ENABLED: 'false',
+  // FIX-PROD-005: no erasure decision in Production while no erasure pass is scheduled
+  ACCOUNT_ERASURE_DECISIONS_ENABLED: 'false',
   // FIX-COM-006 Part 2: no payment provider in Production (OD-W6-09: no live key until Wave 11)
   PAYMENT_PROVIDER: 'unselected',
   // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)

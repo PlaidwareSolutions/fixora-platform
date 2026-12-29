@@ -1,3 +1,5 @@
+import { type Money, sum, zero } from '@fixora/money';
+
 import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import type { DisputeCheckFinding } from '../value-objects/vocabulary.js';
 
@@ -98,6 +100,54 @@ export function disputeStands(
       (r) => r.recorded && r.providerReference !== null && recorded.has(r.providerReference),
     ) && disputes.every((d) => endedWon(d, reports))
   );
+}
+
+/** One ended dispute, judged by its own reports: the provider names one outcome, and nothing contradicts it. */
+function endedAs(
+  dispute: Dispute,
+  reports: readonly DisputeReport[],
+): Dispute['outcome'] | undefined {
+  if (dispute.status !== 'RESOLVED') return undefined;
+  if (dispute.outcome === 'WON') return endedWon(dispute, reports) ? 'WON' : undefined;
+  const closed = dispute.outcome === 'LOST' ? 'CLOSED_LOST' : 'CLOSED_OTHER';
+  const own = reports.filter((r) => r.providerReference === dispute.providerReference);
+  const closings = own.filter((r) => r.stage === closed);
+  const endedAt = Math.min(...closings.map((r) => r.occurredAt.getTime()));
+  const agrees = own.every(
+    (r) =>
+      r.stage === closed ||
+      // the bank took the money: with a chargeback before or after it was lost, never with an inquiry
+      (r.stage === 'FUNDS_WITHDRAWN' && closed === 'CLOSED_LOST') ||
+      ((r.stage === 'OPENED' || r.stage === 'UPDATED') && r.occurredAt.getTime() <= endedAt),
+  );
+  return closings.length > 0 && agrees ? dispute.outcome : undefined;
+}
+
+/**
+ * G-COM-005-16: what the ended disputes of a charge gave back to the homeowner. The outcome is named from
+ * Fixora's side: `LOST` means that the bank gave the disputed amount back, exactly that; `WON` that the charge
+ * stands; `OTHER` that an inquiry ended without a chargeback. `null` while nobody can tell: one is open, a person
+ * still has an item about one, a report was never joined, or two reports contradict each other. A staff check
+ * that shows every dispute won answers a contradiction, as it does for a payout.
+ */
+export function returnedByDisputes(
+  payment: Payment,
+  disputes: readonly Dispute[],
+  reports: readonly DisputeReport[],
+  check: DisputeCheck | null,
+): Money | null {
+  const nothing = zero(payment.currency);
+  if (payment.state !== 'DISPUTED') return nothing;
+  if (reports.some((r) => r.itemOpen)) return null;
+  if (check !== null && checkStands(check, reports)) return nothing;
+  if (reports.some((r) => !r.recorded)) return null;
+  const lost: Money[] = [];
+  for (const dispute of disputes) {
+    const outcome = endedAs(dispute, reports);
+    if (outcome === undefined) return null;
+    if (outcome === 'LOST') lost.push(dispute.amount);
+  }
+  return sum(payment.currency, lost);
 }
 
 /**

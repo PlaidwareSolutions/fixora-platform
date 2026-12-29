@@ -299,6 +299,22 @@ export type DisputeListAnswer =
   | { readonly complete: false }
   | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
 
+/** One refund as the provider keeps it, whoever asked for it and whatever name it carries. */
+export interface RefundListItem {
+  readonly providerReference: ProviderReference;
+  /** `DECLINED`: it failed or was cancelled, so it took no money. */
+  readonly status: MoneyCallStatus;
+  readonly amount: Money;
+}
+
+/**
+ * Every refund of one charge (G-COM-005-13), also one that names no request of Fixora. `complete` as in
+ * `DisputeListAnswer`: otherwise the list proves nothing.
+ */
+export type RefundListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly refunds: readonly RefundListItem[] };
+
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
  * kind created since `notBefore` that carry this operation id. The provider's lists have no filter for
@@ -345,6 +361,11 @@ export interface PaymentGateway {
     input: { readonly disputedReference: ProviderReference },
     context: ProviderCallContext,
   ): Promise<DisputeListAnswer>;
+  /** Reads every refund of one captured charge. It never makes, changes or cancels one. */
+  listRefunds(
+    input: { readonly captureReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<RefundListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -430,6 +451,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'refund',
   'getPaymentStatus',
   'listDisputes',
+  'listRefunds',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([

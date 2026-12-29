@@ -54,7 +54,7 @@ const PROBLEMS: Readonly<
   },
   day_full: {
     title: 'No more photos today',
-    body: 'Please type the numbers. You can use a photo again tomorrow.',
+    body: 'Please type the numbers. You can try a photo again in a day.',
     again: false,
   },
   failed: {

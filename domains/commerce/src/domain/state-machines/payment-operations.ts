@@ -1,4 +1,4 @@
-import { type Money, add, compare, equals, isZero, sum } from '@fixora/money';
+import { type Money, add, compare, equals, isZero, sum, zero } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -17,7 +17,10 @@ import type {
   RefundCompletion,
   RefundFailure,
 } from '../aggregates/model.js';
-import { COMMERCE_LIVE_PAYMENT_EXISTS } from '../errors/commerce-rule-errors.js';
+import {
+  COMMERCE_INVALID_STATE_TRANSITION,
+  COMMERCE_LIVE_PAYMENT_EXISTS,
+} from '../errors/commerce-rule-errors.js';
 import { assertThat, isProviderReference, isRecord, isUuid } from '../value-objects/checks.js';
 import type { PaymentState } from '../value-objects/vocabulary.js';
 import {
@@ -168,6 +171,8 @@ export const refundsExceedCapture = (
 export function preparePayment(
   input: NewPayment,
   paymentsOfWorkOrder: readonly Payment[],
+  /** Payments beside the live one whose whole charge the homeowner has back (`isGivenBack`). */
+  givenBack: ReadonlySet<string> = new Set(),
 ): NewPayment {
   const operation = 'preparePayment';
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -182,7 +187,7 @@ export function preparePayment(
       throw new TypeError(`${operation}: paymentsOfWorkOrder must be payments of this work order`);
     }
     // one beside the live payment takes no job's place, but its charge is given back first (G-COM-005-16)
-    if (p.besideLive && p.state === 'REFUNDED') continue;
+    if (p.besideLive && givenBack.has(p.id)) continue;
     if (!allowing.includes(p.state)) throw new AppError(COMMERCE_LIVE_PAYMENT_EXISTS);
   }
   return input;
@@ -906,6 +911,22 @@ export interface PrepareRefundInput {
   readonly refunds: readonly Refund[];
   readonly amount: Money;
   readonly requestedAt: Date;
+  /**
+   * What the disputes of a charge that two people took into the record gave back, once all of them have ended
+   * (G-COM-005-16). Only with it does a refund leave a `DISPUTED` payment: such a charge has no payout, and what
+   * a won dispute left with Fixora is still owed.
+   */
+  readonly returned?: Money;
+}
+
+/** `requireState`, and a `DISPUTED` payment whose disputes have ended (`PrepareRefundInput.returned`). */
+function requireRefundable(
+  payment: Payment,
+  operation: 'prepareRefund' | 'retryDeclinedRefund',
+  returned: Money | undefined,
+): void {
+  if (payment.state === 'DISPUTED' && returned !== undefined) return;
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
 }
 
 /**
@@ -921,14 +942,15 @@ export function prepareRefund(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
-  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.prepareRefund, operation);
+  requireRefundable(payment, operation, input.returned);
   assertOwnRows(input.captures, payment, operation, 'captures');
   assertOwnRows(input.refunds, payment, operation, 'refunds');
   assertInstant(input.requestedAt, operation, 'requestedAt');
   if (input.captures.length === 0) throw precondition('NO_CAPTURE');
   const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
   const captured = capturedAmount(payment, input.captures);
-  const committed = add(refundTotal(payment, input.refunds), amount);
+  const returned = input.returned ?? zero(payment.currency);
+  const committed = add(add(refundTotal(payment, input.refunds), returned), amount);
   if (compare(committed, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
   if (payment.state === 'CAPTURED' && equals(amount, captured)) {
     throw precondition('FULL_REFUND_FROM_CAPTURED');
@@ -982,7 +1004,7 @@ export function retryDeclinedRefund(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   requireOperator(payment, input.actor, operation);
-  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  requireRefundable(payment, operation, input.returned);
   assertOwnRows(input.refunds, payment, operation, 'refunds');
   const { standing } = input;
   const declined = input.refunds.find((r) => r.id === input.refundId);
@@ -999,6 +1021,7 @@ export function retryDeclinedRefund(
     refunds: input.refunds.filter((r) => r !== declined),
     amount: declined.amount,
     requestedAt: input.requestedAt,
+    ...(input.returned === undefined ? {} : { returned: input.returned }),
   });
   return Object.freeze({
     ...asked,
@@ -1055,7 +1078,8 @@ export function withdrawUnsentRefund(
 /**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
- * reach the captured amount, and otherwise does not move (the completion only).
+ * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
+ * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
  */
 export function completeRefund(
   payment: Payment,
@@ -1067,6 +1091,8 @@ export function completeRefund(
     readonly askedUnder: string;
     readonly confirmer?: unknown;
     readonly appliedAt: Date;
+    /** Two people took the charge into the record, and it has no payout. */
+    readonly recordedCharge?: boolean;
   },
 ): (PaymentResult & { readonly completion: RefundCompletion }) | AlreadyApplied {
   const operation = 'completeRefund';
@@ -1087,7 +1113,8 @@ export function completeRefund(
     if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
-    assertMove(payment, operation);
+    const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
+    if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
     const refunded = requireFactAmount(fact, refund.amount);
@@ -1118,7 +1145,7 @@ export function completeRefund(
       providerReference: fact.providerReference,
     });
     if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
-    if (payment.state === 'PARTIALLY_REFUNDED' && !full) {
+    if (disputed || (payment.state === 'PARTIALLY_REFUNDED' && !full)) {
       return Object.freeze({ ...keep(payment), completion });
     }
     return Object.freeze({ ...move(payment, operation, fact), completion });
@@ -1130,7 +1157,8 @@ export function completeRefund(
 /**
  * Decision D-10: the provider's dispute, from a confirmed provider fact, only on a `CAPTURED`
  * payment and never above the captured amount. A dispute already recorded with the same provider
- * reference and amount is already applied (m-2).
+ * reference and amount is already applied (m-2). Also on a `PARTIALLY_REFUNDED` one when two people took its
+ * charge into the record (G-COM-005-16): the rest is still owed, so it must be known who decides about it.
  */
 export function openDispute(
   payment: Payment,
@@ -1142,6 +1170,8 @@ export function openDispute(
     readonly fact: unknown;
     readonly confirmer?: unknown;
     readonly appliedAt: Date;
+    /** Two people took the charge into the record, and it has no payout. */
+    readonly recordedCharge?: boolean;
   },
 ): (PaymentResult & { readonly dispute: NewDispute }) | AlreadyApplied {
   const operation = 'openDispute';
@@ -1179,6 +1209,11 @@ export function openDispute(
       PAYMENT_CHILD_OPERATION_STATES.openFurtherDispute as readonly string[]
     ).includes(payment.state);
     if (!further) assertMove(payment, operation);
+    if (payment.state === 'PARTIALLY_REFUNDED' && input.recordedCharge !== true) {
+      throw new AppError(COMMERCE_INVALID_STATE_TRANSITION, {
+        details: { aggregate: PAYMENT_MACHINE.aggregate, from: payment.state, operation },
+      });
+    }
     if (input.captures.length === 0) throw precondition('NO_CAPTURE');
     const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
     if (compare(amount, capturedAmount(payment, input.captures)) > 0) {

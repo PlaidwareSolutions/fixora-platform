@@ -280,6 +280,8 @@ describe('a charge that only a report tells of', () => {
       reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT',
       owed: number,
       state: StaffPaymentResponse['state'] = 'CAPTURED',
+      more: { dispute_undecided?: boolean; other_payment_charged?: boolean } = {},
+      held: Parameters<typeof page>[1] = [],
     ) =>
       page(
         payment({
@@ -288,8 +290,12 @@ describe('a charge that only a report tells of', () => {
             reason,
             authorized: usd(30000),
             owed_back: { amount_minor: owed, currency: 'USD' },
+            dispute_undecided: false,
+            other_payment_charged: false,
+            ...more,
           },
         }),
+        held,
       );
     const above = recorded('APPROVED_PRICE', 700);
     expect(above).toContain('data-testid="authorized">$300.00');
@@ -302,6 +308,24 @@ describe('a charge that only a report tells of', () => {
     expect(recorded('OTHER_PAYMENT', 0, 'REFUNDED')).toContain(
       'the other payment of this job can be charged',
     );
+    // the other payment was charged before: its payout does not wait, and nothing says that it does
+    const both = recorded('OTHER_PAYMENT', 30000, 'CAPTURED', { other_payment_charged: true });
+    expect(both).toContain('the company is paid for that one as usual');
+    expect(both).not.toContain('is not charged before');
     expect(page(payment({}))).not.toContain('data-testid="pay-waits"');
+    // disputed: a refund is offered only once the outcome is clear and something is still owed
+    const offers = (owed: number, dispute_undecided: boolean) =>
+      actions(
+        recorded('OTHER_PAYMENT', owed, 'DISPUTED', { dispute_undecided }, ['payment.refund']),
+      );
+    expect(offers(30000, false)).toContain('payment-refund');
+    expect(offers(30000, true)).not.toContain('payment-refund');
+    expect(offers(0, false)).not.toContain('payment-refund');
+    expect(recorded('OTHER_PAYMENT', 30000, 'DISPUTED', { dispute_undecided: true })).toContain(
+      'No refund can be sent until it is',
+    );
+    expect(recorded('OTHER_PAYMENT', 0, 'DISPUTED')).toContain(
+      'the other payment of this job can be charged',
+    );
   });
 });

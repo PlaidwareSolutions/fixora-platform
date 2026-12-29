@@ -9,6 +9,7 @@ import {
   isHoldShownCharged,
   itemsAbout,
 } from './capture-attempts.js';
+import { isGivenBack } from './given-back.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -64,8 +65,7 @@ export async function isEndedPaymentCharged(
     const locked = await runtime.payments.lockPayment(tx, other.id);
     if (locked?.state === 'AUTH_FAILED') {
       if (await isEverSaidCharged(runtime, tx, locked)) return true;
-      // only a refund that the provider confirmed makes it `REFUNDED`: one that is unclear still counts
-    } else if (locked?.state !== 'REFUNDED') return true;
+    } else if (locked === undefined || !(await isGivenBack(runtime, tx, locked))) return true;
   }
   return false;
 }

@@ -20,7 +20,7 @@ export const HISTORY_WORDS = Object.freeze({
   noParts: 'No installed parts are recorded for this visit.',
   noOutcome: 'No outcome is recorded yet.',
   outcomeWithoutSummary: 'An outcome is recorded.',
-  textUnavailable: 'Fixora holds this record but cannot show its text here.',
+  textUnavailable: 'Fixora has this record but cannot show its text here.',
   quantity: 'Quantity',
   observed: 'Observed',
   installed: 'Installed',

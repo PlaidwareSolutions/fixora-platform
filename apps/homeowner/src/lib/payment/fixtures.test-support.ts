@@ -58,6 +58,8 @@ export interface PaymentOptions {
     readonly reason: string;
     readonly authorized: number;
     readonly owed: number;
+    readonly undecided?: boolean;
+    readonly otherCharged?: boolean;
   };
   readonly inDoubt?: boolean;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
@@ -110,6 +112,8 @@ export function paymentBody(o: PaymentOptions = {}) {
             reason: o.difference.reason,
             authorized: usd(o.difference.authorized),
             owed_back: usd(o.difference.owed),
+            dispute_undecided: o.difference.undecided ?? false,
+            other_payment_charged: o.difference.otherCharged ?? false,
           },
     charge_in_doubt: o.inDoubt ?? false,
     requests: (o.requests ?? []).map((status, i) => ({

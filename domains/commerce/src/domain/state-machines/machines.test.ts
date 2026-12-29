@@ -114,7 +114,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 18 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 19 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -125,6 +125,8 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'CAPTURED>PARTIALLY_REFUNDED',
         'PARTIALLY_REFUNDED>REFUNDED',
         'CAPTURED>DISPUTED',
+        // G-COM-005-16: a dispute of a recorded charge of which a part was given back
+        'PARTIALLY_REFUNDED>DISPUTED',
         // G-COM-004-1 step 3: the hold of an ended job is freed (ADR-0023)
         'AUTHORIZED>VOID_PENDING',
         'CAPTURE_PENDING>VOID_PENDING',
@@ -369,6 +371,8 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       amount: usd(5_000n),
       providerReference: 'dp_TEST_1',
       fact: confirmed({ subject: 'DISPUTE', amount: usd(5_000n) }),
+      // after a part refund only a charge that two people took into the record has this arrow (G-COM-005-16)
+      recordedCharge: p.state === 'PARTIALLY_REFUNDED',
     }),
 };
 

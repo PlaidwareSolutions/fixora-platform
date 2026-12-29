@@ -47,10 +47,12 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { chargedFeeRule } from './provider-record.js';
 
 /**
  * G-COM-005-12: a charge the provider made although Fixora's attempt reads declined or unknown
@@ -453,6 +455,21 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           );
           expect((await paymentOf(of.paymentId)).fee_splits).toEqual([]);
         }
+      });
+
+      test('the same number in another currency is not the fee of any try', async () => {
+        const of = await twoTries(2_000);
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const ruleFor = (currency: Money['currency']) =>
+          inTx(async (tx) => {
+            const { amountMinor } = applyRate(of.job.price, basisPoints(2_000), 'down');
+            const intents = await runtime.intents.listIntentsForPayment(tx, of.paymentId);
+            const intent = intents.find((one) => one.operationId === of.ask.operationId);
+            if (intent === undefined) throw new Error('no request');
+            return chargedFeeRule(runtime, tx, intent, { amountMinor, currency });
+          });
+        expect(await ruleFor(of.job.price.currency)).toMatchObject({ rate: { bps: 2_000n } });
+        expect(await ruleFor('CAD' as never)).toBeUndefined();
       });
 
       test('a later read that names no fee takes the answer back', async () => {

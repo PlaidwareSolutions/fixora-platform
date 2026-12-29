@@ -21,7 +21,7 @@ export function CaseState(
       <section className="state" data-state={state} role="alert" aria-live="polite">
         <span className="icon-chip" data-icon="spark" aria-hidden="true" />
         <h2>Start a diagnosis first</h2>
-        <p>There is no case to show here. This step opens from your own diagnosis.</p>
+        <p>There is nothing to show here. This step opens from a problem you described.</p>
         <p className="actions">
           <Link href={ROUTES.diagnose} className="button">
             Start a diagnosis

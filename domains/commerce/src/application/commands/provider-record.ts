@@ -264,8 +264,9 @@ export async function mayStillBePaid(
 /**
  * The fee rule by which a charge that a person confirms is split (G-COM-005-21). The hold shows that it was
  * charged, not by which request. When the provider's record names the platform fee it took, a request that was
- * sent and asked for exactly that fee is the one: two of them asked for the same amounts. Without it, only when
- * every request that was sent asked for the same rate. `undefined` when nobody can say: the split between
+ * sent and asked for the charged amount, with exactly that fee, is the one. A try for another amount may have
+ * asked for the same fee by another rate, so its fee says nothing. Without a named fee, only when every request
+ * that was sent asked for the same rate. `undefined` when nobody can say: the split between
  * Fixora and the contractor would be a guess. A request that was never sent carried no fee.
  */
 export async function chargedFeeRule(
@@ -283,6 +284,7 @@ export async function chargedFeeRule(
   const asked = ({ amount, feePolicy }: ProviderCallIntent): boolean =>
     feePolicy !== null &&
     amount.currency === taken.currency &&
+    amount.amountMinor === intent.amount.amountMinor &&
     applyRate(amount, feePolicy.rate, 'down').amountMinor === taken.amountMinor;
   return [intent, ...sent].find(asked)?.feePolicy ?? undefined;
 }

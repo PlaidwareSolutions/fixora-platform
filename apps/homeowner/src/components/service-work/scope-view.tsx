@@ -9,6 +9,7 @@ import {
   type VersionLabel,
   versionLabel,
 } from '../../lib/service-work/read';
+import { workChanges } from '../../lib/service-work/work-status';
 import { WorkStatusCard } from './work-status';
 
 /**
@@ -19,9 +20,9 @@ import { WorkStatusCard } from './work-status';
  */
 
 const LABEL: Readonly<Record<VersionLabel, string>> = Object.freeze({
-  current: 'Current scope',
+  current: 'Current version',
   proposed: 'Proposed change, not approved',
-  other: 'Not the current scope',
+  other: 'Not the current version',
 });
 
 const recorded = new Intl.DateTimeFormat('en-US', {
@@ -80,24 +81,36 @@ export function ScopeDetails({
         {...(completeHref === undefined ? {} : { completeHref })}
       />
       <section data-testid="scope-current-section" aria-labelledby="scope-current-heading">
-        <h2 id="scope-current-heading">Technician-confirmed scope</h2>
+        <h2 id="scope-current-heading">
+          {view.current !== null
+            ? 'The work your technician confirmed'
+            : workChanges(view.outcome)
+              ? 'Nothing to show yet'
+              : 'Nothing to show'}
+        </h2>
         {view.current === null ? (
-          <p data-testid="scope-none">No scope of work is confirmed for this visit.</p>
+          <p data-testid="scope-none">
+            {workChanges(view.outcome)
+              ? 'The work is shown here once your technician confirms it.'
+              : 'No scope of work is confirmed for this visit.'}
+          </p>
         ) : (
-          <div data-testid="scope-current">
-            <h3 data-testid="scope-current-number">Version {view.current.number}</h3>
-            <Words version={view.current} testId="scope-current-text" />
-            <Recorded at={view.current.recordedAt} />
-          </div>
+          <>
+            <div data-testid="scope-current">
+              <h3 data-testid="scope-current-number">Version {view.current.number}</h3>
+              <Words version={view.current} testId="scope-current-text" />
+              <Recorded at={view.current.recordedAt} />
+            </div>
+            <p className="help" data-testid="scope-separate">
+              This is the scope your technician confirmed. It is separate from the preliminary
+              result of your diagnosis, which is not a technician&apos;s scope.
+            </p>
+          </>
         )}
-        <p className="help" data-testid="scope-separate">
-          This is the scope your technician confirmed. It is separate from the preliminary result of
-          your diagnosis, which is not a technician&apos;s scope.
-        </p>
       </section>
       {view.versions.length === 0 ? null : (
         <section data-testid="scope-versions" aria-labelledby="scope-versions-heading">
-          <h2 id="scope-versions-heading">Scope versions</h2>
+          <h2 id="scope-versions-heading">All versions</h2>
           <ol className="entries">
             {view.versions.map((version) => {
               const label = versionLabel(version, view);
@@ -134,10 +147,10 @@ export function ScopeInactive({ requestId }: { readonly requestId: string }) {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="scope-inactive-heading">No scope of work to show</h2>
+      <h2 id="scope-inactive-heading">Nothing to show now</h2>
       <p>
-        Fixora shows the scope of work here while a technician is assigned to this request. The
-        request page shows where it stands.
+        The work is shown here while a technician is assigned to your request. Your request page
+        shows where things stand.
       </p>
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
@@ -156,12 +169,9 @@ export function ScopeNoWorkOrder() {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="scope-no-work-order-heading">No scope of work yet</h2>
-      <p data-testid="scope-none">No scope of work is confirmed for this visit.</p>
-      <p>
-        Your technician confirms the scope of work before any work starts. Nothing is shown here
-        until Fixora holds it.
-      </p>
+      <h2 id="scope-no-work-order-heading">Nothing to show yet</h2>
+      <p data-testid="scope-none">Your technician has not confirmed the work for this visit yet.</p>
+      <p>Your technician confirms the work before it starts.</p>
     </section>
   );
 }
@@ -169,8 +179,8 @@ export function ScopeNoWorkOrder() {
 export function ScopeUnreadable({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <section data-testid="scope-unreadable" aria-labelledby="scope-unreadable-heading">
-      <h2 id="scope-unreadable-heading">We could not show this scope of work</h2>
-      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <h2 id="scope-unreadable-heading">We could not show this work</h2>
+      <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
           Try again
