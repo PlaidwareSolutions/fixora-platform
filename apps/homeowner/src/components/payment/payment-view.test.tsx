@@ -306,6 +306,9 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
       expect(other).toContain('$60.00 refund did not go through');
       expect(other).not.toContain('still owes');
     }
+    // nobody promises anything any more, so the homeowner reads whom to ask, also while the charge stands
+    expect(shown('CAPTURED', 'CLOSED')).toContain('data-testid="payment-support"');
+    expect(html).not.toContain('data-testid="payment-support"');
   });
 
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {

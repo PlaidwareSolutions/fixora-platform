@@ -8,6 +8,7 @@ import {
   READ_ID,
   REFUND_ID,
   intent,
+  item,
   payment,
   refund,
   usd,
@@ -165,6 +166,22 @@ describe('the buttons on the page', () => {
     const newer = page(closed('DECLINED', PAID), BOTH, false, 'none');
     expect(actions(newer)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
     expect(line(newer)).toMatch(/^Asked /);
+  });
+
+  it('the item of a refund that is still owed: closing it is only for money that is not owed any more', () => {
+    const owed = (notPaid: 'OWED' | 'CLOSED', kind = 'PROVIDER_NOT_APPLIED') =>
+      page({
+        ...closed('UNKNOWN'),
+        refunds: [refund({ not_paid: notPaid })],
+        reconciliation_items: [item({ kind, about: 'PAYMENT' })],
+      });
+    const said = 'Close it only if the customer is not owed this money any more';
+    expect(owed('OWED')).toContain(said);
+    expect(owed('OWED')).toContain('is still owed to the customer');
+    expect(owed('OWED')).not.toContain('Close it only when you have looked at the payment');
+    // another item beside it, and an item once nothing is owed, keep their own words
+    expect(owed('OWED', 'PROVIDER_ANSWER_CONFLICT')).not.toContain(said);
+    expect(owed('CLOSED')).not.toContain(said);
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {

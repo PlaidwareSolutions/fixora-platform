@@ -200,7 +200,9 @@ invented). Any other request is opened there by its full identifier. `/ops/dispa
 request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
 (`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
 the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
-that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). While
+a request waits for a person, the assign form can list the technicians of its trade and area
+(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Eleven
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 

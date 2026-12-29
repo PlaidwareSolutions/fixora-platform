@@ -97,7 +97,7 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      the request never arrived, **another** person confirms it with a reason (`CONFIRM_NOT_TAKEN`). No money
      moves. After a card hold the homeowner can enter a card again; a higher hold, a charge or a refund can be
      asked for again. If the page says that the hold of a higher hold is gone, the payment ends and the homeowner
-     enters a card again. A charge or refund that was ended is still owed: an item says so until it is asked for again. `TOO_EARLY`: wait until the time shown on the page and check again.
+     enters a card again. A charge or refund that was ended is still owed: an item says so until it is asked for again. Close the item of such a refund only if the customer is not owed the money any more. `TOO_EARLY`: wait until the time shown on the page and check again.
      `REPORT_DISAGREES`: something said that the money moved. Do not go on; tell the commerce lead.
    - **A refund that the provider paid with another amount, or about which two answers disagree.** One person
      presses "Check with the provider". The page then shows the amount the provider gave back, and **another**
