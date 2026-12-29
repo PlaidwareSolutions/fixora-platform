@@ -177,8 +177,11 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
   },
   findCustomerReferences: searchReplies('customer', 'cus'),
   onboardPayee: {
-    ANSWERED: ok(object('account')),
-    PROVIDER_INVALID_RESPONSE: ok(object('account', { id: 'cus_Fx0000000001' })),
+    ANSWERED: ok(object('account_v2')),
+    PROVIDER_INVALID_RESPONSE: ok(object('account_v2', { id: 'cus_Fx0000000001' })),
+    PROVIDER_UNAVAILABLE: error('v2_rate_limited'),
+    PROVIDER_REJECTED: error('v2_invalid_fields'),
+    PROVIDER_OUTCOME_UNKNOWN: error('v2_server_error'),
   },
   createOnboardingAddress: {
     ANSWERED: ok(object('account_link')),
@@ -236,7 +239,9 @@ function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
     secretKey: 'rk_test_fixture1234',
     fetch: wire.fetch,
     payeeOnboarding: {
-      controller: { stripe_dashboard: { type: 'express' } },
+      dashboard: 'express',
+      feesCollector: 'stripe',
+      lossesCollector: 'stripe',
       country: 'US',
       refreshUrl: 'https://example.test/refresh',
       returnUrl: 'https://example.test/return',

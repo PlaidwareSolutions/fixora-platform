@@ -173,7 +173,7 @@ One production line changed, packages rebuilt where the real worker runs them, t
 3. Staff steps through FIX-MGMT-010; the second person approves.
 4. A synthetic homeowner sees the promotional notice in the FIX-HO-017 inbox (desktop Chrome and a phone-width Chrome); the preference switched off in the screen stops the next send. **The unsubscribe link leg is not evidenced on Staging unless email exists** (C4).
 5. A forced failure ending with a person: the `OpsCase` of the paused run resolved by an `ops_agent` (G-VS-011-3 A).
-6. The run record: actor, time, outcome per step; "a fixture composition, not the product as deployed" with every `*.fixture-*` listed; "no real person, OD-W9-03 and OD-W9-22 open"; the run sheet `docs/runbooks/vs-011-staging-run.md` with clean-up. **Constraint on G-VS-011-7's run sheet (from V-5):** the fixture worker's `event-redispatch` sweep re-sends every published outbox row that no consumer marker settles, so the sheet must say which rows the fixture composition may receive, and how the run keeps it from replaying older rows.
+6. The run record: actor, time, outcome per step; "a fixture composition, not the product as deployed" with every `*.fixture-*` listed; "no real person, OD-W9-03 and OD-W9-22 open"; the run sheet `docs/runbooks/vs-011-staging-run.md` with clean-up (written on 2026-12-29, not run; L2 and one person holding both staff identities are open owner approvals there). **Constraint on G-VS-011-7's run sheet (from V-5):** the fixture worker's `event-redispatch` sweep re-sends every published outbox row that no consumer marker settles, so the sheet must say which rows the fixture composition may receive, and how the run keeps it from replaying older rows.
 
 ## 9. Plan critiques and completion record
 
