@@ -413,7 +413,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.dispute_checks',
         'CONFIDENTIAL',
       ],
-      // G-COM-005-16 (migration 0173)
+      // G-COM-005-16 (migration 0174)
       [
         'commerce-dispute-check-return',
         'deferred',
@@ -490,6 +490,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-commerce',
         'commerce.refund_checks',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-not-taken-read',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.not_taken_reads',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-not-taken-confirmation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.not_taken_confirmations',
         'CONFIDENTIAL',
       ],
       [
@@ -1500,6 +1514,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-kept-hold-decision',
         'commerce-false-charge-review',
         'commerce-refund-check',
+        'commerce-not-taken-read',
+        'commerce-not-taken-confirmation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[

@@ -246,6 +246,14 @@ describe('the other answers', () => {
       holdStands: true,
     });
     expect(readStatusAnswer({ found: false, holdStands: 'yes' })).toEqual({ found: false });
+    // how much it keeps is only said of a hold that stands (G-COM-002-16)
+    expect(readStatusAnswer({ found: false, holdStands: true, heldAmount: USD(5n) })).toEqual({
+      found: false,
+      holdStands: true,
+      heldAmount: USD(5n),
+    });
+    expect(readStatusAnswer({ found: false, heldAmount: USD(5n) })).toEqual({ found: false });
+    invalid(() => readStatusAnswer({ found: false, holdStands: true, heldAmount: '5.00' }));
     expect(
       readStatusAnswer({
         found: true,

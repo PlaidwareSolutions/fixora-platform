@@ -1,4 +1,4 @@
--- 0173_commerce-charge-of-another-amount.sql (FIX-COM-005 box 4; G-COM-005-16)
+-- 0174_commerce-charge-of-another-amount.sql (FIX-COM-005 box 4; G-COM-005-16)
 -- owner: commerce
 --
 -- Two people record what the provider really charged, also for work that goes on or was completed and for a

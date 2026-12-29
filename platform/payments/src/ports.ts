@@ -172,6 +172,8 @@ export type StatusQuery =
 export interface StatusReadScope {
   readonly accountReference?: ProviderReference;
   readonly paymentReference?: ProviderReference;
+  /** For a first hold: the customer it was asked for, whose holds a provider can list (G-COM-002-16). */
+  readonly customerReference?: ProviderReference;
 }
 
 /** The subjects a provider fact can be about (ADR-0019 PC-7). */
@@ -254,6 +256,17 @@ export type StatusAnswer =
        * still on the card, not charged and not cancelled. Absent when it does not say so.
        */
       readonly holdStands?: true;
+      /**
+       * G-COM-002-16: with `holdStands`, how much that hold keeps on the card now, also after it was raised.
+       * Absent when the provider does not say it.
+       */
+      readonly heldAmount?: Money;
+      /**
+       * G-COM-002-16: on a read by operation id, `true` when the provider's own records since the claim were
+       * read to their end and none carries that id. A search that may lag behind never says so. It says
+       * nothing about a request that is still on its way.
+       */
+      readonly nothingTaken?: true;
     }
   | {
       readonly found: true;

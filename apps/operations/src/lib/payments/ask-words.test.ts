@@ -4,8 +4,8 @@ import { askInWords } from './ask-words';
 import { intent } from './fixtures';
 
 /**
- * Held to the server by its own tests: "a retry the provider did not take is sent again only by a staff
- * READ" (`capture-retry.integration`), and by `claimPaymentCall` for every other answer.
+ * Held to the server by its own tests: "a retry the provider did not take is sent again only by a
+ * staff SEND_AGAIN" (`capture-retry.integration`), and by `claimPaymentCall` for every other answer.
  */
 describe('what asking about an open request does', () => {
   it.each([
@@ -13,7 +13,7 @@ describe('what asking about an open request does', () => {
     ['RefundPayment', 'NOT_APPLIED', true, 'the customer can get $300.00 back'],
     ['AdjustAuthorization', 'NOT_APPLIED', true, 'the hold on the card can be raised to $300.00'],
     ['AuthorizePayment', 'NOT_APPLIED', false, 'Fixora keeps no card details'],
-    ['CapturePayment', 'IN_PROGRESS', true, 'not to have taken it, it is sent once more'],
+    ['CapturePayment', 'IN_PROGRESS', false, 'Nothing is sent again'],
     ['AuthorizePayment', 'IN_PROGRESS', false, 'Nothing is sent again'],
     ['RefundPayment', 'IN_PROGRESS', false, 'Nothing is sent again'],
     ['CapturePayment', 'UNKNOWN', false, 'It is a question only: nothing is sent again.'],
@@ -32,8 +32,8 @@ describe('what asking about an open request does', () => {
     expect(said.statement.includes('once more')).toBe(moves);
     expect(/nothing is sent again|cannot be sent again/i.test(said.statement)).toBe(!moves);
     expect(said.title.startsWith('Send again')).toBe(status === 'NOT_APPLIED' && moves);
-    // a question about a refund never sends it (FIX-COM-005 box 2)
-    expect(said.action).toBe(command === 'RefundPayment' && moves ? 'SEND_AGAIN' : 'READ');
+    // a question never sends anything (FIX-COM-005 box 2)
+    expect(said.action).toBe(moves ? 'SEND_AGAIN' : 'READ');
   });
 
   it.each(['CapturePayment', 'RefundPayment', 'AdjustAuthorization'] as const)(

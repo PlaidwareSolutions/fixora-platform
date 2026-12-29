@@ -70,6 +70,8 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // G-COM-005-14: the hold is gone before it was charged, so nothing can be charged on it any more; as
     // after a hold that was never made, the homeowner enters a card again (a new payment, D-13)
     row('CAPTURE_PENDING', 'endUnchargedPayment', 'AUTH_FAILED'),
+    // the same before a charge was asked for: two people ended a raise whose hold is gone (G-COM-002-16)
+    row('AUTHORIZED', 'endUnchargedPayment', 'AUTH_FAILED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
     // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the

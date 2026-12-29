@@ -118,7 +118,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_fact_sweep_failures',
         // G-COM-005-5 (migration 0161): what a staff check of a payment's disputes found
         'dispute_checks',
-        // G-COM-005-16 (migration 0173): what the bank gave back, as such a check showed it
+        // G-COM-005-16 (migration 0174): what the bank gave back, as such a check showed it
         'dispute_check_returns',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
@@ -137,6 +137,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
+        // G-COM-002-16 (migration 0173)
+        'not_taken_reads',
+        'not_taken_confirmations',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -407,8 +410,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
-    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0173), CONFIDENTIAL
-    expect(comments).toHaveLength(35);
+    // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0174), CONFIDENTIAL
+    expect(comments).toHaveLength(37);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -471,6 +475,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
+        'not_taken_reads.read_by_user_id',
+        'not_taken_confirmations.read_by_user_id',
+        'not_taken_confirmations.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -498,7 +505,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
-        // migration 0173: charged after it had ended, beside the job's one live payment
+        // migration 0174: charged after it had ended, beside the job's one live payment
         'beside_live',
       ],
       payment_authorizations: [
@@ -886,6 +893,24 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'started_at',
         'created_at',
       ],
+      not_taken_reads: [
+        'id',
+        'payment_id',
+        'operation_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'hold_gone',
+        'started_at',
+        'created_at',
+      ],
+      not_taken_confirmations: [
+        'operation_id',
+        'read_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'confirmed_by_user_id',
+        'confirmed_at',
+      ],
       false_charge_reviews: [
         'provider_read_id',
         'payment_id',
@@ -897,7 +922,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         // migration 0171: whether the provider showed a charge
         'result',
-        // migration 0173: what the charge is for
+        // migration 0174: what the charge is for
         'job',
       ],
     };

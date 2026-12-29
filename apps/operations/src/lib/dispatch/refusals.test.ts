@@ -38,6 +38,7 @@ const DISPATCH_OPERATIONS = [
   'startMatching',
   'generateMatchCandidates',
   'getMatchCandidates',
+  'listTechniciansForRequest',
   'offerJob',
   'assignTechnician',
   'escalateManualDispatch',

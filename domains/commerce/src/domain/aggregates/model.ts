@@ -324,6 +324,26 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   readonly paymentId: string;
 }
 
+/**
+ * What the provider showed when a staff member asked whether a request with an unknown outcome ever arrived
+ * (G-COM-002-16; migration `0173`).
+ */
+export interface NotTakenCheck {
+  readonly id: string;
+  /** The provider's own record shows that this request never arrived. */
+  readonly nothingTaken: boolean;
+  /** A raise: its hold is gone at the provider and was never charged, so nothing can be charged on it any more. */
+  readonly holdGone: boolean;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  readonly readByUserId: string;
+}
+
+export interface NewNotTakenCheck extends NotTakenCheck {
+  readonly paymentId: string;
+  readonly operationId: string;
+}
+
 export interface NewDispute {
   readonly id?: string;
   readonly amount: Money;
@@ -1435,6 +1455,8 @@ export interface ProviderCallIntent {
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
   readonly withdrawnAt: Date | null;
+  /** When a second person confirmed that it never arrived at the provider: it took nothing (G-COM-002-16). */
+  readonly notTakenAt: Date | null;
   readonly askedAt: Date;
   readonly resolution: IntentResolution | null;
   readonly resolvedAt: Date | null;
@@ -1559,6 +1581,22 @@ export interface IntentRepository {
    * taken back before.
    */
   withdrawIntent(tx: Transaction, operationId: string, withdrawnAt: Date): Promise<boolean>;
+  /** Keeps what the provider showed about a request that may never have arrived (append only). */
+  recordNotTakenCheck(tx: Transaction, input: NewNotTakenCheck): Promise<void>;
+  /** The newest of them; an older one is never confirmed. */
+  latestNotTakenCheck(tx: Transaction, operationId: string): Promise<NotTakenCheck | undefined>;
+  /**
+   * The second person's confirmation, once for each request. The database refuses the person who read, and a
+   * read that did not show that nothing was taken.
+   */
+  confirmNotTaken(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly check: NotTakenCheck;
+      readonly confirmedByUserId: string;
+    },
+  ): Promise<void>;
 }
 
 // FIX-COM-005 box 4: the decision about a kept hold -----------------------------------------------
