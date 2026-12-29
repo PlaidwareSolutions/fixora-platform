@@ -51,6 +51,8 @@ export const PAYOUT_OPERATIONS = Object.freeze([
   'failPayoutRelease',
   'confirmPayoutPaid',
   'failReleasedPayout',
+  'failPaidPayout',
+  'confirmFailedPayoutPaid',
 ] as const);
 export type PayoutOperation = (typeof PAYOUT_OPERATIONS)[number];
 
@@ -115,6 +117,11 @@ export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperatio
     // released payout failed, and a staff member asks again
     row('RELEASED', 'failReleasedPayout', 'FAILED'),
     row('FAILED', 'retryPayoutRelease', 'RELEASE_PENDING'),
+    // FIX-COM-005 box 4 (G-COM-005-26, G-COM-005-19): the provider's own record, read by one staff member
+    // and confirmed by another, shows that a payout recorded as paid failed, or the other way round. No
+    // report does this by itself, and nothing is sent
+    row('PAID', 'failPaidPayout', 'FAILED'),
+    row('FAILED', 'confirmFailedPayoutPaid', 'PAID'),
   ]);
 
 /**
@@ -157,7 +164,9 @@ export const PAYOUT_ENTRY_POINTS = Object.freeze({
   confirmPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   failPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
   confirmPayoutPaid: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
-  failReleasedPayout: Object.freeze(['RecordPayoutStatus']),
+  failReleasedPayout: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
+  failPaidPayout: Object.freeze(['ReconcilePayment']),
+  confirmFailedPayoutPaid: Object.freeze(['ReconcilePayment']),
 } satisfies Readonly<Record<PayoutOperation, readonly string[]>>);
 
 export interface MachineDefinition<State extends string, Operation extends string> {
@@ -182,7 +191,7 @@ export const PAYOUT_MACHINE: MachineDefinition<PayoutState, PayoutOperation> = O
   aggregate: 'Payout',
   states: PAYOUT_STATES,
   initial: 'NOT_ELIGIBLE',
-  terminal: Object.freeze(['PAID'] as const),
+  terminal: Object.freeze([] as const),
   transitions: PAYOUT_TRANSITIONS,
 });
 

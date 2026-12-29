@@ -1780,7 +1780,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING, or about a payout request whose reports contradict each other until two people settled it with reconcilePayout (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2980,7 +2980,7 @@
       "post": {
         "operationId": "reconcilePayout",
         "summary": "Reconcile a payout release call (staff)",
-        "description": "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9). A request whose reports contradict each other is served too, also when the payout is PAID or FAILED or a later request replaced this one (release_requests[].outcome_step; G-COM-005-19): another person than the one who asked confirms (SECOND_PERSON_NEEDED), the payout then says what the provider shows (PAID can become FAILED, FAILED can become PAID), and PAID is refused while another request of the payout may have paid (OTHER_REQUEST_UNDECIDED). Every CONFIRM of a read names the newest read of any request of the payout (READ_REPLACED); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -61066,7 +61066,7 @@
         }
       },
       "PayoutReleaseRequestStatus": {
-        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. outcome_step says that the reports about this request contradict each other and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain.",
         "type": "object",
         "required": [
           "operation_id",
@@ -61076,6 +61076,8 @@
           "resolved_at",
           "reconciliation_item_id",
           "provider_read",
+          "outcome_step",
+          "outcome",
           "provider_answer"
         ],
         "additionalProperties": false,
@@ -61125,7 +61127,8 @@
             "required": [
               "id",
               "found",
-              "read_at"
+              "read_at",
+              "read_by_user_id"
             ],
             "additionalProperties": false,
             "properties": {
@@ -61144,8 +61147,37 @@
               "read_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "read_by_user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
               }
             }
+          },
+          "outcome_step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ASK_PROVIDER",
+              "CONFIRM_FOUND",
+              null
+            ]
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "PAID",
+              "NOT_PAID",
+              null
+            ]
           },
           "provider_answer": {
             "$ref": "#/components/schemas/ProviderAnswer"

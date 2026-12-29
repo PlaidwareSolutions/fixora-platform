@@ -82,8 +82,10 @@ Operations that write a child record without moving the payment (no row; each re
 | `RELEASE_PENDING` | `confirmPayoutRelease` | `RELEASED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
 | `RELEASE_PENDING` | `failPayoutRelease` | `FAILED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A declined provider fact |
 | `RELEASED` | `confirmPayoutPaid` | `PAID` | `RecordPayoutStatus`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
-| `RELEASED` | `failReleasedPayout` | `FAILED` | `RecordPayoutStatus` | Added 2026-12-02 (owner decision, OD-COM-003-03; FIX-COM-002 Part 10): the provider reports that a released payout failed |
+| `RELEASED` | `failReleasedPayout` | `FAILED` | `RecordPayoutStatus`, `ReconcilePayment` | Added 2026-12-02 (owner decision, OD-COM-003-03; FIX-COM-002 Part 10): the provider reports that a released payout failed. `ReconcilePayment`: a person confirms it from the provider's own record (G-COM-002-10) |
 | `FAILED` | `retryPayoutRelease` | `RELEASE_PENDING` | `RetryFailedPayout` | Added 2026-12-02 (same decision): a person asks again, never a job; eligibility re-evaluated as at release |
+| `PAID` | `failPaidPayout` | `FAILED` | `ReconcilePayment` | Added 2026-12-29 (FIX-COM-005 box 4, G-COM-005-26): the provider's own record, read by one staff member and confirmed by another, shows that a payout recorded as paid failed. No report does it |
+| `FAILED` | `confirmFailedPayoutPaid` | `PAID` | `ReconcilePayment` | Added 2026-12-29 (same step, G-COM-005-19): the same record shows that a payout recorded as failed was paid with exactly the asked amount. The payout then takes the reference of the request that paid, also when that is an earlier one; the database allows it only with the confirmed check (migration `commerce-payout-outcome-reviews`) |
 
 Initial `NOT_ELIGIBLE`. Terminal: `PAID`. Amended 2026-12-02: `FAILED` is no longer terminal (the two rows above). Earlier text, superseded: "Terminal: `PAID`, `FAILED` (the specification gives `FAILED` no exit; `RetryFailedPayout` has no edge to run, OD-COM-003-03)."
 

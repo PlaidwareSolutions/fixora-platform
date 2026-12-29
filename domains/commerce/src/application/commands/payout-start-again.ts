@@ -8,8 +8,12 @@ import {
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
 import { RECONCILIATION_KINDS } from './advance.js';
-import { earlierPayoutInTheWay } from './earlier-payouts.js';
-import { type PayoutRuntime, earlierAnswerInConflict } from './payout-commands.js';
+import { earlierPayoutInTheWay, judgeEarlierRequests } from './earlier-payouts.js';
+import {
+  type PayoutRuntime,
+  earlierAnswerInConflict,
+  isAnswerInConflict,
+} from './payout-commands.js';
 import { closedItemHoldingPayout } from './refund-unpaid.js';
 import { isStuck, payoutFailureConfirmed } from './payout-stuck.js';
 
@@ -69,7 +73,7 @@ async function answeredForItself(tx: Transaction, request: PayoutReleaseIntent):
  * An open item about two answers that disagree is refused before this, by `earlierAnswerInConflict`.
  */
 export async function earlierRequestsRefuse(
-  runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
+  runtime: RequestRules,
   tx: Transaction,
   input: {
     readonly payoutId: string;
@@ -82,15 +86,58 @@ export async function earlierRequestsRefuse(
   );
   const strict = requests.some((request) => request.resolution === 'RECONCILIATION');
   for (const request of strict ? requests : []) {
-    // a second line that no test reaches: a payout has one open request at most (migration 0144), a new
-    // one is only asked for once the last is closed, and only the last can be opened again
-    if (request.resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
-    const settled = request.resolution === 'APPLIED' ? answeredForItself : movedNothing;
-    if (await settled(tx, request)) continue;
-    // way 1: a person read every payout named for it at the provider, all had failed, nothing since
-    if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
+    if (!(await isProvenUnpaid(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   return earlierPayoutInTheWay(runtime, tx, input);
+}
+
+type RequestRules = Pick<
+  PayoutRuntime,
+  'releaseIntents' | 'reconciliation' | 'providerEvents' | 'payoutReviews'
+>;
+
+/** The stricter rule, for one request. */
+export async function isProvenUnpaid(
+  runtime: RequestRules,
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+  alsoWithOpenItem = false,
+): Promise<boolean> {
+  // a second line that no test reaches: a payout has one open request at most (migration 0144), a new
+  // one is only asked for once the last is closed, and only the last can be opened again
+  if (request.resolution === null) return false;
+  const settled = request.resolution === 'APPLIED' ? answeredForItself : movedNothing;
+  if (await settled(tx, request)) return true;
+  // way 1: a person read every payout named for it at the provider, all had failed, nothing since
+  return payoutFailureConfirmed(runtime, tx, request, alsoWithOpenItem);
+}
+
+/**
+ * The requests of this payout that keep a new one from being asked for, by the same rules as
+ * `newRequestRefusal`, and whether a report about the payout names none of them. `judged` is left out: a
+ * person reads that one at the provider. `itemsAside`: what would stay in the way if every open item were
+ * closed.
+ */
+export async function undecidedRequests(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: { readonly payoutId: string; readonly judged?: string; readonly itemsAside?: boolean },
+): Promise<{ readonly operationIds: ReadonlySet<string>; readonly unexplained: boolean }> {
+  const itemsAside = input.itemsAside === true;
+  const { undecided, unexplained } = await judgeEarlierRequests(runtime, tx, input);
+  const operationIds = new Set(undecided);
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId);
+  const strict = requests.some((request) => request.resolution === 'RECONCILIATION');
+  for (const request of requests) {
+    if (request.operationId === input.judged) continue;
+    if (
+      (strict && !(await isProvenUnpaid(runtime, tx, request, itemsAside))) ||
+      (await isAnswerInConflict(runtime, tx, request, itemsAside))
+    ) {
+      operationIds.add(request.operationId);
+    }
+  }
+  return Object.freeze({ operationIds, unexplained });
 }
 
 /**

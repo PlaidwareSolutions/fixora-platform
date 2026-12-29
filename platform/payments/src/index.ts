@@ -173,6 +173,8 @@ export {
 export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
+  newestPayoutReadOf,
+  payoutReadOfId,
   readSilentPayout,
   readStuckPayout,
 } from './silent-payouts.js';
@@ -180,6 +182,7 @@ export type {
   PayoutFailureRead,
   PayoutReadBasis,
   SilentPayoutFinding,
+  KeptPayoutRead,
   SilentPayoutRead,
   SilentPayoutReadOutcome,
 } from './silent-payouts.js';

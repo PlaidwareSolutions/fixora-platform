@@ -1336,6 +1336,15 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
 
+**Built 2026-12-29 for test money, in its own pull request: two people settle such a payout on the provider's own record** (`ReconcilePayout`; amendment of 2026-12-29 in `docs/04-domains/07-commerce.md`; `owner-decision-2026-12-29-payout-outcome-by-two-people.md`). The table above is the state before it. What is different now:
+
+- One person asks Stripe about every payout named for the request, another one confirms what it shows. That works for any request of the payout, also when the payout reads `RELEASED`, `PAID` or `FAILED`.
+- Found failed, another person may retry. Found paid, the payout reads `PAID`. Nothing is sent by the confirmation.
+- "Send again" after a retry that was too busy is possible, unless a report is about that retry or names no request of the payout.
+- An open item stays until the outcome is recorded; nobody can close it away.
+
+**Still without a command:** a request sent more often than payouts are named for it; a request for which nobody named a payout; a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid. In each the payout stays blocked and in sight. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
+
 **What Fixora cannot see (a way to pay twice):**
 
 - Stripe answered wrongly "refused" to the repeat, made a second payout, and never reported it, **or reported it with nothing Fixora can recognise**: no request key, none of our numbers in the payout's own data (or an edited one), and a payout Fixora does not know. Such a "paid" report is only kept, and the retry goes out (G-COM-002-20, part 3, not built). One that names our request in the payout's own data now stops it (part 2). The same request number is the guard against the second payout: Stripe answers a repeated number with the first result (its documentation, not our proof).
@@ -1352,6 +1361,8 @@ Ana releases $400 and no answer ever comes back. Stripe then reports that payout
 **What is not stricter.** The ordinary retry, while every request of the payout moved it: it accepts a request sent once, once no answer can come any more and Stripe reported the failure (G-COM-002-19, P18-D2). That was so before and is unchanged. Once a request of the payout was refused or withheld, the retry asks the stricter rule too.
 
 **Remedy (owed before live keys):** the command named under G-COM-005-19, which reads every payout named for the request at Stripe and lets a second person confirm it. It must also settle a request that a later one replaced: the read of today works only on the last one. **Owner:** the lead. Not a question to the owner.
+
+**Built 2026-12-29 for test money** with G-COM-005-19 (see "Built 2026-12-29" there): the unanswered request is read at Stripe by one person and confirmed by another, also after a retry replaced it. If nobody ever named a payout for it, there is nothing to read, and it stays blocked. Still needed: the owner's confirmation and the sandbox proof (Z-66).
 
 ### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 

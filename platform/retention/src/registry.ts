@@ -800,6 +800,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-payout-outcome-review',
+    'commerce.payout_outcome_reviews',
+    'CONFIDENTIAL',
+    'Which staff member read at the provider what became of a payout whose reports contradict each other, what it showed, and who confirmed it: ids, codes and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

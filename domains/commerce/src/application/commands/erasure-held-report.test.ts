@@ -68,6 +68,7 @@ const COMMERCE_TABLES = [
   ['commerce.kept_hold_charges', 'commerce-kept-hold-charge'],
   ['commerce.kept_hold_decisions', 'commerce-kept-hold-decision'],
   ['commerce.false_charge_reviews', 'commerce-false-charge-review'],
+  ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 
