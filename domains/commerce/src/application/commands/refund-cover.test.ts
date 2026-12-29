@@ -77,6 +77,96 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     expect(owed([older, { ...A, ...failed(3) }, again], { z: 'OWED' })).toEqual({ z: 0 });
   });
 
+  /** `id` is sent again after it was declined, and paid. */
+  const paidAgain = (refunds: readonly Refund[], id: string, more: Partial<Refund> = {}) => [
+    ...refunds.map((r) => (r.id === id ? { ...r, ...failed(10) } : r)),
+    refund(`${id}2`, 10, Number(refunds.find((r) => r.id === id)?.amount.amountMinor), {
+      paid: 11,
+      replacesRefundId: id,
+      ...more,
+    }),
+  ];
+
+  test('two are owed, the smaller one is sent again and paid: all of the other one is still owed', () => {
+    expect(owed(paidAgain([A, B], 'b'), { a: 'OWED' })).toEqual({ a: 4_500 });
+    // on its way it changes nothing either
+    const onItsWay = { status: 'REQUESTED' as const, completedAt: null };
+    expect(owed(paidAgain([A, B], 'b', onItsWay), { a: 'OWED' })).toEqual({ a: 4_500 });
+  });
+
+  test('the reverse order: the later and larger one had the place of the other one, and keeps it', () => {
+    const small = refund('b', 1, 2_500);
+    const large = refund('a', 2, 4_500);
+    expect(owed([small, large], both)).toEqual({ a: 4_500, b: 0 });
+    expect(owed(paidAgain([small, large], 'a'), { b: 'OWED' })).toEqual({ b: 0 });
+  });
+
+  test('three are owed: the one that is sent again pays for itself and for the one whose place it had', () => {
+    const C = refund('c', 3, 3_000);
+    const all = { a: 'OWED', b: 'OWED', c: 'OWED' } as const;
+    // the third one took the place of the second one as a whole, and not of the first one
+    expect(owed([A, B, C], all)).toEqual({ a: 4_500, b: 0, c: 3_000 });
+    expect(owed(paidAgain([A, B, C], 'c'), all)).toEqual({ a: 4_500, b: 0 });
+    const D = refund('d', 3, 1_000);
+    expect(owed(paidAgain([A, B, D], 'd'), all)).toEqual({ a: 4_500, b: 2_500 });
+    expect(owed(paidAgain(paidAgain([A, B, D], 'd'), 'b'), all)).toEqual({ a: 4_500 });
+  });
+
+  test('sent again and paid with another amount than asked', () => {
+    const large = refund('c', 3, 4_500);
+    const less = { confirmedAmount: money(4_000n, 'USD') };
+    expect(owed(paidAgain([A, large], 'c', less), { a: 'OWED' })).toEqual({ a: 500 });
+    // what the provider gave beyond the asked amount goes against the other one
+    const extra = { confirmedAmount: money(3_500n, 'USD') };
+    expect(owed(paidAgain([A, B], 'b', extra), { a: 'OWED' })).toEqual({ a: 3_500 });
+  });
+
+  test('four are owed, sent again: a later one that stood for others, and not for this one, is still owed whole', () => {
+    const made = [2_500, 1_000, 2_500, 2_500].map((minor, i) => refund(`r${String(i)}`, i, minor));
+    const all = { r0: 'OWED', r1: 'OWED', r2: 'OWED', r3: 'OWED' } as const;
+    expect(owed(made, all)).toEqual({ r0: 0, r1: 0, r2: 2_500, r3: 2_500 });
+    expect(owed(paidAgain(made, 'r2'), all)).toEqual({ r0: 0, r1: 0, r3: 2_500 });
+  });
+
+  test('paid after all although it was sent again, and that paid too: only the second payment is for the other one', () => {
+    const paidLate = { ...B, status: 'COMPLETED' as const, completedAt: at(12) };
+    const again = refund('b2', 10, 2_500, { paid: 11, replacesRefundId: 'b' });
+    expect(owed([A, paidLate, again], { a: 'OWED' })).toEqual({ a: 2_000 });
+  });
+
+  test('two are paid after all, and a later one had the place of one of them only: its rest is owed', () => {
+    const [one, two] = [refund('a', 1, 2_000, { paid: 8 }), refund('b', 2, 2_000, { paid: 9 })];
+    expect(owed([one, two, refund('c', 3, 2_500)], { c: 'OWED' })).toEqual({ c: 500 });
+  });
+
+  test('whatever is owed: paying one that is sent again takes nothing from the others', () => {
+    const amounts = [1_000, 2_500, 4_500];
+    const kinds = amounts.flatMap((minor) => [{ minor }, { minor, paid: 5 }]);
+    let compared = 0;
+    for (const one of kinds) {
+      for (const two of kinds) {
+        for (const three of kinds) {
+          for (const four of kinds) {
+            const made = [one, two, three, four].map(({ minor, ...more }, i) =>
+              refund(`r${String(i)}`, i, minor, 'paid' in more ? { paid: i + 0.5 } : {}),
+            );
+            const open = made.filter((r) => r.status === 'REQUESTED');
+            const notPaid = Object.fromEntries(open.map((r) => [r.id, 'OWED' as const]));
+            const before = owed(made, notPaid);
+            for (const { id, amount } of open) {
+              // only one that is still owed whole is sent again
+              if (before[id] !== Number(amount.amountMinor)) continue;
+              const { [id]: _paid, ...others } = before;
+              expect(owed(paidAgain(made, id), notPaid)).toEqual(others);
+              compared += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(900);
+  });
+
   test('a later one that was not paid either takes the place of an earlier one, only as a whole', () => {
     const C = refund('c', 3, 4_500);
     expect(owed([A, C], { a: 'OWED', c: 'OWED' })).toEqual({ a: 0, c: 4_500 });

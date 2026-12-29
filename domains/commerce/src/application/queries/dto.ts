@@ -423,9 +423,29 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid, stillOwed?: Money
       : {}),
   });
 
-/** The payer reads what is left only while it is owed: nothing is promised for one that is closed. */
-export const toPayerRefundDto = (refund: Refund, notPaid?: NotPaid, stillOwed?: Money): RefundDto =>
-  toRefundDto(refund, notPaid, notPaid === 'OWED' ? stillOwed : undefined);
+/**
+ * Whether nothing is promised to the payer about a refund that was not paid: while the bank decides a dispute, and
+ * once one of an ordinary charge gave money back, or may have. The payer of such a charge is not told what the bank
+ * gave back (G-COM-005-34).
+ */
+const isNothingPromised = ({ payment, recordedChargeJob, disputeReturn: byBank }: PaymentFacts) =>
+  payment.state === 'DISPUTED' ||
+  (recordedChargeJob === null && (byBank === null || byBank.amountMinor > 0n));
+
+/**
+ * One refund as the payer reads it, in the list and by itself. What is left of it is there only while it is owed:
+ * nothing is promised for one that is closed, or that another refund covers.
+ */
+export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
+  const notPaid = facts.refundsNotPaid.get(refund.id);
+  const isClosed = facts.refundsCovered.has(refund.id) || isNothingPromised(facts);
+  const shown = notPaid !== undefined && isClosed ? 'CLOSED' : notPaid;
+  return toRefundDto(
+    refund,
+    shown,
+    shown === 'OWED' ? facts.refundsStillOwed.get(refund.id) : undefined,
+  );
+}
 
 /** For staff also one that another refund gave back since: closed, whether or not its item still is open. */
 export function toStaffRefundDto(
@@ -445,26 +465,13 @@ export function toStaffRefundDto(
 /**
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
  * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
- * Nothing is promised while the bank decides a dispute, nor once one of an ordinary charge gave money back.
  */
 function refundsForPayer(facts: PaymentFacts): readonly RefundDto[] {
-  const { payment, refunds, refundsNotPaid, disputeReturn: byBank } = facts;
-  // the payer of an ordinary charge is not told what the bank gave back either (G-COM-005-34)
-  const nothingPromised =
-    payment.state === 'DISPUTED' ||
-    (facts.recordedChargeJob === null && (byBank === null || byBank.amountMinor > 0n));
-  const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
-  const shown = refunds.filter((r) => r.status !== 'FAILED');
+  const notPaid = (r: Refund) => r.status === 'REQUESTED' && facts.refundsNotPaid.has(r.id);
   return Object.freeze(
-    shown
-      .filter((r) => !notPaid(r) || !facts.refundsCovered.has(r.id))
-      .map((r) =>
-        toPayerRefundDto(
-          r,
-          notPaid(r) && nothingPromised ? 'CLOSED' : refundsNotPaid.get(r.id),
-          facts.refundsStillOwed.get(r.id),
-        ),
-      ),
+    facts.refunds
+      .filter((r) => r.status !== 'FAILED' && (!notPaid(r) || !facts.refundsCovered.has(r.id)))
+      .map((r) => toPayerRefundDto(r, facts)),
   );
 }
 

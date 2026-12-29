@@ -210,10 +210,10 @@ export const OWED_REFUND_ITEM: ItemKindText = kind(
   'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
 );
 
-/** The same, once it was asked for again: that one is on its way, or owed itself. */
+/** The same, once a newer refund counts in its place: that one is on its way, or owed itself (G-COM-005-38). */
 export const REPLACED_REFUND_ITEM: ItemKindText = kind(
-  'A refund did not go through, and it was asked for again',
-  'See the newer refund on this page: it tells whether the customer got the money. This item can be closed.',
+  'A refund did not go through, and a newer refund counts in its place',
+  'See the newer refund on this page: it tells whether the customer got the money. If the customer should get both, finish the newer one first, and then ask for a new refund of this amount. This item can be closed.',
 );
 
 /** The same, once another refund gave the money back: nothing is left to send. */

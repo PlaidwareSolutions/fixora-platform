@@ -184,7 +184,7 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
   );
   // it promises no more than the other refund does
   expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true }), at)).toBe(
-    'did not go through, and was asked for again: see the newer refund',
+    'did not go through, and a newer refund counts in its place: see that one',
   );
   expect(refundInWords(refund({ not_paid: 'CLOSED', covered: true, given_back: true }), at)).toBe(
     'did not go through, and another refund gave this money back',
