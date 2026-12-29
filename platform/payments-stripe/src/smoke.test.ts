@@ -49,12 +49,14 @@ describe('the sandbox smoke run gate', () => {
   test('a live key is refused before anything is sent, and never echoed', async () => {
     const { err, fetchSpy } = capture();
     const live = parts('rk', 'live');
-    expect(
-      await main(['--require-credentials'], {
-        STRIPE_SMOKE_SECRET_KEY: live,
-        STRIPE_SMOKE_WEBHOOK_SECRET: 'whsec_Fixture1234',
-      }),
-    ).toBe(1);
+    for (const flags of [[], ['--hold-raises']]) {
+      expect(
+        await main(['--require-credentials', ...flags], {
+          STRIPE_SMOKE_SECRET_KEY: live,
+          STRIPE_SMOKE_WEBHOOK_SECRET: 'whsec_Fixture1234',
+        }),
+      ).toBe(1);
+    }
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(err.join('')).not.toContain(live);
   });
