@@ -11,6 +11,7 @@ import type {
 } from '../../lib/payment/read';
 import {
   BEING_PREPARED,
+  CHECKING_ALONE_TEXT,
   type Offer,
   RAISE_COPY,
   STATUS_COPY,
@@ -146,7 +147,7 @@ export function UnfinishedChargeSection({
       <section data-testid="payment-unfinished-checking" aria-labelledby={heading}>
         <div aria-live="polite">
           <h2 id={heading}>{STATUS_COPY[key].title}</h2>
-          <p>{STATUS_COPY[key].text}</p>
+          <p>{CHECKING_ALONE_TEXT}</p>
         </div>
         <p>
           <Support />

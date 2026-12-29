@@ -133,6 +133,10 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
       expect(html).not.toContain('Fixora decided to charge');
     }
     expect(alone).not.toContain('$');
+    // the payment of an ended job may leave the page once it is settled: nothing is promised, support is named
+    expect(alone).toContain('Fixora support can tell you the outcome');
+    expect(alone).not.toContain('the page shows what Fixora then records');
+    expect(status).toContain('the page shows what Fixora then records');
     // beside the page's own status it is not said twice
     expect(renderToStaticMarkup(<UnfinishedChargeSection payment={payment} />)).toBe('');
   });

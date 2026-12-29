@@ -101,6 +101,13 @@ export function copyKey(payment: PaymentView): PaymentCopyKey {
   return payment.state;
 }
 
+/**
+ * `chargeChecking` for the payment of an ended or earlier job: the page may not show what becomes of it, so it
+ * promises nothing and names who can say. The same draft (OD-W6-12).
+ */
+export const CHECKING_ALONE_TEXT =
+  'Fixora has recorded no charge of your card so far. A person at Fixora is checking this payment. Fixora support can tell you the outcome.';
+
 /** FIX-COM-005 box 4: a charge for work that was begun and not completed. Test money only, draft words. */
 export const UNFINISHED_COPY = Object.freeze({
   title: 'Charge for work that was not completed',
