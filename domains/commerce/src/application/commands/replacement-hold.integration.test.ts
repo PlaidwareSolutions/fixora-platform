@@ -49,8 +49,6 @@ import {
  * hold charged. PostgreSQL, scripted provider.
  */
 const NEW_TOTAL = usd(20_000n);
-const OLD = 'pi_old';
-const NEW = 'pi_new';
 /** One second after a request can no longer arrive. */
 const TOO_OLD = 24 * 3600 + 1;
 
@@ -65,6 +63,9 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   let app: CommerceApplication;
   let job: Job;
   let id: string;
+  /** The provider's references: new for each test, because a report is matched by them in the whole database. */
+  let OLD: string;
+  let NEW: string;
 
   const compose = (raisesHolds: boolean) => {
     fake = createScriptedPaymentProvider({ raisesHolds });
@@ -186,9 +187,20 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     );
     fake.scripts.authorize.script(made(OLD, job.price));
     expect((await app.providerCalls.advance(followUpOf(asked))).kind).toBe('APPLIED');
+    // what follows is later: the requests of a payment are listed by their time
+    world.now = new Date(world.now.getTime() + 1_000);
   }
 
   beforeEach(async () => {
+    OLD = `pi_old_${randomUUID()}`;
+    NEW = `pi_new_${randomUUID()}`;
+    // the regular check sends what is open of every payment: nothing is left open by an earlier test
+    await inTx((tx) =>
+      tx.query(
+        `UPDATE commerce.provider_call_intents SET resolution = CASE WHEN reconciliation_item_id IS NULL THEN 'APPLIED' ELSE 'RECONCILIATION' END, resolved_at = now()
+         WHERE resolution IS NULL`,
+      ),
+    );
     world = newWorld();
     world.now = new Date();
     world.policies.set('commerce.platform-fee', {
@@ -499,6 +511,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     test('a further change: the second new hold replaces the first, and each earlier one is freed once', async () => {
       await askAndSend(made());
       const more = usd(30_000n);
+      world.now = new Date(world.now.getTime() + 1_000);
       approveChange(world, job, more);
       await askAndSend(made('pi_third', more));
       fake.scripts.releaseAuthorization.script(freed(), freed(NEW, NEW_TOTAL));

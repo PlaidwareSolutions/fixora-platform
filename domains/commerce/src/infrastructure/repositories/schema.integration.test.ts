@@ -711,7 +711,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_decision_id',
         'withdrawn_at',
         // G-HO-013-H5-1: only that another method was entered, never which one
-        'other_method_entered',
+        'entered_anew',
         'asked_by_user_id',
         'asked_at',
         'resolution',

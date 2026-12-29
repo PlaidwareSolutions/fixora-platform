@@ -1386,7 +1386,7 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 **Still open:**
 - **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
 - **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
-- **On a connected account:** the second hold on the same card, and one whose first hold had already ended, are to be run in the sandbox (Z-75).
+- **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
 - **The new sentences** wait for approval like the other payment sentences.
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**

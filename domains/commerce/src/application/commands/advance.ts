@@ -202,7 +202,7 @@ async function requestOf(
       // memory, the request cannot be rebuilt, and only the call record can be read. A new hold on the
       // card of the earlier one needs no reference
       const replaces = intent.providerOperation === 'replaceAuthorization';
-      if (paymentMethodReference === undefined && (!replaces || intent.otherMethodEntered)) {
+      if (paymentMethodReference === undefined && (!replaces || intent.enteredAnew)) {
         return undefined;
       }
       const profile = await runtime.profiles.loadProfileReference(

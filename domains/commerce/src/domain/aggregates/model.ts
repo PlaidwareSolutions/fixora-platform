@@ -1446,7 +1446,7 @@ export interface ProviderCallIntent {
   /** Null only for a release that Fixora asks for by itself (G-COM-004-1 step 3; ADR-0023 RH-12). */
   readonly askedByUserId: string | null;
   /** A new hold on another card. Its reference is not kept, so the request can never be built again. */
-  readonly otherMethodEntered: boolean;
+  readonly enteredAnew: boolean;
   /** The staff decision about a kept hold that this release or charge carries out; else null. */
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */

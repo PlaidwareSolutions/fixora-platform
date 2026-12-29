@@ -837,7 +837,7 @@ async function requireRequestToSend(
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (
     intent.providerOperation === 'authorize' ||
-    intent.otherMethodEntered ||
+    intent.enteredAnew ||
     intent.resolution !== null ||
     (call !== undefined && call.ownAnswer !== 'NOT_APPLIED')
   ) {

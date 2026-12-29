@@ -8,7 +8,7 @@
 -- 1. commerce.provider_call_intents accepts the request for a second hold (AdjustAuthorization by
 --    replaceAuthorization), which names the hold it replaces, and the release of that replaced hold
 --    (ReleaseReplacedHold). Nobody asks for the second one, so it names no person.
--- 2. other_method_entered: the homeowner entered another card for the new hold. No card reference is kept, so
+-- 2. entered_anew: the homeowner entered another card for the new hold. No card reference is kept, so
 --    such a request can never be built again from this record.
 -- 3. provider_call_intents_replacement_key: one open request for a new hold for each payment, so two sends at
 --    once can never both ask. provider_call_intents_replaced_hold_key: one release for each replaced hold.
@@ -17,7 +17,7 @@
 -- Live before any code that asks for a second hold.
 
 ALTER TABLE commerce.provider_call_intents
-  ADD COLUMN other_method_entered boolean NOT NULL DEFAULT false,
+  ADD COLUMN entered_anew boolean NOT NULL DEFAULT false,
   DROP CONSTRAINT provider_call_intents_command_check,
   ADD CONSTRAINT provider_call_intents_command_check CHECK (command IN (
     'AuthorizePayment', 'AdjustAuthorization', 'CapturePayment', 'RefundPayment', 'ReleaseAuthorization',
@@ -55,8 +55,8 @@ ALTER TABLE commerce.provider_call_intents
       WHEN 'ReleaseReplacedHold' THEN asked_by_user_id IS NULL
       ELSE asked_by_user_id IS NOT NULL END
   ),
-  ADD CONSTRAINT provider_call_intents_other_method_check CHECK (
-    NOT other_method_entered OR provider_operation = 'replaceAuthorization'
+  ADD CONSTRAINT provider_call_intents_entered_anew_check CHECK (
+    NOT entered_anew OR provider_operation = 'replaceAuthorization'
   );
 
 CREATE UNIQUE INDEX provider_call_intents_replacement_key
@@ -85,7 +85,7 @@ BEGIN
     OR NEW.split_rate_bps IS DISTINCT FROM OLD.split_rate_bps
     OR NEW.kept_hold_decision_id IS DISTINCT FROM OLD.kept_hold_decision_id
     OR NEW.asked_by_user_id IS DISTINCT FROM OLD.asked_by_user_id
-    OR NEW.other_method_entered IS DISTINCT FROM OLD.other_method_entered
+    OR NEW.entered_anew IS DISTINCT FROM OLD.entered_anew
     OR NEW.asked_at IS DISTINCT FROM OLD.asked_at
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'commerce.provider_call_intents what was asked is fixed'

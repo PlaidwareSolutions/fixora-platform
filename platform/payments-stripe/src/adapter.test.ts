@@ -420,6 +420,15 @@ describe('replaceAuthorization (G-HO-013-H5-1: a second hold in place of an earl
   test.each<[string, Reply, string]>([
     ['is of another customer', old({ customer: 'cus_Fx0000000008' }), 'PROVIDER_REJECTED'],
     ['names no card', old({ payment_method: null }), 'PROVIDER_REJECTED'],
+    [
+      'was declined, and names its card in the refusal only',
+      old({
+        status: 'requires_payment_method',
+        payment_method: null,
+        last_payment_error: { code: 'card_declined', payment_method: { id: 'pm_Fx0000000001' } },
+      }),
+      'PROVIDER_REJECTED',
+    ],
     ['is another object', old({ id: 'pi_Fx0000000005' }), 'PROVIDER_REJECTED'],
     ['cannot be read now', error('rate_limited'), 'PROVIDER_UNAVAILABLE'],
   ])('an earlier hold that %s: no hold is asked for', async (_, reply, code) => {

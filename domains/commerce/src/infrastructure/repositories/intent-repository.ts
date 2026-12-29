@@ -51,7 +51,7 @@ const columns = (
   table = 'provider_call_intents',
 ): string => `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
-  split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, other_method_entered,
+  split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, entered_anew,
   kept_hold_decision_id, withdrawn_at,
   (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
     WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
@@ -72,7 +72,7 @@ interface IntentRow extends QueryRow {
   readonly split_policy_version: number | null;
   readonly split_rate_bps: number | null;
   readonly asked_by_user_id: string | null;
-  readonly other_method_entered: boolean;
+  readonly entered_anew: boolean;
   readonly kept_hold_decision_id: string | null;
   readonly withdrawn_at: Date | null;
   readonly not_taken_at: Date | null;
@@ -105,7 +105,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
             rate: basisPoints(row.split_rate_bps),
           }),
     askedByUserId: row.asked_by_user_id,
-    otherMethodEntered: row.other_method_entered,
+    enteredAnew: row.entered_anew,
     keptHoldDecisionId: row.kept_hold_decision_id,
     withdrawnAt: row.withdrawn_at,
     notTakenAt: row.not_taken_at,
@@ -207,7 +207,7 @@ export function createIntentRepository(): IntentRepository {
            (operation_id, payment_id, currency, command, provider_operation, amount_minor,
             scope_version_id, payment_authorization_id, refund_id,
             split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at,
-            kept_hold_decision_id, other_method_entered)
+            kept_hold_decision_id, entered_anew)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING ${COLUMNS}`,
         [
