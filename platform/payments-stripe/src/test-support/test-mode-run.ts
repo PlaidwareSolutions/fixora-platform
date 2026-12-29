@@ -73,9 +73,11 @@ function fixtureOf(body: Obj): string | undefined {
     case 'payment_intent':
       if (body.status === 'requires_capture') return 'payment_intent_requires_capture';
       // the fixture is the answer to a charge, where the adapter asks for the fees as well
-      return body.status === 'succeeded' && isObj(body.latest_charge)
-        ? 'payment_intent_captured'
-        : undefined;
+      if (body.status !== 'succeeded' || !isObj(body.latest_charge)) return undefined;
+      if (body.latest_charge.application_fee_amount === null) {
+        return 'payment_intent_captured_without_fee';
+      }
+      return 'payment_intent_captured';
     case 'refund':
       return ['succeeded', 'pending'].includes(String(body.status))
         ? `refund_${String(body.status)}`
@@ -231,6 +233,19 @@ export async function main(
       ms: Date.now() - started,
     });
   }
+  const beyond: { case: string; outcome: string; stripe: readonly string[] }[] = [];
+  for (const one of host.beyond) {
+    if (only !== undefined && !only.includes(one.method)) continue;
+    let said: string;
+    try {
+      const got = await one.run();
+      said = got === one.expected ? 'as expected' : `failed: ${got}, expected ${one.expected}`;
+    } catch (error) {
+      said = `failed: ${reasonOf(error)}`;
+    }
+    if (said !== 'as expected') failed += 1;
+    beyond.push({ case: `${one.method}: ${one.name}`, outcome: said, stripe: host.answers() });
+  }
   const passed = cases.filter(({ outcome }) => outcome === 'passed');
   const by = (who: MadeBy | '-') => passed.filter((one) => one.madeBy === who).length;
   const status =
@@ -251,11 +266,14 @@ export async function main(
           stripe: by('STRIPE'),
           line: by('LINE'),
           altered: by('ALTERED'),
+          spoiled: by('SPOILED'),
           table: by('-'),
         },
         failed,
         notReached,
         results: cases,
+        // not cases of the suite, and never counted as such
+        beyond,
         fixtures: fixtures.result(),
       },
       null,

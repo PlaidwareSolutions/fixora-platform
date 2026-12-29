@@ -21,6 +21,7 @@ interface Printed {
   failed: number;
   notReached: { case: string; reason: string; anotherRunMayReachIt: boolean }[];
   results: { case: string; madeBy: string; outcome: string; stripe: string[] }[];
+  beyond: { case: string; outcome: string; stripe: string[] }[];
   fixtures: {
     objects: { fixture: string; differs: string[] }[];
     errors: { error: string; fixture: boolean }[];
@@ -56,8 +57,9 @@ describe('the port suite in test mode', () => {
     // a gap is never a pass
     expect(record.status).toBe('INCOMPLETE');
     expect(code).toBe(0);
-    const { stripe = 0, line = 0, altered = 0, table = 0 } = record.passed;
-    expect(stripe + line + altered + table + record.notReached.length).toBe(record.cases);
+    const { stripe = 0, line = 0, altered = 0, spoiled = 0, table = 0 } = record.passed;
+    expect(record.passed).toEqual({ stripe: 55, line: 26, altered: 26, spoiled: 9, table: 1 });
+    expect(stripe + line + altered + spoiled + table + record.notReached.length).toBe(record.cases);
     // 54 answers and 4 failures of each of the 17 methods, and the table itself
     expect(record.cases).toBe(123);
   });
@@ -114,6 +116,57 @@ describe('the port suite in test mode', () => {
     }
     expect(made('createPayout: SUCCEEDED')).toBe('ALTERED');
     expect(made('capture: DECLINED')).toBe('-');
+  });
+
+  test('a payout that Stripe pays at once is shown as altered, and never as its own answer', async () => {
+    const madeBy = async (paysAtOnce: boolean) => {
+      const { record } = await run(stripeStandIn({ paysAtOnce }), ['--only=getPayoutStatus']);
+      expect(record.failed).toBe(0);
+      return ['PENDING', 'DECLINED'].map(
+        (one) => record.results.find((at) => at.case === `getPayoutStatus: ${one}`)?.madeBy,
+      );
+    };
+    expect(await madeBy(true)).toEqual(['ALTERED', 'ALTERED']);
+    expect(await madeBy(false)).toEqual(['STRIPE', 'STRIPE']);
+  });
+
+  test('a refusal we caused with an unknown field is told as such, and is not Stripe finding a fault', async () => {
+    const { record } = await run();
+    const spoiled = record.results.filter((one) => one.madeBy === 'SPOILED');
+    expect(spoiled).toHaveLength(9);
+    for (const one of spoiled) {
+      expect(one.case).toContain('PROVIDER_REJECTED');
+      expect(one.stripe).toEqual(['400 invalid_request_error parameter_unknown']);
+    }
+  });
+
+  test('beyond the suite: a refused key or company stays unclear, and a charge without a fee is refunded', async () => {
+    const { record } = await run();
+    expect(record.beyond.map(({ outcome, stripe }) => [outcome, stripe.at(-1)])).toEqual([
+      ['as expected', '403 invalid_request_error account_invalid (no request id)'],
+      ['as expected', '401 invalid_request_error - (no request id)'],
+      ['as expected', '400 invalid_request_error -'],
+      ['as expected', '200 refund succeeded'],
+      ['as expected', '200 refund succeeded'],
+    ]);
+    // one that goes another way fails the run, also when every case of the suite passes
+    const standIn = stripeStandIn();
+    const other = await run(
+      {
+        ...standIn,
+        fetch: async (url, init) => {
+          const answer = await standIn.fetch(url, init);
+          if (answer.status === 403) answer.headers.set('request-id', 'req_StandIn');
+          return answer;
+        },
+      },
+      ['--only=createCustomerReference'],
+    );
+    expect(other.record.results.every((one) => one.outcome === 'passed')).toBe(true);
+    expect(other.record.beyond.map((one) => one.outcome)).toEqual([
+      'failed: PROVIDER_REJECTED, expected PROVIDER_OUTCOME_UNKNOWN',
+    ]);
+    expect(other.code).toBe(1);
   });
 
   test('a payout still on its way is not reached, and a later run may reach it', async () => {
@@ -187,7 +240,7 @@ describe('the comparison with the fixtures', () => {
     );
     expect(record.fixtures.errors).toContainEqual(
       expect.objectContaining({
-        error: '403 invalid_request_error account_invalid',
+        error: '400 invalid_request_error parameter_unknown',
         fixture: false,
       }),
     );

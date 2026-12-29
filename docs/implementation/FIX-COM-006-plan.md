@@ -520,14 +520,14 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 - A run against Stripe's test mode. The fixtures are written from Stripe's published object shapes (P2-3 item 1), so the suite shows that the adapter reads those shapes, not that Stripe sends them. Acceptance item 4 stays open until that run is recorded (P2-O1).
 - A status read by Fixora's operation id. The suite reads by the provider's reference only; the adapter's own tests cover the other form.
 
-## P2-10. The port suite in Stripe's test mode (2026-12-29; tests and documents only; tier HIGH)
+## P2-10. The port suite in Stripe's test mode (2026-12-29; tier HIGH)
 
-**For acceptance item 4:** "the adapter passes the same port suite as the fake in test mode". P2-9 runs the suite over fixtures. This part runs the same suite against Stripe itself. **The box stays open until the owner's run is recorded here.** No production code changes, and every deployable still withholds payouts and raises.
+**For acceptance item 4:** "the adapter passes the same port suite as the fake in test mode". P2-9 runs the suite over fixtures. This part runs the same suite against Stripe itself. **The box stays open until the owner's run is recorded here.** The first run found a fault in the adapter, which is corrected here (below). Every deployable still withholds payouts and raises.
 
 | # | Decision | Rejected |
 | --- | --- | --- |
 | TM-1 | The suite itself runs, not a copy of it. A host may now prepare a case asynchronously, with an operation id of its own and references that are known only after the call. A list of refunds is checked by content, not by order, which the port never promised (Stripe lists the newest first) | A longer smoke run with checks of its own, which would be a second suite |
-| TM-2 | Every case says who made its outcome: `STRIPE`, `LINE` or `ALTERED` (README). They are counted apart | One number, which would show our own staging as Stripe's behaviour |
+| TM-2 | Every case says who made its outcome: `STRIPE`, `LINE`, `ALTERED` or `SPOILED` (README). They are counted apart | One number, which would show our own staging as Stripe's behaviour |
 | TM-3 | A case that cannot be made is `not reached`, with its reason, and the run is then `INCOMPLETE`, never `PASSED` | Leaving it out |
 | TM-4 | Manual, with the smoke run's variables. No workflow reads them. A live key is refused before anything is sent | A CI job |
 | TM-5 | The record holds Stripe's words for a kind, a status and an error code, nothing else | Printing answers |
@@ -537,17 +537,40 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 
 | Made by | Cases | Which |
 | --- | ---: | --- |
-| `STRIPE` | 64 | Every other case, among them: a hold, a charge and a refund; a declined hold; a pending refund; the four releases; payouts that wait, are paid, are cancelled or lack the balance; disputes won and open; a refused request for every method. An unclear outcome of a call that changes something is Stripe's refusal of a key that another request used |
+| `STRIPE` | 55 | Every other case, among them: a hold, a charge and a refund; a declined hold; a pending refund; the four releases; payouts that wait, are paid, are cancelled or lack the balance; disputes won and open; eight refused requests. An unclear outcome of a call that changes something is Stripe's refusal of a key that another request used |
+| `SPOILED` | 9 | `PROVIDER_REJECTED` of `createCustomerReference`, `getPaymentStatus`, `listDisputes`, `listRefunds`, `findCustomerReferences`, `getPayeeStatus`, `createPayout`, `getPayoutStatus` and `findPayees`. Stripe refuses the adapter's request because the run added a field it does not know |
 | `LINE` | 26 | `PROVIDER_UNAVAILABLE` for all 17 methods (a refused connection). `PROVIDER_OUTCOME_UNKNOWN` for the seven reads and searches, the new company and its set-up page (the request reaches Stripe, its answer is thrown away) |
-| `ALTERED` | 26 | `PROVIDER_INVALID_RESPONSE` for 16 methods. A hold or charge that waits, or states another amount; a refund that is refused at once or states another amount; a charge read while it waits; a restricted company; a payout paid at once or of another amount |
-| Not reachable | 6 | `adjustAuthorization`: `SUCCEEDED`, `PENDING`, `DECLINED`, `OTHER_AMOUNT` and `PROVIDER_INVALID_RESPONSE`, because Stripe does not raise a hold on this account. `capture: DECLINED`, because Stripe has no test card for it (G-COM-005-11) |
+| `ALTERED` | 26 | A real Stripe answer changed in one field on our side; Stripe did not send the outcome. `PROVIDER_INVALID_RESPONSE` for 16 methods (the whole answer replaced by an empty list). A hold or charge that waits, or states another amount; a refund that is refused at once or states another amount; a charge read while it waits; a restricted company; a payout paid at once or of another amount |
+| Not reachable | 6 | See the next table |
 
-**Three cases depend on Stripe's timing** and may be `not reached` in one run: a payout read as paid (two cases) and two refunds of which one still waits.
+If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `DECLINED` are `ALTERED` as well: then 53 and 28.
 
-**Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed.
+| Not reachable | Why |
+| --- | --- |
+| `adjustAuthorization: SUCCEEDED` | Stripe does not raise a hold on this account: incremental authorization is not enabled |
+| `adjustAuthorization: PENDING` | The same |
+| `adjustAuthorization: DECLINED` | The same |
+| `adjustAuthorization: OTHER_AMOUNT` | The same: there is no real answer to change |
+| `adjustAuthorization: PROVIDER_INVALID_RESPONSE` | The same: there is no real answer to change |
+| `capture: DECLINED` | Stripe has no test card whose charge is refused after the hold (G-COM-005-11) |
+
+**Two cases depend on Stripe's timing** and may be `not reached` in one run: a payout read as paid, and two refunds of which one still waits.
+
+**Beyond the suite** the run makes five checks, listed apart: an unknown company and a wrong key are unclear; Stripe refuses to give back a fee a charge does not have; a charge without a fee is refunded; a charge taken with a fee of zero is refunded.
+
+**Proven here:** the run itself, against a stand-in written from Stripe's documentation (`src/test-support/test-mode-run.test.ts`). That is no evidence about Stripe. Broken by hand, each caught by a named test: a live key accepted; the payout schedule not put back; a gap told as a pass; an altered answer told as Stripe's; an error message printed; the values of a failed comparison printed; a changed payout told as Stripe's; a spoiled request told as Stripe's; a failed check beyond the suite ignored. In the adapter: the fee always asked back; never asked back; an unclear read before the refund told as a refund that may have happened; a missing fee field read as no fee; a fee of zero sent.
 
 **Not covered:** the webhook (the smoke run has it), a status read by operation id (the smoke run has it for a hold), and the refund that fails minutes after it was paid.
 
-**Result of the run:** none yet.
+**First run (2026-12-29, head `31ecf00fb`): failed.** 100 of 123 cases passed, 16 failed, 7 were not reached.
 
-**Rollback:** revert; only tests, test support, a script and documents change.
+| Cases | What Stripe did | What was changed |
+| --- | --- | --- |
+| `refund`: `SUCCEEDED`, `PENDING`, `DECLINED`, `OTHER_AMOUNT`, `PROVIDER_INVALID_RESPONSE` | Refused to give back an application fee the charge did not have (400) | **A fault of the adapter**, because Fixora's fee may be zero. Corrected (ADR-0021, amendment 2026-12-29). The suite now refunds charges with a fee; the check beyond it refunds charges without one |
+| `PROVIDER_REJECTED` of ten methods | Refused an unknown company (403) or a wrong key (401); the adapter kept both as unclear | The mapping is right and stays. The run provokes a refusal that is certainly Stripe's |
+| `getPayoutStatus: PENDING`; `DECLINED` was not reached | Had already paid the payout, so it was not waiting and could not be cancelled | Stripe's own answer when it is still on its way, otherwise `ALTERED` |
+| Fixture `payment_intent_captured` | `application_fee_amount` was null for a charge without a fee | A second fixture for that charge, and fixtures for the error shapes seen |
+
+**Second run:** none yet.
+
+**Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.

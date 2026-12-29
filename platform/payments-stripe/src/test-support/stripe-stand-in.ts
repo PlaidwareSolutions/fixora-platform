@@ -27,6 +27,8 @@ export function stripeStandIn(
     readonly account?: string;
     /** Whether a payout is marked paid while the run waits. */
     readonly payoutsArrive?: boolean;
+    /** Whether a payout is marked paid at once, before it can be read or cancelled. */
+    readonly paysAtOnce?: boolean;
     /** Shows a charged payment for every id that is asked for, also one nobody made. */
     readonly everyPaymentExists?: boolean;
     /** Changes an answer before it is sent back. */
@@ -51,6 +53,11 @@ export function stripeStandIn(
     const one = `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 20)}`;
     ids.push(one);
     return one;
+  };
+  /** Paid for every later request; its creation still says that it waits. */
+  const arrive = (payout: Obj): string => {
+    payout.status = 'paid';
+    return 'pending';
   };
   const list = (data: readonly Obj[]) => ({ object: 'list', data, has_more: false });
   class Refusal extends Error {
@@ -98,7 +105,7 @@ export function stripeStandIn(
     object: 'charge',
     amount: intent.amount,
     amount_captured: intent.amount_received,
-    application_fee_amount: null,
+    application_fee_amount: intent.fee ?? null,
     currency: 'usd',
     balance_transaction: null,
   });
@@ -163,6 +170,7 @@ export function stripeStandIn(
             status: manual ? 'requires_capture' : 'succeeded',
             metadata,
             card,
+            fee: Number(form.get('application_fee_amount') ?? 0) || null,
           };
           if (card === 'pm_card_chargeCustomerFail') {
             throw refuse(402, 'card_declined', 'card_error', {
@@ -199,9 +207,12 @@ export function stripeStandIn(
             status: 'succeeded',
             amount_capturable: 0,
             amount_received: taken,
+            fee: Number(form.get('application_fee_amount') ?? 0) || null,
           });
         }
-        return action === 'capture' ? { ...intent, latest_charge: chargeOf(intent) } : intent;
+        return action === 'capture' || (form.has('expand[0]') && intent.status === 'succeeded')
+          ? { ...intent, latest_charge: chargeOf(intent) }
+          : intent;
       }
       case 'refunds': {
         if (method === 'GET') {
@@ -213,6 +224,12 @@ export function stripeStandIn(
           return found;
         }
         const intent = known(form.get('payment_intent') ?? '');
+        if (form.has('refund_application_fee') && intent.fee === null) {
+          throw new Refusal(400, { error: { type: 'invalid_request_error', message: 'no fee' } });
+        }
+        if (amount > Number(intent.amount)) {
+          throw new Refusal(400, { error: { type: 'invalid_request_error', message: 'too much' } });
+        }
         const one = {
           id: make('re'),
           object: 'refund',
@@ -261,7 +278,12 @@ export function stripeStandIn(
         if (id !== '') {
           const found = payouts.find((one) => one.id === id);
           if (found === undefined) throw refuse(404, 'resource_missing');
-          if (action === 'cancel') found.status = 'canceled';
+          if (action === 'cancel') {
+            if (found.status !== 'pending') {
+              throw new Refusal(400, { error: { type: 'invalid_request_error', message: 'paid' } });
+            }
+            found.status = 'canceled';
+          }
           return found;
         }
         if (amount > available) throw refuse(400, 'balance_insufficient');
@@ -276,9 +298,10 @@ export function stripeStandIn(
           metadata,
         };
         payouts.push(one);
-        return one;
+        return options.paysAtOnce === true ? { ...one, status: arrive(one) } : one;
       }
       case 'account_links':
+        if (!URL.canParse(form.get('refresh_url') ?? '')) throw refuse(400, 'url_invalid');
         return {
           object: 'account_link',
           created,
@@ -315,15 +338,22 @@ export function stripeStandIn(
         Promise.resolve(
           new Response(JSON.stringify(answered), {
             status,
-            headers: { 'content-type': 'application/json', 'request-id': make('req') },
+            headers: {
+              'content-type': 'application/json',
+              // a wrong key and an unknown company are refused without one (run of 2026-12-29)
+              ...(status === 401 || status === 403 ? {} : { 'request-id': make('req') }),
+            },
           }),
         );
       try {
         if (headers.get('authorization')?.includes('NoSuchKey') === true) {
-          throw refuse(401, 'api_key_invalid');
+          throw new Refusal(401, { error: { type: 'invalid_request_error', message: 'key' } });
         }
         if (onAccount !== null && !companies.some(({ id }) => id === onAccount)) {
           throw refuse(403, 'account_invalid');
+        }
+        if (`${searchParams.toString()}&${body}`.includes('fixora_port_suite_unknown')) {
+          throw refuse(400, 'parameter_unknown');
         }
         const key = headers.get('idempotency-key');
         if (key !== null) {

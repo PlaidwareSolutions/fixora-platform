@@ -9,6 +9,8 @@ import {
   type PortSuiteHost,
   type PortUnderTest,
 } from '@fixora/platform-payments/testing';
+import { money } from '@fixora/money';
+import { isProviderFailure } from '@fixora/platform-adapters';
 import type { MutatingOperation } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from '../adapter.js';
@@ -26,10 +28,12 @@ import { type StripeFetch, createStripeClient } from '../transport.js';
  *   request that did reach Stripe is thrown away.
  * - `ALTERED`: a real answer of Stripe in which one thing is changed on our side, because Stripe's test
  *   mode has no way to give it. It shows that the adapter reads it, not that Stripe sends it.
+ * - `SPOILED`: the adapter's own request goes out with one field Stripe does not know, added on our side.
+ *   The refusal is Stripe's own, untouched; the reason for it is ours.
  *
  * What cannot be made at all is a `NotReached` with its reason. It is never counted as passed.
  */
-export type MadeBy = 'STRIPE' | 'LINE' | 'ALTERED';
+export type MadeBy = 'STRIPE' | 'LINE' | 'ALTERED' | 'SPOILED';
 
 /** Why a case could not be prepared. `lasting`: no run on this account can; otherwise a later one may. */
 export class NotReached extends Error {
@@ -71,8 +75,21 @@ export interface TestModeOptions {
   readonly onAnswer?: (status: number, body: unknown) => void;
 }
 
+export interface BeyondCase {
+  readonly method: PortMethod;
+  readonly name: string;
+  /** The adapter's answer, in the port's words only: a failure code, or the status it answered. */
+  readonly expected: string;
+  readonly run: () => Promise<string>;
+}
+
 export interface TestModeHost extends PortSuiteHost {
   madeBy(method: PortMethod, outcome: PortOutcome): MadeBy;
+  /**
+   * What the port does with answers the suite has no case for: a refused key or company, which Stripe
+   * answers without a request id, and a charge without a fee. Each is called once with the real adapter.
+   */
+  readonly beyond: readonly BeyondCase[];
   /** What Stripe answered to the adapter's requests in the last case, in Stripe's words only. */
   answers(): readonly string[];
   /** Puts back what the last case changed on the account. */
@@ -96,6 +113,8 @@ const REFUNDED = Number(PORT_SUITE_AMOUNTS.refund.amountMinor);
 const PAID_OUT = Number(PORT_SUITE_AMOUNTS.createPayout.amountMinor);
 /** One charge that fills the available balance, so refunds and payouts have something to take. */
 const FUNDING = 100_000;
+/** Fixora's fee on a charge that is refunded: the adapter gives it back in proportion. */
+const FEE = Number(PORT_SUITE_AMOUNTS.platformFee.amountMinor);
 
 const NO_SUCH = {
   account: 'acct_FixoraNoSuchCompany',
@@ -149,7 +168,32 @@ const LOST_ANSWER_ONLY: ReadonlySet<PortMethod> = new Set([
   'findPayees',
 ]);
 
-function madeBy(method: PortMethod, outcome: PortOutcome): MadeBy {
+/**
+ * Calls whose own input can hold nothing that Stripe refuses with its request id. A company it does not
+ * know and a wrong key are refused without one, which the adapter keeps as unclear (ADR-0021 SC-8,
+ * amendment 2026-12-24): see `beyond`.
+ */
+const SPOILED_REFUSAL: ReadonlySet<PortMethod> = new Set([
+  'createCustomerReference',
+  'getPaymentStatus',
+  'listDisputes',
+  'listRefunds',
+  'findCustomerReferences',
+  'getPayeeStatus',
+  'createPayout',
+  'getPayoutStatus',
+  'findPayees',
+]);
+const UNKNOWN_FIELD = 'fixora_port_suite_unknown';
+
+/** Test payouts are often paid before they can be read or cancelled (run of 2026-12-29). */
+const WHEN_PAID_ALREADY: Partial<Record<`${PortMethod}: ${PortOutcome}`, string>> = {
+  'getPayoutStatus: PENDING': 'pending',
+  'getPayoutStatus: DECLINED': 'canceled',
+};
+
+function plannedBy(method: PortMethod, outcome: PortOutcome): MadeBy {
+  if (outcome === 'PROVIDER_REJECTED' && SPOILED_REFUSAL.has(method)) return 'SPOILED';
   if (outcome === 'PROVIDER_UNAVAILABLE') return 'LINE';
   if (outcome === 'PROVIDER_OUTCOME_UNKNOWN')
     return LOST_ANSWER_ONLY.has(method) ? 'LINE' : 'STRIPE';
@@ -161,6 +205,9 @@ type Stage =
   | { readonly kind: 'NONE' }
   | { readonly kind: 'NOT_SENT' }
   | { readonly kind: 'LOST' }
+  | { readonly kind: 'SPOILED' }
+  /** Changed only when Stripe has already paid the payout; the case then counts as `ALTERED`. */
+  | { readonly kind: 'IF_PAID'; readonly status: string }
   | { readonly kind: 'ALTERED'; readonly change: (body: Obj) => unknown };
 
 /** A port of this machine on which nothing listens: a connection to it is refused, by the network itself. */
@@ -173,29 +220,46 @@ async function closedPort(): Promise<number> {
   return address.port;
 }
 
-/** The adapter's connection for one case. The stage applies to the first request only. */
-function wire(options: TestModeOptions, stage: Stage, otherKey?: string) {
+/**
+ * The adapter's connection for one case. The stage applies to one request only: the first, or for a
+ * call that changes something the first that carries its key (a refund reads the charge before).
+ */
+function wire(options: TestModeOptions, stage: Stage, otherKey?: string, keyed = false) {
   const keys: string[] = [];
   const labels: string[] = [];
   let made: string | undefined;
-  let requests = 0;
+  let staged = false;
+  let altered = false;
   const send: StripeFetch = async (url, init) => {
-    requests += 1;
-    const first = requests === 1;
     const headers = new Headers(init.headers);
     const key = headers.get('idempotency-key');
+    const first = !staged && (!keyed || key !== null);
+    staged ||= first;
     if (key !== null) keys.push(key);
     if (first && stage.kind === 'NOT_SENT') {
       return fetch(`http://127.0.0.1:${String(await closedPort())}/`);
     }
     if (key !== null && otherKey !== undefined) headers.set('idempotency-key', otherKey);
-    const response = await options.fetch(url, { ...init, headers });
+    let to = url;
+    let asked = init.body;
+    if (first && stage.kind === 'SPOILED') {
+      if (typeof asked === 'string' && asked !== '') asked = `${asked}&${UNKNOWN_FIELD}=1`;
+      else if (init.method === 'POST') asked = `${UNKNOWN_FIELD}=1`;
+      else to = `${url}${url.includes('?') ? '&' : '?'}${UNKNOWN_FIELD}=1`;
+      headers.delete('content-length');
+    }
+    const response = await options.fetch(to, {
+      ...init,
+      ...(asked === undefined ? {} : { body: asked }),
+      headers,
+    });
     const body: unknown = await response
       .clone()
       .json()
       .catch(() => undefined);
     options.onAnswer?.(response.status, body);
-    labels.push(labelOf(response.status, body));
+    const unnamed = !response.ok && !response.headers.has('request-id');
+    labels.push(`${labelOf(response.status, body)}${unnamed ? ' (no request id)' : ''}`);
     if (first && isObj(body)) {
       const refused = isObj(body.error) ? body.error.payment_intent : undefined;
       const id = isObj(refused) ? refused.id : body.id;
@@ -205,15 +269,22 @@ function wire(options: TestModeOptions, stage: Stage, otherKey?: string) {
       // the request reached Stripe; only its answer is thrown away
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
     }
-    if (first && stage.kind === 'ALTERED' && response.ok && isObj(body)) {
-      return new Response(JSON.stringify(stage.change(body)), {
+    const change =
+      stage.kind === 'ALTERED'
+        ? stage.change
+        : stage.kind === 'IF_PAID' && isObj(body) && body.status === 'paid'
+          ? (paid: Obj) => ({ ...paid, status: stage.status })
+          : undefined;
+    if (first && change !== undefined && response.ok && isObj(body)) {
+      altered = true;
+      return new Response(JSON.stringify(change(body)), {
         status: response.status,
         headers: response.headers,
       });
     }
     return response;
   };
-  return { fetch: send, keys, labels, made: () => made };
+  return { fetch: send, keys, labels, made: () => made, altered: () => altered };
 }
 
 /** The object a call makes, whose id only Stripe can say. */
@@ -246,13 +317,13 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
   const portsOver = (
     method: PortMethod,
     line: ReturnType<typeof wire>,
-    country = 'US',
+    onboarding: Partial<StripePayeeOnboarding> = {},
     key?: string,
   ) =>
     createStripePaymentProviders({
       secretKey: key ?? options.secretKey,
       fetch: line.fetch,
-      payeeOnboarding: { ...ONBOARDING, country },
+      payeeOnboarding: { ...ONBOARDING, ...onboarding },
       // this run only: every deployable withholds both (environments.ts)
       payouts: 'enabled',
       holdRaises: method === 'adjustAuthorization' ? 'enabled' : 'withheld',
@@ -285,7 +356,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     cards.set(token, known);
     return known;
   };
-  const pay = async (cents: number, capture: 'manual' | 'automatic', token?: string) =>
+  const pay = async (cents: number, capture: 'manual' | 'automatic', token?: string, fee = 0) =>
     (
       await stripe.paymentIntents.create(
         {
@@ -297,12 +368,13 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           capture_method: capture,
           confirm: true,
           off_session: true,
+          ...(fee === 0 ? {} : { application_fee_amount: fee }),
         },
         on,
       )
     ).id;
   const hold = (cents = HOLD) => pay(cents, 'manual');
-  const charge = (cents = CAPTURED, token?: string) => pay(cents, 'automatic', token);
+  const charge = (cents = CAPTURED, token?: string, fee = 0) => pay(cents, 'automatic', token, fee);
 
   const available = async () => {
     const balance = await stripe.balance.retrieve({}, on);
@@ -407,7 +479,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     const base = { payee: account };
     switch (method) {
       case 'createCustomerReference':
-        return refused ? { payee: NO_SUCH.account } : base;
+        return base;
       case 'createPaymentEntry':
         return { customer: at(refused ? NO_SUCH.customer : await customer()) };
       case 'authorize':
@@ -431,16 +503,21 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         return { authorization: intent, capture: intent };
       }
       case 'refund':
-        if (refused) return { capture: at(NO_SUCH.payment) };
+        // more than was charged: Stripe refuses the refund itself, not the read before it
+        if (refused) return { capture: at(await charge(REFUNDED / 4, undefined, 100)) };
         // a refund above the available balance waits at Stripe
         await fund(REFUNDED);
         return {
           capture: at(
-            await charge(CAPTURED, outcome === 'PENDING' ? 'pm_card_pendingRefund' : undefined),
+            await charge(
+              CAPTURED,
+              outcome === 'PENDING' ? 'pm_card_pendingRefund' : undefined,
+              FEE,
+            ),
           ),
         };
       case 'getPaymentStatus':
-        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (refused) return { capture: at(NO_SUCH.payment) };
         if (outcome === 'NOT_FOUND') return { capture: at(NO_SUCH.payment) };
         if (outcome === 'DECLINED') {
           const intent = await hold();
@@ -449,12 +526,12 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         }
         return { capture: at(await charge(outcome === 'OTHER_AMOUNT' ? OTHER : CAPTURED)) };
       case 'listDisputes':
-        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (refused) return { capture: at(NO_SUCH.payment) };
         if (outcome === 'FOUND') return dispute(1);
         if (outcome === 'SEVERAL') return dispute(2);
         return { capture: at(await charge()) };
       case 'listRefunds': {
-        if (refused) return { capture: composite(NO_SUCH.account, NO_SUCH.payment) };
+        if (refused) return { capture: at(NO_SUCH.payment) };
         if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return { capture: at(await charge()) };
         await fund(2 * REFUNDED);
         const several = outcome === 'SEVERAL';
@@ -476,7 +553,7 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         return { capture: at(intent), refund: at(paid) };
       }
       case 'findCustomerReferences': {
-        if (refused) return { payee: NO_SUCH.account };
+        if (refused) return base;
         await customer(); // a record of another call, next to the ones looked for
         if (outcome !== 'FOUND' && outcome !== 'SEVERAL') return base;
         const found = await make('createCustomerReference', operationId);
@@ -486,9 +563,8 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       case 'onboardPayee':
         return {};
       case 'createOnboardingAddress':
-        return { payee: refused ? NO_SUCH.account : await newCompany() };
+        return { payee: await newCompany() };
       case 'getPayeeStatus':
-        if (refused) return { payee: NO_SUCH.account };
         if (outcome === 'PENDING') return { payee: await newCompany() };
         if (outcome === 'AUTOMATIC_PAYOUTS') {
           const every = (interval: 'daily' | 'manual') =>
@@ -501,20 +577,20 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
         }
         return base;
       case 'createPayout':
-        if (refused) return { payee: NO_SUCH.account };
+        if (refused) return base;
         if (outcome === 'DECLINED') {
           const left = await available();
           if (left >= PAID_OUT) await stripe.payouts.create({ amount: left, currency: 'usd' }, on);
         } else await fund(PAID_OUT);
         return base;
       case 'getPayoutStatus':
-        if (refused) return { payout: composite(NO_SUCH.account, NO_SUCH.payout) };
-        if (outcome === 'NOT_FOUND') return { payout: at(NO_SUCH.payout) };
+        if (refused || outcome === 'NOT_FOUND') return { payout: at(NO_SUCH.payout) };
         if (outcome === 'SUCCEEDED') return { payout: at(await paidPayout(PAID_OUT)) };
         if (outcome === 'OTHER_AMOUNT') return { payout: at(await paidPayout(OTHER)) };
         if (outcome === 'DECLINED') {
           const payout = await payOut(PAID_OUT);
-          await stripe.payouts.cancel(payout, {}, on);
+          // refused when Stripe has paid it already: the case then says that it was altered
+          await stripe.payouts.cancel(payout, {}, on).catch(() => undefined);
           return { payout: at(payout) };
         }
         return { payout: at(await payOut(PAID_OUT)) };
@@ -543,6 +619,9 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     }
     // an answer that is not the object the call is about: an empty list in its place
     if (outcome === 'PROVIDER_INVALID_RESPONSE') return { kind: 'ALTERED', change: () => [] };
+    if (outcome === 'PROVIDER_REJECTED' && SPOILED_REFUSAL.has(method)) return { kind: 'SPOILED' };
+    const status = WHEN_PAID_ALREADY[`${method}: ${outcome}`];
+    if (status !== undefined) return { kind: 'IF_PAID', status };
     const change = ALTERED[`${method}: ${outcome}`];
     return change === undefined ? { kind: 'NONE' } : { kind: 'ALTERED', change };
   }
@@ -571,15 +650,18 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
           .join(' ')}`,
       );
     }
-    const line = wire(options, stageOf(method, outcome));
+    const reads = LOST_ANSWER_ONLY.has(method) && method !== 'onboardPayee';
+    const line = wire(options, stageOf(method, outcome), undefined, !reads);
     current = line;
     const rejected = outcome === 'PROVIDER_REJECTED';
     const ports = portsOver(
       method,
       line,
-      method === 'onboardPayee' && rejected ? 'ZZ' : undefined,
-      // a list of the platform's own companies names nothing that could be wrong but the key
-      method === 'findPayees' && rejected ? 'sk_test_FixoraNoSuchKey' : undefined,
+      !rejected
+        ? {}
+        : method === 'onboardPayee'
+          ? { country: 'ZZ' }
+          : { refreshUrl: 'no address', returnUrl: 'no address' },
     );
     const makes = MAKES[method];
     return {
@@ -594,7 +676,112 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     };
   }
 
+  /** One call outside the suite, told in the port's words. */
+  const said = async (call: () => Promise<{ readonly status?: string }>): Promise<string> => {
+    try {
+      return (await call()).status ?? 'ANSWERED';
+    } catch (error) {
+      if (isProviderFailure(error)) return error.code;
+      throw error;
+    }
+  };
+  const over = (method: PortMethod, key?: string) => {
+    current = wire(options, { kind: 'NONE' });
+    return portsOver(method, current, {}, key);
+  };
+  const context = { correlationId: 'payment-port-suite', cancellation: { aborted: false } };
+  const refundOf = async (intent: string) =>
+    said(() =>
+      over('refund').gateway.refund(
+        {
+          operationId: randomUUID(),
+          captureReference: at(intent),
+          amount: PORT_SUITE_AMOUNTS.refund,
+        },
+        context,
+      ),
+    );
+  const beyond: readonly BeyondCase[] = [
+    {
+      method: 'createCustomerReference',
+      name: 'a company Stripe does not know: refused without a request id, so unclear',
+      expected: 'PROVIDER_OUTCOME_UNKNOWN',
+      run: () =>
+        said(() =>
+          over('createCustomerReference')
+            .gateway.createCustomerReference(
+              {
+                operationId: randomUUID(),
+                customerId: randomUUID(),
+                payeeReference: NO_SUCH.account,
+              },
+              context,
+            )
+            .then(() => ({})),
+        ),
+    },
+    {
+      method: 'getPayeeStatus',
+      name: 'a wrong key: refused without a request id, so unclear',
+      expected: 'PROVIDER_OUTCOME_UNKNOWN',
+      run: () =>
+        said(() =>
+          over('getPayeeStatus', 'sk_test_FixoraNoSuchKey').payouts.getPayeeStatus(
+            { payeeReference: account },
+            context,
+          ),
+        ),
+    },
+    {
+      method: 'refund',
+      name: 'Stripe refuses to give back a fee that a charge does not have',
+      expected: 'REFUSED',
+      run: async () => {
+        const intent = await charge();
+        current = wire(options, { kind: 'NONE' });
+        const direct = createStripeClient(options.secretKey, current.fetch);
+        return direct.refunds
+          .create({ payment_intent: intent, amount: REFUNDED, refund_application_fee: true }, on)
+          .then(
+            () => 'TAKEN',
+            () => 'REFUSED',
+          );
+      },
+    },
+    {
+      method: 'refund',
+      name: 'a refund of a charge without a fee',
+      expected: 'SUCCEEDED',
+      run: async () => {
+        await fund(REFUNDED);
+        return refundOf(await charge());
+      },
+    },
+    {
+      method: 'refund',
+      name: 'a charge taken with a fee of zero is refunded',
+      expected: 'SUCCEEDED',
+      run: async () => {
+        await fund(REFUNDED);
+        const intent = await hold();
+        const taken = await said(() =>
+          over('capture').gateway.capture(
+            {
+              operationId: randomUUID(),
+              authorizationReference: at(intent),
+              amount: PORT_SUITE_AMOUNTS.capture,
+              platformFee: money(0n, 'USD'),
+            },
+            context,
+          ),
+        );
+        return taken === 'SUCCEEDED' ? refundOf(intent) : `NOT_CHARGED_${taken}`;
+      },
+    },
+  ];
+
   return {
+    beyond,
     // every case names its own; these stand where a case has none, and name nothing
     references: {
       payee: account,
@@ -607,7 +794,10 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
       dispute: at('dp_FixoraNoSuchDispute'),
     },
     prepare,
-    madeBy,
+    madeBy: (method, outcome) =>
+      WHEN_PAID_ALREADY[`${method}: ${outcome}`] !== undefined && current?.altered() === true
+        ? 'ALTERED'
+        : plannedBy(method, outcome),
     answers: () => current?.labels ?? [],
     settle: async () => {
       const back = undo;

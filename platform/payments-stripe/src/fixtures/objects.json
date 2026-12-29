@@ -91,6 +91,41 @@
     },
     "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
   },
+  "payment_intent_captured_without_fee": {
+    "id": "pi_Fx0000000001",
+    "object": "payment_intent",
+    "amount": 15000,
+    "amount_capturable": 0,
+    "amount_received": 14000,
+    "capture_method": "manual",
+    "created": 1764583200,
+    "currency": "usd",
+    "livemode": false,
+    "status": "succeeded",
+    "latest_charge": {
+      "id": "ch_Fx0000000001",
+      "object": "charge",
+      "amount": 15000,
+      "amount_captured": 14000,
+      "application_fee_amount": null,
+      "currency": "usd",
+      "balance_transaction": {
+        "id": "txn_Fx0000000001",
+        "object": "balance_transaction",
+        "amount": 14000,
+        "currency": "usd",
+        "fee": 436,
+        "fee_details": [
+          {
+            "amount": 436,
+            "currency": "usd",
+            "type": "stripe_fee"
+          }
+        ]
+      }
+    },
+    "metadata": { "fixora_operation_id": "00000000-0000-4000-8000-000000000003" }
+  },
   "refund_succeeded": {
     "id": "re_Fx0000000001",
     "object": "refund",
