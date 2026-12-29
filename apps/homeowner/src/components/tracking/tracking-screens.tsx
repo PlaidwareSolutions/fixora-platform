@@ -19,7 +19,7 @@ import { type AppointmentView, readAppointment } from '../../lib/tracking/appoin
 import { readTechnician } from '../../lib/tracking/technician';
 import { type VisitRead, type WorkStage, visitStageOf } from '../../lib/tracking/visit-stage';
 import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
-import { loadReported, reportedKey } from '../../lib/tracking/reported';
+import { loadReportedHome, loadReportedWords } from '../../lib/tracking/reported';
 import { requestSteps } from '../../lib/tracking/request-steps';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestFootLinks, RequestOutcomeView } from '../booking/booking-views';
@@ -333,10 +333,15 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   }, []);
   const [work, setWork] = useState<WorkRead>({ stage: 'none', outcome: undefined });
   const reported = useRef<string | undefined>(undefined);
-  const about = state.phase === 'success' ? state.data : undefined;
-  const problem = useRevalidatingLoad(
-    (correlationId) => loadReported(api, about, correlationId),
-    reportedKey(about),
+  const { propertyId, caseId } =
+    state.phase === 'success' ? state.data : { propertyId: undefined, caseId: undefined };
+  const home = useRevalidatingLoad(
+    (correlationId) => loadReportedHome(api, propertyId, correlationId),
+    `request-home:${propertyId ?? ''}`,
+  );
+  const words = useRevalidatingLoad(
+    (correlationId) => loadReportedWords(api, caseId, correlationId),
+    `request-words:${caseId ?? ''}`,
   );
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -414,7 +419,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         outcome={state.data.outcome}
         closedByFixora={state.data.closedByFixora}
         tradeCode={state.data.tradeCode}
-        home={problem.state.phase === 'success' ? problem.state.data.home : undefined}
+        home={home.state.phase === 'success' ? home.state.data : undefined}
         noVisit={state.data.noAppointment}
         visitStage={visitStage}
         stale={state.stale}
@@ -450,7 +455,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
       ) : (
         steps
       )}
-      <ReportedProblem state={problem.state} onRetry={problem.retry} />
+      <ReportedProblem home={home} words={words} />
       {/* in every other state, not only where it is offered: a refusal is read after the request moved on */}
       {state.data.outcome === 'cancelled' ? null : (
         <CancelRequest

@@ -1272,19 +1272,22 @@ test('the focus is not taken once the form of the visit is done with', async ({
 const HOME = '77777777-7777-4777-8777-777777777777';
 const PROBLEM = '88888888-8888-4888-8888-888888888888';
 
-/** The home and the problem the request names; `status` other than 200 refuses or fails both. */
-async function nameHomeAndProblem(page: Page, at: { status: number }): Promise<string[]> {
+/**
+ * The home and the problem the request names; `status` other than 200 refuses or fails both, and
+ * `problem`, when set, stands for the problem alone.
+ */
+async function nameHomeAndProblem(
+  page: Page,
+  at: { status: number; problem?: number },
+): Promise<string[]> {
   const asked: string[] = [];
   const serve = (path: string, data: unknown) =>
     page.route(`${API_ORIGIN}/api/v1${path}`, (route) => {
       asked.push(path);
-      return at.status === 200
+      const status = path.startsWith('/diagnostics') ? (at.problem ?? at.status) : at.status;
+      return status === 200
         ? answer(route, 200, { data })
-        : answer(
-            route,
-            at.status,
-            error(at.status === 503 ? 'INTERNAL_UNEXPECTED' : 'AUTH_FORBIDDEN'),
-          );
+        : answer(route, status, error(status === 503 ? 'INTERNAL_UNEXPECTED' : 'AUTH_FORBIDDEN'));
     });
   await serve(`/properties/${HOME}`, {
     property_id: HOME,
@@ -1392,12 +1395,38 @@ test('what the server refuses about the home and the problem is left out; a fail
 
   at.status = 503;
   await page.reload();
-  await expect(page.getByTestId('reported-failed')).toBeVisible();
+  await expect(page.getByTestId('reported-failed')).toContainText(
+    'We could not show what was reported and for which home.',
+  );
   await expect(page.getByTestId('appointment')).toBeVisible();
   at.status = 200;
   await page.getByTestId('reported-failed').getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('reported-words')).toContainText('Water under the sink');
   await expect(page.getByTestId('request-home')).toBeVisible();
+  // the pressed button is gone: the focus is on what it brought
+  await expect(page.getByRole('heading', { name: 'What was reported' })).toBeFocused();
+});
+
+test('when only the problem cannot be read, the home stays and only what is missing is named', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  const at: { status: number; problem?: number } = { status: 200, problem: 503 };
+  await nameHomeAndProblem(page, at);
+  await open(page);
+  const failed = page.getByTestId('reported-failed');
+  await expect(failed).toContainText('We could not show what was reported.');
+  await expect(page.getByTestId('request-home')).toHaveText(
+    'Home: 12 Sample Street, Katy, TX 77406',
+  );
+  await checkAccessibility();
+  delete at.problem;
+  await failed.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(failed).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'What was reported' })).toBeFocused();
 });
 
 const presentStep = (page: Page) =>

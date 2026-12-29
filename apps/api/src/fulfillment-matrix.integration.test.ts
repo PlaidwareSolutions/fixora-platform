@@ -934,7 +934,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect([staff.status, staff.code]).toEqual([404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND']);
   });
 
-  test('the request names its home and its case only to the household of that home: nobody else, not a former member, and the names open nothing by themselves', async () => {
+  test('the request names its home and its case only to the household of that home: nobody else, not a closed account, not a household whose access to the home ended, and the names open nothing by themselves', async () => {
     const row = rowOf('getServiceRequest');
     const seeded = await seed(row.seed);
     for (const kind of KINDS) {
@@ -965,7 +965,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     for (const kind of ['owner', 'member', 'otherHomeowner', 'tech', 'adminA'] as const)
       expect((await problem(publishedCaseId, personOf(kind))).status, kind).toBe(404);
 
-    // a person who left the household reads neither the request nor anything it names
+    // a person whose account was closed reads neither the request nor anything it names
     const former = await world.user();
     await sql(
       `INSERT INTO identity.household_members (household_id, user_id, household_role)
@@ -984,6 +984,45 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect(JSON.stringify(after.body)).not.toContain(propertyId);
     expect(JSON.stringify(after.body)).not.toContain(seeded.caseId);
     expect((await home(former)).status).not.toBe(200);
+  });
+
+  test('a household whose access to the home was taken away reads neither the request nor what it names, while its accounts stay open', async () => {
+    const mover = await homeowner(a());
+    const created = await createPropertyCall(a(), mover.principal, mover.householdId);
+    const movedFrom = String(created.data.property_id);
+    await grantHousehold(a(), movedFrom, mover.householdId);
+    const [requestId, caseId] = [randomUUID(), randomUUID()];
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'CREATED')`,
+      [requestId, mover.userId, movedFrom, caseId],
+    );
+    const read = (operationId: string, path: string) =>
+      a().call({ operationId, method: 'GET', path: `/api/v1${path}`, principal: mover.principal });
+    const request = () => read('getServiceRequest', `/service-requests/${requestId}`);
+    const before = await request();
+    expect(before.status).toBe(200);
+    expect(before.data).toMatchObject({ property_id: movedFrom, diagnostic_case_id: caseId });
+
+    const revoked = await sql(
+      `UPDATE identity.property_access_grants SET revoked_at = now()
+        WHERE property_id = $1 AND household_id = $2 AND revoked_at IS NULL RETURNING id`,
+      [movedFrom, mover.householdId],
+    );
+    expect(revoked).toHaveLength(1);
+    const [account] = await sql<{ status: string }>(
+      'SELECT status FROM identity.users WHERE id = $1',
+      [mover.userId],
+    );
+    expect(account?.status).toBe('ACTIVE');
+
+    // the person who made the request is refused too: having made it gives no access
+    const after = await request();
+    expect([after.status, after.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(JSON.stringify(after.body)).not.toContain(movedFrom);
+    expect(JSON.stringify(after.body)).not.toContain(caseId);
+    expect((await read('getProperty', `/properties/${movedFrom}`)).status).not.toBe(200);
   });
 
   test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {
