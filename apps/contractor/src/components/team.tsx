@@ -263,13 +263,16 @@ function Review({
       onBack={onBack}
       onConfirm={() => {
         onSend();
+        const request = {
+          params: { organizationId, membershipId: member.organization_membership_id },
+          body: { role_keys: [...after] },
+        };
         void command
-          .submit((intent) =>
+          .submit(request, (intent) =>
             api.call('changeOrganizationMemberRoles', {
-              params: { organizationId, membershipId: member.organization_membership_id },
+              ...request,
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
-              body: { role_keys: [...after] },
             }),
           )
           .then((outcome) => {

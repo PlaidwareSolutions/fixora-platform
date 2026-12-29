@@ -60,7 +60,12 @@ interface World {
   technician: Zone[];
   saves: { scope: 'company' | 'technician'; body: unknown; key: string | undefined }[];
   optionReads: number;
+  /** Refused before anything is looked at or kept. */
   refuseSave?: { status: number; body: unknown } | undefined;
+  /** The next save is carried out, and its answer is lost. */
+  loseAnswer?: boolean;
+  /** What each `Idempotency-Key` was first used for, and the answer kept for it. */
+  readonly kept: Map<string, { readonly sent: string; readonly answer: unknown }>;
 }
 
 function newWorld(): World {
@@ -80,6 +85,7 @@ function newWorld(): World {
     technician: [],
     saves: [],
     optionReads: 0,
+    kept: new Map(),
   };
 }
 
@@ -119,11 +125,20 @@ async function mockServer(page: Page, world: World, role: string): Promise<void>
       });
     }
     const body = request.postDataJSON() as { expected_version: number; zones: Zone[] };
-    world.saves.push({ scope, body, key: request.headers()['idempotency-key'] });
+    const key = request.headers()['idempotency-key'] ?? '';
+    world.saves.push({ scope, body, key });
     if (world.refuseSave !== undefined) {
       const refused = world.refuseSave;
       world.refuseSave = undefined;
       return answer(route, refused.status, refused.body);
+    }
+    // as the server does: a known key is looked at before the version
+    const known = world.kept.get(key);
+    const sent = `${scope}:${JSON.stringify(body)}`;
+    if (known !== undefined) {
+      return known.sent === sent
+        ? answer(route, 200, known.answer)
+        : answer(route, 409, refusal('IDEMPOTENCY_KEY_REUSED'));
     }
     if (body.expected_version !== world.version) {
       return answer(route, 409, refusal('VERSION_CONFLICT', { current_version: world.version }));
@@ -131,7 +146,7 @@ async function mockServer(page: Page, world: World, role: string): Promise<void>
     if (scope === 'company') world.company = body.zones;
     else world.technician = body.zones;
     world.version += 1;
-    return answer(route, 200, {
+    const done = {
       data: {
         contractor_id: ORG,
         technician_id: technicianId,
@@ -139,7 +154,13 @@ async function mockServer(page: Page, world: World, role: string): Promise<void>
         zones: body.zones,
       },
       meta,
-    });
+    };
+    world.kept.set(key, { sent, answer: done });
+    if (world.loseAnswer === true) {
+      world.loseAnswer = false;
+      return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+    }
+    return answer(route, 200, done);
   };
   await page.route(
     new RegExp(`${API_ORIGIN}/api/v1/contractors/${ORG}(/.*)?(\\?.*)?$`),
@@ -534,11 +555,11 @@ test('while a save is on its way nothing is offered to be dropped, and an answer
   await expect(picker).toBeFocused();
 });
 
-test('areas changed after a save without a clear answer: the page says both, and the newest areas end it', async ({
+test('areas changed after a save without a clear answer: the page says both, and the next save shows what holds', async ({
   page,
 }) => {
   const world = newWorld();
-  world.refuseSave = { status: 500, body: refusal('INTERNAL_UNEXPECTED') };
+  world.loseAnswer = true;
   await mockServer(page, world, 'contractor_admin');
   await signIn(page);
   await openZones(page);
@@ -553,29 +574,123 @@ test('areas changed after a save without a clear answer: the page says both, and
   await addArea(page, '55502');
   await expect(
     page.getByText(
-      'We could not confirm your last save. What you changed after it is not saved yet.',
+      'We could not confirm an earlier save. What you changed after it is not saved yet.',
     ),
   ).toBeVisible();
   await picker.selectOption({ value: TECH });
   await expect(question).toContainText(
-    'We could not confirm your last save. What you changed after it is not saved and will be lost.',
+    'We could not confirm an earlier save. What you changed after it is not saved and will be lost.',
   );
   await page.getByRole('button', { name: 'Keep my changes' }).click();
   await expect(page.getByTestId('zone-row')).toHaveCount(2);
-  // back to what was loaded: that may undo the last save, so it can be saved and is asked about too
-  await page.getByRole('button', { name: 'Remove Fixture region ZIP 55501' }).click();
-  await page.getByRole('button', { name: 'Remove Fixture region ZIP 55502' }).click();
-  await expect(save).toBeEnabled();
-  // the first save was carried out after all: the next one meets it, and the newest areas are shown
-  world.company = [{ trade_id: null, service_region_id: REGION, postal_code: '55501' }];
-  world.version += 1;
+  // the first save was carried out after all: this one is another request, and meets its version
   await save.click();
   await expect(page.locator('[data-state="conflict"]')).toBeVisible();
   await expect(page.getByTestId('zone-row')).toHaveCount(1);
   await expect(page.locator('main')).not.toContainText('We could not confirm');
+  expect(world.saves.map((one) => one.key)).toHaveLength(2);
+  expect(world.saves[0]?.key).not.toBe(world.saves[1]?.key);
   await picker.selectOption({ value: TECH });
   await expect(question).toHaveCount(0);
   await expect(picker).toHaveValue(TECH);
+});
+
+test('the same areas saved again after a save without a clear answer are the same request', async ({
+  page,
+}) => {
+  const world = newWorld();
+  world.loseAnswer = true;
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await addArea(page, '55501');
+  await save.click();
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await save.click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  await expect(page.getByTestId('zone-row')).toHaveCount(1);
+  expect(world.saves).toHaveLength(2);
+  expect(world.saves[0]?.key).toBe(world.saves[1]?.key);
+  expect(world.version).toBe(5); // carried out once
+});
+
+test('the areas as they were loaded can be saved after a save without a clear answer, and are waited for like any other', async ({
+  page,
+}) => {
+  const world = newWorld();
+  world.refuseSave = { status: 500, body: refusal('INTERNAL_UNEXPECTED') };
+  await mockServer(page, world, 'contractor_admin');
+  let hold: (() => void) | undefined;
+  let holding = false;
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/service-zones`, async (route) => {
+    if (route.request().method() !== 'GET' && holding) {
+      await new Promise<void>((resolve) => {
+        hold = resolve;
+      });
+    }
+    await route.fallback();
+  });
+  await signIn(page);
+  await openZones(page);
+  const picker = page.getByLabel('Show service areas for');
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await addArea(page, '55501');
+  await save.click();
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Fixture region ZIP 55501' }).click();
+  holding = true;
+  world.refuseSave = { status: 500, body: refusal('INTERNAL_UNEXPECTED') };
+  await save.click();
+  await expect(page.getByText('Saving your changes.')).toBeVisible();
+  await picker.selectOption({ value: TECH });
+  await expect(page.getByTestId('leave-wait')).toBeVisible();
+  await expect(picker).toHaveValue('company');
+  holding = false;
+  await expect.poll(() => hold !== undefined).toBe(true);
+  hold?.();
+  // unclear too: it can be sent again, and it is not left without a word
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await expect(save).toBeEnabled();
+  await picker.selectOption({ value: TECH });
+  await expect(page.getByTestId('leave-unsaved')).toBeVisible();
+  await page.getByRole('button', { name: 'Stay here' }).click();
+  await save.click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  expect(world.company).toEqual([]);
+});
+
+test('a refused save says nothing of an earlier one without a clear answer', async ({ page }) => {
+  const world = newWorld();
+  world.loseAnswer = true;
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await addArea(page, '55501');
+  await save.click();
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await addArea(page, '55502');
+  world.refuseSave = { status: 403, body: refusal('AUTH_FORBIDDEN') };
+  await save.click();
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await expect(
+    page.getByText(
+      'We could not confirm an earlier save. What you changed after it is not saved yet.',
+    ),
+  ).toBeVisible();
+  await page.getByLabel('Show service areas for').selectOption({ value: TECH });
+  await expect(page.getByTestId('leave-unsaved')).toContainText(
+    'What you changed after it is not saved and will be lost.',
+  );
 });
 
 test('on a phone, another page pressed while a save is on its way: the answer is on the screen', async ({
