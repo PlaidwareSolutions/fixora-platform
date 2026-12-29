@@ -613,7 +613,7 @@
       "title": "The real AI provider is refused in Production",
       "who": "Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit)",
       "stage": "unpaid beta and paid pilot",
-      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch.",
+      "why": "R-2, H-14; OD-W2-09, OD-W2-12. Lifting it is not enough: RG-34 still refuses every model switch. Reading a label also needs its four day limits: nobody has decided them, and with a provider named the API does not start in Production without them (FIX-DIAG-013 D-47).",
       "code": [
         {
           "file": "apps/ai-worker/src/analysis/real-provider/config.ts",
@@ -653,6 +653,19 @@
         {
           "file": "apps/api/src/label-reading/config.ts",
           "text": "message: 'is refused in production until the signed provider terms are recorded (OD-W2-09)',"
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "'Nobody has decided it: a low placeholder outside production, required in production';",
+          "support": true
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "if (appEnv === 'production') {"
+        },
+        {
+          "file": "apps/api/src/label-reading/config.ts",
+          "text": "message: 'is required in production: its placeholder is for tests only',"
         },
         {
           "file": "apps/homeowner/src/lib/settings.ts",
@@ -1510,8 +1523,8 @@
     {
       "id": "PR-06",
       "class": "protection",
-      "title": "Production refuses test values, self-approval and deciding a claim one opened",
-      "why": "Trust & Risk separation of duties; Development or Staging only relax it.",
+      "title": "Production refuses test values, self-approval, and deciding a claim one opened or a card hold one proposed",
+      "why": "Trust & Risk separation of duties; Development or Staging only relax it. The decision to charge or free a kept card hold uses the same rule (FIX-COM-005 box 4): in Production the person who proposed it cannot confirm it.",
       "code": [
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
@@ -1550,6 +1563,18 @@
         {
           "file": "domains/trust-risk/src/domain/value-objects/deployment-environment.ts",
           "text": "return environment === 'development' || environment === 'staging';"
+        },
+        {
+          "file": "domains/trust-risk/src/contracts/public.ts",
+          "text": "export { relaxesProductionRules } from '../domain/value-objects/deployment-environment.js';"
+        },
+        {
+          "file": "apps/api/src/bootstrap.ts",
+          "text": "relaxesProductionRules,"
+        },
+        {
+          "file": "apps/api/src/bootstrap.ts",
+          "text": "onePersonMayDecide: relaxesProductionRules(config.runtime.APP_ENV),"
         }
       ]
     },

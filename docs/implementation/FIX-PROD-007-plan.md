@@ -103,3 +103,12 @@ It went unnoticed because the check is not in CI (D-9, open point 1), and its ow
 | #1088 | #1070 (G-FUL-002-1, Q7a) | The policy `fulfillment.unreached-homeowner`. Its numbers are not decided and it has no version | `OUT-01`; its refusal of a sample in Production is the protection `PR-12` |
 
 A count was behind as well: checklist line Z-27 said nineteen policies. The code declares twenty-one with this one.
+
+## Note 2026-12-29: six lines of two merges
+
+| Pull request | What was added | Registered as |
+| --- | --- | --- |
+| #1093 | Label reading has four limits a day. Nobody has decided them; with a provider named, the API does not start in Production without them (three lines) | The gate `RG-12`: it already waits for the owner's spending limit, so no new gate is counted |
+| #1075 | Whoever proposed what happens to a kept card hold may confirm it alone outside Production only (three lines) | The protection `PR-06`: the same rule, for one more decision |
+
+The result again is 37 gates open, 0 unregistered, 0 stale, 0 disagreements. The class of each is an engineering classification, not an owner decision.

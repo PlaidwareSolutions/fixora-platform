@@ -457,7 +457,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 and PR-12 are of the same kind (a value marked as a sample is refused in Production) and were registered on 2026-12-28 with the code that added them. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
+The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 (registered 2026-12-26) and PR-12 (registered 2026-12-28, after its code) are of the same kind: a value marked as a sample is refused in Production. Their class is an engineering classification, not an owner decision. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |
@@ -468,7 +468,7 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-03 | Test fixtures are never composed in Production | Protection |
 | PR-04 | The scripted test partner is never composed in Production | Protection |
 | PR-05 | The marketing test mode is refused in Production | Protection |
-| PR-06 | Production refuses test values, self-approval and deciding a claim one opened | Protection |
+| PR-06 | Production refuses test values, self-approval, and deciding a claim one opened or a card hold one proposed | Protection |
 | PR-07 | The fixture sign-in and unprotected staff access work in local Development only | Protection |
 | PR-08 | Outside Production, email goes to the provider simulator only | Protection |
 | PR-09 | Plain local addresses are accepted in Development only | Protection |
