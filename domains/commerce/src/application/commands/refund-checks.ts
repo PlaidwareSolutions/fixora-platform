@@ -134,9 +134,21 @@ function listSeenRightBy(
     .map((c) => c.readByUserId);
 }
 
+/** Whether the provider's list did not agree with Fixora's records, and nobody saw it agree since. */
+export async function isRefundListInDoubt(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<boolean> {
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  return listSeenRightBy(checks, reported)?.length === 0;
+}
+
 /**
- * The request to ask about when the provider's list did not agree with Fixora's records and nobody saw it
- * agree since; `undefined` when nothing of the kind stands in the way.
+ * The request to ask about when the provider's list did not agree with Fixora's records; `undefined` when it
+ * never disagreed, or two different people saw it agree since. One is not enough to stop asking: that may be
+ * the person who asked for the refund that waits, and then somebody else has to look.
  */
 export async function refundListToCheck(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
@@ -145,7 +157,8 @@ export async function refundListToCheck(
 ): Promise<string | undefined> {
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
-  if (listSeenRightBy(checks, reported)?.length !== 0) return undefined;
+  const seenBy = listSeenRightBy(checks, reported);
+  if (seenBy === undefined || new Set(seenBy).size >= 2) return undefined;
   return checks.filter((check) => check.refundsShown === 'DIFFERENT').at(-1)?.operationId;
 }
 

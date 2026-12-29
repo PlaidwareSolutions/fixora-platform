@@ -64,7 +64,11 @@ import { requireNoEarlierRequest } from './earlier-requests.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { reasonText } from './reason-text.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
-import { isRefundListAsked, refundListToCheck, uncheckedRefundInTheWay } from './refund-checks.js';
+import {
+  isRefundListAsked,
+  isRefundListInDoubt,
+  uncheckedRefundInTheWay,
+} from './refund-checks.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -749,10 +753,7 @@ async function confirmRead(
   // what the provider shows answers every open question about this refund, or about this charge
   for (const id of open) await closeItem(runtime, tx, id, actor.userId);
   // but not one about the other refunds of the payment
-  if (
-    intent.providerOperation === 'refund' &&
-    (await refundListToCheck(runtime, tx, payment)) !== undefined
-  ) {
+  if (intent.providerOperation === 'refund' && (await isRefundListInDoubt(runtime, tx, payment))) {
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: personActor(actor),
     });

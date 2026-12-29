@@ -86,7 +86,8 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
    opens: do not refund, and tell the commerce lead. Once it is cleared up, press "Check with the provider"
    again, or "Check all refunds of this payment with the provider" at a refund that is recorded as paid. When
    the list matches, another person asks for the refund. A refund that waits because of this has an item
-   (`PROVIDER_CALL_NOT_SENT`): after the check, press "Send the refund that was held back".
+   (`PROVIDER_CALL_NOT_SENT`): after the check, press "Send the refund that was not sent yet". It is sent only if another person than the one who asked for
+   it saw the list match. The look at the list is offered until two different people have seen it match.
 6. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
    the provider and tell the commerce lead. Two cases to know:
    - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the
