@@ -12,7 +12,7 @@ import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
-import { disputeReturnOf } from '../commands/given-back.js';
+import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
@@ -45,6 +45,7 @@ export async function readPaymentFacts(
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
+  const disputesCounted = await areDisputesCounted(runtime, tx, payment);
   return Object.freeze({
     payment,
     authorizations,
@@ -53,7 +54,10 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
     recordedChargeJob,
-    disputeReturn: recorded ? await disputeReturnOf(runtime, tx, payment) : zero(payment.currency),
+    disputesCounted,
+    disputeReturn: disputesCounted
+      ? await disputeReturnOf(runtime, tx, payment)
+      : zero(payment.currency),
     otherPaymentCharged:
       recorded &&
       (await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)).some(

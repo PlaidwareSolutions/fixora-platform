@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { changes, outcomeOf, readRequest } from './request-view';
 import { createIntentBook } from '../onboarding-property/intent-book';
-import { isDefinitiveRefusal, refusalOf, settleIntent } from './refusal';
+import { isDefinitiveRefusal, openRequestIdsOf, refusalOf, settleIntent } from './refusal';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 
@@ -173,6 +173,30 @@ describe('the refusal table (FIX-HO-008 D6)', () => {
     expect(refusalOf(api('SOMETHING_ELSE'))).toBeUndefined();
     expect(refusalOf({ kind: 'network', correlationId: 'c' })).toBeUndefined();
     expect(refusalOf(api('toString'))).toBeUndefined();
+  });
+});
+
+describe('the open requests a refused booking names', () => {
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const refused = (code: string, details: Record<string, unknown>) =>
+    ({
+      kind: 'api',
+      status: 409,
+      code,
+      message: '',
+      retryable: false,
+      details,
+      correlationId: 'c',
+    }) as const;
+  it('reads only ids, and only of that refusal', () => {
+    const code = 'FULFILLMENT_OPEN_REQUEST_EXISTS';
+    expect(openRequestIdsOf(refused(code, { open_request_ids: [ID, 'x', 3] }))).toEqual([ID]);
+    expect(openRequestIdsOf(refused(code, {}))).toEqual([]);
+    expect(openRequestIdsOf(refused('VERSION_CONFLICT', { open_request_ids: [ID] }))).toEqual([]);
+    expect(openRequestIdsOf({ kind: 'network', correlationId: 'c' })).toEqual([]);
+  });
+  it('is a definitive refusal: nothing was made, so the next send has its own key', () => {
+    expect(isDefinitiveRefusal(refused('FULFILLMENT_OPEN_REQUEST_EXISTS', {}))).toBe(true);
   });
 });
 

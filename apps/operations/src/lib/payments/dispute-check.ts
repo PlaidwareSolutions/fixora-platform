@@ -43,8 +43,8 @@ export const DISPUTE_FINDING: Readonly<Record<DisputeCheck['finding'], DisputeCh
     ),
   });
 
-const REFUND_NEXT =
-  'No payout follows from this charge. Another staff member can ask for the refund of what is still owed: neither who asked for this check nor who closed an item about the dispute.';
+const ANOTHER_PERSON = 'neither who asked for this check nor who closed an item about the dispute.';
+const REFUND_NEXT = `No payout follows from this charge. Another staff member can ask for the refund of what is still owed: ${ANOTHER_PERSON}`;
 /** What follows for a charge that two staff members recorded (G-COM-005-16): refunds, and never a payout. */
 const NEXT_OF_RECORDED: Readonly<Partial<Record<DisputeCheck['finding'], string>>> = Object.freeze({
   ALL_WON: `The bank gave nothing back. ${REFUND_NEXT}`,
@@ -52,21 +52,43 @@ const NEXT_OF_RECORDED: Readonly<Partial<Record<DisputeCheck['finding'], string>
   LOST: `What the bank gave back counts as given back. ${REFUND_NEXT} Who bears the loss is not decided: tell the commerce lead.`,
 });
 
+const REST_NEXT = `Another staff member can ask for a refund of what is left of the charge: ${ANOTHER_PERSON}`;
+/** What follows for an ordinary charge of which a dispute was reported that Fixora could not record (G-COM-005-34). */
+const NEXT_OF_ORDINARY: Readonly<Partial<Record<DisputeCheck['finding'], string>>> = Object.freeze({
+  ALL_WON: `The bank gave nothing back. ${REST_NEXT}`,
+  OTHER: `The bank gave nothing back. ${REST_NEXT}`,
+  LOST: `What the bank gave back counts as given back. ${REST_NEXT} Leave the payout. Who bears the loss is not decided: tell the commerce lead.`,
+});
+const NO_DISPUTE = text(
+  'The provider shows no dispute of this charge.',
+  `The bank gave nothing back. ${REST_NEXT}`,
+);
+const MAYBE_NO_DISPUTE =
+  'If the provider shows no dispute of this charge at all, close the open items about it: another staff member can then ask for a refund. That counts only if no report and no earlier check said that the bank took the money: if one did, or if a refund still waits after that, tell the commerce lead. If the provider shows another dispute, check again later.';
+
 /**
  * A win that a report took away, also one that agrees but was saved after it, is never shown as one that still
- * counts. `byBank`: what the disputes of a recorded charge gave back, `null` for every other payment.
+ * counts. `byBank`: what the disputes gave back where that counts for a refund, `null` for every other payment.
+ * `recorded`: two staff members recorded the charge, so it has no payout.
  */
 export function disputeCheckText(
   check: DisputeCheck,
   byBank: StaffPaymentResponse['dispute_return'] = null,
+  recorded = false,
 ): DisputeCheckText {
-  const recorded = byBank === null ? undefined : NEXT_OF_RECORDED[check.finding];
-  if (recorded !== undefined) {
+  const next =
+    byBank === null ? undefined : (recorded ? NEXT_OF_RECORDED : NEXT_OF_ORDINARY)[check.finding];
+  if (byBank !== null && !recorded && check.finding === 'MISSING_DISPUTE') {
+    return byBank.undecided
+      ? text(DISPUTE_FINDING.MISSING_DISPUTE.found, MAYBE_NO_DISPUTE)
+      : NO_DISPUTE;
+  }
+  if (next !== undefined) {
     return text(
       DISPUTE_FINDING[check.finding].found,
       byBank?.undecided === true
         ? 'It does not count yet. Close the open items about the dispute first. If none is open, a report has come in since: check again.'
-        : recorded,
+        : next,
     );
   }
   if (check.finding !== 'ALL_WON' || check.allows_payout) return DISPUTE_FINDING[check.finding];

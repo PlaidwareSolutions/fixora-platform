@@ -92,7 +92,7 @@ export const POLICY_VERSION_VALUES_INVALID = defineError({
   message: 'The policy version values do not match the policy definition.',
   owner: LIFECYCLE,
   description:
-    'details.reason is one of missing-parameter, extra-parameter, wrong-kind or other-policy; details.parameters lists declared parameter names only; an undeclared parameter is reported only in details.extraCount, never by name; no value is echoed.',
+    'details.reason is one of missing-parameter, extra-parameter, wrong-kind, other-policy or value-not-allowed; details.parameters lists declared parameter names only; an undeclared parameter is reported only in details.extraCount, never by name; no value is echoed.',
 });
 
 /** ADR-0010 PE-19 with founder decision OD-0010-1: a version's creator may not approve it. */

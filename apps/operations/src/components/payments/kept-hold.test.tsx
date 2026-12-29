@@ -303,6 +303,7 @@ describe('a charge that only a report tells of', () => {
           },
           capture: CHARGE,
           dispute_return: { undecided: more.dispute_undecided ?? false, amount: usd(0) },
+          recorded_charge: true,
         }),
         held,
       );
@@ -352,6 +353,7 @@ describe('a charge that only a report tells of', () => {
           decided_at: '2026-12-20T11:00:00.000Z',
         },
         dispute_return: { undecided, amount: usd(back) },
+        recorded_charge: true,
         ...more,
       });
     const offered = (of: StaffPaymentResponse) =>
@@ -422,6 +424,26 @@ describe('a charge that only a report tells of', () => {
       expect(page(ended(false, 700))).toContain('data-testid="bank-return">$7.00');
       expect(page(ended(true, 0))).toContain('data-testid="bank-return">Not known yet');
       expect(page(payment({}))).not.toContain('bank-return');
+    });
+
+    it('an ordinary charge with a refused report: the check comes first, then a refund of what is left (G-COM-005-34)', () => {
+      const of = (undecided: boolean, back: number) =>
+        page(
+          payment({
+            state: 'PARTIALLY_REFUNDED',
+            capture: CHARGE,
+            refunds: [refund({ amount: usd(500) })],
+            dispute_return: { undecided, amount: usd(back) },
+            reconciliation_items: [item({ kind: 'PROVIDER_FACT_REFUSED' })],
+          }),
+          ['payment.refund', 'payment.reconcile'],
+        );
+      const waits = of(true, 0);
+      expect(actions(waits)).not.toContain(REFUND);
+      expect(actions(waits)).toContain(CHECK);
+      expect(waits).toContain('First use “Check the disputes at the provider”');
+      expect(actions(of(false, 700))).toContain(REFUND);
+      expect(actions(of(false, 29500))).not.toContain(REFUND);
     });
 
     it('a refused report of a dispute is as strict as one that was never recorded; here the check comes first', () => {
