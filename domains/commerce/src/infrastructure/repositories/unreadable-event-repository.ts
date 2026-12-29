@@ -10,7 +10,7 @@ import {
 import { assertTransaction, insertOne } from './sql.js';
 
 /**
- * G-COM-006-3 (migration `0176`): the provider's events Fixora could not read, by their labels only, and
+ * G-COM-006-3 (migration `0178`): the provider's events Fixora could not read, by their labels only, and
  * the item that lists them. The table is append only. Nothing here is logged.
  */
 

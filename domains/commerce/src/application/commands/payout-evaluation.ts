@@ -13,6 +13,7 @@ import {
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type ReconciliationKind, isWriteConflict } from './advance.js';
 import { CHECK_ALERT_SETTINGS } from './check-alerts.js';
+import { tellOfHeldPayouts } from './held-payouts.js';
 import { askPayeeStatus, tellOfPayee } from './payee-status.js';
 import {
   type PayoutRuntime,
@@ -176,6 +177,21 @@ async function evaluateOne(
   return { kind: 'HELD' };
 }
 
+/** One look at a payout, in its own transaction. */
+function lookAt(runtime: PayoutRuntime, candidate: Payout, now: Date): Promise<Evaluated> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const found = await evaluateOne(runtime, tx, candidate.id, now);
+    // G-COM-002-7: everything else holds, so a person is told of the company, once
+    if (stoppedOnlyBy(found, 'PAYEE_NOT_ACTIVE')) {
+      await tellOfPayee(runtime, tx, candidate, OPERATION, ACTOR);
+    }
+    return found;
+  });
+}
+
+/** Whose failures in a row are counted. */
+const subject = (payoutId: string) => ({ check: 'PAYOUT_ELIGIBILITY', payoutId }) as const;
+
 /**
  * One open item per payout, under the payment's lock (two replicas may both have counted enough). A
  * payout evaluated meanwhile needs none. Once a person closed the item, the next failure opens one
@@ -225,7 +241,6 @@ export function createEvaluatePayoutsSweep(
   let afterId: string | undefined;
   /** A payout of this walk could not be handed to a person. */
   let untoldInWalk = false;
-  const subject = (payoutId: string) => ({ check: 'PAYOUT_ELIGIBILITY', payoutId }) as const;
 
   async function sweep(run: PayoutEvaluationRun): Promise<PayoutEvaluationSummary> {
     const outcomes: Record<string, number> = {};
@@ -295,14 +310,7 @@ export function createEvaluatePayoutsSweep(
       examined += 1;
       afterId = candidate.id;
       try {
-        const evaluated = await database.transaction(async (tx) => {
-          const found = await evaluateOne(runtime, tx, candidate.id, now);
-          // G-COM-002-7: everything else holds, so a person is told of the company, once
-          if (stoppedOnlyBy(found, 'PAYEE_NOT_ACTIVE')) {
-            await tellOfPayee(runtime, tx, candidate, OPERATION, ACTOR);
-          }
-          return found;
-        });
+        const evaluated = await lookAt(runtime, candidate, now);
         if (!isUnanswered(evaluated)) await answeredLook(candidate.id);
         if (evaluated.kind === 'HELD') count('evaluation_held');
         else if (evaluated.kind === 'GONE') count('evaluation_already_evaluated');
@@ -313,6 +321,15 @@ export function createEvaluatePayoutsSweep(
           if (isUnanswered(evaluated)) {
             count('evaluation_unanswered');
             await failedLook(candidate, evaluated.reasons[0] ?? 'INTERNAL');
+          }
+          if (evaluated.reasons.includes('DISPUTE_RECORDED')) {
+            // set up after the check that holds it back: nobody was told of it then
+            await database.transaction(async (tx) => {
+              const payment = await runtime.payments.lockPayment(tx, candidate.paymentId);
+              if (payment !== undefined) {
+                await tellOfHeldPayouts(runtime, tx, payment, OPERATION, ACTOR);
+              }
+            });
           }
         }
       } catch (error) {
@@ -365,11 +382,15 @@ export interface PayeeStatusesSummary {
 /**
  * G-COM-002-7: asks the provider about the companies whose waiting payouts lack nothing but a recent answer
  * about their account. The evaluation job may not call a provider, so this runs beside the provider sweep
- * (ADR-0019 PC-11) and the next evaluation reads the stored answer. Each company is asked once per run. It
- * moves no payout; without an answer the evaluation's own count of failures tells a person.
+ * (ADR-0019 PC-11). Each company is asked once per run.
+ *
+ * A payout whose company has a recent answer is evaluated here at once, as `EvaluatePayouts` does it, in a
+ * transaction of its own after the question. Both jobs walk the payouts page by page, each at its own place,
+ * so with several pages an answer would have run out before the other job came to its payout. It releases
+ * nothing. Without an answer the evaluation's own count of failures tells a person.
  */
 export function createReadPayeeStatusesJob(
-  runtime: PayoutRuntime,
+  runtime: PayoutRuntime & { readonly checkFailures: CheckFailureRepository },
 ): (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary> {
   let afterId: string | undefined;
 
@@ -398,15 +419,31 @@ export function createReadPayeeStatusesJob(
       examined += 1;
       afterId = candidate.id;
       const company = `${candidate.provider}:${candidate.payeeOrganizationId}`;
-      if (asked.has(company)) continue;
       try {
         const reasons = await database.transaction((tx) =>
           whatIsMissing(runtime, tx, candidate.id, now),
         );
-        if (reasons.length !== 1 || reasons[0] !== 'PAYEE_STATUS_UNKNOWN') continue;
-        asked.add(company);
-        count(`payee_status_${(await askPayeeStatus(runtime, candidate)).toLowerCase()}`);
-      } catch {
+        if (reasons.some((reason) => !OF_PAYEE.has(reason))) continue;
+        if (reasons.includes('PAYEE_STATUS_UNKNOWN')) {
+          if (asked.has(company)) continue;
+          asked.add(company);
+          const said = await askPayeeStatus(runtime, candidate);
+          count(`payee_status_${said.toLowerCase()}`);
+          if (said === 'UNANSWERED') continue;
+        }
+        const evaluated = await lookAt(runtime, candidate, now);
+        if (evaluated.kind === 'HELD') count('evaluation_held');
+        if (!isUnanswered(evaluated)) {
+          await database.transaction((tx) =>
+            runtime.checkFailures.clearFailures(tx, subject(candidate.id)),
+          );
+        }
+      } catch (error) {
+        // another writer moved it meanwhile; what is left is looked at again
+        if (isWriteConflict(error)) {
+          count('evaluation_conflict');
+          continue;
+        }
         // the evaluation looks at the same payout itself, counts its failure and tells a person
         count('payee_status_failed');
       }

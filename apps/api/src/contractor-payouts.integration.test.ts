@@ -61,6 +61,7 @@ describe('FIX-CON-010: GET /api/v1/contractors/{contractorId}/payouts', () => {
       'as_of',
       'contractor_id',
       'has_more',
+      'pay_waiting',
       'payouts',
       'unfinished_jobs',
     ]);

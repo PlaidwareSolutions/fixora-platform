@@ -82,7 +82,7 @@ export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freez
   PAYEE_NOT_READY: Object.freeze({
     label: 'A company’s account at the provider stopped a payment',
     before:
-      'The provider does not say that this company’s account is active, or it could not be asked. Until it does, no customer can start a payment for this company and no money is sent to it. Open the company and see whether its setup at the provider is finished. If a customer was stopped, tell them when they can try again. Closing this item does not make the account active; if another payment is stopped, a new item opens.',
+      'The provider does not say that this company’s account is active, or it could not be asked. Until it does, no customer can start a payment for this company and no money is sent to it. Open the company and see whether its setup at the provider is finished. Closing this item does not make the account active; if another payment is stopped, a new item opens.',
     dispute: false,
   }),
 });

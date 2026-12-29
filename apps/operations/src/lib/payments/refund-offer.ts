@@ -1,6 +1,6 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText } from './money';
+import { amountText, isNoAmount } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
 
@@ -76,20 +76,30 @@ export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund)
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
+/** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
+export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): boolean =>
+  byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
+
 /** The item that says that a refund of this payment is still owed. A request about a payout has a text of its own. */
 export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
   item.status === 'OPEN' &&
   item.kind === 'PROVIDER_NOT_APPLIED' &&
   !isAboutPayout(payment, item) &&
+  !isWithBank(payment) &&
   payment.refunds.some((refund) => refund.not_paid === 'OWED');
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
-export function refundInWords(refund: Refund, at: (instant: string) => string): string {
+export function refundInWords(
+  refund: Refund,
+  at: (instant: string) => string,
+  withBank = false,
+): string {
   if (refund.completed_at !== null) return `refunded ${at(refund.completed_at)}`;
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
   }
   if (refund.not_paid !== undefined) {
+    if (refund.not_paid === 'OWED' && withBank) return 'did not go through';
     return refund.not_paid === 'OWED'
       ? 'did not go through, and the customer still has to get it'
       : 'did not go through, and a staff member closed it';

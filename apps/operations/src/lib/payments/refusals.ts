@@ -281,12 +281,12 @@ const BY_DETAIL: Readonly<
       DISPUTE_REPORTED: entry(
         'refetch',
         'The provider reported a dispute of this charge',
-        `An open item about it must be handled first. ${NOTHING}`,
+        `An open item about it must be handled first. If no item is open and this page still says that the outcome is not clear, use “Check the disputes at the provider”: only what it shows lets a refund go. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -331,7 +331,7 @@ const BY_DETAIL: Readonly<
       DECLINE_NOT_PROVEN: entry(
         'refetch',
         'It is not certain that the earlier charge or refund took no money',
-        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. Use “Check with the provider” on the payment’s page. When it shows that no money was taken, another staff member confirms that there, and then it can be tried again. If there is nothing to check or to confirm, look the payment up in the provider’s own records and tell the commerce lead what they show. ${NOTHING}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
         'refetch',
@@ -508,7 +508,7 @@ const BY_DETAIL: Readonly<
       PAYOUT_STUCK: entry(
         'refetch',
         'The payout behind this item is stuck',
-        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If it offers nothing, tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
       ),
       REQUEST_STUCK: entry(
         'refetch',
@@ -528,7 +528,7 @@ const BY_DETAIL: Readonly<
       NOT_DISPUTED: entry(
         'refetch',
         'This payment is not marked as disputed',
-        `Its disputes can be checked only while it is. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
+        `Its disputes can be checked only while it is, or while two staff members recorded its charge and a dispute of it was reported. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',
@@ -563,7 +563,12 @@ const BY_DETAIL: Readonly<
       FEES_DIFFER: entry(
         'keep',
         'Fixora cannot tell which fee was taken',
-        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
+        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests for this amount, or shows none although they differed. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
+      ),
+      JOB_UNKNOWN: entry(
+        'keep',
+        'Fixora cannot tell what became of the job',
+        `What this charge is for depends on whether the job ended, goes on or was completed, and the server got no clear answer. Try again in a few minutes. If it stays so, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

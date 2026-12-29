@@ -811,7 +811,8 @@ export interface CommerceApplication {
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
     /**
      * G-COM-002-7: asks the provider about the companies whose waiting payouts lack only that answer.
-     * `fixora-worker` runs it on the `payments` queue; it moves no payout.
+     * `fixora-worker` runs it on the `payments` queue; it holds a payout for which the answer was the last
+     * thing missing, and releases none.
      */
     readonly readPayeeStatuses: (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary>;
     /**
@@ -988,7 +989,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     disputeChecks: Object.freeze({
-      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(runtime, followUp),
+      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(payoutRuntime, followUp),
     }),
     payoutCalls: Object.freeze({
       advance: (
@@ -1093,7 +1094,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       evaluatePayouts: createEvaluatePayoutsSweep(
         Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
       ),
-      readPayeeStatuses: createReadPayeeStatusesJob(payoutRuntime),
+      readPayeeStatuses: createReadPayeeStatusesJob(
+        Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
+      ),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
       releaseHolds: createReleaseHoldsSweep(runtime),

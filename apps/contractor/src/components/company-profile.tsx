@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { AGREEMENT_STATUS_COPY, acceptedAt, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
+import { stateToSay } from '../lib/commands';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
@@ -228,7 +229,8 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
         <StateView state="conflict" reference={failed.failure.correlationId} />
       ) : (
         <StateView
-          state={failed.state}
+          state={stateToSay(failed)}
+          change
           reference={failed.failure.correlationId}
           retryAfterMs={failed.retryAfterMs}
         />

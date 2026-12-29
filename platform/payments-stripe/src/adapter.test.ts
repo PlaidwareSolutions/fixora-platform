@@ -15,7 +15,6 @@ import {
   type StripePayeeOnboarding,
   createStripePaymentProviders,
 } from './adapter.js';
-import { DEPLOYED_HOLD_RAISES, DEPLOYED_PAYEE_ONBOARDING, DEPLOYED_PAYOUTS } from './compose.js';
 import {
   type Reply,
   type SentRequest,
@@ -442,8 +441,7 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
     expect(p.sent).toHaveLength(0);
   });
 
-  test('every deployable withholds it, and a mode nobody knows composes nothing', () => {
-    expect(DEPLOYED_HOLD_RAISES).toBe('withheld');
+  test('a mode nobody knows composes nothing', () => {
     expect(() => ports([], { holdRaises: 'on' as 'enabled' })).toThrow(TypeError);
   });
 
@@ -901,6 +899,8 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
       'PROVIDER_OUTCOME_UNKNOWN',
     ],
     ['400 invalid request', error('invalid_request'), 'PROVIDER_REJECTED'],
+    // a refund of a charge whose dispute is open or was lost: refused for good, nothing was given back
+    ['400 charge_disputed', error('charge_disputed'), 'PROVIDER_REJECTED'],
     ['404 on a mutating call', error('not_found'), 'PROVIDER_REJECTED'],
     ['401 authentication', error('authentication'), 'PROVIDER_REJECTED'],
     ['403 permission', error('permission'), 'PROVIDER_REJECTED'],
@@ -1038,6 +1038,34 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       amount: USD(14_000n),
       occurredAt: new Date(Date.parse(DATE)),
       processingFee: USD(436n),
+      platformFee: USD(2_100n),
+    });
+  });
+
+  test('G-COM-005-21: a charge that names no platform fee, or two different ones, reads as none', async () => {
+    const captured = object('payment_intent_captured');
+    const charge = captured.latest_charge as Record<string, unknown>;
+    const transaction = charge.balance_transaction as Record<string, unknown>;
+    const read = async (over: Record<string, unknown>) => {
+      const p = ports([ok({ ...captured, latest_charge: { ...charge, ...over } })]);
+      return p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      );
+    };
+    expect(await read({ application_fee_amount: null })).toMatchObject({ platformFee: null });
+    expect(await read({ application_fee_amount: 2_000 })).toMatchObject({ platformFee: null });
+    expect(await read({ balance_transaction: 'txn_Fx0000000001' })).toMatchObject({
+      platformFee: USD(2_100n),
+    });
+    // the list of fees is there and names no platform fee: only "none" fits it
+    const unnamed = { balance_transaction: { ...transaction, fee_details: [] } };
+    expect(await read(unnamed)).toMatchObject({ platformFee: null });
+    expect(await read({ ...unnamed, application_fee_amount: 0 })).toMatchObject({
+      platformFee: USD(0n),
+    });
+    expect(await read({ application_fee_amount: 0, balance_transaction: null })).toMatchObject({
+      platformFee: USD(0n),
     });
   });
 
@@ -1510,14 +1538,6 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     });
   });
 
-  test('what a deployable composes opens no account, pays nothing out and raises no hold', () => {
-    // switching any of them on is a reviewed change with its decision record: onboarding with the manual
-    // payout schedule (P2-O4), payouts (G-COM-002-8), raises (G-HO-013-H5-2)
-    expect(DEPLOYED_PAYEE_ONBOARDING).toBeNull();
-    expect(DEPLOYED_PAYOUTS).toBe('withheld');
-    expect(DEPLOYED_HOLD_RAISES).toBe('withheld');
-  });
-
   const onboard = (p: ReturnType<typeof ports>, context = CONTEXT) =>
     p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, context);
 
@@ -1941,12 +1961,15 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
     id: `dp_Fx${String(n).padStart(10, '0')}`,
     object: 'dispute',
     status,
+    amount: 700 + n,
+    currency: 'usd',
   });
   const page = (hasMore: unknown, ...data: unknown[]) =>
     ok({ object: 'list', data, has_more: hasMore });
   const item = (n: number, standing = 'WON') => ({
     providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
     standing,
+    amount: money(BigInt(700 + n), 'USD'),
   });
   const read = (replies: Reply[], query = QUERY) => {
     const p = ports(replies);

@@ -47,7 +47,7 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
-import { type PayeeAt, askPayeeStatus, tellOfPayee } from './payee-status.js';
+import { type PayeeAt, askPayeeStatusInTime, tellOfPayee } from './payee-status.js';
 import {
   isLaterAttemptTurnedDown,
   isRepeatSent,
@@ -539,7 +539,8 @@ async function withholdIfNotEligible(
   let state: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNKNOWN';
   let payeeStops = false;
   try {
-    const asked = await askPayeeStatus(runtime, await payeeOfRequest(runtime, operationId));
+    // only this answer counts: one that takes too long is no answer, and a stored one is never used
+    const asked = await askPayeeStatusInTime(runtime, await payeeOfRequest(runtime, operationId));
     state = await database.transaction(async (tx) => {
       const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
       if (intent === undefined) throw new Error('payout advance: the intent vanished');

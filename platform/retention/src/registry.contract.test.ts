@@ -413,6 +413,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.dispute_checks',
         'CONFIDENTIAL',
       ],
+      // G-COM-005-16 (migration 0175)
+      [
+        'commerce-dispute-check-return',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.dispute_check_returns',
+        'CONFIDENTIAL',
+      ],
       [
         'commerce-payee-provider-reference',
         'deferred',
@@ -726,6 +734,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/platform-payments',
         'platform.payment_closed_call_charges',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-closed-call-fee',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_fees',
         'CONFIDENTIAL',
       ],
       [
@@ -1523,6 +1538,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact-sweep-failure',
         // G-COM-005-5: the staff checks of a payment's disputes
         'commerce-dispute-check',
+        'commerce-dispute-check-return',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
         'commerce-payout-release-repeat',
@@ -1580,6 +1596,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer-amount', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-charge', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-fee', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],

@@ -5,14 +5,18 @@ import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapte
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import type { PayeeStatus } from '@fixora/platform-payments';
+import {
+  type PayeeStatus,
+  type PayeeStatusAnswer,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   scriptedFailure,
   succeed,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { CommerceApplication } from '../../contracts/application.js';
 import {
@@ -36,7 +40,7 @@ import {
   seedProfile,
   usd,
 } from './application.test-support.js';
-import { PAYEE_READING_MAX_AGE_MS } from './payee-status.js';
+import { PAYEE_QUESTION_WAIT_MS, PAYEE_READING_MAX_AGE_MS } from './payee-status.js';
 
 /**
  * G-COM-002-7 on a real PostgreSQL with the scripted provider: no card is asked for and no money is held
@@ -259,6 +263,33 @@ describe('G-COM-002-7: a company is charged for only while the provider says it 
       expect((await authorize(paymentId)).data.payment.state).toBe('AUTHORIZATION_PENDING');
       expect(await readings()).toEqual(['ACTIVE', 'ACTIVE']);
     });
+
+    test('a provider that hangs is waited for only shortly; a late answer is stored for the next time', async () => {
+      const paymentId = await ready();
+      let answer: (value: PayeeStatusAnswer) => void = () => undefined;
+      app = composeFor(
+        db(),
+        world,
+        registerPaymentProviders({
+          gateway: fake.providers.gateway,
+          payouts: {
+            ...fake.providers.payouts,
+            getPayeeStatus: () => new Promise((resolve) => (answer = resolve)),
+          },
+        }),
+      );
+      const started = Date.now();
+      await askFirst(paymentId);
+      expect(Date.now() - started).toBeLessThan(PAYEE_QUESTION_WAIT_MS + 4_000);
+      expect((await appRejection(authorize(paymentId))).code).toBe('COMMERCE_PAYEE_NOT_READY');
+      answer({ status: 'ACTIVE', occurredAt: AT });
+      await vi.waitFor(async () => {
+        expect(await readings()).toEqual(['ACTIVE']);
+      }, 5_000);
+      // now a recent answer exists, and the provider still hangs
+      await askFirst(paymentId);
+      expect((await authorize(paymentId)).data.payment.state).toBe('AUTHORIZATION_PENDING');
+    }, 30_000);
 
     test('an old ACTIVE does not come back when the later answer has run out too', async () => {
       const paymentId = await ready();

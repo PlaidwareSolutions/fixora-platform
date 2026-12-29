@@ -376,6 +376,26 @@ function processingFeeOf(intent: Obj): Money | null {
   return fromStripeAmount(fees[0].amount, fees[0].currency);
 }
 
+/**
+ * The platform fee on a captured charge (`application_fee_amount`; G-COM-005-21), or `null` when the charge
+ * does not say, or its balance transaction lists its fees and does not name exactly this one.
+ */
+function platformFeeOf(intent: Obj): Money | null {
+  const charge = intent.latest_charge;
+  if (!isRecord(charge) || !Number.isSafeInteger(charge.application_fee_amount)) return null;
+  const transaction = charge.balance_transaction;
+  if (isRecord(transaction) && Array.isArray(transaction.fee_details)) {
+    const taken = transaction.fee_details.filter(
+      (detail): detail is Obj => isRecord(detail) && detail.type === 'application_fee',
+    );
+    const named = taken.length > 0 || charge.application_fee_amount === 0;
+    if (!named || taken.some((detail) => detail.amount !== charge.application_fee_amount)) {
+      return null;
+    }
+  }
+  return fromStripeAmount(charge.application_fee_amount, charge.currency);
+}
+
 function metadataOf(operationId: string): Record<string, string> {
   return { [OPERATION_METADATA_KEY]: operationId };
 }
@@ -991,6 +1011,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         (dispute): DisputeListItem => ({
           providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
           standing: disputeStanding(dispute.status),
+          amount: positive(fromStripeAmount(dispute.amount, dispute.currency), operation),
         }),
       );
       return disputes === null
@@ -1140,6 +1161,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
               positive(fromStripeAmount(intent.amount_received, currency), operation),
             ),
             processingFee: processingFeeOf(intent),
+            platformFee: platformFeeOf(intent),
           });
         case 'processing':
           return read('PENDING', null);

@@ -4199,7 +4199,7 @@
       "get": {
         "operationId": "getPaymentStatus",
         "summary": "Read the payment status of my job",
-        "description": "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read.",
+        "description": "GetPaymentStatus (Commerce section 8): the payment of the work order the caller's request created (the one that is held or was charged for the job, else the newest that failed), as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read.",
         "security": [
           {
             "bearerAuth": []
@@ -14022,6 +14022,7 @@
           "POLICY_TEST_VALUES_NOT_PERMITTED",
           "POLICY_VERSION_NOT_FOUND",
           "POLICY_VERSION_TRANSITION_INVALID",
+          "POLICY_VERSION_VALUES_INVALID",
           "RISK_ACTOR_NOT_PERMITTED",
           "RISK_INPUT_SOURCE_UNAVAILABLE",
           "RISK_REQUEST_INVALID",
@@ -14153,6 +14154,7 @@
           "POLICY_VERSION_IMMUTABLE",
           "POLICY_VERSION_NOT_FOUND",
           "POLICY_VERSION_TRANSITION_INVALID",
+          "POLICY_VERSION_VALUES_INVALID",
           "RISK_ACTOR_NOT_PERMITTED",
           "RISK_REQUEST_INVALID",
           "RISK_TRANSITION_REASON_REQUIRED",
@@ -28108,7 +28110,7 @@
       "post": {
         "operationId": "createServiceRequest",
         "summary": "Create a service request",
-        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner sends blocks the booking offer lists (FIX-FUL-006): booking is refused unless the scheduling and booking-blocks policies allow it and the property has a time zone (fail closed). Permission service-request.create.",
+        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner sends blocks the booking offer lists (FIX-FUL-006): booking is refused unless the scheduling and booking-blocks policies allow it and the property has a time zone (fail closed). While the caller has an open request for the same case that known_request_ids does not name, the booking is refused FULFILLMENT_OPEN_REQUEST_EXISTS (409) and nothing is written; details.open_request_ids are their own unnamed open requests. Permission service-request.create.",
         "security": [
           {
             "bearerAuth": []
@@ -28207,6 +28209,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_OPEN_REQUEST_EXISTS",
           "FULFILLMENT_POLICY_UNAVAILABLE",
           "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
@@ -58110,6 +58113,15 @@
                 }
               }
             }
+          },
+          "known_request_ids": {
+            "description": "The caller's own open requests for this case that they have been shown while they still ask for another one (one result may be booked more than once). An open request that is not named refuses the booking FULFILLMENT_OPEN_REQUEST_EXISTS, also when the field is absent. An id that is not an open request of the caller changes nothing and is not reported.",
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -60054,6 +60066,62 @@
           }
         }
       },
+      "ChargeDifference": {
+        "description": "G-COM-005-16: the card provider made a charge that is not the ordinary one, and two staff members recorded it, for a job that goes on or was completed. APPROVED_PRICE: what the payer authorized is the measure; `capture` above it is owed back. OTHER_PAYMENT: this payment had ended and the job has another one, so all of `capture` is owed back, and the other payment is not charged before that. `authorized` is what the payer authorized on this card; `owed_back` is what is still owed back after every completed refund, and after what the bank gave back when a dispute of this charge was lost. It leaves only as a refund; nothing is charged again by itself. `dispute_undecided`: the charge was disputed, and it is not known yet what that gave back; until then nothing is refunded and the other payment is not charged. `other_payment_charged`: another payment of the job was charged already, so nothing about that one waits. Null when there is no such charge.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "reason",
+          "authorized",
+          "owed_back",
+          "dispute_undecided",
+          "other_payment_charged"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "APPROVED_PRICE",
+              "OTHER_PAYMENT"
+            ]
+          },
+          "authorized": {
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "owed_back": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "dispute_undecided": {
+            "type": "boolean"
+          },
+          "other_payment_charged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DisputeReturn": {
+        "description": "G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. In the staff view also for an ordinary payment that does not read DISPUTED and of which a dispute was reported (G-COM-005-34). Null for every other payment: then this says nothing about its disputes.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "undecided",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "undecided": {
+            "type": "boolean"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
       "KeptHoldDecision": {
         "description": "One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record.",
         "type": "object",
@@ -60885,7 +60953,7 @@
             "format": "date-time"
           },
           "not_paid": {
-            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
+            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it, and to the payer also while a dispute of the charge leaves open what is owed, or gave money back. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
             "type": "string",
             "enum": [
               "OWED",
@@ -60910,7 +60978,9 @@
           "refunds",
           "requests",
           "hold_release",
-          "unfinished_work_charge"
+          "unfinished_work_charge",
+          "charge_difference",
+          "dispute_return"
         ],
         "additionalProperties": false,
         "properties": {
@@ -60960,7 +61030,7 @@
             }
           },
           "capture": {
-            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.",
+            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.",
             "type": [
               "object",
               "null"
@@ -61011,6 +61081,12 @@
           },
           "unfinished_work_charge": {
             "$ref": "#/components/schemas/UnfinishedWorkCharge"
+          },
+          "charge_difference": {
+            "$ref": "#/components/schemas/ChargeDifference"
+          },
+          "dispute_return": {
+            "$ref": "#/components/schemas/DisputeReturn"
           }
         }
       },
@@ -61482,17 +61558,26 @@
         }
       },
       "PaymentStatusResponse": {
-        "description": "The newest payment of a work order the caller's request created, or null.",
+        "description": "The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed.",
         "type": "object",
         "required": [
           "work_order_id",
-          "payment"
+          "payment",
+          "charged_beside"
         ],
         "additionalProperties": false,
         "properties": {
           "work_order_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "charged_beside": {
+            "description": "G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment`, unless it was charged already, is not charged before that was given back.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           "payment": {
             "type": [
@@ -61573,7 +61658,8 @@
           "as_of",
           "has_more",
           "payouts",
-          "unfinished_jobs"
+          "unfinished_jobs",
+          "pay_waiting"
         ],
         "additionalProperties": false,
         "properties": {
@@ -61650,6 +61736,7 @@
                 "work_order_id",
                 "outcome",
                 "amount",
+                "given_back",
                 "decided_at"
               ],
               "additionalProperties": false,
@@ -61690,7 +61777,53 @@
                     }
                   }
                 },
+                "given_back": {
+                  "description": "What the homeowner has back of a charge for certain, by completed refunds or by the bank after a dispute; null when nothing.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "amount_minor",
+                    "currency"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount_minor": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    }
+                  }
+                },
                 "decided_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "pay_waiting": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way.",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "since"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "since": {
                   "type": "string",
                   "format": "date-time"
                 }
@@ -61796,8 +61929,11 @@
           "hold_release",
           "hold_release_request",
           "unfinished_work_charge",
+          "charge_difference",
+          "dispute_return",
           "kept_hold_decisions",
           "reported_charge",
+          "recorded_charge",
           "payer_user_id",
           "payee_organization_id",
           "fee_splits",
@@ -61855,7 +61991,7 @@
             }
           },
           "capture": {
-            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005); null before one.",
+            "description": "The capture of the payment (exactly the held approved price, OD-COM-001-01; the amount staff decided when the work was not completed, FIX-COM-005; what the provider really charged when two staff members recorded it, see `charge_difference`); null before one.",
             "type": [
               "object",
               "null"
@@ -61907,8 +62043,18 @@
           "unfinished_work_charge": {
             "$ref": "#/components/schemas/UnfinishedWorkCharge"
           },
+          "charge_difference": {
+            "$ref": "#/components/schemas/ChargeDifference"
+          },
+          "dispute_return": {
+            "$ref": "#/components/schemas/DisputeReturn"
+          },
+          "recorded_charge": {
+            "description": "G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.",
+            "type": "boolean"
+          },
           "reported_charge": {
-            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or, for a hold that Fixora asked to free, a charge of another amount than the hold or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
+            "description": "FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.",
             "type": [
               "object",
               "null"
@@ -62234,7 +62380,7 @@
                   }
                 },
                 "not_taken": {
-                  "description": "G-COM-002-16: a request whose outcome nobody knows; null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN.",
+                  "description": "G-COM-002-16: a request whose outcome nobody knows; null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged.",
                   "type": [
                     "object",
                     "null"
@@ -62287,7 +62433,7 @@
                   }
                 },
                 "not_taken_at": {
-                  "description": "When a second person confirmed that the request never arrived at the provider (G-COM-002-16); null otherwise.",
+                  "description": "When a second person confirmed that the request never arrived at the provider (G-COM-002-16), or that a charge which was declined after an unanswered try did not charge the card (G-COM-005-12 d); null otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -62306,6 +62452,7 @@
               "type": "object",
               "required": [
                 "about",
+                "about_dispute",
                 "id",
                 "kind",
                 "status",
@@ -62325,6 +62472,10 @@
                     "PAYOUT",
                     "PAYMENT"
                   ]
+                },
+                "about_dispute": {
+                  "description": "True when the item tells of a dispute that the provider reported on this payment, also when the rules refused that report.",
+                  "type": "boolean"
                 },
                 "id": {
                   "type": "string",

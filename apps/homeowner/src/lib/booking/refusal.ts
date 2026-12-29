@@ -1,4 +1,4 @@
-import type { ApiFailure, CommandOutcome } from '@fixora/api-client';
+import { type ApiFailure, type CommandOutcome, mayBeCarriedOut } from '@fixora/api-client';
 
 import type { IntentBook } from '../onboarding-property/intent-book';
 
@@ -32,6 +32,19 @@ export function refusalOf(failure: ApiFailure): Refusal | undefined {
   return Object.hasOwn(BY_CODE, failure.code) ? BY_CODE[failure.code] : undefined;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The person's own open requests for this problem, when the server refused a booking because of them:
+ * nothing was made. Empty for every other failure, and for an answer that names none.
+ */
+export function openRequestIdsOf(failure: ApiFailure): readonly string[] {
+  if (failure.kind !== 'api' || failure.code !== 'FULFILLMENT_OPEN_REQUEST_EXISTS') return [];
+  const { open_request_ids: ids } = failure.details;
+  if (!Array.isArray(ids)) return [];
+  return ids.filter((id): id is string => typeof id === 'string' && UUID.test(id));
+}
+
 /**
  * A definitive refusal: the server read the request and said no (a 4xx other than timeout, early
  * and rate-limit statuses). It resolves the intent, so a changed or repeated attempt after it is a
@@ -46,15 +59,19 @@ export function isDefinitiveRefusal(failure: ApiFailure): boolean {
   );
 }
 
-/** Record one attempt: a success or a definitive refusal drops the key, any other failure keeps it. */
+/**
+ * Record one attempt: a success or a definitive refusal drops the key of its step, any other failure
+ * keeps it. A refusal is definitive only when no try with that key may have been carried out: after a
+ * lost answer, or while the same send is still running, the key is all that ties the next press to it.
+ */
 export function settleIntent(
   book: IntentBook,
   step: string,
   signature: string,
   outcome: CommandOutcome<unknown>,
 ): void {
-  if (!outcome.ok && isDefinitiveRefusal(outcome.failure)) {
-    book.clear();
+  if (!outcome.ok && isDefinitiveRefusal(outcome.failure) && !mayBeCarriedOut(outcome)) {
+    book.forget(step);
     return;
   }
   book.record(step, signature, outcome);

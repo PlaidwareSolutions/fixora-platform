@@ -212,7 +212,7 @@ test('a charge tried with different fees: said before the click, refused in word
   await review(page, 'charge-check');
   await askAndRefresh(page, 'charge-check');
   await expect(await review(page, 'charge-confirm')).toContainText(
-    'more than once with different Fixora fees, nobody can record it here yet',
+    'more than once with different Fixora fees, the one that the provider shows is recorded',
   );
   await press(page, 'charge-confirm');
   await expect(refusal(page)).toContainText('Fixora cannot tell which fee was taken');

@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { stateToSay } from '../../lib/commands';
 import {
   SECTION_ORDER,
   type Section,
@@ -61,6 +62,7 @@ function FailureView({
   return (
     <StateView
       state={failure.state}
+      change
       reference={failure.failure.correlationId}
       onRetry={failure.mode === 'again' ? onAgain : onDismiss}
       retryAfterMs={failure.retryAfterMs}
@@ -132,7 +134,7 @@ function StartScreen() {
         return;
       }
       setFailure({
-        state: outcome.state,
+        state: stateToSay(outcome),
         failure: outcome.failure,
         mode: 'again',
         action: 'create',
@@ -232,7 +234,12 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     if (!alive()) return;
     setBusy(false);
     if (!checked.ok) {
-      fail(checked.outcome.state, checked.outcome.failure, 'check', checked.outcome.retryAfterMs);
+      fail(
+        stateToSay(checked.outcome),
+        checked.outcome.failure,
+        'check',
+        checked.outcome.retryAfterMs,
+      );
       return;
     }
     setOutcome(checked.view);
@@ -332,7 +339,12 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
       if (result.case !== undefined) setLatest(result.case);
       if (!result.ok) {
         setBusy(false);
-        fail(result.outcome.state, result.outcome.failure, 'proceed', result.outcome.retryAfterMs);
+        fail(
+          stateToSay(result.outcome),
+          result.outcome.failure,
+          'proceed',
+          result.outcome.retryAfterMs,
+        );
         return;
       }
       // what is saved is now the server's; the draft of those keys is dropped

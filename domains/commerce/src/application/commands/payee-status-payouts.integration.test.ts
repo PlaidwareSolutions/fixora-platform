@@ -9,7 +9,11 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { type PayeeStatus, callPaymentProvider } from '@fixora/platform-payments';
+import {
+  type PayeeStatus,
+  callPaymentProvider,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -39,6 +43,7 @@ import {
   seedPayeeReference,
   usd,
 } from './application.test-support.js';
+import { PAYEE_QUESTION_WAIT_MS } from './payee-status.js';
 
 /**
  * G-COM-002-7 for payouts, on a real PostgreSQL with the scripted provider: the last answer before the
@@ -85,6 +90,17 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
   };
   const silent = () => {
     fake.scripts.getPayeeStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayeeStatus'));
+  };
+  /** From now on a question about a company is never answered. */
+  const hangs = () => {
+    app = composeFor(
+      db(),
+      world,
+      registerPaymentProviders({
+        gateway: fake.providers.gateway,
+        payouts: { ...fake.providers.payouts, getPayeeStatus: () => new Promise(() => undefined) },
+      }),
+    );
   };
   const asked = () => fake.scripts.getPayeeStatus.callCount;
   const account = (payeeOrganizationId: string, status: Status | null) =>
@@ -274,6 +290,13 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
       expect((await payoutNow(s.payoutId)).state).toBe('HOLD');
     });
 
+    test('a provider that hangs: the recent answer decides', async () => {
+      const s = await waiting('ACTIVE');
+      hangs();
+      await staff('evaluatePayoutEligibility', s.payoutId);
+      expect((await payoutNow(s.payoutId)).state).toBe('HOLD');
+    }, 20_000);
+
     test('an unknown payout asks nothing', async () => {
       await inContext(() => app.payeeStatus.askBeforePayout({ payoutId: randomUUID() }));
       await inContext(() => app.payeeStatus.askBeforePayout({ payoutId: 'not-an-id' }));
@@ -323,6 +346,19 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
       expect((await advance(again)).kind).toBe('APPLIED');
       expect(fake.scripts.createPayout.callCount).toBe(1);
     });
+
+    test('a provider that hangs: nothing is sent although a recent answer said ACTIVE', async () => {
+      const { s, result } = await released();
+      hangs();
+      const started = Date.now();
+      expect(await advance(result)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(Date.now() - started).toBeLessThan(PAYEE_QUESTION_WAIT_MS + 4_000);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect(await payoutItems(s)).toHaveLength(1);
+    }, 20_000);
 
     test('started again, every check is made again: a claim, a restricted company, no answer', async () => {
       const { s, result } = await released();
@@ -410,22 +446,72 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
     const read = (application = app) => application.jobs.readPayeeStatuses({ batch: 500 });
     const evaluate = () => app.jobs.evaluatePayouts({ batch: 500 });
 
-    test('asks once per company, only where nothing else is missing; the next look holds the payout', async () => {
+    test('asks once per company, only where nothing else is missing, and holds the payout at once', async () => {
       const s = await waiting();
       const other = await waiting(null, { company: s.payeeOrganizationId });
       const unfinished = await waiting(null, { workDone: false });
       expect((await evaluate()).outcomes.evaluation_held ?? 0).toBe(0);
       says('ACTIVE');
-      expect((await read()).outcomes).toEqual({ payee_status_active: 1 });
+      expect((await read()).outcomes).toEqual({ payee_status_active: 1, evaluation_held: 2 });
       expect(fake.sentInputs('getPayeeStatus')).toEqual([
         { payeeReference: `acct_${s.payeeOrganizationId.slice(0, 12)}` },
       ]);
-      expect((await payoutNow(s.payoutId)).state).toBe('NOT_ELIGIBLE');
-      expect((await evaluate()).outcomes.evaluation_held).toBe(2);
+      // both were held right after the answer, and neither was released
+      expect((await payoutNow(s.payoutId)).state).toBe('HOLD');
       expect((await payoutNow(other.payoutId)).state).toBe('HOLD');
+      expect((await evaluate()).outcomes.evaluation_held).toBeUndefined();
       expect((await payoutNow(unfinished.payoutId)).state).toBe('NOT_ELIGIBLE');
       // a recent answer is not asked for again
       expect((await read()).outcomes).toEqual({});
+    });
+
+    test('four pages per walk and answers that run out in between: every payout is held or explained', async () => {
+      const good = [await waiting(), await waiting(), await waiting()];
+      const stopped = await waiting();
+      const [found] = await rows<{ n: number }>(
+        `SELECT count(*)::int AS n FROM commerce.payouts WHERE state = 'NOT_ELIGIBLE'`,
+      );
+      const batch = Math.ceil((found?.n ?? 0) / 4);
+      fake = createScriptedPaymentProvider();
+      const restricted = `acct_${stopped.payeeOrganizationId.slice(0, 12)}`;
+      app = composeFor(
+        db(),
+        world,
+        registerPaymentProviders({
+          gateway: fake.providers.gateway,
+          payouts: {
+            ...fake.providers.payouts,
+            getPayeeStatus: (input: { payeeReference: string }) =>
+              Promise.resolve({
+                status: input.payeeReference === restricted ? 'RESTRICTED' : 'ACTIVE',
+                occurredAt: AT,
+              }),
+          },
+        }),
+      );
+      const start = world.now.getTime();
+      for (let run = 0; run < 12; run += 1) {
+        world.now = new Date(start + run * 15 * 60_000);
+        await app.jobs.evaluatePayouts({ batch });
+        await app.jobs.readPayeeStatuses({ batch });
+        // the next run is a quarter of an hour later: every answer has run out
+        await inTx(async (tx) => {
+          await tx.query('SET LOCAL session_replication_role = replica');
+          await tx.query(
+            `UPDATE commerce.payee_status_readings SET asked_at = asked_at - interval '16 minutes'`,
+          );
+          await tx.query('SET LOCAL session_replication_role = origin');
+        });
+      }
+      for (const s of good) {
+        expect((await payoutNow(s.payoutId)).state).toBe('HOLD');
+        expect(await payoutItems(s)).toEqual([]);
+        expect(await companyItems(s)).toEqual([]);
+      }
+      expect((await payoutNow(stopped.payoutId)).state).toBe('NOT_ELIGIBLE');
+      expect(await companyItems(stopped)).toEqual([TOLD]);
+      // the check of it works, so nobody is told that it failed
+      expect(await payoutItems(stopped)).toEqual([]);
     });
 
     test('RESTRICTED: a person is told of the company once, and never while the work is unfinished', async () => {

@@ -5,6 +5,8 @@ import type {
   StaffPayoutResponse,
 } from '@fixora/api-client';
 
+import { isNoAmount, isSomeLeft } from './money';
+
 /**
  * What the payment and payout screens offer (FIX-OPSW-008 D-4): a presentation copy of Commerce's
  * transition tables, held to them by `offer.test.ts`. Nothing here decides a command: the server does,
@@ -69,6 +71,32 @@ const PAYOUT_OFFER: Readonly<Partial<Record<PayoutState, PayoutAction>>> = Objec
 
 export const paymentOffer = (state: PaymentState): PaymentAction | undefined =>
   PAYMENT_OFFER[state];
+/**
+ * What can be done with the money of a payment. The refund of a charge that staff recorded (G-COM-005-16) is
+ * offered also while the payment reads `DISPUTED`, but only once it is clear what the bank gave back, and while
+ * something is left. Only the server decides; an ordinary disputed payment has no refund.
+ */
+export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undefined {
+  const { charge_difference: difference, dispute_return: byBank, capture } = payment;
+  const offer = paymentOffer(stateOf(payment));
+  if (byBank === null || capture === null) return offer;
+  if (offer !== 'refund' && payment.state !== 'DISPUTED') return offer;
+  if (byBank.undecided) return undefined;
+  if (payment.state === 'DISPUTED' && difference !== null && isNoAmount(difference.owed_back)) {
+    return undefined;
+  }
+  // as the server counts it: a refund that was asked for is not asked for twice, and one that failed or was not paid is free
+  const asked = payment.refunds.filter(
+    (refund) => refund.failed_at === undefined && refund.not_paid === undefined,
+  );
+  return isSomeLeft(capture.amount, [byBank.amount, ...asked.map((refund) => refund.amount)])
+    ? 'refund'
+    : undefined;
+}
+
+/** Whether the provider can be asked how the disputes ended: also for a report that Fixora could not record. */
+export const canCheckDisputes = (payment: StaffPaymentResponse): boolean =>
+  payment.state === 'DISPUTED' || payment.dispute_return?.undecided === true;
 export const payoutOffer = (state: PayoutState): PayoutAction | undefined => PAYOUT_OFFER[state];
 
 /** The key each action's route states (presentation; `seed.contract.test.ts` ties them). */
