@@ -162,7 +162,9 @@ export function ReviewQueue() {
           online.
         </OfflineNotice>
       ) : null}
-      {rowRefusal === undefined ? null : <ReviewNotice refusal={rowRefusal} />}
+      {rowRefusal === undefined ? null : (
+        <ReviewNotice refusal={rowRefusal} readFailed={listRefusal !== undefined} />
+      )}
       {routed === undefined ? null : (
         <p className="done" role="status" data-testid="routed">
           Case {shortRef(routed.caseId)} is in the queue.{' '}

@@ -82,10 +82,20 @@ export function withEarlier(body: string, earlier: EarlierUnknown | undefined): 
   const next =
     earlier === 'case'
       ? 'Trying again shows the working case if there is one, and opens no second one.'
-      : 'The page is read again: go by what it shows now.';
+      : 'Once the page has been read again, go by what it shows.';
   return `${body} ${EARLIER_UNKNOWN} ${next}`;
 }
 
 /** What a screen says of such a command when its answer is a replay: what holds now is read, not said. */
 export const CARRIED_OUT_BEFORE =
-  'This request had already been carried out, and nothing was done twice. The page is read again: go by what it shows now.';
+  'This request had already been carried out, and nothing was done twice. Once the page has been read again, go by what it shows.';
+
+const READ_AGAIN = /\b(the [\p{L}’ ]+?|what is shown) (?:was|were) read again\b/giu;
+
+/**
+ * A refusal after which a screen reads its record again says so. While the last read got no answer that
+ * is not true, and what the screen shows is older: the same sentence then says that instead.
+ */
+export function withReadAgain(body: string, readFailed: boolean): string {
+  return readFailed ? body.replace(READ_AGAIN, '$1 could not be read again just now') : body;
+}

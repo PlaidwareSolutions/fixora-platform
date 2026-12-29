@@ -377,7 +377,14 @@ function QueuePageForFilters({
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <QueueNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <QueueNotice
+          refusal={notice}
+          readFailed={
+            state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined)
+          }
+        />
+      )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
       {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (

@@ -25,6 +25,7 @@ export {
   refusedWith,
   repeatable,
   withEarlier,
+  withReadAgain,
 } from './repeatable.js';
 export { createNoticeStore } from './notices.js';
 export type { NoticeName, NoticeStore } from './notices.js';

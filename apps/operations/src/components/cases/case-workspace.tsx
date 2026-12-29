@@ -379,12 +379,12 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             }
           },
         };
-  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
-  const actionsOff =
+  const readFailed =
+    state.phase === 'failed' ||
     (state.phase === 'ready' && state.stale !== undefined) ||
-    (actions.state.phase === 'ready' && actions.state.stale !== undefined) ||
-    offline ||
-    busy;
+    (actions.state.phase === 'ready' && actions.state.stale !== undefined);
+  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
+  const actionsOff = readFailed || offline || busy;
 
   return (
     <>
@@ -417,7 +417,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <CaseNotice refusal={notice} />}
+      {notice === undefined ? null : <CaseNotice refusal={notice} readFailed={readFailed} />}
       {state.phase === 'loading' ? <Loading>Reading the case.</Loading> : null}
       {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
       {view === undefined ? null : (

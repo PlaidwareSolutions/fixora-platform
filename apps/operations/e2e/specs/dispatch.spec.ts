@@ -391,6 +391,31 @@ test('a takeover without a fresh sign-in (AC-2): the server’s refusal asks for
   noViolations(ds);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 7 })];
+  await enter(page, ds, workbench(1));
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
+  const record = ds.find(requestId(1));
+  if (record !== undefined) record.version = 8;
+  ds.failNext = {
+    match: /^\/api\/v1\/manage\/service-requests\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'take-over');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict (AC-3): the request is read again and its current state shown; nothing is resent until the dispatcher confirms again', async ({
   page,
 }) => {

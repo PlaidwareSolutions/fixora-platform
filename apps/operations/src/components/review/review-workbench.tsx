@@ -282,6 +282,7 @@ export function WorkbenchBody({
   readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
 }) {
+  const { staleLists } = useShell();
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
   return (
@@ -320,7 +321,9 @@ export function WorkbenchBody({
           <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
           <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
             <h2 id="actions-title">What you can do</h2>
-            {notice === undefined ? null : <ReviewNotice refusal={notice} />}
+            {notice === undefined ? null : (
+              <ReviewNotice refusal={notice} readFailed={staleLists === true} />
+            )}
             {offer.kind === 'none' ? (
               <p className="nothing-yet">No action is offered for this review.</p>
             ) : null}

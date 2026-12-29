@@ -239,9 +239,11 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the claim.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} readFailed />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ClaimNotice refusal={state.stale} />
+        <ClaimNotice refusal={state.stale} readFailed />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
         <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>

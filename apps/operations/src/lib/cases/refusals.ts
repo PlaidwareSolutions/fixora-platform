@@ -79,7 +79,7 @@ export function caseRefusalOf(failure: ApiFailure): CaseRefusal {
 const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
   already_assigned: {
     title: 'The case already has that assignee',
-    body: 'Nothing changed and the case was read again. If someone assigned it at the same moment, the case shows who holds it now.',
+    body: 'Nothing changed and the case was read again. If someone assigned it at the same moment, it is theirs.',
   },
   case_not_found: {
     title: 'That case was not found',

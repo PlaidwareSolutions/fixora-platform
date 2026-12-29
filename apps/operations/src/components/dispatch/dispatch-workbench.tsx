@@ -306,9 +306,11 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the request.</Loading> : null}
-      {valid && state.phase === 'failed' ? <DispatchNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <DispatchNotice refusal={state.refusal} readFailed />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <DispatchNotice refusal={state.stale} />
+        <DispatchNotice refusal={state.stale} readFailed />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
         <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>

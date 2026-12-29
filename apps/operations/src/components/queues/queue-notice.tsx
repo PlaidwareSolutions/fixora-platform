@@ -1,5 +1,6 @@
 'use client';
 
+import { withReadAgain } from '@fixora/staff-shell';
 import { useLayoutEffect, useRef } from 'react';
 
 import { type QueueRefusal, queueCopy } from '../../lib/queues/refusals';
@@ -77,13 +78,20 @@ export function ReviewCountNotice({
 }
 
 /** One refusal of the server, in its own words and with the support reference (FIX-OPSW-002 D-5). */
-export function QueueNotice({ refusal }: { readonly refusal: QueueRefusal }) {
+export function QueueNotice({
+  refusal,
+  readFailed = false,
+}: {
+  readonly refusal: QueueRefusal;
+  /** The last read of the queue did not answer. */
+  readonly readFailed?: boolean;
+}) {
   const copy = queueCopy(refusal.id);
   const { retryAccess } = useShell();
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>
-      <p>{copy.body}</p>
+      <p>{withReadAgain(copy.body, readFailed)}</p>
       {refusal.effect === 'second_factor' && retryAccess !== undefined ? (
         <button type="button" onClick={retryAccess}>
           Enter the code

@@ -298,6 +298,31 @@ test('a decision without a fresh sign-in asks for it and sends once after, with 
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('In its remediation step');
+  const record = cs.find(claimId(1));
+  if (record !== undefined) record.version = 6;
+  cs.failNext = {
+    match: /^\/api\/v1\/manage\/claims\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'claim-close');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict: the claim is read again and nothing is resent until confirmed again', async ({
   page,
 }) => {

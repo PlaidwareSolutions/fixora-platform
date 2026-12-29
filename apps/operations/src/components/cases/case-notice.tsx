@@ -1,5 +1,7 @@
 'use client';
 
+import { withReadAgain } from '@fixora/staff-shell';
+
 import { type CaseRefusal, caseCopy } from '../../lib/cases/refusals';
 import { useShell } from '../../lib/shell-context';
 
@@ -17,17 +19,20 @@ export function SupportReference({ reference }: { readonly reference: string }) 
 export function CaseNotice({
   refusal,
   withAction = true,
+  readFailed = false,
 }: {
   readonly refusal: CaseRefusal;
   /** False: the notice offers no control (the timeline, FIX-OPSW-004 D-4; review L-6). */
   readonly withAction?: boolean;
+  /** The last read of the case did not answer. */
+  readonly readFailed?: boolean;
 }) {
   const copy = caseCopy(refusal.id);
   const { retryAccess } = useShell();
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>
-      <p>{copy.body}</p>
+      <p>{withReadAgain(copy.body, readFailed)}</p>
       {withAction && refusal.effect === 'second_factor' && retryAccess !== undefined ? (
         <button type="button" onClick={retryAccess}>
           Enter the code
