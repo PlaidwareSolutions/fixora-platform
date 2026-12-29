@@ -137,8 +137,24 @@ export function UnfinishedChargeSection({
   readonly standalone?: boolean;
 }) {
   const charge = payment.unfinishedCharge;
-  if (charge === null) return null;
   const heading = `payment-unfinished-${payment.id}`;
+  const key = copyKey(payment);
+  if (key === 'chargeChecking') {
+    // beside its own status the page says it already
+    if (!standalone) return null;
+    return (
+      <section data-testid="payment-unfinished-checking" aria-labelledby={heading}>
+        <div aria-live="polite">
+          <h2 id={heading}>{STATUS_COPY[key].title}</h2>
+          <p>{STATUS_COPY[key].text}</p>
+        </div>
+        <p>
+          <Support />
+        </p>
+      </section>
+    );
+  }
+  if (charge === null) return null;
   const { chargedFor } = charge;
   const decided = chargedFor !== null;
   return (
@@ -164,7 +180,7 @@ export function UnfinishedChargeSection({
       {standalone ? (
         <>
           <p aria-live="polite" data-testid="payment-unfinished-state">
-            {STATUS_COPY[copyKey(payment)].title}.
+            {STATUS_COPY[key].title}.
           </p>
           <Refunds refunds={payment.refunds} />
         </>

@@ -3145,7 +3145,7 @@ export type WorkRecordReference = {
   readonly id: string;
 };
 
-/** FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided or nothing will be taken. */
+/** FIX-COM-005: staff decided to charge a part or all of the hold for work that was started and not completed. The charge itself is `capture`, once the provider made it. It also tells of a charge nobody decided: the hold was to be freed and the provider had charged it; then `charged_for` is null and `decided_at` is when the provider charged. Null when nothing was decided, when nothing will be taken, or while a person checks a decided charge that was not made. */
 export type UnfinishedWorkCharge = {
   readonly amount: PositiveMoney;
   readonly charged_for: "WORK" | "MATERIALS" | "WORK_AND_MATERIALS" | null;

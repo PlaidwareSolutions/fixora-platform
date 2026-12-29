@@ -48,7 +48,9 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     };
     const contract = spec.components.schemas.PaymentResponse?.properties.state.enum ?? [];
     expect([...PAYMENT_STATES].sort()).toEqual([...contract].sort());
-    expect(Object.keys(STATUS_COPY).sort()).toEqual([...contract, 'checking'].sort());
+    expect(Object.keys(STATUS_COPY).sort()).toEqual(
+      [...contract, 'checking', 'chargeChecking'].sort(),
+    );
   });
 
   it('AC-3, rule 1: a pending authorization reads "waiting" while a request waits, "a person is checking" once it was handed over; never authorized', () => {
@@ -64,6 +66,13 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     }
     expect(STATUS_COPY.checking.support).toBe(true);
     expect(STATUS_COPY.checking.text).toContain('Do not enter your card again');
+  });
+
+  it('a pending charge reads "waiting" while a request waits, "a person is checking" once a person has it', () => {
+    const charging = (request: 'WAITING' | 'RESOLVED') =>
+      copyKey(view({ state: 'CAPTURE_PENDING', requests: [request] }));
+    expect(charging('WAITING')).toBe('CAPTURE_PENDING');
+    expect(charging('RESOLVED')).toBe('chargeChecking');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
