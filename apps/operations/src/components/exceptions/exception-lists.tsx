@@ -29,7 +29,7 @@ import { useShell } from '../../lib/shell-context';
 import { useRefreshTriggers } from '../../lib/use-read';
 import { OfflineNotice } from '../offline-notice';
 import { readableCode } from '../../lib/words';
-import { Cell, Coded, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Coded, Fact, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { shortRef } from '../review/labels';
 import { ListSection, type ListStatus } from './list-section';
@@ -143,7 +143,7 @@ export function RejectionPathTable({
 }) {
   return (
     <Records
-      label="List: Rejection paths"
+      label="List: Rejected changes to confirm"
       caption="Oldest choice first"
       columns={['Work order', 'Technician’s choice', 'Chosen', 'Version', 'Can it be confirmed']}
     >
@@ -212,7 +212,7 @@ export function EndedAssignmentTable({
             </Cell>
             <Cell label="Why it ended">
               {r.assignment_end_reason === null
-                ? 'Not recorded'
+                ? 'Not known'
                 : readableCode(r.assignment_end_reason)}
             </Cell>
             <Cell label="Technician’s choice">
@@ -226,6 +226,20 @@ export function EndedAssignmentTable({
           </tr>
         ))}
       </Records>
+      {data.work_orders.every((r) => r.assignment_end_reason === null) ? null : (
+        <details className="support" data-testid="ended-support">
+          <summary>Details for support</summary>
+          <dl className="facts">
+            {data.work_orders.map((r) =>
+              r.assignment_end_reason === null ? null : (
+                <Fact key={r.work_order_id} label={`End code, ${shortRef(r.work_order_id)}`}>
+                  <code>{r.assignment_end_reason}</code>
+                </Fact>
+              ),
+            )}
+          </dl>
+        </details>
+      )}
     </>
   );
 }
