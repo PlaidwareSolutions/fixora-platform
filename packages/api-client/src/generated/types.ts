@@ -2567,7 +2567,7 @@ export type ServiceRequestResponse = {
   readonly version: number;
 };
 
-/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b). */
+/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none), and the home and the diagnostic case it was made for, by id: each is read under its own permission. No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b). */
 export type HomeownerServiceRequestResponse = {
   readonly id: string;
   readonly state: string;
@@ -2575,6 +2575,8 @@ export type HomeownerServiceRequestResponse = {
   readonly trade_code: string;
   readonly postal_code: string | null;
   readonly version: number;
+  readonly property_id: string;
+  readonly diagnostic_case_id: string;
   readonly current_appointment_id: string | null;
   readonly allowed_actions?: {
     readonly cancel: {

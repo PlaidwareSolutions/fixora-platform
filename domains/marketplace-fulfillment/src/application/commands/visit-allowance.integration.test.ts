@@ -429,8 +429,10 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     expect(Object.keys(after).sort()).toEqual(
       [
         'current_appointment_id',
+        'diagnostic_case_id',
         'id',
         'postal_code',
+        'property_id',
         'state',
         'state_changed_at',
         'trade_code',

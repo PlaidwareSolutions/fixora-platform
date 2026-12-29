@@ -219,6 +219,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
