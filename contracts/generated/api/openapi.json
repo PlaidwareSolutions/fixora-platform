@@ -60886,7 +60886,7 @@
             "$ref": "#/components/schemas/PositiveMoney"
           },
           "not_paid": {
-            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
+            "description": "G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it; the payer also reads CLOSED while the bank decides a dispute, because nothing is promised then. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.",
             "type": "string",
             "enum": [
               "OWED",
@@ -62323,6 +62323,14 @@
                     "PAYOUT",
                     "PAYMENT"
                   ]
+                },
+                "refund_id": {
+                  "description": "The refund whose request the item is about; null for any other item. An older server leaves it out.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
                 },
                 "id": {
                   "type": "string",

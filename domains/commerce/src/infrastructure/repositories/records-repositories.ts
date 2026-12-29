@@ -266,7 +266,11 @@ export function createReconciliationRepository(): ReconciliationRepository {
       assertTransaction(tx, operation);
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<
-        { readonly id: string; readonly about: ReconciliationItemSubject } & QueryRow
+        {
+          readonly id: string;
+          readonly about: ReconciliationItemSubject;
+          readonly refund_id: string | null;
+        } & QueryRow
       >(
         `SELECT i.id, CASE
             WHEN EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
@@ -276,11 +280,19 @@ export function createReconciliationRepository(): ReconciliationRepository {
               OR EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
                 JOIN commerce.payout_release_intents p ON p.operation_id = o.operation_id
                 WHERE o.reconciliation_item_id = i.id) THEN 'PAYOUT'
-            ELSE 'PAYMENT' END AS about
+            ELSE 'PAYMENT' END AS about,
+          (SELECT r.refund_id FROM commerce.provider_call_intents r
+            WHERE r.refund_id IS NOT NULL AND (r.reconciliation_item_id = i.id
+              OR r.operation_id = (SELECT o.operation_id
+                FROM commerce.reconciliation_item_operations o
+                WHERE o.reconciliation_item_id = i.id))
+            ORDER BY r.created_at DESC, r.operation_id LIMIT 1) AS refund_id
            FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
         [paymentId],
       );
-      return new Map(rows.map((row) => [row.id, row.about]));
+      return new Map(
+        rows.map((row) => [row.id, { about: row.about, refundId: row.refund_id }]),
+      );
     },
 
     async listOpenReconciliationItems(tx: Transaction, limit) {

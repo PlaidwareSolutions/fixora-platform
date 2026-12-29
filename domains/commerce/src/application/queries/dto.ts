@@ -13,6 +13,7 @@ import type {
   Payout,
   ProviderCallIntent,
   ReconciliationItem,
+  ReconciliationItemAbout,
   ReconciliationItemSubject,
   Refund,
 } from '../../domain/aggregates/model.js';
@@ -44,7 +45,10 @@ export interface CaptureDto {
   readonly captured_at: string;
 }
 
-/** `OWED`: an item still asks staff for it. `CLOSED`: a staff member closed it, so it is not promised any more. */
+/**
+ * `OWED`: an item still asks staff for it. `CLOSED`: it is not promised, because a staff member closed it or, for the
+ * payer, while the bank decides a dispute.
+ */
 export type NotPaid = 'OWED' | 'CLOSED';
 
 export interface RefundDto {
@@ -182,6 +186,8 @@ export interface IntentDto {
 export interface ReconciliationItemDto {
   /** What the item is about, so that a page need not guess; no identifier and no person. */
   readonly about: ReconciliationItemSubject;
+  /** The refund whose request the item is about; `null` for any other item. */
+  readonly refund_id: string | null;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -295,7 +301,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   /** By the item's id. */
-  readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
+  readonly itemSubjects: ReadonlyMap<string, ReconciliationItemAbout>;
   readonly disputes: readonly Dispute[];
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   /** `refund_list_operation_id`. */
@@ -339,8 +345,9 @@ export const toRefundDto = (refund: Refund, notPaid?: NotPaid): RefundDto =>
 /**
  * The refunds as the payer sees them: the one that replaced a failed one, not both; and one that was not paid
  * only while no later refund covers it, by itself or together with other later ones that are paid or on their way.
+ * While the bank decides a dispute nothing is promised.
  */
-function refundsForPayer({ refunds, refundsNotPaid }: PaymentFacts): readonly RefundDto[] {
+function refundsForPayer({ payment, refunds, refundsNotPaid }: PaymentFacts): readonly RefundDto[] {
   const notPaid = (r: Refund) => r.status === 'REQUESTED' && refundsNotPaid.has(r.id);
   const shown = refunds.filter((r) => r.status !== 'FAILED');
   const isCovered = (owed: Refund): boolean => {
@@ -357,7 +364,12 @@ function refundsForPayer({ refunds, refundsNotPaid }: PaymentFacts): readonly Re
   return Object.freeze(
     shown
       .filter((r) => !notPaid(r) || !isCovered(r))
-      .map((r) => toRefundDto(r, refundsNotPaid.get(r.id))),
+      .map((r) =>
+        toRefundDto(
+          r,
+          payment.state === 'DISPUTED' && notPaid(r) ? 'CLOSED' : refundsNotPaid.get(r.id),
+        ),
+      ),
   );
 }
 
@@ -475,7 +487,7 @@ function answerTo(facts: StaffPaymentFacts, operationId: string): ProviderAnswer
   return found;
 }
 
-function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItemSubject {
+function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItemAbout {
   const found = facts.itemSubjects.get(itemId);
   if (found === undefined) throw new Error('toStaffPaymentDto: an item without its subject');
   return found;
@@ -549,7 +561,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     reconciliation_items: Object.freeze(
       facts.items.map((item) =>
         Object.freeze({
-          about: subjectOf(facts, item.id),
+          about: subjectOf(facts, item.id).about,
+          refund_id: subjectOf(facts, item.id).refundId,
           id: item.id,
           kind: item.kind,
           status: item.status,

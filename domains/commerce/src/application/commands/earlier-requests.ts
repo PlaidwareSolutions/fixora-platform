@@ -205,18 +205,21 @@ export async function requireNoEarlierRequest(
  * was never sent, or its only attempt was refused by the provider; no report says anything but declined
  * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
  * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
- * one that is open, unclear, was tried more than once, or whose provider could not be reached.
+ * one that is open, unclear, was tried more than once, or whose provider could not be reached. `andDeclined`:
+ * those that were declined as well, for what people read; never for what may be refunded.
  */
 export async function refundsThatTookNothing(
   runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
   tx: Transaction,
   paymentId: string,
+  { andDeclined = false } = {},
 ): Promise<ReadonlySet<string>> {
   const ids = new Set<string>();
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
     if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
     const neverSent = (await readPaymentCallStanding(tx, intent.operationId)) === undefined;
-    if (!neverSent && (await tookNothing(tx, intent)) !== 'REJECTED') continue;
+    const ended = neverSent ? 'REJECTED' : await tookNothing(tx, intent);
+    if (ended !== 'REJECTED' && !(andDeclined && ended === 'DECLINED')) continue;
     // it counts, also once a person recorded it
     if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) continue;
     ids.add(intent.refundId);

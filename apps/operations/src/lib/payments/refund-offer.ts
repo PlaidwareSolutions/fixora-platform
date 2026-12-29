@@ -97,24 +97,32 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
  * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
  * the provider paid nothing is no second refund either.
  */
-export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund): string {
+export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): string {
+  // a declined one can be sent again itself, so another one beside it could give the money back twice
+  const ended = (r: Refund): boolean =>
+    r.not_paid !== undefined &&
+    payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED';
+  const { refunds } = payment;
   const others =
     again === undefined
-      ? refunds.filter((r) => r.not_paid === undefined)
-      : refunds.filter(
-          (r) => r.id !== again.id && r.failed_at === undefined && r.not_paid === undefined,
-        );
+      ? refunds.filter((r) => !ended(r))
+      : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined && !ended(r));
   return others.length === 0
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
-/** The item that says that a refund of this payment is still owed. A request about a payout has a text of its own. */
+/** The item of a refund that is still owed, not one of another refund that only waits. A request about a payout has a text of its own. */
 export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
   item.status === 'OPEN' &&
-  item.kind === 'PROVIDER_NOT_APPLIED' &&
+  (item.kind === 'PROVIDER_NOT_APPLIED' || item.kind === 'PROVIDER_DECLINED') &&
   !isAboutPayout(payment, item) &&
-  payment.refunds.some((refund) => refund.not_paid === 'OWED');
+  payment.refunds.some(
+    (refund) =>
+      refund.not_paid === 'OWED' &&
+      // an older server does not say which refund the item is about
+      (item.refund_id === undefined || item.refund_id === refund.id),
+  );
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
 export function refundInWords(refund: Refund, at: (instant: string) => string): string {

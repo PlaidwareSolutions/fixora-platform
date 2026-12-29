@@ -42926,7 +42926,7 @@ components:
           description: 'G-COM-005-17: present only when the provider gave back another amount than Fixora had asked for, and two staff members confirmed it: the amount that was asked for.'
           $ref: '#/components/schemas/PositiveMoney'
         not_paid:
-          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
+          description: 'G-COM-002-16: present when the request for this refund ended and the card provider paid nothing. OWED while staff still have it to do, CLOSED once a staff member closed it; the payer also reads CLOSED while the bank decides a dispute, because nothing is promised then. The status then still reads REQUESTED. The payer sees such a refund only while no later refund covers it.'
           type: string
           enum: [OWED, CLOSED]
     PaymentResponse:
@@ -43597,6 +43597,10 @@ components:
                 description: "What the item is about: a request for the homeowner's customer record at the provider (recoverCustomerRecord), a payout of this payment, or the payment itself (a hold, a charge, a refund or a dispute). It names no person and no provider reference."
                 type: string
                 enum: [CUSTOMER_RECORD, PAYOUT, PAYMENT]
+              refund_id:
+                description: 'The refund whose request the item is about; null for any other item. An older server leaves it out.'
+                type: [string, 'null']
+                format: uuid
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }

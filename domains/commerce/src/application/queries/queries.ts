@@ -128,6 +128,9 @@ export async function getRefund(
     const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
     if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
     const intents = await runtime.intents.listIntentsForPayment(tx, id);
-    return toRefundDto(found, (await refundsNotPaidOf(runtime, tx, intents)).get(found.id));
+    const notPaid = (await refundsNotPaidOf(runtime, tx, intents)).get(found.id);
+    // nothing is promised to the payer while the bank decides a dispute
+    const undecided = viewer.kind === 'payer' && payment.state === 'DISPUTED';
+    return toRefundDto(found, notPaid !== undefined && undecided ? 'CLOSED' : notPaid);
   });
 }

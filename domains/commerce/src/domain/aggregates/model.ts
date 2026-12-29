@@ -663,6 +663,12 @@ export interface ReconciliationItem {
  */
 export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT';
 
+/** FIX-COM-005: the subject, and the refund whose request the item is about (`null` for any other item). */
+export interface ReconciliationItemAbout {
+  readonly about: ReconciliationItemSubject;
+  readonly refundId: string | null;
+}
+
 export interface NewReconciliationItem {
   readonly id?: string;
   readonly kind: string;
@@ -695,7 +701,7 @@ export interface ReconciliationRepository {
   listItemSubjectsForPayment(
     tx: Transaction,
     paymentId: string,
-  ): Promise<ReadonlyMap<string, ReconciliationItemSubject>>;
+  ): Promise<ReadonlyMap<string, ReconciliationItemAbout>>;
   /**
    * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
    * company's onboarding request also names that company (G-COM-002-11 (b)).

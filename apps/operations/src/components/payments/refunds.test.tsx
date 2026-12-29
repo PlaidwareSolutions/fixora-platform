@@ -27,6 +27,7 @@ import { PaymentBody } from './payment-workbench';
  * suite (`e2e/specs/refunds.spec.ts`).
  */
 const noop = (): void => undefined;
+const OTHER_REFUND = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const BOTH = ['payment.refund', 'payment.reconcile'];
 
 function page(
@@ -182,6 +183,23 @@ describe('the buttons on the page', () => {
     // another item beside it, and an item once nothing is owed, keep their own words
     expect(owed('OWED', 'PROVIDER_ANSWER_CONFLICT')).not.toContain(said);
     expect(owed('CLOSED')).not.toContain(said);
+    // a declined refund is owed as well
+    expect(owed('OWED', 'PROVIDER_DECLINED')).toContain(said);
+  });
+
+  it('the item of another refund, which only waits, does not say that money is owed', () => {
+    const about = (refundId: string | null) =>
+      page({
+        ...closed('UNKNOWN'),
+        refunds: [refund({ not_paid: 'OWED' }), refund({ id: OTHER_REFUND })],
+        reconciliation_items: [
+          item({ kind: 'PROVIDER_NOT_APPLIED', about: 'PAYMENT', refund_id: refundId }),
+        ],
+      });
+    const said = 'is still owed to the customer';
+    expect(about(REFUND_ID)).toContain(said);
+    expect(about(OTHER_REFUND)).not.toContain(said);
+    expect(about(null)).not.toContain(said);
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {

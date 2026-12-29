@@ -37,6 +37,7 @@ import {
   runtimeFor,
   seedJob,
   seedProfile,
+  seenUnpaid,
   usd,
 } from './application.test-support.js';
 
@@ -961,6 +962,88 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
       expect(await app.providerCalls.advance(ask)).toMatchObject({ kind: 'APPLIED' });
       expect(await asPayer(of)).toMatchObject([{ status: 'COMPLETED' }]);
+    });
+
+    const sentAgain = async (of: Asked) => {
+      const { version, refunds } = await paymentOf(of.id);
+      return followUpOf(
+        await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.id,
+            refundId: refunds.find((r) => r.failed_at === undefined)?.id,
+            expectedVersion: version,
+            reason: 'it never arrived',
+          }),
+        ),
+      );
+    };
+    const isDeclined = async (ask: Asked['ask']) => {
+      fake.scripts.refund.script(
+        succeed({ status: 'DECLINED', providerReference: null, amount: null, occurredAt: AT }),
+      );
+      await app.providerCalls.advance(ask);
+    };
+
+    test('sent again and then declined: the homeowner still reads that it is owed, until it is paid', async () => {
+      const of = await endRefund();
+      later();
+      await isDeclined(await sentAgain(of));
+      const shown = await asPayer(of);
+      expect(shown).toMatchObject([{ status: 'REQUESTED', not_paid: 'OWED' }]);
+      const single = await app.queries.getRefund(
+        { kind: 'payer', userId: of.job.payerUserId },
+        of.id,
+        String(shown[0]?.id),
+      );
+      expect(single).toMatchObject({ not_paid: 'OWED' });
+      const staff = await paymentOf(of.id);
+      const open = staff.reconciliation_items.filter((i) => i.status === 'OPEN');
+      expect(open).toMatchObject([{ kind: 'PROVIDER_DECLINED', refund_id: shown[0]?.id }]);
+      later();
+      await inTx((tx) => seenUnpaid(tx, of.id));
+      const last = await sentAgain(of);
+      fake.scripts.refund.script(done(`re_${randomUUID().slice(0, 12)}`, of.amount));
+      expect(await app.providerCalls.advance(last)).toMatchObject({ kind: 'APPLIED' });
+      expect((await asPayer(of)).map((r) => [r.status, r.not_paid])).toEqual([
+        ['COMPLETED', undefined],
+      ]);
+    });
+
+    test('each item names the refund that it is about, and no other item names one', async () => {
+      const of = await endRefund();
+      const { refunds, reconciliation_items: items } = await paymentOf(of.id);
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) expect(item.refund_id).toBe(refunds[0]?.id);
+      const hold = await lost('authorize');
+      await age(hold, WINDOW + 1);
+      await look(hold);
+      await confirm(hold);
+      const others = (await paymentOf(hold.id)).reconciliation_items;
+      expect(others.length).toBeGreaterThan(0);
+      for (const item of others) expect(item.refund_id).toBeNull();
+    });
+
+    test('while the bank decides a dispute the homeowner is promised nothing; staff still see what is owed', async () => {
+      const of = await endRefund();
+      await report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        amount: of.job.price,
+        dispute: { stage: 'OPENED', disputedReference: of.hold },
+      });
+      const staff = await paymentOf(of.id);
+      expect(staff).toMatchObject({ state: 'DISPUTED', refunds: [{ not_paid: 'OWED' }] });
+      expect(await asPayer(of)).toMatchObject([{ not_paid: 'CLOSED' }]);
+      const viewer = { kind: 'payer' as const, userId: of.job.payerUserId };
+      const refundId = String(staff.refunds[0]?.id);
+      expect(await app.queries.getRefund(viewer, of.id, refundId)).toMatchObject({
+        not_paid: 'CLOSED',
+      });
+      expect(await app.queries.getRefund({ kind: 'staff' }, of.id, refundId)).toMatchObject({
+        not_paid: 'OWED',
+      });
     });
 
     test('a slow read shows it as paid after all: nobody says that it is owed until that is settled', async () => {

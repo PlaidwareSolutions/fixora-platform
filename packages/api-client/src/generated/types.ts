@@ -3602,6 +3602,7 @@ export type StaffPaymentResponse = {
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
+    readonly refund_id?: string | null;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";

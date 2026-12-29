@@ -14,6 +14,7 @@ import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
+import { readRefundRecord } from '../commands/refund-record.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type {
@@ -55,8 +56,9 @@ export async function readPaymentFacts(
 }
 
 /**
- * The refunds whose requests ended while the provider paid nothing. Not one about which two answers disagree now:
- * nobody can say then that it is still owed.
+ * The refunds whose requests ended while the provider paid nothing, a declined one included. Not one about which
+ * two answers disagree now, or that the provider last showed as still on its way: nobody can say then that it is
+ * still owed.
  */
 export async function refundsNotPaidOf(
   runtime: CommerceRuntime,
@@ -66,9 +68,10 @@ export async function refundsNotPaidOf(
   const [paymentId] = intents.map((i) => i.paymentId);
   const found = new Map<string, NotPaid>();
   if (paymentId === undefined) return found;
-  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId, { andDeclined: true });
   for (const { refundId, operationId } of intents) {
     if (refundId === null || !tookNothing.has(refundId)) continue;
+    if ((await readRefundRecord(runtime, tx, operationId)).mayStillBePaid) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     const open = items.filter((item) => item.status === 'OPEN');
     if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;

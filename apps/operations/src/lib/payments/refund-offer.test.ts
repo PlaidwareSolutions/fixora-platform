@@ -197,4 +197,10 @@ it('names the refunds the payment already lists; the one sent again and one give
   // one that did not go through is no refund that the customer got
   expect(alreadyListed(of({ ...one, not_paid: 'OWED' }))).toBe('');
   expect(alreadyListed(of(one, { ...other, not_paid: 'OWED' }), one)).toBe('');
+  // but a declined one can be sent again itself: another one beside it could pay twice
+  const declined = payment({
+    refunds: [{ ...one, not_paid: 'OWED' }],
+    intents: [intent({ refund_id: one.id, provider_answer: answer('DECLINED') })],
+  });
+  expect(alreadyListed(declined)).toBe(warning('$50.00'));
 });
