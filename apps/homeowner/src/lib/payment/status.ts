@@ -1,6 +1,6 @@
 import type { ClientSettings } from '../settings';
 import type { ServicePayment } from './load';
-import { orderOf } from './money';
+import { howMuchBack, orderOf } from './money';
 import type { ChargedFor, HoldRaise, PaymentState, PaymentView } from './read';
 
 /**
@@ -243,6 +243,13 @@ export const UNFINISHED_COPY = Object.freeze({
   undecidedAt: 'Charged on',
   undecidedObject:
     'Tell Fixora support about this charge. A person at Fixora looks at it and can refund a part of the charge or all of it.',
+  /** Once the person's bank gave something back, or while nobody can tell (G-COM-005-16). */
+  byBank: 'Given back by your bank',
+  bankUndecided:
+    'You disputed this charge with your bank, and the outcome is not clear yet. Until it is, no refund can be sent. Fixora support can tell you more.',
+  partBack:
+    'You have a part of this charge back. Tell Fixora support about this charge. A person at Fixora looks at it and can refund the rest or a part of it.',
+  allBack: 'You have all of this charge back. If something is not right, tell Fixora support.',
   amount: 'Decided charge',
   chargedForLabel: 'What it is for',
   chargedFor: {
@@ -254,6 +261,22 @@ export const UNFINISHED_COPY = Object.freeze({
   object:
     'If you do not agree with this charge, tell Fixora support. A person at Fixora looks at the job again and can refund a part of the charge or all of it.',
 });
+
+/** What a person can still expect of a charge that nobody decided: never a refund of what is back already. */
+export function undecidedObject(payment: PaymentView): string {
+  const { bankReturn, capture, refunds } = payment;
+  if (bankReturn?.undecided === true) return UNFINISHED_COPY.bankUndecided;
+  if (capture === null) return UNFINISHED_COPY.undecidedObject;
+  const back = howMuchBack(capture.amount, [
+    ...(bankReturn?.amount ? [bankReturn.amount] : []),
+    ...refunds.filter((refund) => refund.completed).map((refund) => refund.amount),
+  ]);
+  return {
+    nothing: UNFINISHED_COPY.undecidedObject,
+    part: UNFINISHED_COPY.partBack,
+    all: UNFINISHED_COPY.allBack,
+  }[back];
+}
 
 export type Offer =
   /** No payment exists and the server's current scope carries a price: create it, then authorize. */

@@ -80,6 +80,18 @@ export interface PaymentDto {
   readonly hold_release: HoldReleaseDto | null;
   readonly unfinished_work_charge: UnfinishedWorkChargeDto | null;
   readonly charge_difference: ChargeDifferenceDto | null;
+  readonly dispute_return: DisputeReturnDto | null;
+}
+
+/**
+ * G-COM-005-16: what the homeowner's bank gave back of a charge that two people recorded, when it was disputed.
+ * `null` for every other payment: nothing is said about its disputes here.
+ */
+export interface DisputeReturnDto {
+  /** A dispute was reported, and nobody can tell yet what it gave back. Until then nothing leaves. */
+  readonly undecided: boolean;
+  /** What the bank gave back; zero when nothing, and while it is not known. */
+  readonly amount: MoneyWire;
 }
 
 /**
@@ -170,6 +182,8 @@ export interface IntentDto {
 export interface ReconciliationItemDto {
   /** What the item is about, so that a page need not guess; no identifier and no person. */
   readonly about: ReconciliationItemSubject;
+  /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
+  readonly about_dispute: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -292,6 +306,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** By the item's id. */
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
   readonly disputes: readonly Dispute[];
+  /** The provider events that reported a dispute of this payment, by id. */
+  readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
@@ -443,6 +459,13 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
+    dispute_return:
+      facts.recordedChargeJob === null
+        ? null
+        : Object.freeze({
+            undecided: facts.disputeReturn === null,
+            amount: toWire(facts.disputeReturn ?? zero(payment.currency)),
+          }),
     // the payer sees the refund that replaced a failed one, not both
     refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(
@@ -534,6 +557,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
       facts.items.map((item) =>
         Object.freeze({
           about: subjectOf(facts, item.id),
+          about_dispute:
+            item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,
           kind: item.kind,
           status: item.status,

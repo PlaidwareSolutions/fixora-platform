@@ -1,7 +1,8 @@
+import type { Money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
 import type { Dispute, DisputeCheck, DisputeReport } from '../aggregates/model.js';
-import { returnedByDisputes } from './dispute-result.js';
+import { returnedByDisputes, returnedByList } from './dispute-result.js';
 import { dispute, payment, usd } from './fixtures.test-support.js';
 
 /** G-COM-005-16: what the ended disputes of a recorded charge gave back, from the provider's reports alone. */
@@ -95,12 +96,75 @@ describe('returnedByDisputes', () => {
 
   test('a staff check that shows every dispute won answers two reports that disagree', () => {
     const reports = [opened, report('CLOSED_LOST', 5), report('CLOSED_WON', 6)];
-    const check: DisputeCheck = { finding: 'ALL_WON', startedAt: at(10), knownReports: 3 };
+    const check: DisputeCheck = {
+      finding: 'ALL_WON',
+      startedAt: at(10),
+      knownReports: 3,
+      returned: null,
+    };
     expect(returned([ended('LOST')], reports, check)).toEqual(usd(0n));
     expect(returned([ended('LOST')], reports, { ...check, knownReports: 2 })).toBeNull();
   });
 
   test('a payment that is not disputed has nothing back from a dispute', () => {
     expect(returnedByDisputes(payment('CAPTURED'), [], [], null)).toEqual(usd(0n));
+  });
+
+  describe('a payment that does not read as disputed', () => {
+    const of = (reports: readonly DisputeReport[], check: DisputeCheck | null = null) =>
+      returnedByDisputes(payment('CAPTURED'), [], reports, check);
+    const refused = [{ ...opened, recorded: false }, report('CLOSED_LOST', 5, { recorded: false })];
+    const check = (more: Partial<DisputeCheck> = {}): DisputeCheck => ({
+      finding: 'LOST',
+      startedAt: at(10),
+      knownReports: 2,
+      returned: usd(700n),
+      ...more,
+    });
+
+    test('a dispute that was never recorded: nobody knows, also once its items are closed', () => {
+      expect(of(refused)).toBeNull();
+    });
+
+    test('a check that names what the bank gave back answers it, until any report comes after it', () => {
+      expect(of(refused, check())).toEqual(usd(700n));
+      expect(of(refused, check({ finding: 'ALL_WON', returned: usd(0n) }))).toEqual(usd(0n));
+      expect(of([...refused, report('CLOSED_LOST', 11)], check())).toBeNull();
+      expect(of(refused, check({ knownReports: 1 }))).toBeNull();
+      expect(
+        of([refused[0] as DisputeReport, report('CLOSED_LOST', 5, { itemOpen: true })], check()),
+      ).toBeNull();
+    });
+
+    test.each(['OPEN', 'NOT_READ', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE'] as const)(
+      'a check that found %s settles nothing',
+      (finding) => {
+        expect(of(refused, check({ finding, returned: null }))).toBeNull();
+      },
+    );
+  });
+});
+
+describe('returnedByList', () => {
+  const listed = (standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER', amount = usd(700n)) => ({
+    providerReference: `dp_${standing}`,
+    standing,
+    amount,
+  });
+  const of = payment('CAPTURED');
+
+  test('exactly the lost ones count, and only when every dispute has ended and is known', () => {
+    const list = [listed('LOST'), listed('LOST', usd(1n)), listed('WON'), listed('OTHER')];
+    expect(returnedByList(of, list, 'LOST')).toEqual(usd(701n));
+    expect(returnedByList(of, [listed('WON')], 'ALL_WON')).toEqual(usd(0n));
+    expect(returnedByList(of, [listed('OTHER')], 'OTHER')).toEqual(usd(0n));
+    for (const finding of ['OPEN', 'NOT_READ', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE'] as const) {
+      expect(returnedByList(of, list, finding), finding).toBeNull();
+    }
+    expect(returnedByList(of, null, 'LOST')).toBeNull();
+  });
+
+  test('a dispute in another currency: nobody can count it', () => {
+    expect(returnedByList(of, [listed('LOST', { ...usd(700n), currency: 'CAD' as Money['currency'] })], 'LOST')).toBeNull();
   });
 });

@@ -126,17 +126,9 @@ export async function readStaffPaymentFacts(
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
+  const reports = await runtime.providerEvents.listDisputeReports(tx, paymentId);
   const latest = await runtime.providerEvents.latestDisputeCheck(tx, paymentId);
-  const disputeCheck =
-    latest === null
-      ? null
-      : {
-          ...latest,
-          stands: checkStands(
-            latest,
-            await runtime.providerEvents.listDisputeReports(tx, paymentId),
-          ),
-        };
+  const disputeCheck = latest === null ? null : { ...latest, stands: checkStands(latest, reports) };
   const payouts = await runtime.payoutRecords.listPayoutsOfPayment(
     tx,
     paymentId,
@@ -174,6 +166,7 @@ export async function readStaffPaymentFacts(
     items,
     itemSubjects,
     disputes,
+    disputeEvents: new Set(reports.map((report) => report.id)),
     disputeCheck,
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,

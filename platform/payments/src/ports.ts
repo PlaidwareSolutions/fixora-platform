@@ -284,6 +284,8 @@ export type PaymentDisputeStanding = (typeof PAYMENT_DISPUTE_STANDINGS)[number];
 export interface DisputeListItem {
   readonly providerReference: ProviderReference;
   readonly standing: PaymentDisputeStanding;
+  /** What is disputed; of a `LOST` one, what the bank gave back. */
+  readonly amount: Money;
 }
 
 /**

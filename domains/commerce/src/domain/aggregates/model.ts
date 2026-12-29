@@ -283,6 +283,11 @@ export interface DisputeCheck {
   readonly startedAt: Date;
   /** The dispute reports from before that time which were known when the finding was made. */
   readonly knownReports: number;
+  /**
+   * What the bank gave back in all, when the provider showed exactly the known disputes and every one ended
+   * (G-COM-005-16); `null` otherwise.
+   */
+  readonly returned: Money | null;
 }
 
 export interface NewDisputeCheck extends DisputeCheck {
@@ -1643,6 +1648,7 @@ export interface PayeeWaitingPay {
 
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
+  readonly paymentId: string;
   readonly workOrderId: string;
   readonly captured: Money;
   readonly capturedAt: Date;

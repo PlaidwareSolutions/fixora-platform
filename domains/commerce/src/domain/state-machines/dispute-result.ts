@@ -57,7 +57,10 @@ export const receivedBefore = (
  * dispute the check covered. One received before it and saved only after its finding was made was not
  * seen, so the check no longer stands.
  */
-export function checkStands(check: DisputeCheck, reports: readonly DisputeReport[]): boolean {
+export function checkStands(
+  check: Omit<DisputeCheck, 'returned'>,
+  reports: readonly DisputeReport[],
+): boolean {
   if (check.finding !== 'ALL_WON') return false;
   const before = (r: DisputeReport) => receivedBefore(r, check.startedAt);
   const seen = reports.filter(before);
@@ -124,11 +127,28 @@ function endedAs(
 }
 
 /**
+ * What a staff check says that the bank gave back, or `undefined` when it does not settle it. One that shows
+ * every dispute won stands as it does for a payout. One that shows a loss stands until any report comes after it.
+ */
+function returnedByCheck(
+  payment: Payment,
+  check: DisputeCheck,
+  reports: readonly DisputeReport[],
+): Money | undefined {
+  if (checkStands(check, reports)) return zero(payment.currency);
+  const allSeen =
+    reports.length === check.knownReports &&
+    reports.every((r) => receivedBefore(r, check.startedAt));
+  return allSeen && check.returned !== null ? check.returned : undefined;
+}
+
+/**
  * G-COM-005-16: what the ended disputes of a charge gave back to the homeowner. The outcome is named from
  * Fixora's side: `LOST` means that the bank gave the disputed amount back, exactly that; `WON` that the charge
  * stands; `OTHER` that an inquiry ended without a chargeback. `null` while nobody can tell: one is open, a person
- * still has an item about one, a report was never joined, or two reports contradict each other. A staff check
- * that shows every dispute won answers a contradiction, as it does for a payout.
+ * still has an item about one, two reports contradict each other, or a report was never recorded as a dispute,
+ * whatever the payment's state and also when its item was closed. A staff check at the provider settles the last
+ * two: the provider's own list says how each ended and for how much.
  */
 export function returnedByDisputes(
   payment: Payment,
@@ -136,10 +156,9 @@ export function returnedByDisputes(
   reports: readonly DisputeReport[],
   check: DisputeCheck | null,
 ): Money | null {
-  const nothing = zero(payment.currency);
-  if (payment.state !== 'DISPUTED') return nothing;
   if (reports.some((r) => r.itemOpen)) return null;
-  if (check !== null && checkStands(check, reports)) return nothing;
+  const settled = check === null ? undefined : returnedByCheck(payment, check, reports);
+  if (settled !== undefined) return settled;
   if (reports.some((r) => !r.recorded)) return null;
   const lost: Money[] = [];
   for (const dispute of disputes) {
@@ -150,18 +169,17 @@ export function returnedByDisputes(
   return sum(payment.currency, lost);
 }
 
+type ListedDispute = Pick<Dispute, 'amount' | 'providerReference'> & {
+  readonly standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER';
+};
+
 /**
  * What a check found: `listed` is every dispute the provider shows for the charge, or `null` when the
  * list was not read to its end. `known` is every dispute a report of the payment names. Anything but
  * exactly those, all won, says why the payout stays refused.
  */
 export function disputeCheckFinding(
-  listed:
-    | readonly {
-        readonly providerReference: string;
-        readonly standing: 'OPEN' | 'WON' | 'LOST' | 'OTHER';
-      }[]
-    | null,
+  listed: readonly Pick<ListedDispute, 'providerReference' | 'standing'>[] | null,
   known: ReadonlySet<string>,
 ): DisputeCheckFinding {
   if (listed === null) return 'NOT_READ';
@@ -174,4 +192,17 @@ export function disputeCheckFinding(
     if (listed.some((d) => d.standing === standing)) return standing;
   }
   return 'ALL_WON';
+}
+
+/** What the bank gave back in all, by a list that shows exactly the known disputes and every one ended. */
+export function returnedByList(
+  payment: Pick<Payment, 'currency'>,
+  listed: readonly ListedDispute[] | null,
+  finding: DisputeCheckFinding,
+): Money | null {
+  if (listed === null || !['ALL_WON', 'LOST', 'OTHER'].includes(finding)) return null;
+  const lost = listed.filter((d) => d.standing === 'LOST').map((d) => d.amount);
+  return lost.every((amount) => amount.currency === payment.currency)
+    ? sum(payment.currency, lost)
+    : null;
 }

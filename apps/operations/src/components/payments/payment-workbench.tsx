@@ -11,7 +11,7 @@ import {
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  itemKind,
+  itemText,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -22,10 +22,10 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
-  isAboutPayout,
   paymentOffer,
-  refundsAfterDispute,
   requestsOf,
+  canCheckDisputes,
+  moneyOffer,
   stateOf,
 } from '../../lib/payments/offer';
 import {
@@ -76,10 +76,8 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item)
-            ? CUSTOMER_ITEM.label
-            : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
-          (item {shortRef(item.id)}), opened {when(item.detected_at)}
+          {isLostCustomerRecord(item) ? CUSTOMER_ITEM.label : itemText(payment, item).label} (item{' '}
+          {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
             <strong>Open.</strong>
@@ -144,9 +142,18 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNoAmount(payment.charge_difference.owed_back)
                 ? 'Nothing'
                 : amountText(payment.charge_difference.owed_back)}
-              {payment.charge_difference.dispute_undecided
-                ? '. The customer disputed this charge, and the outcome is not clear yet. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
-                : ''}
+            </dd>
+          </>
+        )}
+        {payment.dispute_return === null ? null : (
+          <>
+            <dt>Given back by the bank</dt>
+            <dd data-testid="bank-return">
+              {payment.dispute_return.undecided
+                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                : isNoAmount(payment.dispute_return.amount)
+                  ? 'Nothing'
+                  : amountText(payment.dispute_return.amount)}
             </dd>
           </>
         )}
@@ -178,7 +185,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
           {payment.dispute_check === null ? null : (
-            <DisputeCheckResult check={payment.dispute_check} />
+            <DisputeCheckResult check={payment.dispute_check} byBank={payment.dispute_return} />
           )}
         </dd>
       </dl>
@@ -216,7 +223,7 @@ export function payWaitsText(payment: StaffPaymentResponse): string | undefined 
   const { dispute_undecided, other_payment_charged, owed_back } = payment.charge_difference;
   const givenBack = isNoAmount(owed_back) && !dispute_undecided;
   if (other_payment_charged) {
-    return `No payout follows from this charge. The other payment of this job was charged as well, and the company is paid for that one as usual. ${
+    return `No payout follows from this charge. The other payment of this job was charged as well: its own page shows what happens with the company’s pay for it. ${
       givenBack ? 'This charge was given back.' : 'All of this charge is owed back to the customer.'
     }`;
   }
@@ -269,8 +276,7 @@ export function PaymentBody({
   const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
-  const moneyAction =
-    held !== undefined || refundsAfterDispute(payment) ? 'refund' : paymentOffer(stateOf(payment));
+  const moneyAction = held !== undefined ? 'refund' : moneyOffer(payment);
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
   // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it
@@ -283,7 +289,7 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
-  const disputed = payment.state === 'DISPUTED';
+  const disputed = canCheckDisputes(payment);
   const refunds = payment.refunds.flatMap((refund) => {
     const offer = refundOffer(payment, refund);
     if (offer.request === undefined) return [];

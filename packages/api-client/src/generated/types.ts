@@ -3162,6 +3162,12 @@ export type ChargeDifference = {
   readonly other_payment_charged: boolean;
 } | null;
 
+/** G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. Null for every other payment: then this says nothing about its disputes. */
+export type DisputeReturn = {
+  readonly undecided: boolean;
+  readonly amount: Money;
+} | null;
+
 /** One staff decision about a kept hold (FIX-COM-005). RELEASE frees the hold and has no charge. PROPOSED waits for a second person; DECIDED was confirmed; WITHDRAWN was taken back; OVERTAKEN was not carried out because the work was completed first; NOT_CHARGED took nothing. The reasons are in the audit record. */
 export type KeptHoldDecision = {
   readonly id: string;
@@ -3363,6 +3369,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly dispute_return: DisputeReturn;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact. */
@@ -3488,6 +3495,10 @@ export type ContractorPayoutsResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly given_back: {
+      readonly amount_minor: number;
+      readonly currency: string;
+    } | null;
     readonly decided_at: string;
   }>;
   readonly pay_waiting: ReadonlyArray<{
@@ -3531,6 +3542,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly dispute_return: DisputeReturn;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;
@@ -3586,6 +3598,7 @@ export type StaffPaymentResponse = {
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
+    readonly about_dispute: boolean;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";

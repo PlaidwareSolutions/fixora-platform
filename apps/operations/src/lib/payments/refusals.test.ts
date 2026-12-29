@@ -197,7 +197,7 @@ describe('payment refusals (D-8)', () => {
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
     expect(paymentCopy(refusal.id).body).toMatch(
-      /payout, charge the card again, or send the refund again/,
+      /payout, charge the card again, or ask for or send a refund/,
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');

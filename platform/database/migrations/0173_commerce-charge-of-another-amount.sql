@@ -14,7 +14,10 @@
 --    refunded or disputed, never held or charged again. Every other payment stays one for each job
 --    (payments_live_work_order_key).
 --
--- Expand only: two columns with a default; the index is built again with one more exception and keeps its name;
+-- 3. commerce.dispute_check_returns: what the bank gave back in all, when a staff check showed every dispute of
+--    a payment ended. A table of its own, because a money column is never empty (ADR-0018 M-15).
+--
+-- Expand only: one new table; two columns with a default; the index is built again with one more exception and keeps its name;
 -- no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 
 ALTER TABLE commerce.false_charge_reviews
@@ -71,3 +74,22 @@ CREATE TRIGGER payments_beside_live_guard
 DROP INDEX commerce.payments_live_work_order_key;
 CREATE UNIQUE INDEX payments_live_work_order_key ON commerce.payments (work_order_id)
   WHERE state <> 'AUTH_FAILED' AND NOT beside_live;
+
+CREATE TABLE commerce.dispute_check_returns (
+  check_id bigint PRIMARY KEY REFERENCES commerce.dispute_checks (id),
+  currency text NOT NULL CONSTRAINT dispute_check_returns_currency_check
+    CHECK (currency ~ '^[A-Z]{3}$')
+    CONSTRAINT dispute_check_returns_currency_supported CHECK (currency IN ('USD')),
+  amount_minor bigint NOT NULL CONSTRAINT dispute_check_returns_amount_minor_check
+    CHECK (amount_minor >= 0)
+);
+
+CREATE TRIGGER dispute_check_returns_append_only
+  BEFORE UPDATE OR DELETE ON commerce.dispute_check_returns
+  FOR EACH ROW EXECUTE FUNCTION commerce.reject_append_only_change();
+
+CREATE TRIGGER dispute_check_returns_no_truncate
+  BEFORE TRUNCATE ON commerce.dispute_check_returns
+  FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
+
+COMMENT ON TABLE commerce.dispute_check_returns IS 'CONFIDENTIAL: what the bank gave back in all, as the payment provider showed it when a staff member asked for every dispute of a payment (append only).';

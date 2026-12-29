@@ -31,6 +31,7 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.check_failures': out(OPEN),
   'commerce.customer_payment_profile_references': out(OPEN),
   'commerce.customer_reference_intents': out(OPEN),
+  'commerce.dispute_check_returns': out(OPEN),
   'commerce.dispute_checks': out(OPEN),
   'commerce.disputes': out(OPEN),
   'commerce.false_charge_reviews': out(OPEN),

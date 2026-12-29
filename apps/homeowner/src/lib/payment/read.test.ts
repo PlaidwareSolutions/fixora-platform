@@ -204,6 +204,34 @@ describe('FIX-HO-013 D-3: the payment allowlist', () => {
     expect(of({ ...body, capture: null })).toBe('unreadable');
   });
 
+  it('G-COM-005-16: what the bank gave back is read whole; an API older than this page says nothing of it', () => {
+    const of = (body: unknown) => {
+      const answer = parsePayment(body, PAY, WO);
+      return answer.kind === 'payment' ? answer.view.bankReturn : 'unreadable';
+    };
+    const body = paymentBody({ state: 'CAPTURED', capture: 20000, bankReturn: 700 });
+    const { dispute_return: wire, ...older } = body;
+    expect(of(body)).toMatchObject({ undecided: false, amount: { currency: 'USD' } });
+    expect(of({ ...body, dispute_return: { ...wire, amount: usd(0) } })).toEqual({
+      undecided: false,
+      amount: null,
+    });
+    expect(of(paymentBody({ state: 'CAPTURED', capture: 20000, bankReturn: 'undecided' }))).toEqual(
+      { undecided: true, amount: null },
+    );
+    expect(of({ ...body, dispute_return: null })).toBeNull();
+    expect(of(older)).toBeNull();
+    for (const bad of [
+      { ...wire, undecided: undefined },
+      { ...wire, amount: null },
+      { ...wire, amount: usd(-1) },
+      { ...wire, amount: { amount_minor: 1, currency: 'EUR' } },
+      'yes',
+    ]) {
+      expect(of({ ...body, dispute_return: bad })).toBe('unreadable');
+    }
+  });
+
   it('G-COM-005-16: the payments charged beside the newest one are ids, or the status is unreadable', () => {
     const of = (beside: unknown) =>
       parsePaymentStatus(statusBody({ state: 'AUTHORIZED', beside }), WO);

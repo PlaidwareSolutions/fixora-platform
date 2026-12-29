@@ -53,6 +53,8 @@ export interface PaymentOptions {
   readonly refunds?: readonly { minor: number; completed: boolean }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
+  /** `dispute_return`: what the bank gave back, in minor units, or `undecided`. */
+  readonly bankReturn?: number | 'undecided';
   /** `charge_difference`: why, and the minor units authorized and still owed back. */
   readonly difference?: {
     readonly reason: string;
@@ -113,6 +115,13 @@ export function paymentBody(o: PaymentOptions = {}) {
             owed_back: usd(o.difference.owed),
             dispute_undecided: o.difference.undecided ?? false,
             other_payment_charged: o.difference.otherCharged ?? false,
+          },
+    dispute_return:
+      o.bankReturn === undefined
+        ? null
+        : {
+            undecided: o.bankReturn === 'undecided',
+            amount: usd(o.bankReturn === 'undecided' ? 0 : o.bankReturn),
           },
     requests: (o.requests ?? []).map((status, i) => ({
       operation_id: `dddddddd-dddd-4ddd-8ddd-dddddddddd${String(i).padStart(2, '0')}`,

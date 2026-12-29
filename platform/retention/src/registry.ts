@@ -739,6 +739,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What the payment provider showed when a staff member asked for every dispute of a payment: the staff member's internal id, a closed code and instants (append only).",
   ),
+  // G-COM-005-16 (migration 0173): what the bank gave back, as such a check showed it
+  commerceRecord(
+    'commerce-dispute-check-return',
+    'commerce.dispute_check_returns',
+    'CONFIDENTIAL',
+    'What the bank gave back in all, as the payment provider showed it when a staff member asked for every dispute of a payment (append only).',
+  ),
   // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(

@@ -96,6 +96,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   hold_release_request: null,
   unfinished_work_charge: null,
   charge_difference: null,
+  dispute_return: null,
   kept_hold_decisions: [],
   reported_charge: null,
   intents: [],
@@ -128,6 +129,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
 
 export const stubItem = (n: number, overrides: Partial<StubItem> = {}): StubItem => ({
   about: 'PAYMENT',
+  about_dispute: false,
   id: itemId(n),
   kind: 'DISPUTE_NOT_RECORDED',
   status: 'OPEN',
@@ -287,6 +289,8 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
+  bankGaveBack: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -697,7 +701,7 @@ export class PaymentStub {
       return this.waiting({ payment });
     }
     if (name === 'dispute-check') {
-      if (payment.state !== 'DISPUTED') {
+      if (payment.state !== 'DISPUTED' && payment.dispute_return?.undecided !== true) {
         return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOT_DISPUTED' });
       }
       const answer = ok({ payment: { ...payment } }, 202);
@@ -708,6 +712,9 @@ export class PaymentStub {
           allows_payout: this.disputesShown === 'ALL_WON',
           checked_at: `2026-12-22T1${String(this.counter % 10)}:00:00.000Z`,
         };
+        if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
+          payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
+        }
       }
       return answer;
     }
@@ -827,6 +834,7 @@ export class PaymentStub {
         payment.state = 'CAPTURED';
         payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
         payment.charge_difference = this.recordedAs(intent.amount);
+        payment.dispute_return = { undecided: false, amount: usd(0) };
       }
       return ok({ payment, result: 'APPLIED' });
     }

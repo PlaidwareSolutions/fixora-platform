@@ -15,7 +15,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 1. Open the payment at the provider and look at its disputes.
 2. **A dispute is open:** leave the item open. It is what stops the payout and any refund. Handle the dispute at the provider.
-3. **A dispute has ended:** leave the item open and ask the commerce lead. The rule for ended disputes covers only a dispute that Fixora recorded.
+3. **A dispute has ended:** leave the item open and ask the commerce lead (for a charge that two people recorded, see below). The rule for ended disputes covers only a dispute that Fixora recorded.
 4. **There is no dispute of this charge:** close the item (`ResolveReconciliationItem`) and write in the reason what you looked at and when.
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
@@ -43,7 +43,15 @@ Such a payment shows what the customer authorized and what is still to be given 
 2. Check that the provider shows the same outcome as Fixora, and close the items about the dispute.
 3. Read "Still to be given back" on the payment. **`LOST`:** the bank gave the disputed amount back, so it no longer counts; refund only the rest, if there is any. **`WON`, or an inquiry that ended:** nothing was given back, so refund the whole amount shown.
 
-Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. If the page still says that the outcome is not clear, use "Check the disputes at the provider"; if that does not help, tell the commerce lead.
+Example: a card was charged $185.50 beside another payment. The customer disputes $100 and wins. The page then shows $85.50, and that is the refund to make. A refund tried before the dispute is sent again only as far as it still fits. 
+
+**Fixora could not record the dispute** (`DISPUTE_NOT_RECORDED`, or `PROVIDER_FACT_REFUSED` about a dispute), or its reports contradict each other: closing the item does not let a refund go. The page keeps saying that the outcome is not known.
+
+1. One person uses "Check the disputes at the provider". On such a charge it works also when the payment does not read `DISPUTED`.
+2. When it shows that every dispute ended, that person closes the items about it.
+3. The page now shows "Given back by the bank". **Another person,** who asked for no check and closed no item about the dispute, refunds what is left. Everybody else gets `SECOND_PERSON_NEEDED`.
+
+If a new report comes in after the check, check again. If the check keeps saying `OPEN`, `UNKNOWN_DISPUTE` or `MISSING_DISPUTE`, tell the commerce lead.
 
 ## A dispute that waits more than 30 days
 
@@ -77,7 +85,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing the item alone does not change that.
 
-1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`. On the staff payment page it is the button "Check the disputes at the provider".
+1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`, or carry a charge that two people recorded and of which a dispute was reported. On the staff payment page it is the button "Check the disputes at the provider".
 2. Read the answer on the payment (`dispute_check`). It appears shortly after you ask.
 3. Do what the table says.
 

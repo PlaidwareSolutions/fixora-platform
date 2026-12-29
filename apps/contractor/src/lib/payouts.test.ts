@@ -157,6 +157,17 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     ]) {
       expect(jobs(job(over)), JSON.stringify(over)).toBeUndefined();
     }
+    // what the homeowner has back of it; absent from an API older than this app
+    expect(
+      jobs(
+        job(),
+        job({ given_back: null }),
+        job({ given_back: { amount_minor: 1_250, currency: 'USD' } }),
+      )?.map((row) => row.givenBack),
+    ).toEqual([undefined, undefined, '12.50 USD']);
+    for (const given_back of [{ amount_minor: 1, currency: 'EUR' }, 'some', 0]) {
+      expect(jobs(job({ given_back })), JSON.stringify(given_back)).toBeUndefined();
+    }
     // the words are the contract's outcomes, and the export stays a list of payouts
     const outcomes =
       CONTRACT.components.schemas.ContractorPayoutsResponse?.properties?.unfinished_jobs?.items

@@ -1532,12 +1532,15 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
     id: `dp_Fx${String(n).padStart(10, '0')}`,
     object: 'dispute',
     status,
+    amount: 700 + n,
+    currency: 'usd',
   });
   const page = (hasMore: unknown, ...data: unknown[]) =>
     ok({ object: 'list', data, has_more: hasMore });
   const item = (n: number, standing = 'WON') => ({
     providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
     standing,
+    amount: money(BigInt(700 + n), 'USD'),
   });
   const read = (replies: Reply[], query = QUERY) => {
     const p = ports(replies);

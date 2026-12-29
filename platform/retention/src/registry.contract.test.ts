@@ -413,6 +413,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.dispute_checks',
         'CONFIDENTIAL',
       ],
+      // G-COM-005-16 (migration 0173)
+      [
+        'commerce-dispute-check-return',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.dispute_check_returns',
+        'CONFIDENTIAL',
+      ],
       [
         'commerce-payee-provider-reference',
         'deferred',
@@ -1481,6 +1489,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact-sweep-failure',
         // G-COM-005-5: the staff checks of a payment's disputes
         'commerce-dispute-check',
+        'commerce-dispute-check-return',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
         'commerce-payout-release-repeat',

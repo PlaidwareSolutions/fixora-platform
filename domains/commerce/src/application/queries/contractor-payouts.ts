@@ -4,7 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
-import { isGivenBack } from '../commands/given-back.js';
+import { certainlyBack, isGivenBack } from '../commands/given-back.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
 
 /**
@@ -55,6 +55,8 @@ export interface UnfinishedJobDto {
   readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED' | 'BEING_CHECKED';
   /** What the homeowner is charged; `null` when nothing is, or nobody knows. No payout follows from it yet. */
   readonly amount: MoneyWire | null;
+  /** What the homeowner has back of a charge for certain, by refunds or by the bank; `null` when nothing. */
+  readonly given_back: MoneyWire | null;
   readonly decided_at: string;
 }
 
@@ -79,15 +81,15 @@ function outcomeOf({
     : { outcome: 'BEING_CHARGED', amount: toWire(decision.charge.amount) };
 }
 
-function toUnfinishedJob(row: PayeeKeptHoldDecision): readonly UnfinishedJobDto[] {
-  if (row.decision.decidedAt === null) return [];
-  return [
-    Object.freeze({
-      work_order_id: row.workOrderId,
-      ...outcomeOf(row),
-      decided_at: row.decision.decidedAt.toISOString(),
-    }),
-  ];
+/** What the homeowner has back of the charge of a payment; `null` when nothing. */
+async function givenBackOf(
+  runtime: ContractorPayoutsRuntime,
+  tx: Transaction,
+  paymentId: string,
+): Promise<MoneyWire | null> {
+  const payment = await runtime.payments.loadPayment(tx, paymentId);
+  const back = payment === undefined ? undefined : await certainlyBack(runtime, tx, payment);
+  return back === undefined || back.amountMinor === 0n ? null : toWire(back);
 }
 
 /** What staff decided, and what the provider had charged before anybody did, newest first. */
@@ -102,19 +104,35 @@ async function unfinishedJobsOf(
     contractor,
     PAYOUT_REPORT_LIMIT,
   );
-  const charged = reported.map((charge) =>
-    Object.freeze({
+  const rows = [
+    ...decided.flatMap((row) =>
+      row.decision.decidedAt === null
+        ? []
+        : [
+            {
+              paymentId: row.decision.paymentId,
+              work_order_id: row.workOrderId,
+              ...outcomeOf(row),
+              decided_at: row.decision.decidedAt.toISOString(),
+            },
+          ],
+    ),
+    ...reported.map((charge) => ({
+      paymentId: charge.paymentId,
       work_order_id: charge.workOrderId,
       outcome: 'CHARGED' as const,
       amount: toWire(charge.captured),
       decided_at: charge.capturedAt.toISOString(),
-    }),
-  );
-  return Object.freeze(
-    [...decided.flatMap(toUnfinishedJob), ...charged]
-      .sort((a, b) => b.decided_at.localeCompare(a.decided_at))
-      .slice(0, PAYOUT_REPORT_LIMIT),
-  );
+    })),
+  ]
+    .sort((a, b) => b.decided_at.localeCompare(a.decided_at))
+    .slice(0, PAYOUT_REPORT_LIMIT);
+  const jobs: UnfinishedJobDto[] = [];
+  for (const { paymentId, ...row } of rows) {
+    const given_back = row.outcome === 'CHARGED' ? await givenBackOf(runtime, tx, paymentId) : null;
+    jobs.push(Object.freeze({ ...row, given_back }));
+  }
+  return Object.freeze(jobs);
 }
 
 /** One row for each job. A charge beside another payment that a lost dispute gave back holds nothing up. */

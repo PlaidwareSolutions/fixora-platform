@@ -895,6 +895,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         (dispute): DisputeListItem => ({
           providerReference: referenceOf(charge.account, dispute, DISPUTE, operation),
           standing: disputeStanding(dispute.status),
+          amount: positive(fromStripeAmount(dispute.amount, dispute.currency), operation),
         }),
       );
       return disputes === null

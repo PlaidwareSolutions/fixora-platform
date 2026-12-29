@@ -23,6 +23,7 @@ import {
   differenceWords,
   pastStanding,
   statusCopy,
+  undecidedObject,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
@@ -168,6 +169,12 @@ export function UnfinishedChargeSection({
           <dt>{decided ? UNFINISHED_COPY.decided : UNFINISHED_COPY.undecidedAt}</dt>
           <dd>{when(charge.decidedAt)}</dd>
         </div>
+        {payment.bankReturn?.amount ? (
+          <div>
+            <dt>{UNFINISHED_COPY.byBank}</dt>
+            <dd data-testid="payment-bank-return">{formatAmount(payment.bankReturn.amount)}</dd>
+          </div>
+        ) : null}
       </dl>
       {standalone ? (
         <>
@@ -178,7 +185,7 @@ export function UnfinishedChargeSection({
         </>
       ) : null}
       <p data-testid="payment-unfinished-object">
-        {decided ? UNFINISHED_COPY.object : UNFINISHED_COPY.undecidedObject} <Support inText />
+        {decided ? UNFINISHED_COPY.object : undecidedObject(payment)} <Support inText />
       </p>
     </section>
   );

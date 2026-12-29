@@ -261,8 +261,10 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   if (answer.complete === false) return Object.freeze({ complete: false });
   if (answer.complete !== true || !Array.isArray(answer.disputes)) return invalid();
   const disputes = answer.disputes.map((item: unknown): DisputeListItem => {
-    const { providerReference, standing } = record(item);
+    const { providerReference, standing, amount } = record(item);
     if (
+      !isMoney(amount) ||
+      amount.amountMinor <= 0n ||
       typeof standing !== 'string' ||
       !(PAYMENT_DISPUTE_STANDINGS as readonly string[]).includes(standing)
     ) {
@@ -271,6 +273,7 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
     return Object.freeze({
       providerReference: reference(providerReference),
       standing: standing as PaymentDisputeStanding,
+      amount,
     });
   });
   if (new Set(disputes.map((d) => d.providerReference)).size !== disputes.length) return invalid();

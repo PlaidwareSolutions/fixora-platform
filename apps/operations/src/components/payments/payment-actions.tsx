@@ -7,16 +7,12 @@ import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
   DISPUTE_CLOSE_EFFECT,
+  RECORDED_CLOSE_EFFECT,
   beforeClosing,
-  itemKind,
+  itemText,
 } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
-import {
-  type CallAction,
-  type ProviderRequest,
-  type PaymentItem,
-  isAboutPayout,
-} from '../../lib/payments/offer';
+import { type CallAction, type ProviderRequest, type PaymentItem } from '../../lib/payments/offer';
 import {
   type Asker,
   askRefundAgain,
@@ -267,17 +263,16 @@ export function CloseItemForm({
   const id = `close-${item.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const aboutPayout = isAboutPayout(payment, item);
   const lost = isLostCustomerRecord(item);
-  const text = lost ? CUSTOMER_ITEM : itemKind(item.kind, aboutPayout);
-  const before = lost ? text.before : beforeClosing(item, aboutPayout);
+  const text = lost ? CUSTOMER_ITEM : itemText(payment, item);
+  const before = lost ? text.before : beforeClosing(item, false, text);
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
-      statement={`${before} ${text.dispute ? `${DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      statement={`${before} ${text.dispute ? `${payment.dispute_return === null ? DISPUTE_CLOSE_EFFECT : RECORDED_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
       onOk={() => {

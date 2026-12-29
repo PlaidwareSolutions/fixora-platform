@@ -16,7 +16,7 @@ import {
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
-import { returnedOf } from './given-back.js';
+import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
 import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
   type CommandResult,
@@ -80,6 +80,9 @@ export async function retryDeclinedRefundCommand(
     // G-COM-005-2, G-COM-002-26, as RefundPayment: a dispute was reported and nobody dealt with it
     if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
+    }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
     }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
