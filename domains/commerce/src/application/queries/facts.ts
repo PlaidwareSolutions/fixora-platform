@@ -9,6 +9,7 @@ import {
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
+import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
@@ -39,6 +40,8 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
     recordedChargeJob: await runtime.keptHolds.recordedChargeJob(tx, paymentId),
+    chargeInDoubt:
+      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
   });
 }
 

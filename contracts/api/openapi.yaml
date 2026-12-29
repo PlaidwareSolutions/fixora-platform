@@ -42833,6 +42833,7 @@ components:
           hold_release,
           unfinished_work_charge,
           charge_difference,
+          charge_in_doubt,
         ]
       additionalProperties: false
       properties:
@@ -42887,6 +42888,9 @@ components:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
         charge_difference:
           $ref: '#/components/schemas/ChargeDifference'
+        charge_in_doubt:
+          description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
+          type: boolean
     PaymentCommandResponse:
       description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact.'
       type: object
@@ -43248,6 +43252,7 @@ components:
           hold_release_request,
           unfinished_work_charge,
           charge_difference,
+          charge_in_doubt,
           kept_hold_decisions,
           reported_charge,
           payer_user_id,
@@ -43312,8 +43317,11 @@ components:
           $ref: '#/components/schemas/UnfinishedWorkCharge'
         charge_difference:
           $ref: '#/components/schemas/ChargeDifference'
+        charge_in_doubt:
+          description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
+          type: boolean
         reported_charge:
-          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a kept hold only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
+          description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request.'
           type: [object, 'null']
           required: [operation_id, read_by_user_id, shown, charged_amount]
           additionalProperties: false

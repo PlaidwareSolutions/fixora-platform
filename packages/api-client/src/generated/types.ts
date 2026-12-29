@@ -3360,6 +3360,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a decision about a kept hold names the decision; a confirmation names what the rules did with the confirmed fact. */
@@ -3528,6 +3529,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;

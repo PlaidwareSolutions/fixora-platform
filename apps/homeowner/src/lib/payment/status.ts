@@ -171,6 +171,8 @@ export function differenceWords(payment: PaymentView): DifferenceWords | null {
 export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
   if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
+  // G-COM-005-24: held, and something said that it was charged: "Nothing has been charged" may be untrue
+  if (payment.state === 'AUTHORIZED' && payment.chargeInDoubt) return 'chargeChecking';
   return payment.state;
 }
 

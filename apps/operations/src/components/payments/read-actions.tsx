@@ -222,7 +222,13 @@ function reportedWords(
     ? `The payment stays ended. ${NEW_CARD}`
     : waited
       ? `The payment ends without a charge. ${NEW_CARD}`
-      : 'After that staff decide what becomes of the hold.';
+      : payment.reconciliation_items.some(
+            (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
+          )
+        ? 'After that staff decide what becomes of the hold.'
+        : shown === 'HELD'
+          ? 'The payment goes on, and the card can be charged when the work is completed.'
+          : 'The payment goes on without a hold: a charge of it will be declined, and after that a check with the provider can end it.';
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
@@ -234,7 +240,7 @@ function reportedWords(
 
 /**
  * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
- * the job, or of the kept hold of an ended job, so nobody can decide about it. The same while a payment
+ * the job, or of a hold that stands: nobody can charge it, nor decide about it once the job ended. The same while a payment
  * waits, when what the provider showed does not fit what it said before. One person asks the provider,
  * another one confirms what it showed.
  */

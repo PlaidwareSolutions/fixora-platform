@@ -59,6 +59,7 @@ export interface PaymentOptions {
     readonly authorized: number;
     readonly owed: number;
   };
+  readonly inDoubt?: boolean;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
   readonly workOrderId?: string;
@@ -110,6 +111,7 @@ export function paymentBody(o: PaymentOptions = {}) {
             authorized: usd(o.difference.authorized),
             owed_back: usd(o.difference.owed),
           },
+    charge_in_doubt: o.inDoubt ?? false,
     requests: (o.requests ?? []).map((status, i) => ({
       operation_id: `dddddddd-dddd-4ddd-8ddd-dddddddddd${String(i).padStart(2, '0')}`,
       command: 'AuthorizePayment',

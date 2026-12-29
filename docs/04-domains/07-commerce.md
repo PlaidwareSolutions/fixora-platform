@@ -1207,3 +1207,11 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **Beside a newer payment.** When the payment had ended and another payment of the job stands, the charge is recorded on the ended one and is owed back whole. Invariant: a job has at most one payment that can still be held or charged; beside it only one whose money was already taken. The newer payment is not charged until the earlier one is `REFUNDED`, which only the provider's confirmation of the refund brings about.
 - **Section 8.** The payer and staff see `charge_difference` (what was authorized, what is still owed back); the payment status of a job lists `charged_beside`; the company's payout report lists `pay_waiting`, the job and the date only.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`.
+
+# Amendment 2026-12-29: news about the hold before the first charge (G-COM-005-24; sections 5, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside and the payment stays as it is.
+- **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
