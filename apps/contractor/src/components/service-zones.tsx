@@ -44,10 +44,13 @@ import { StateView } from './state-view';
 const RETIRED_TRADE_COPY = 'no longer offered';
 
 const COVERAGE_COPY: Readonly<Record<Coverage, string>> = Object.freeze({
-  covered: 'In coverage',
-  closed: 'In a region that is not open yet',
-  outside: 'Outside coverage',
+  covered: 'Fixora works here',
+  closed: 'Not open yet',
+  outside: 'Fixora does not work here yet',
 });
+
+const zipWords = (zone: Zone): string =>
+  zone.postal_code === null ? 'All ZIP codes' : `ZIP ${zone.postal_code}`;
 
 export function ZoneList({
   zones,
@@ -63,7 +66,7 @@ export function ZoneList({
       <div className="empty">
         <span className="icon-chip" data-icon="pin" aria-hidden="true" />
         <p data-testid="zones-empty" role="status">
-          No service areas yet.
+          No service areas yet. Add the first one here, then save.
         </p>
       </div>
     );
@@ -87,14 +90,17 @@ export function ZoneList({
             <div className="row-text">
               <strong className="row-title">
                 {zone.service_region_id === null
-                  ? 'Any region'
+                  ? zipWords(zone)
                   : (region?.display_name ?? 'Unknown region')}
               </strong>
               <span className="row-note">
-                {zone.postal_code === null ? 'All ZIP codes' : `ZIP ${zone.postal_code}`}
-                {', '}
+                {zone.service_region_id === null ? '' : `${zipWords(zone)}, `}
                 {zone.trade_id === null ? (
-                  'every trade'
+                  zone.service_region_id === null ? (
+                    'Every trade'
+                  ) : (
+                    'every trade'
+                  )
                 ) : retired !== undefined ? (
                   <span data-testid="zone-trade-retired">
                     {codeWords(retired.trade_code)} ({RETIRED_TRADE_COPY})
@@ -199,8 +205,7 @@ export function ZoneAdder({
       </select>
       {options.trades.length === 0 ? (
         <p className="help" data-testid="no-trades" data-register={TRADE_LIST_REGISTER}>
-          The trade list has not been set up yet (reference {TRADE_LIST_REGISTER}), so an area
-          applies to every trade.
+          The list of trades is not ready yet, so an area applies to every trade.
         </p>
       ) : (
         <>
@@ -402,7 +407,7 @@ function ScopePicker({
   const technicians = result.phase === 'success' ? result.data.technicians : [];
   return (
     <p className="scope">
-      <label htmlFor={`${id}-scope`}>Service areas of</label>
+      <label htmlFor={`${id}-scope`}>Show service areas for</label>
       <select
         id={`${id}-scope`}
         value={value}
@@ -465,7 +470,7 @@ export function ServiceZonesScreen() {
     <>
       <PageHead
         title="Service areas"
-        lead="Choose the regions and ZIP codes your company serves."
+        lead="Choose the places your company serves. Add or remove areas, then save."
       />
       <ZonesBody contractorId={view.organizationId} />
     </>

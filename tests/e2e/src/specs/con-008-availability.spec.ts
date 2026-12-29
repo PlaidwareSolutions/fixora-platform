@@ -152,6 +152,9 @@ test('AC: an administrator sees each technician windows as supply intent, read-o
     return answer(route, 200, { data: windows(id, []), meta });
   });
   await signIn(page);
+  // the dashboard reads the first technicians too: only what this page asks for is counted
+  await expect(page.getByTestId('to-do')).toHaveAttribute('data-phase', /^(complete|incomplete)$/);
+  seen.length = 0;
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Availability' })

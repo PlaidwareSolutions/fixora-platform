@@ -19,6 +19,8 @@ export type VisitWork = (typeof VISIT_WORK_STATES)[number];
 export interface AssignmentWork {
   readonly assignmentId: string;
   readonly work: VisitWork;
+  /** The work order is cancelled, whatever word its work has. */
+  readonly cancelled?: boolean;
 }
 
 /** `null`: the source could not be read. No work order means that no work can have started. */
@@ -30,4 +32,15 @@ export function workOfAssignment(
   const found = (answer as readonly AssignmentWork[]).find((a) => a.assignmentId === assignmentId);
   if (found === undefined) return 'NOT_STARTED';
   return VISIT_WORK_STATES.includes(found.work) ? found.work : 'NOT_KNOWN';
+}
+
+/**
+ * The job is still to be done: its work has not started or is under way, and its work order is not
+ * cancelled. A list of what is allowed, so a new word, and an entry that does not say that it is not
+ * cancelled, are refused.
+ */
+export function workIsToBeDone(answer: readonly AssignmentWork[], assignmentId: string): boolean {
+  const work = workOfAssignment(answer, assignmentId);
+  if (work !== 'NOT_STARTED' && work !== 'STARTED') return false;
+  return answer.every((a) => a.assignmentId !== assignmentId || a.cancelled === false);
 }

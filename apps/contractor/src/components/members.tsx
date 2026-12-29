@@ -19,7 +19,7 @@ import {
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { happenedOn } from '../lib/technician-status';
+import { NO_NAMES_NOTE, happenedOn } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage, focusOnMount } from './page';
@@ -82,10 +82,10 @@ export function MemberRow({
         >
           <p>
             {identity === 'self'
-              ? 'This ends your own access to the company on your next request.'
+              ? 'This ends your own access to the company the next time you use the app.'
               : identity === 'unknown'
-                ? 'We could not confirm whether this is you. If it is, this ends your own access to the company on your next request; otherwise their access ends on their next request.'
-                : 'Their access to the company ends on their next request.'}
+                ? 'We could not confirm whether this is you. If it is, this ends your own access to the company the next time you use the app. If it is somebody else, they lose access the next time they use it.'
+                : 'They lose access to the company the next time they use the app.'}
           </p>
           <div className="actions">
             <button type="button" disabled={pending} onClick={onConfirm}>
@@ -236,11 +236,12 @@ export function MembersScreen() {
   return (
     <>
       <PageHead
-        back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
-        title="Company members"
-        lead="Removing a member ends their access to the company on their next request."
+        back={{ href: ROUTES.team, label: 'Back to team and roles' }}
+        title="Remove someone"
+        lead="A person you remove can no longer use Fixora for your company. If they are a technician, their entry under Technicians stays."
       />
       <MembersList organizationId={view.organizationId} />
+      <p className="help">{NO_NAMES_NOTE}</p>
     </>
   );
 }

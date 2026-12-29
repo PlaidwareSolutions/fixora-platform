@@ -125,6 +125,19 @@ test('a refusal of one list stays on that list, and Refresh reads it again', asy
   expect(es.violations).toEqual([]);
 });
 
+test('an ordinary list refused after it was shown keeps its rows, marked', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const es = new ExceptionsStub();
+  await enter(page, es, ALL, '/ops/exceptions');
+  const refused = list(page, 'refused-completions');
+  await expect(refused.locator('tbody tr')).toHaveCount(1);
+  es.failNext = { match: /refused-completions$/, answer: err(403, 'AUTH_FORBIDDEN') };
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(refused.getByRole('alert')).toBeVisible();
+  await expect(refused.locator('tbody tr')).toHaveCount(1);
+  expect(es.violations).toEqual([]);
+});
+
 test('a code entered in another tab: "Enter the code" reads the lists again', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const es = new ExceptionsStub();

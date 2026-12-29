@@ -23,9 +23,10 @@ import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS } from './labels';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The claims (FIX-OPSW-009 D-1, D-3): the claims in one state, oldest opened first, as Trust & Risk
@@ -139,7 +140,7 @@ export function ClaimList() {
   const { state, refresh, busy, offline } = useClaimList(status);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
+  const code = useSecondFactor(refresh);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/claims' });
@@ -147,11 +148,8 @@ export function ClaimList() {
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead
@@ -240,7 +238,7 @@ export function ClaimList() {
         {holdsAny(shell.permissions ?? [], CLAIM_OPEN_PERMISSION) ? (
           // opening does not depend on the list, so only a lost connection switches it off (D-3)
           <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
-            <OpenClaimForm onBlock={setBlocked} onOpened={refresh} />
+            <OpenClaimForm onBlock={code.onBlock} onOpened={refresh} />
           </ShellContext.Provider>
         ) : null}
       </div>

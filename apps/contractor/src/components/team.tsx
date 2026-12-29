@@ -5,13 +5,14 @@ import type {
   OrganizationMembersResponse,
   OrganizationMembershipsResponse,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type PartnerRole, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { happenedOn } from '../lib/technician-status';
+import { NO_NAMES_NOTE, happenedOn } from '../lib/technician-status';
 import {
   ROLE_CHOICES,
   REFUSAL_COPY,
@@ -98,8 +99,8 @@ export function RoleEditor({
       </fieldset>
       {selection.length === 0 ? (
         <p className="help" data-testid="role-needed">
-          Choose at least one role. To take a person out of the company, remove them from the
-          members list instead.
+          Choose at least one role. To take a person out of the company, use Remove someone on the
+          Team and roles page instead.
         </p>
       ) : null}
       <div className="actions">
@@ -403,13 +404,21 @@ export function TeamScreen() {
     <>
       <PageHead
         title="Team and roles"
-        lead="A person can be an administrator, a technician or both."
-      />
+        lead="Everyone who can use Fixora for your company, and what each person can do. A person can be an administrator, a technician or both."
+      >
+        <Link href={ROUTES.members} className="button secondary">
+          Remove someone
+        </Link>
+        <Link href={ROUTES.technicianInvite} className="button">
+          Invite a technician
+        </Link>
+      </PageHead>
       <TeamList organizationId={view.organizationId} />
       <p className="help">
-        A change applies on their next request, and the company always keeps at least one
-        administrator.
+        A change takes effect the next time that person uses the app. Your company always keeps at
+        least one administrator.
       </p>
+      <p className="help">{NO_NAMES_NOTE}</p>
     </>
   );
 }
