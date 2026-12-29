@@ -418,7 +418,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
-    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0177), CONFIDENTIAL
+    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0179), CONFIDENTIAL
     expect(comments).toHaveLength(40);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(

@@ -539,6 +539,7 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 
 - **Waits for approval:** the sentence the homeowner reads when a payment cannot start yet, and the text staff read on the item `PAYEE_NOT_READY`.
 - **Still open, proposed:** tell staff **before** a homeowner is stopped, when a company without an active account has a job with an approved price. It needs a rule for companies that take jobs before payments are switched on. Until then a person is told at the first stopped payment.
+- **Open before live keys:** should a first hold that is sent again ask for the account's status again? Today only a new request asks. A hold request the provider did not take may go out again later with the same key, and the provider does not decline it while charges are still enabled for the company. Owner: the lead.
 - **Before it is switched on:** subscribe the endpoint to `account.updated` and see one arrive.
 
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)

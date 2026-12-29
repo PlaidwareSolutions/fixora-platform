@@ -1,4 +1,4 @@
--- 0177_commerce-payee-status-readings.sql (G-COM-002-7; a provisional number until landing)
+-- 0179_commerce-payee-status-readings.sql (G-COM-002-7; a provisional number until landing)
 -- owner: commerce
 --
 -- A company may be charged for and paid out only on what the payment provider itself last said about its
