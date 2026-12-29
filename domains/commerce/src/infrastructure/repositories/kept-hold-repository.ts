@@ -439,7 +439,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           AND job <> 'OTHER_PAYMENT' AND job <> $2`,
       [paymentId, job],
     );
-    return (rowCount ?? 0) > 0;
+    return rowCount > 0;
   },
 
   async listReportedChargesOfPayee(tx: Transaction, payeeOrganizationId, limit) {
