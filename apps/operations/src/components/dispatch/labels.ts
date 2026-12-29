@@ -30,7 +30,7 @@ const REASON: Readonly<Record<string, string>> = Object.freeze({
 const NOT_NOW: Readonly<Record<string, string>> = Object.freeze({
   AVAILABILITY: 'has not set any times to work',
   CREDENTIAL: 'a required document is missing or out of date',
-  POLICY: 'Fixora’s rules do not allow it now',
+  POLICY: 'Fixora’s rules do not allow it for this job',
   TRADE: 'does not do this trade',
   ZONE: 'does not work in this area',
 });
