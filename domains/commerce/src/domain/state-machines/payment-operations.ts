@@ -658,7 +658,7 @@ export function withdrawKeptHoldCharge(
 
 /** What Fixora knows about the earlier attempts to charge a payment (plan R-4 to R-6). */
 export interface CaptureStanding {
-  /** At least one attempt, and the provider's own answer to every one is that it took no money. */
+  /** At least one attempt, and each took no money: the provider's own answer says so, or it was never sent. */
   readonly everyDeclineProven: boolean;
   /** Something said that an attempt did charge, or may have: never tried again. */
   readonly chargeReported: boolean;

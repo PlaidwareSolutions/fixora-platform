@@ -465,6 +465,46 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(unfinished_jobs).toEqual([]);
     });
 
+    test('G-COM-002-27, the opposite order: a charge held back in the moment before the completion was saved is asked for again', async () => {
+      const of = await held();
+      const charge = followUpOf(await captureAsk(of.paymentId));
+      // the job is taken back while the technician's completion is still being saved
+      scope(of.job, { workOrderState: 'IN_PROGRESS', workStart: 'STARTED' });
+      world.assignmentEnds.set(of.job.serviceRequestId, 'STAFF_TAKEOVER');
+      await app.providerCalls.advance(charge);
+      expect(await itemsOf(of.paymentId)).toEqual(['WORK_ORDER_NOT_CHARGEABLE']);
+      const retry = async () => {
+        const { version } = await view(of.paymentId);
+        return inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            expectedVersion: version,
+            reason: 'the work is done',
+          }),
+        );
+      };
+      // not completed yet: the job is not this company's any more, so nothing is asked for
+      expect((await appRejection(retry())).details).toMatchObject({
+        reason: 'ASSIGNMENT_TAKEN_BACK',
+      });
+      completed(of.job);
+      expect((await appRejection(free(of.paymentId))).details).toEqual({
+        precondition: 'WORK_COMPLETED',
+      });
+      // two at once: one request
+      const both = await Promise.allSettled([retry(), retry()]);
+      const [won, ...more] = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      expect(more).toEqual([]);
+      if (won === undefined) throw new Error('no retry was accepted');
+      const again = followUpOf(won);
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', of.job.price));
+      expect(await app.providerCalls.advance(again)).toMatchObject({ kind: 'APPLIED' });
+      expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      expect(fake.scripts.capture.callCount).toBe(1);
+      expect(await itemsOf(of.paymentId)).toEqual([]);
+    });
+
     test('refused: the work was completed, the job goes on, no reason, the homeowner, a member of the company, an old version', async () => {
       const of = await kept();
       const why = async (act: () => Promise<unknown>) => refused(of.paymentId, act);

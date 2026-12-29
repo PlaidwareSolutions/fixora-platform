@@ -134,8 +134,8 @@ export async function readCaptureStanding(
   /** The person who asks; none when the claim checks again. */
   userId?: string,
   /**
-   * The decided charge of a kept hold (FIX-COM-005 box 4): an earlier request that was never sent, or never
-   * taken at any attempt, took nothing either, and the items that only say so raise no doubt.
+   * The decided charge of a kept hold (FIX-COM-005 box 4): an earlier request that the provider took at none
+   * of several attempts took nothing either.
    */
   forKeptHold = false,
 ): Promise<CaptureStanding> {
@@ -144,8 +144,12 @@ export async function readCaptureStanding(
   const settled = new Set<string>();
   for (const attempt of attempts) {
     let proven = await tookNothing(tx, attempt);
-    if (proven === null && forKeptHold && attempt.resolution === 'RECONCILIATION') {
-      if (await neverTaken(tx, attempt.operationId)) proven = 'REJECTED';
+    if (proven === null && attempt.resolution === 'RECONCILIATION') {
+      // closed for good before anything was sent, so it took nothing and never will
+      const neverSent = (await readPaymentCallStanding(tx, attempt.operationId)) === undefined;
+      if (neverSent || (forKeptHold && (await neverTaken(tx, attempt.operationId)))) {
+        proven = 'REJECTED';
+      }
     }
     if (proven === null) everyDeclineProven = false;
     if (proven !== 'REJECTED') continue;
@@ -160,8 +164,7 @@ export async function readCaptureStanding(
     // and it can only be closed once the payment was charged or the hold was freed (G-COM-004-1)
     i.kind === 'HOLD_NOT_RELEASED' ||
     i.kind === 'PROVIDER_DECLINED' ||
-    (settled.has(i.id) &&
-      (i.kind === 'PROVIDER_NOT_APPLIED' || (forKeptHold && NOT_SENT_KINDS.has(i.kind))));
+    (settled.has(i.id) && (i.kind === 'PROVIDER_NOT_APPLIED' || NOT_SENT_KINDS.has(i.kind)));
   const chargeReported = await isChargeReported(
     runtime,
     tx,

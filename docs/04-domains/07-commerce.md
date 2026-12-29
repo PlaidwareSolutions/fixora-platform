@@ -1167,6 +1167,8 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 
 **4. A false report that the hold of an ended payment was charged.** Such a report refuses every new card of the job (`CHARGE_REPORTED`). One person asks the provider with `READ`; when it shows the hold gone, another person confirms exactly that read (`SECOND_PERSON_NEEDED`; here there is no exception). Reports from before the read then no longer count, and the homeowner may enter a card again. A report made since the read began refuses the confirmation, and a dispute is never set aside.
 
+**5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
+
 - **Section 8, Query contract.** `GetKeptHoldOptions` (new query, staff): what may be decided about the hold now, the reason when not, the hold, the limit and the records of the job. It suggests no amount.
 - **What the API says.** Staff see the decisions of a payment. The homeowner sees the amount, what it is for, the date, and how to object: through Fixora support, where staff open a problem report, which can lead to a refund. It is told in the app; no message is sent yet. The company sees the decision and the amount. Neither sees the staff member's reason or name.
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`, a freed hold by `PAYMENT_AUTHORIZATION_VOIDED`.
