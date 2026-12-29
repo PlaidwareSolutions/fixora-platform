@@ -414,6 +414,30 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
     }
   });
 
+  test('a copy already cleaned goes to the back when it is looked at again: a full round reaches every one', async () => {
+    now = T0;
+    for (const { userId } of [await requested(), await requested()]) await erase(userId);
+    await cleanup(); // cleaned once; each is looked at again for a while, to catch a late file
+    const due = (await cleanup()).examined;
+    expect(due).toBeGreaterThanOrEqual(2);
+    const visited = new Set<string>();
+    const watching: PrivacyExportStorage = {
+      ...storage,
+      names: (exportId, context) => {
+        visited.add(exportId);
+        return storage.names(exportId, context);
+      },
+    };
+    for (let pass = 0; pass < due; pass += 1) {
+      expect(await cleanup({ storage: watching, batchSize: 1 })).toEqual({
+        examined: 1,
+        deleted: 1,
+        retained: 0,
+      });
+    }
+    expect(visited.size).toBe(due);
+  });
+
   test('the end of the run cuts a silent call short: interrupted, not an error; an overdue request still fails', async () => {
     now = T0;
     const { id } = await requested();

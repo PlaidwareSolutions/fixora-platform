@@ -39,7 +39,7 @@ const untouchable = new Proxy({} as CommerceConsumedEvent, {
 });
 
 describe('FIX-COM-004 D-8: the Commerce consumers', () => {
-  test('the seven of section 10, with their event types and versions', () => {
+  test('the eight of section 10, with their event types and versions', () => {
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       ['commerce.scope-confirmed', 'fixora.service_execution.scope_confirmed', [2]],
       ['commerce.scope-change-approved', 'fixora.service_execution.scope_change_approved', [2]],
@@ -49,6 +49,7 @@ describe('FIX-COM-004 D-8: the Commerce consumers', () => {
       // FIX-RISK-009 withdrawal Part A (OD-RISK-009-05 A): CLAIM_CLOSED versions 1 and 2
       ['commerce.claim-closed', 'fixora.trust_risk.claim_closed', [1, 2]],
       ['commerce.eligibility-block-created', 'fixora.trust_risk.eligibility_block_created', [1]],
+      ['commerce.work-order-cancelled', 'fixora.service_execution.work_order_cancelled', [1]],
     ]);
   });
 
