@@ -320,6 +320,7 @@ describe('a refusal of a new setup address (G-COM-002-11 a)', () => {
 
   it.each([
     ['COMMERCE_PAYEE_SETUP_FINISHED', 409, /finished its setup.*needs no setup address/],
+    ['COMMERCE_PAYEE_PAYOUTS_NOT_HELD', 409, /setup is finished.*waits for Fixora.*commerce lead/],
     ['COMMERCE_PAYEE_NOT_ONBOARDED', 409, /has no account/],
     ['COMMERCE_PAYEE_ONBOARDING_HELD', 409, /open item.*payments page/],
     ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 503, /gave no setup address.*again/],

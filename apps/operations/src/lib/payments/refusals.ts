@@ -182,6 +182,11 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'This company has finished its setup',
     `The provider says that the company’s account is ready, so it needs no setup address. ${NOTHING}`,
   ),
+  COMMERCE_PAYEE_PAYOUTS_NOT_HELD: entry(
+    'keep',
+    'The setup is finished, but one setting at the provider is wrong',
+    `The provider does not confirm that it waits for Fixora before it sends money to this company. A new setup address does not change that. Tell the commerce lead with the reference below: the setting is changed on the provider’s own pages. ${NOTHING}`,
+  ),
   COMMERCE_PAYEE_ONBOARDING_HELD: entry(
     'keep',
     'An open item about this company’s account comes first',
