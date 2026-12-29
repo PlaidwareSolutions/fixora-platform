@@ -314,10 +314,13 @@ describe('assign (D-9)', () => {
 
 describe('the customer asked, or could not be reached (G-FUL-002-1, Q7a)', () => {
   const waiting = (contacts: DispatchWorkbenchData['request']['homeowner_contacts']) => {
-    const request = { ...exception({ state: 'MANUAL_DISPATCH' }), homeowner_contacts: contacts };
+    const request: {
+      -readonly [K in keyof DispatchWorkbenchData['request']]: DispatchWorkbenchData['request'][K];
+    } = exception({ state: 'MANUAL_DISPATCH' });
     // left out, as an older server would: not the same as none
-    if (contacts === undefined) delete request.homeowner_contacts;
-    return dispatchWorkbench({ request: request as DispatchWorkbenchData['request'] });
+    delete request.homeowner_contacts;
+    if (contacts !== undefined) request.homeowner_contacts = contacts;
+    return dispatchWorkbench({ request });
   };
   const said = (...outcomes: string[]) =>
     waiting(
