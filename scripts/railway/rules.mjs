@@ -1580,6 +1580,7 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   PAYMENT_PROVIDER: 'unselected',
   // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)
   LABEL_READING_PROVIDER: 'none',
+  PUBLIC_LABEL_PHOTO: 'off',
   // FIX-VS-012 Part 2b: the scripted partner is never composed in Production (OD-W10-03 A)
   INTEGRATION_SCRIPTED_PARTNER: 'off',
 });
@@ -1868,6 +1869,24 @@ export function checkEmailSendBudget(entries, caps) {
 }
 
 /**
+ * FIX-HO-023 D-1: the homeowner app offers the photo of a label only where the API reads one. The app
+ * cannot know it by itself, so the two switches are held together here.
+ */
+export function checkLabelPhoto(manifest) {
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  const variablesOf = (name) => services.find((service) => service?.name === name)?.variables ?? {};
+  if ((variablesOf('homeowner-web').PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
+  if ((variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none') return [];
+  return [
+    finding(
+      'RAILWAY_VARIABLE_INVALID',
+      'homeowner-web',
+      'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
+    ),
+  ];
+}
+
+/**
  * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
  * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
  */
@@ -1884,6 +1903,7 @@ export function checkManifest(manifest, context) {
   findings.push(...checkBudget(manifest));
   findings.push(...checkRecovery(manifest));
   findings.push(...checkProduction(manifest));
+  findings.push(...checkLabelPhoto(manifest));
   if (Array.isArray(context.manifests)) {
     // The cross-file rules, with this manifest in the place of its file.
     const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;

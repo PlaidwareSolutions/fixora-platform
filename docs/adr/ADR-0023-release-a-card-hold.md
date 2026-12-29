@@ -1,6 +1,6 @@
 # ADR-0023: Releasing a card hold when a job is cancelled
 
-**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); the payment provider operation (RH-4, RH-9, RH-10) is built by G-COM-004-1 step 2, and nothing calls it yet
+**Status:** Accepted 2026-12-24 for test money (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`); the payment provider operation (RH-4, RH-9, RH-10) is built by G-COM-004-1 step 2; Commerce's side is step 3 (amendment 2026-12-25 below)
 **Date:** 2026-12-24
 **Deciders:** Owner (the three questions below); engineering drafted the record
 
@@ -51,3 +51,27 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - A taken-over job gets a new work order. Its old hold is released and the new work order asks for its own hold, so for a short time the homeowner may see two holds.
 - The homeowner should be told that the hold was released. The words are not decided here (OD-W6-12).
 - `docs/implementation/G-COM-004-1-plan.md` lists the build and its size.
+
+## Amendment 2026-12-25 (G-COM-004-1 step 3; test money only)
+
+**Example.** Staff take a job away from a company before the work is done. Nobody cancelled the work order, but that company will not do the work. The $300 on the homeowner's card must not stay held for it.
+
+- **RH-1 and RH-3, what starts a release.** Besides a cancelled work order: a job taken back from its company by staff, and a request the homeowner cancelled, each before the work was completed. A regular check finds them; there is no new event. **Recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer from the owner.** Looked at again before live keys.
+- **RH-1, never after completed work.** When the work was completed before the job was taken back, the company may be owed money. The hold stays and a person decides. The same when Fixora cannot tell.
+- **RH-2, a charge that took nothing.** A charge that was asked for but never sent, or that the provider did not take at its only attempt, leaves the hold on the card. It is freed too (`CAPTURE_PENDING -> VOID_PENDING`), unless a report says that the charge was made. A declined charge stays with staff.
+- **RH-4, once.** One release for each payment, for all time; the database refuses a second one.
+- **RH-6, a request that was not sent.** When the provider was not reached, the request stays open and a person has it sent again under the same operation id.
+- **RH-6, the way back.** RH-6 said that the payment never returns to `AUTHORIZED` by itself. That stays true once anything was sent. When nothing was ever sent, and the work turns out to be completed or the card may have been charged, the ask is taken back: the payment returns to where it stood and a person is told. Otherwise finished work could never be charged. The proof is the call's own record, read under the lock that a send takes. **Recommended option taken under the part-owner's standing instruction** (review of #910).
+- **RH-9, a refused release and a later report that the hold is gone** end in `VOIDED` too. A hold that is gone never comes back, so there is nothing for a person to choose.
+- **No fee** is taken, assumed or recorded.
+- Build record: `docs/implementation/G-COM-004-1-step-3-plan.md`.
+
+## Amendment 2026-12-28 (founder direction 3 of 2026-12-28; test money only)
+
+**Example.** A technician replaced half of the pipes, and then the job was cancelled. The $300 on the card must not be given back by a program, because the work and the parts may be owed.
+
+- **RH-1, only when no work was started.** Every release named above needs one more thing: Service Execution says `NOT_STARTED` for the work order. When work was started, or nobody can tell, nothing is freed by itself and a person gets the case. It narrows the owner record of 2026-12-24 (conflict C-8 in `docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). **Recommended option, confirmed by the part-owner on 2026-12-28, for test money only (`docs/01-business/founder-decisions/owner-decision-2026-12-28-card-hold-only-before-work.md`). Real money stays a separate decision.**
+- **RH-6, the way back** also covers work that was started, or may have been, after the ask and before anything was sent.
+- **RH-1, a job taken back only moments ago** counts as still running. A technician's "start" that began before may be saved after it. Fixora frees the hold only when ten minutes have passed since the assignment ended: the platform's longest lease of a running request (`MAX_LEASE_MS`), and the API's own request limit may be half of that at most. A cancelled work order needs no wait, because a start is refused under its lock.
+- **RH-4, no time limit for sending a release again.** A release that did not reach the provider may be sent again at any time under its operation id, unlike a raise, a charge or a refund (G-COM-005-25). Asked twice it moves no money, and the provider answers that the hold is gone.
+- **Not decided:** a fee, a part payment, and who frees or earns the rest of a hold once work was started.

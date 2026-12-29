@@ -91,6 +91,8 @@ describe('reading a charge and a hold at the provider', () => {
     expect(actions(unread)).toEqual([check]);
     expect(textOf(unread, `${kind}-read-${OPERATION_ID}`)).toContain('No staff member has asked');
     for (const found of [no, 'NOTHING'] as const) {
+      // a charge whose hold is gone has a confirmation of its own, below
+      if (kind === 'charge' && found === 'DECLINED') continue;
       expect(actions(page(closed(kind, found)))).toEqual([check]);
     }
     const shown = page(closed(kind, yes));
@@ -101,12 +103,17 @@ describe('reading a charge and a hold at the provider', () => {
   it('the card is not charged again beside a read that shows the charge as made', () => {
     const everything = ['payment.reconcile', 'payment.refund', 'payment.capture'];
     const check = `charge-check-${OPERATION_ID}`;
-    for (const found of [null, 'DECLINED', 'NOTHING'] as const) {
+    for (const found of [null, 'NOTHING'] as const) {
       expect(actions(page(closed('charge', found), everything))).toEqual([
         check,
         'payment-charge-again',
       ]);
     }
+    // the hold is gone: there is nothing left to charge
+    expect(actions(page(closed('charge', 'DECLINED'), everything))).toEqual([
+      `charge-hold-confirm-${OPERATION_ID}`,
+      check,
+    ]);
     const made = closed('charge', 'SUCCEEDED');
     expect(actions(page(made, everything))).toEqual([`charge-confirm-${OPERATION_ID}`, check]);
     // hidden from a person who may charge and not confirm, too: the page says that something is missing
@@ -142,7 +149,7 @@ describe('reading a charge and a hold at the provider', () => {
     const line = (kind: 'charge' | 'hold', found: 'DECLINED' | 'NOTHING') =>
       textOf(page(closed(kind, found)), `${kind}-read-${OPERATION_ID}`);
     expect(line('charge', 'NOTHING')).toContain('That is no proof that the card was not charged');
-    expect(line('charge', 'DECLINED')).toContain('nothing to confirm: tell the commerce lead');
+    expect(line('charge', 'DECLINED')).toContain('so the card was not charged');
     expect(line('hold', 'NOTHING')).toContain('did not show that the hold is gone');
   });
 
@@ -169,6 +176,16 @@ describe('reading a charge and a hold at the provider', () => {
     const held = page(closed('charge', 'SUCCEEDED', open), undefined, READ_ID);
     expect(actions(held)).toEqual([`ask-${OPERATION_ID}`]);
     expect(textOf(held, 'provider-read')).toMatch(/not here yet.*older answer, from .*2026/);
+  });
+
+  it('a charge whose hold is gone: ending the payment is offered, never recording a charge (G-COM-005-14)', () => {
+    const markup = page(closed('charge', 'DECLINED'));
+    expect(actions(markup)).toContain(`charge-hold-confirm-${OPERATION_ID}`);
+    expect(actions(markup)).not.toContain(`charge-confirm-${OPERATION_ID}`);
+    expect(textOf(markup, `charge-hold-found-${OPERATION_ID}`)).toContain('was not charged');
+    expect(actions(page(closed('charge', 'SUCCEEDED')))).not.toContain(
+      `charge-hold-confirm-${OPERATION_ID}`,
+    );
   });
 
   it('a charge whose amount cannot be read is shown, and says so instead of an amount', () => {

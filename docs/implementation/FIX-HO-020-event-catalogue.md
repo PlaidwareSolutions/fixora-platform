@@ -77,6 +77,7 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `booking_outcome_viewed` | funnel | `state` | the request's outcome was shown | the request id or the appointment id or time |
 | `appointment_rescheduled` | funnel | `correlationId` | Fixora recorded a reschedule | the appointment or request id, the old or new window; only the id of the command Fixora answered |
 | `appointment_cancelled` | funnel | `correlationId` | Fixora recorded a cancellation | the appointment or request id, the window, any reason; only the id of the command Fixora answered |
+| `request_cancelled` | funnel | `correlationId` | Fixora cancelled a whole request (added by G-FUL-002-1 step 1b) | the request id, any reason; only the id of the command Fixora answered |
 | `scope_change_viewed` | funnel | - | the scope-change page showed a change waiting | the change, scope version, work-order or request id; the scope words; any price |
 | `scope_change_approved` | funnel | `correlationId` | Fixora recorded the approval of a change | the change or work-order id, the scope words, any price; only the id of the command Fixora answered |
 | `scope_change_rejected` | funnel | `correlationId` | Fixora recorded that a change was declined | the change or work-order id, the scope words, any price; only the id of the command Fixora answered |

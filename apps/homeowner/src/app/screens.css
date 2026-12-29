@@ -914,6 +914,44 @@ details.more > summary::after {
 [data-testid='consents'] .notice-head {
   justify-content: flex-start;
 }
+
+/* FIX-HO-023: the photo of a label and what was read from it, side by side where there is room */
+.label-photo {
+  margin: 1rem 0;
+  padding: 1rem min(1.25rem, 5vw);
+  border: 1px solid var(--field-line);
+  border-radius: 18px;
+  background: var(--quiet);
+}
+.label-photo > h3 {
+  margin-top: 0;
+}
+.label-read {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+.label-picture {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  border-radius: 12px;
+  object-fit: contain;
+}
+/* each number has the whole width under its name: it is compared character by character */
+.workspace main .label-photo dl.values {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.label-photo dd .help {
+  display: block;
+  font-weight: 400;
+}
+.label-photo dd code {
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
 /* the short tour: a picture, a name, a sentence; the way on stays at the same place on every step */
 .tour {
   max-width: 34rem;

@@ -110,14 +110,19 @@ export async function readCaptureStanding(
   for (const attempt of attempts) {
     const proven = await tookNothing(tx, attempt);
     if (proven === null) everyDeclineProven = false;
-    if (proven === 'REJECTED' && attempt.reconciliationItemId !== null) {
-      settled.add(attempt.reconciliationItemId);
+    if (proven !== 'REJECTED') continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
+      settled.add(item.id);
     }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
   const raisesNoDoubt = (i: ReconciliationItem): boolean =>
-    i.kind === 'PROVIDER_DECLINED' || (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
+    // it says that the hold stays and the work may be owed; whether the card was charged is asked below,
+    // and it can only be closed once the payment was charged or the hold was freed (G-COM-004-1)
+    i.kind === 'HOLD_NOT_RELEASED' ||
+    i.kind === 'PROVIDER_DECLINED' ||
+    (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
   const chargeReported = await isChargeReported(
     runtime,
     tx,

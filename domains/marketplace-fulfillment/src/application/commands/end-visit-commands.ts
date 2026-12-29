@@ -4,6 +4,7 @@ import { AppError } from '@fixora/platform-errors';
 import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import { isVisitUnderWay } from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
@@ -37,7 +38,6 @@ import {
   endVisits,
   endedView,
   handBackToDispatch,
-  isUnderWay,
   loadRequest,
 } from './takeover-commands.js';
 
@@ -187,7 +187,8 @@ export async function endVisitUnderWay(
     } else {
       requireStepFits(step, work, seen === true);
     }
-    if (step === 'REPLACE' && !visits.some(isUnderWay)) throw precondition('VISIT_NOT_UNDER_WAY');
+    if (step === 'REPLACE' && !visits.some(isVisitUnderWay))
+      throw precondition('VISIT_NOT_UNDER_WAY');
 
     const facts = { operation, actor, request, active, visits, notChecked, work };
     await (step === 'REPLACE'

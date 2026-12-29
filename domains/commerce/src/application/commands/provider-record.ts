@@ -30,6 +30,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
  *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
+ * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read only to see that
+ *   it is gone, because it lapsed or somebody cancelled it at the provider; then a person records that.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -169,6 +171,11 @@ export async function providerReadStanding(
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (intent.providerOperation === 'authorize') {
     if ((await wrongHoldReference(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (intent.providerOperation === 'releaseAuthorization') {
+    // one that is open goes the ordinary way: it is asked about, or sent again
+    if (intent.resolution !== 'RECONCILIATION') return 'NO';
+    const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+    if (payment?.state !== 'VOID_PENDING') return 'NO';
   } else {
     if (intent.resolution !== 'RECONCILIATION') return 'NO';
     const refund = await refundOf(runtime, tx, intent);

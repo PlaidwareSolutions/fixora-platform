@@ -16,7 +16,10 @@ const TABLES = readFileSync(
   ),
   'utf8',
 );
-const STATES = Object.keys(PAYMENT_STATE) as PaymentState[];
+// the server never publishes the two states of a freed hold (G-COM-004-1 step 3)
+const STATES = (Object.keys(PAYMENT_STATE) as PaymentState[]).filter(
+  (state) => state !== 'VOID_PENDING' && state !== 'VOIDED',
+);
 
 const answered = (status: Intent['provider_answer']['status'], change: Partial<Intent> = {}) =>
   intent({

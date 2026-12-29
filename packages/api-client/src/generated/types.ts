@@ -2564,7 +2564,7 @@ export type ServiceRequestResponse = {
   readonly version: number;
 };
 
-/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. */
+/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b). */
 export type HomeownerServiceRequestResponse = {
   readonly id: string;
   readonly state: string;
@@ -2573,6 +2573,11 @@ export type HomeownerServiceRequestResponse = {
   readonly postal_code: string | null;
   readonly version: number;
   readonly current_appointment_id: string | null;
+  readonly allowed_actions?: {
+    readonly cancel: {
+      readonly reason_codes: readonly string[];
+    };
+  };
 };
 
 /** The request a command returned. */
@@ -3219,6 +3224,7 @@ export type PaymentResponse = {
   } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
+  readonly hold_release: "PENDING" | "RELEASED" | null;
 };
 
 /** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact. */
@@ -3318,6 +3324,7 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
 
@@ -3368,6 +3375,21 @@ export type StaffPaymentResponse = {
   } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
+  readonly hold_release: "PENDING" | "RELEASED" | null;
+  readonly hold_release_request: {
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
+    readonly provider_answer: ProviderAnswer;
+  } | null;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{

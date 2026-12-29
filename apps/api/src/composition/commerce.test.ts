@@ -91,6 +91,7 @@ describe('createPaymentPartiesAdapter', () => {
       payerUserId: 'payer',
       payeeOrganizationId: 'company',
       assignmentStanding,
+      assignmentEndedAt: endedAt,
     });
     expect(asked).toEqual(['assignment']);
   });
@@ -107,6 +108,7 @@ describe('createPaymentPartiesAdapter', () => {
         payerUserId: 'payer',
         payeeOrganizationId: null,
         assignmentStanding,
+        assignmentEndedAt: ended,
       });
     },
   );
@@ -125,6 +127,7 @@ describe('createPaymentPartiesAdapter', () => {
     expect(await partiesWith(null, null, 'another', true).read()).toMatchObject({
       payeeOrganizationId: null,
       assignmentStanding: 'UNKNOWN',
+      assignmentEndedAt: null,
     });
     const unknown = createPaymentPartiesAdapter({
       requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),

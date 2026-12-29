@@ -61,6 +61,8 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
     // an open request keeps its ordinary question
     ['open, not read', charge({}), 'nothing'],
     ['open, shown as charged', charge({ provider_read: read('SUCCEEDED') }), 'charge confirm'],
+    ['open, its hold shown as gone', charge({ provider_read: read('DECLINED') }), 'charge confirm'],
+    ['open, nothing shown', charge({ provider_read: read('NOTHING') }), 'nothing'],
     [
       'open with an answer on record',
       charge({ provider_answer: answer('CONFIRMED', 30000), provider_read: read('SUCCEEDED') }),
@@ -72,7 +74,8 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
 
   it.each([
     ['SUCCEEDED', 'charge check confirm'],
-    ['DECLINED', 'charge check'],
+    // the hold is gone, so nothing can be charged any more (G-COM-005-14)
+    ['DECLINED', 'charge check confirm'],
     ['NOTHING', 'charge check'],
   ] as const)('a read that shows %s', (found, expected) => {
     expect(
@@ -147,6 +150,47 @@ describe('a hold of another amount than asked (G-COM-005-15)', () => {
     for (const state of ['AUTHORIZED', 'AUTH_FAILED'] as const) {
       expect(offered({ ...data, state })).toBe('nothing');
     }
+  });
+});
+
+describe('the hold of an ended job that the provider refused to free (G-COM-004-1)', () => {
+  const freeing = (overrides: Partial<PaymentIntent>): StaffPaymentResponse => {
+    const whole = intent({ ...closed, provider_answer: answer('NOT_APPLIED'), ...overrides });
+    const request = {
+      operation_id: whole.operation_id,
+      amount: whole.amount,
+      asked_at: whole.asked_at,
+      resolution: whole.resolution,
+      resolved_at: whole.resolved_at,
+      reconciliation_item_id: whole.reconciliation_item_id,
+      provider_read: whole.provider_read,
+      provider_answer: whole.provider_answer,
+    };
+    return payment({
+      state: 'AUTHORIZED',
+      intents: [],
+      hold_release: 'PENDING',
+      hold_release_request: request,
+    });
+  };
+  it.each([
+    ['refused, not read', freeing({}), 'release check'],
+    ['shown as gone', freeing({ provider_read: read('DECLINED') }), 'release check confirm'],
+    ['nothing shown', freeing({ provider_read: read('NOTHING') }), 'release check'],
+    ['still open', freeing({ resolution: null, resolved_at: null }), 'nothing'],
+    ['never sent', freeing({ provider_answer: answer('NOT_ASKED') }), 'nothing'],
+    [
+      'the provider says that it was charged',
+      freeing({ provider_answer: answer('DECLINED'), provider_read: read('DECLINED') }),
+      'nothing',
+    ],
+    [
+      'freed',
+      { ...freeing({ provider_read: read('DECLINED') }), hold_release: 'RELEASED' as const },
+      'nothing',
+    ],
+  ])('%s', (_name, data, expected) => {
+    expect(offered(data)).toBe(expected);
   });
 });
 

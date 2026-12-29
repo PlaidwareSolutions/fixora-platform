@@ -173,6 +173,11 @@ event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`
 `cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
 staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
 
+**`PAYMENT_AUTHORIZATION_VOIDED` (G-COM-004-1 step 3; ADR-0023).** Version 1, producer `commerce`,
+aggregate `Payment`, `CONFIDENTIAL`: the payment, its work order, the amount that was held and `state`
+(`VOIDED`). The whole card hold was freed and nothing was charged. It carries no fee, reason or provider
+reference. Its one consumer is the Operations timeline.
+
 **`WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3).** Version 1, the seventeenth event of
 `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id` and
 `assignment_ended_at`. Work had started and its assignment ended before the work was completed. It is

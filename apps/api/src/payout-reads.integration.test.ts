@@ -217,6 +217,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
             payerUserId: owner.userId,
             payeeOrganizationId: company.id,
             assignmentStanding: 'LIVE',
+            assignmentEndedAt: null,
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },

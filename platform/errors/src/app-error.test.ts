@@ -61,6 +61,18 @@ describe('AppError', () => {
     new AppError(SCOPE_VERSION_CONFLICT, { details: { missing: undefined } });
   });
 
+  test('the names a caller made up stay in the answer and are marked on the error only', () => {
+    const error = new AppError(SCOPE_VERSION_CONFLICT, {
+      details: { fields: ['made up'] },
+      unknownFields: ['made up'],
+    });
+    expect(error.unknownFields).toEqual(['made up']);
+    expect(Object.isFrozen(error.unknownFields)).toBe(true);
+    expect(error.toJSON().details).toEqual({ fields: ['made up'] });
+    expect(JSON.stringify(error)).not.toContain('unknownFields');
+    expect(new AppError(SCOPE_VERSION_CONFLICT).unknownFields).toEqual([]);
+  });
+
   test('keeps the internal cause on Error.cause only', () => {
     const cause = new Error(`connection refused: ${SECRET_LIKE}`);
     const error = new AppError(SCOPE_VERSION_CONFLICT, { cause });
