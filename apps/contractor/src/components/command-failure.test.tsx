@@ -33,6 +33,17 @@ describe('CommandFailure', () => {
     expect(markup).toContain('may already have gone through');
   });
 
+  it('a record that may have been added: sends the person to the list, not to another try', () => {
+    const markup = renderToStaticMarkup(<CommandFailure failed={refused(true)} adds />);
+    expect(markup).toContain('We could not confirm whether this was added');
+    expect(markup).toContain('Check the list above before you send it again.');
+    expect(markup).toContain('ref-1');
+    // a clear refusal added nothing
+    expect(renderToStaticMarkup(<CommandFailure failed={refused(false)} adds />)).toContain(
+      'You cannot make this change',
+    );
+  });
+
   it('leaves what was typed to the form', () => {
     expect(
       renderToStaticMarkup(<CommandFailure failed={{ ...refused(false), state: 'validation' }} />),

@@ -55,6 +55,8 @@ const columns = (
   kept_hold_decision_id, withdrawn_at,
   (SELECT n.confirmed_at FROM commerce.not_taken_confirmations n
     WHERE n.operation_id = ${table}.operation_id) AS not_taken_at,
+  (SELECT n.confirmed_by_user_id FROM commerce.not_taken_confirmations n
+    WHERE n.operation_id = ${table}.operation_id) AS not_taken_by_user_id,
   asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 const COLUMNS = columns();
 
@@ -76,6 +78,7 @@ interface IntentRow extends QueryRow {
   readonly kept_hold_decision_id: string | null;
   readonly withdrawn_at: Date | null;
   readonly not_taken_at: Date | null;
+  readonly not_taken_by_user_id: string | null;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
   readonly resolved_at: Date | null;
@@ -109,6 +112,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     keptHoldDecisionId: row.kept_hold_decision_id,
     withdrawnAt: row.withdrawn_at,
     notTakenAt: row.not_taken_at,
+    notTakenByUserId: row.not_taken_by_user_id,
     askedAt: row.asked_at,
     resolution: row.resolution,
     resolvedAt: row.resolved_at,
