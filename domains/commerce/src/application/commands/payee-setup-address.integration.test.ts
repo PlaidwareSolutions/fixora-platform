@@ -175,7 +175,7 @@ describe('G-COM-002-11: RenewPayeeOnboardingAddress', () => {
     const { id } = await onboarded();
     statusIs('AUTOMATIC_PAYOUTS');
     expect(await appRejection(renew(id))).toMatchObject({
-      code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+      code: 'COMMERCE_PAYEE_PAYOUTS_NOT_HELD',
       retryable: false,
     });
     await nothingAsked();

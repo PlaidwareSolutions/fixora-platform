@@ -245,6 +245,20 @@ export const COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED = defineError({
   owner: OWNER,
 });
 
+/**
+ * G-COM-002-11 (a): the company finished its setup, but the provider does not confirm that only Fixora
+ * starts its payouts (OD-W6-07 A). No setup address mends that; a person changes it at the provider.
+ */
+export const COMMERCE_PAYEE_PAYOUTS_NOT_HELD = defineError({
+  code: 'COMMERCE_PAYEE_PAYOUTS_NOT_HELD',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message:
+    'The company has finished its setup, but the payment provider does not confirm that it waits for Fixora before it pays the company out.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
@@ -265,6 +279,7 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_PAYEE_ONBOARDING_HELD,
   COMMERCE_PAYEE_NOT_ONBOARDED,
   COMMERCE_PAYEE_SETUP_FINISHED,
+  COMMERCE_PAYEE_PAYOUTS_NOT_HELD,
   COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED,
   COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
 ]);

@@ -136,6 +136,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
             fetch: provider.fetch,
             payeeOnboarding: null,
             payouts: 'enabled',
+            holdRaises: 'withheld',
           }),
         ),
       },

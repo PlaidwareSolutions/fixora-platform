@@ -11,6 +11,7 @@ export {
 } from './adapter.js';
 export type { StripePayeeOnboarding, StripePaymentProviderOptions } from './adapter.js';
 export {
+  DEPLOYED_HOLD_RAISES,
   DEPLOYED_PAYEE_ONBOARDING,
   DEPLOYED_PAYOUTS,
   composeStripePaymentPorts,
