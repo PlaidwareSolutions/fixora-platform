@@ -384,13 +384,14 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     visit,
     work: work.stage,
   });
-  const steps = (
+  // nothing is said to come next from a request that is only the last one read
+  const steps = state.stale ? null : (
     <RequestSteps
       steps={requestSteps(
         {
           request: state.data.outcome,
           currentAppointmentId: appointmentId,
-          visit: visitCurrent && !state.stale ? visit : undefined,
+          visit: visitCurrent ? visit : undefined,
           work: work.outcome,
           stage: work.stage,
         },
