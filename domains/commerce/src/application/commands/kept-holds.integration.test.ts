@@ -1424,7 +1424,12 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         charged_for: 'WORK_AND_MATERIALS',
       });
       expect((await company()).unfinished_jobs).toEqual([
-        { work_order_id: of.job.workOrderId, outcome: 'BEING_CHARGED', ...charge },
+        {
+          work_order_id: of.job.workOrderId,
+          outcome: 'BEING_CHARGED',
+          given_back: null,
+          ...charge,
+        },
       ]);
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(3_000n)));
       await app.providerCalls.advance(asked);
@@ -1642,7 +1647,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         });
         expect(
           (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
-        ).toEqual([{ work_order_id: of.job.workOrderId, outcome: 'CHARGED', ...charge }]);
+        ).toEqual([
+          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', given_back: null, ...charge },
+        ]);
         expect(await audited(of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
           {
             before_summary: { state: 'VOID_PENDING' },
@@ -2045,7 +2052,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(seen.unfinished_work_charge).toEqual({ ...charge, charged_for: null });
         expect(
           (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
-        ).toEqual([{ work_order_id: of.job.workOrderId, outcome: 'CHARGED', ...charge }]);
+        ).toEqual([
+          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', given_back: null, ...charge },
+        ]);
         expect(await audited(of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
           {
             before_summary: { state: 'AUTHORIZED' },

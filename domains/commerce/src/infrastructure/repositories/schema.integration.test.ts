@@ -47,6 +47,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
+  'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
   'payouts.payee_share_minor': 'non-negative',
   'payouts.processing_fee_minor': 'non-negative',
@@ -406,7 +407,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
     // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
-    expect(comments).toHaveLength(34);
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0173), CONFIDENTIAL
+    expect(comments).toHaveLength(35);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
