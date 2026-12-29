@@ -88,6 +88,13 @@ test('the queue page sends the filters to the server and mirrors them in the URL
   expect(first?.query).toEqual({ limit: '100', assignee: 'me' });
 
   const filters = page.getByTestId('queue-filters');
+  // the order the server uses when none is chosen is said, not "Any"
+  await expect(filters.locator('[data-filter="order"] [aria-current="true"]')).toHaveText(
+    'Oldest first',
+  );
+  await expect(
+    filters.locator('[data-filter="order"]').getByRole('link', { name: 'Any' }),
+  ).toHaveCount(0);
   await filters.locator('[data-filter="assignee"]').getByRole('link', { name: 'Any' }).click();
   await filters
     .locator('[data-filter="order"]')
