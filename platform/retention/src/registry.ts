@@ -1052,6 +1052,11 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'The amount the payment provider own answer to one attempt of a money call named (G-COM-005-13).',
       ],
       [
+        'payment-closed-call-charge',
+        'platform.payment_closed_call_charges',
+        'The amount the payment provider showed as charged when a staff member asked about a card hold (FIX-COM-005 box 4).',
+      ],
+      [
         'payment-closed-call-read',
         'platform.payment_closed_call_reads',
         'What the payment provider showed when a staff member asked about a refund whose request was closed without a result (ADR-0019 PC-5, second amendment 2026-12-24; G-COM-005-13).',

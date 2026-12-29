@@ -268,7 +268,7 @@ export function SentView({ statusLabel }: { readonly statusLabel: string }) {
   return (
     <section className="card narrow" data-testid="case-sent" role="status">
       <span className="icon-chip" data-icon="file" aria-hidden="true" />
-      <h1>This case is not open for answers</h1>
+      <h1>Your answers can no longer be changed here</h1>
       <p>
         Status:{' '}
         <span className="chip" data-testid="case-status">

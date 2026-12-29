@@ -873,6 +873,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'confirmed_by_user_id',
         'confirmed_at',
         'created_at',
+        // migration 0171: whether the provider showed a charge
+        'result',
       ],
     };
     const byTable = new Map<string, string[]>();

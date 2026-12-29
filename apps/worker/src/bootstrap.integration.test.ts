@@ -410,6 +410,16 @@ describe('fixora-worker bootstrap against real services', () => {
         sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
       ).filter((name) => /erasure|hard-delete/.test(name)),
     ).toEqual([]);
+    // FIX-PROD-005: with the switch unset neither half of the erasure decisions is composed
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
+    ).toMatchObject({ account_erasure_decisions: false });
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs,
+    ).not.toContain('trust-risk-deletion-sweep');
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker consumer runner running')?.consumers,
+    ).not.toContain('trust-risk.identity-deletion-requested');
     // FIX-HOME-009 AC-3 (D-7): no MaintenanceDueScan or WarrantyExpirationScan while OD-W7-05 and
     // OD-W7-10 are open
     expect(
@@ -613,6 +623,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-payout-read', // G-COM-002-10
         'payment-call-answer', // G-COM-002-13
         'payment-call-answer-amount', // G-COM-005-13
+        'payment-closed-call-charge',
         'payment-closed-call-read',
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',

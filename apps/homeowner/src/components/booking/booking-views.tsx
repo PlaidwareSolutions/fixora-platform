@@ -326,7 +326,7 @@ export function NoOfferView({ caseId }: { readonly caseId: string }) {
   );
 }
 
-const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
+const TITLES: Readonly<Record<Outcome, { title: string; text?: string }>> = {
   matching: {
     title: 'Looking for a technician',
     text: 'Your request was received. No technician is booked yet and no appointment time is confirmed.',
@@ -348,8 +348,8 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
     text: 'Your request now has a technician.',
   },
   scheduled: {
+    // the card of the visit, right below, says when
     title: 'Your appointment is scheduled',
-    text: 'A time is set for your technician to visit.',
   },
   neutral: {
     title: 'We could not show this request',
@@ -431,7 +431,7 @@ export function RequestOutcomeView({
           <p data-testid="request-trade">Service: {tradeName(tradeCode)}</p>
         )}
         <h2 data-testid="request-title">{copy.title}</h2>
-        <p data-testid="request-text">{copy.text}</p>
+        {copy.text === undefined ? null : <p data-testid="request-text">{copy.text}</p>}
         {outcome === 'assigned' && noVisit ? (
           <div data-testid="request-no-visit">
             <p>No visit time is set for this request yet. Once it is, you will see it here.</p>
@@ -450,17 +450,23 @@ export function RequestOutcomeView({
         ) : null}
       </div>
       {notice === undefined || notice === null ? null : <p>{notice}</p>}
-      <p>
-        {outcome === 'neutral' ? (
+      {outcome === 'neutral' ? (
+        <p>
           <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
-        ) : null}{' '}
-        <span className="foot-links">
-          <Link href={ROUTES.support}>Contact support</Link> ·{' '}
-          <Link href={ROUTES.home}>Back to home</Link>
-        </span>
-      </p>
+        </p>
+      ) : null}
     </section>
+  );
+}
+
+/** The ways on from the request page, after everything the page says about the request. */
+export function RequestFootLinks() {
+  return (
+    <p className="foot-links" data-testid="request-foot">
+      <Link href={ROUTES.support}>Contact support</Link> ·{' '}
+      <Link href={ROUTES.home}>Back to home</Link>
+    </p>
   );
 }

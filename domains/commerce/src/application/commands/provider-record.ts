@@ -3,7 +3,6 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
   type PaymentProviderFact,
-  closedCallLastShown,
   latestClosedCallRead,
   listOwnAnswers,
   readPaymentCall,
@@ -16,7 +15,7 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt, itemsAbout } from './capture-attempts.js';
+import { isCaptureAttempt, isHoldShownCharged, itemsAbout } from './capture-attempts.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -212,11 +211,12 @@ export async function isStepRecorded(
 /**
  * Whether the provider's own record shows this refund as paid, or the payment's hold as charged, while
  * Fixora has not recorded it. Until a person records it, nothing more of the payment is refunded and
- * the card is not asked again (`chargeReported`): the money may already have moved. Exactly as asked
- * only: a refund paid for another amount cannot be confirmed, and its item may be closed.
+ * the card is not asked again (`chargeReported`): the money may already have moved. A charge counts for
+ * whatever amount. A refund exactly as asked only: one paid for another amount cannot be confirmed, and its
+ * item may be closed.
  */
 export async function isShownDoneOnly(
-  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -224,10 +224,8 @@ export async function isShownDoneOnly(
     // the hold answers for every request to charge the payment
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'CAPTURE_PENDING') return false;
-    for (const { intent: request } of (await chargesOf(runtime, tx, payment.id)).sent) {
-      if ((await closedCallLastShown(tx, request.operationId)) === 'SUCCEEDED') return true;
-    }
-    return false;
+    const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
+    return isHoldShownCharged(runtime, tx, payment.id, since);
   }
   if (intent.providerOperation !== 'refund') return false;
   if ((await readRefundRecord(tx, intent.operationId)).paid !== 'AS_ASKED') return false;

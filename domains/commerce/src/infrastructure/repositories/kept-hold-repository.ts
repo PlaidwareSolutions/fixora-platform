@@ -298,9 +298,16 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     await write(
       tx,
       `INSERT INTO commerce.false_charge_reviews
-         (provider_read_id, payment_id, operation_id, read_at, read_by_user_id)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [input.providerReadId, input.paymentId, input.operationId, input.readAt, input.readByUserId],
+         (provider_read_id, payment_id, operation_id, read_at, read_by_user_id, result)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        input.providerReadId,
+        input.paymentId,
+        input.operationId,
+        input.readAt,
+        input.readByUserId,
+        input.result,
+      ],
     );
   },
 
@@ -314,10 +321,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
           readonly payment_id: string;
           readonly read_at: Date;
           readonly read_by_user_id: string;
+          readonly result: FalseChargeRead['result'];
           readonly confirmed: boolean;
         } & QueryRow
       >(
-        `SELECT payment_id, read_at, read_by_user_id, confirmed_at IS NOT NULL AS confirmed
+        `SELECT payment_id, read_at, read_by_user_id, result, confirmed_at IS NOT NULL AS confirmed
            FROM commerce.false_charge_reviews WHERE provider_read_id = $1`,
         [providerReadId],
       )
@@ -328,6 +336,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       paymentId: row.payment_id,
       readAt: row.read_at,
       readByUserId: row.read_by_user_id,
+      result: row.result,
       confirmed: row.confirmed,
     });
   },
@@ -353,9 +362,65 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
     const { rows } = await tx.query<{ readonly read_at: Date | null } & QueryRow>(
       `SELECT max(read_at) AS read_at FROM commerce.false_charge_reviews
-        WHERE payment_id = $1 AND confirmed_at IS NOT NULL`,
+        WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL`,
       [paymentId],
     );
     return rows[0]?.read_at ?? null;
+  },
+
+  async isReportedChargeConfirmed(tx: Transaction, paymentId) {
+    const operation = 'isReportedChargeConfirmed';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+    const { rows } = await tx.query(
+      `SELECT 1 FROM commerce.false_charge_reviews
+        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
+          -- with a fee it is the charge that Fixora asked for, which only a second person could confirm
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = $1)`,
+      [paymentId],
+    );
+    return rows.length > 0;
+  },
+
+  async listReportedChargesOfPayee(tx: Transaction, payeeOrganizationId, limit) {
+    const operation = 'listReportedChargesOfPayee';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+    assertThat(
+      Number.isSafeInteger(limit) && limit >= 1 && limit <= 1000,
+      operation,
+      'limit',
+      'an integer from 1 to 1000',
+    );
+    const { rows } = await tx.query<
+      {
+        readonly work_order_id: string;
+        readonly currency: string;
+        readonly amount_minor: string;
+        readonly captured_at: Date;
+      } & QueryRow
+    >(
+      `SELECT p.work_order_id, p.currency, c.amount_minor::text AS amount_minor, c.captured_at
+         FROM commerce.false_charge_reviews r
+         JOIN commerce.payments p ON p.id = r.payment_id
+         JOIN commerce.payment_captures c ON c.payment_id = p.id
+        WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
+          -- staff had decided to free the hold: the list of decisions tells of that job, with the charge
+          AND NOT EXISTS (
+            SELECT 1 FROM commerce.kept_hold_decisions d
+             WHERE d.payment_id = p.id AND d.status = 'DECIDED')
+        ORDER BY c.captured_at DESC, c.id DESC LIMIT $2`,
+      [payeeOrganizationId, limit],
+    );
+    return Object.freeze(
+      rows.map((row) =>
+        Object.freeze({
+          workOrderId: row.work_order_id,
+          captured: amountOf(row.amount_minor, row.currency),
+          capturedAt: row.captured_at,
+        }),
+      ),
+    );
   },
 });

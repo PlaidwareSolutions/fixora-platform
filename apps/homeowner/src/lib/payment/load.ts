@@ -6,14 +6,13 @@ import { isActive, loadServiceWork } from '../service-work/load';
 import { workChanges } from '../service-work/work-status';
 import {
   type AuthorizedScopeView,
-  type PaymentState,
   type PaymentView,
   type RaiseView,
   parseAuthorizedScope,
   parsePayment,
   parsePaymentStatus,
 } from './read';
-import { copyKey } from './status';
+import { pastStanding } from './status';
 
 /**
  * The payment page's read (FIX-HO-013 D-2): the request (the FIX-HO-009 gating), its current work
@@ -22,17 +21,17 @@ import { copyKey } from './status';
  * the status ends the read as the server's refusal: nothing else is asked. FOUR calls per refresh
  * with no payment, FIVE with one (pinned by `load.test.ts`). Nothing here decides anything.
  *
- * FIX-COM-005 box 4: a job that ended unfinished may have been charged, and then nobody is on the request
- * or a new work order took its place. The person is told all the same, so every ended work order's status is
- * asked for too, and its payment where the card was, or is being, charged.
+ * FIX-COM-005 box 4: a job that ended may have been charged, and then nobody is on the request or a new work
+ * order took its place. The person is told all the same, and goes on being told when what Fixora records of it
+ * changes, so every ended work order's status is asked for too, and its payment where a card was used.
  */
 type Caller = Pick<ApiClient, 'call'>;
 
 export type ServicePayment =
   /** The request has no technician on it now (not assigned or scheduled), and nothing below applies. */
   | { readonly kind: 'inactive' }
-  /** The same, but the card was, or is being, charged for work on it that was not completed. */
-  | { readonly kind: 'ended'; readonly charges: readonly PaymentView[] }
+  /** The same, but a card was used for its work: what became of each hold and charge. */
+  | { readonly kind: 'ended'; readonly past: readonly PaymentView[] }
   /** The server lists no work order for the request yet. */
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable' }
@@ -47,21 +46,12 @@ export type ServicePayment =
       readonly payment: PaymentView | null;
       /** Whether the hold can be raised to a newly approved price, as the server states it (H-5). */
       readonly raise: RaiseView | null;
-      /** The charges for unfinished work of this request's earlier work orders, oldest first. */
+      /** The payments of this request's earlier work orders whose card was used, oldest first. */
       readonly earlier: readonly PaymentView[];
     };
 
-/** The states a payment can have once its card was asked to be charged. */
-const CHARGED: ReadonlySet<PaymentState> = new Set<PaymentState>([
-  'CAPTURE_PENDING',
-  'CAPTURED',
-  'PARTIALLY_REFUNDED',
-  'REFUNDED',
-  'DISPUTED',
-]);
-
-/** The payments of ended work orders that carry a charge for unfinished work, or one that a person checks. */
-async function unfinishedCharges(
+/** The payments of ended work orders whose card was held or charged, or that a person checks (`pastStanding`). */
+async function pastPayments(
   api: Caller,
   workOrderIds: readonly string[],
   extra: { readonly correlationId: string; readonly signal?: AbortSignal },
@@ -72,15 +62,12 @@ async function unfinishedCharges(
     if (!status.ok) return status;
     const parsed = parsePaymentStatus(status.data, workOrderId);
     if (parsed.kind === 'unreadable') return { ok: true, data: 'unreadable' };
-    if (parsed.kind === 'none' || !CHARGED.has(parsed.state)) continue;
+    if (parsed.kind === 'none') continue;
     const payment = await api.call('getPayment', { params: { paymentId: parsed.id }, ...extra });
     if (!payment.ok) return payment;
     const read = parsePayment(payment.data, parsed.id, workOrderId);
     if (read.kind === 'unreadable') return { ok: true, data: 'unreadable' };
-    // a charge that a person checks has no amount yet, and is told all the same
-    if (read.view.unfinishedCharge !== null || copyKey(read.view) === 'chargeChecking') {
-      found.push(read.view);
-    }
+    if (pastStanding(read.view) !== null) found.push(read.view);
   }
   return { ok: true, data: Object.freeze(found) };
 }
@@ -138,7 +125,7 @@ export async function loadServicePayment(
     if (parsed.kind === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
     view = parsed.view;
   }
-  const earlier = await unfinishedCharges(api, work.data.earlierIds, { correlationId, ...extra });
+  const earlier = await pastPayments(api, work.data.earlierIds, { correlationId, ...extra });
   if (earlier === 'pending' || !earlier.ok) return earlier;
   if (earlier.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
   return {
@@ -155,7 +142,7 @@ export async function loadServicePayment(
   };
 }
 
-/** Nobody is on the request now: only a charge for work that was not completed is still shown. */
+/** Nobody is on the request now: only what became of a card that was used is still shown. */
 async function loadEndedWork(
   api: Caller,
   requestId: string,
@@ -168,11 +155,11 @@ async function loadEndedWork(
   if (work === 'pending' || !work.ok) return work;
   if (work.data.kind === 'none') return inactive;
   if (work.data.kind === 'unreadable') return { ok: true, data: work.data };
-  const charges = await unfinishedCharges(api, [...work.data.earlierIds, work.data.id], extra);
-  if (refused(charges)) return inactive;
-  if (charges === 'pending' || !charges.ok) return charges;
-  if (charges.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
-  return charges.data.length === 0
+  const past = await pastPayments(api, [...work.data.earlierIds, work.data.id], extra);
+  if (refused(past)) return inactive;
+  if (past === 'pending' || !past.ok) return past;
+  if (past.data === 'unreadable') return { ok: true, data: { kind: 'unreadable' } };
+  return past.data.length === 0
     ? inactive
-    : { ok: true, data: Object.freeze({ kind: 'ended', charges: charges.data }) };
+    : { ok: true, data: Object.freeze({ kind: 'ended', past: past.data }) };
 }

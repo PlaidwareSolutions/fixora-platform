@@ -188,14 +188,20 @@ export interface PaymentPayoutDto {
 }
 
 /**
- * FIX-COM-005 box 4: the payment ended without a charge, and something said since that its hold was charged,
- * so no card can be entered for the job. `operation_id` is the request to ask the provider about; `null` when
- * nobody can ask, because there is not exactly one hold or its answer is still expected.
+ * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
+ * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
+ * The same for a payment that waits, once a read showed something that needs a second person.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
+ * exactly one hold or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
   /** Who asked for the latest read: another person must confirm it. */
   readonly read_by_user_id: string | null;
+  /** What that read showed of the hold; `HELD` and `CHARGED` only for a kept hold. */
+  readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
+  /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
+  readonly charged_amount: MoneyWire | null;
 }
 
 export interface StaffPaymentDto extends PaymentDto {
@@ -237,6 +243,8 @@ export interface PaymentFacts {
   readonly refunds: readonly Refund[];
   readonly intents: readonly ProviderCallIntent[];
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
+  /** The charge was taken into the record from the provider's, by two people (FIX-COM-005 box 4). */
+  readonly reportedChargeConfirmed: boolean;
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
@@ -315,8 +323,11 @@ const standingRelease = (facts: PaymentFacts): ProviderCallIntent | undefined =>
 
 function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | null {
   const capture = facts.captures[0];
-  // the hold was to be freed, and the provider had charged it: nobody decided that charge
-  if (capture !== undefined && standingRelease(facts) !== undefined) {
+  // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
+  if (
+    capture !== undefined &&
+    (facts.reportedChargeConfirmed || standingRelease(facts) !== undefined)
+  ) {
     return Object.freeze({
       amount: toWire(capture.amount),
       charged_for: null,
