@@ -1,14 +1,19 @@
 import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
+import {
+  type ClosedCallRead,
+  latestClosedCallRead,
+  paymentCallRepeatableUntil,
+} from '@fixora/platform-payments';
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import { notTakenStanding } from '../commands/not-taken.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
-import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
+import type { IntentDto, PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -89,6 +94,37 @@ async function reportedChargeOf(
   });
 }
 
+/** Each request that may never have arrived, and what the newest read of it showed (G-COM-002-16). */
+async function notTakenOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intents: PaymentFacts['intents'],
+): Promise<ReadonlyMap<string, NonNullable<IntentDto['not_taken']>>> {
+  const found = new Map<string, NonNullable<IntentDto['not_taken']>>();
+  for (const intent of intents) {
+    if ((await notTakenStanding(runtime, tx, intent)) === 'NO') continue;
+    const until = await paymentCallRepeatableUntil(tx, intent.operationId);
+    if (until === undefined) continue;
+    const check = await runtime.intents.latestNotTakenCheck(tx, intent.operationId);
+    found.set(
+      intent.operationId,
+      Object.freeze({
+        possible_from: until.toISOString(),
+        read:
+          check === undefined
+            ? null
+            : Object.freeze({
+                id: check.id,
+                nothing_taken: check.nothingTaken,
+                read_at: check.startedAt.toISOString(),
+                read_by_user_id: check.readByUserId,
+              }),
+      }),
+    );
+  }
+  return found;
+}
+
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
@@ -151,5 +187,6 @@ export async function readStaffPaymentFacts(
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,
     reads,
+    notTaken: await notTakenOf(runtime, tx, facts.intents),
   });
 }

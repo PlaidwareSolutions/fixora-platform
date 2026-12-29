@@ -63,6 +63,11 @@ export function isRefundCheckClear(
   if (read.failureCode !== null || read.finding === 'SUCCEEDED' || read.showed !== null) {
     return false;
   }
+  return isEveryRefundKnown(listed, refunds);
+}
+
+/** Whether the provider's whole list holds exactly the refunds that Fixora recorded as paid. */
+export function isEveryRefundKnown(listed: RefundListAnswer, refunds: readonly Refund[]): boolean {
   if (!listed.complete) return false;
   const shown = mayHavePaid(listed);
   const recorded = refunds.filter((r) => r.status === 'COMPLETED');
@@ -135,7 +140,7 @@ async function refundCheckInTheWay(
   tx: Transaction,
   payment: Pick<Payment, 'provider'>,
   refund: Pick<Refund, 'status'>,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'createdAt'>,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'createdAt' | 'notTakenAt'>,
   askedBy: string | null,
 ): Promise<
   Extract<Precondition, 'EARLIER_REFUND_NOT_CHECKED' | 'SECOND_PERSON_NEEDED'> | undefined
@@ -145,6 +150,14 @@ async function refundCheckInTheWay(
   // never sent: it cannot have been paid
   if (call === undefined) return undefined;
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said since
+  if (
+    intent.notTakenAt !== null &&
+    (reported === null || reported < intent.notTakenAt) &&
+    !(await wasRefundSaidPaid(runtime, tx, intent.operationId))
+  ) {
+    return undefined;
+  }
   // newest first
   const checks = await runtime.providerEvents.listRefundChecks(tx, intent.operationId);
   const clearBy: string[] = [];

@@ -140,6 +140,21 @@ export interface IntentDto {
     readonly found: ClosedCallFinding;
     readonly read_at: string;
   } | null;
+  /**
+   * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
+   * cannot arrive any more, and a read by one person that shows that nothing was taken can be confirmed by another.
+   */
+  readonly not_taken: {
+    readonly possible_from: string;
+    readonly read: {
+      readonly id: string;
+      readonly nothing_taken: boolean;
+      readonly read_at: string;
+      readonly read_by_user_id: string;
+    } | null;
+  } | null;
+  /** When two people had seen at the provider that it never arrived; else `null`. */
+  readonly not_taken_at: string | null;
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -261,6 +276,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly answers: ReadonlyMap<string, ProviderAnswerDto>;
   /** The latest read a person asked for, by operation id. */
   readonly reads: ReadonlyMap<string, ClosedCallRead>;
+  /** The requests that may never have arrived, by operation id. */
+  readonly notTaken: ReadonlyMap<string, NonNullable<IntentDto['not_taken']>>;
 }
 
 const iso = (value: Date): string => value.toISOString();
@@ -457,6 +474,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           reconciliation_item_id: i.reconciliationItemId,
           refund_id: i.refundId,
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
+          not_taken: facts.notTaken.get(i.operationId) ?? null,
+          not_taken_at: isoOrNull(i.notTakenAt),
           provider_answer: answerTo(facts, i.operationId),
         }),
       ),

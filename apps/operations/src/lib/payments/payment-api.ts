@@ -161,7 +161,7 @@ export function checkCaptureAgain(
 
 /**
  * Asks the provider what happened to one request (`READ`), confirms its shown answer or read, or sends a
- * refund again that the provider did not take (`SEND_AGAIN`): a question about a refund never sends it.
+ * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
  */
 export function reconcilePayment(
   deps: PaymentDeps,

@@ -3,16 +3,14 @@ import { amountText } from './money';
 import type { ProviderRequest } from './offer';
 
 /**
- * What asking about a request that is still open does (FIX-OPSW-008; `ReconcilePayment READ`). On the
- * server the question runs the request once more (`advanceInContext`, `claimPaymentCall`), so what
- * follows depends on what the provider answered:
+ * What asking about a request that is still open does (FIX-OPSW-008; `ReconcilePayment`). A question
+ * (`READ`) never sends anything (FIX-COM-005 box 2). What follows depends on what the provider answered:
  *
- * - `NOT_APPLIED`: a raise, a charge or a refund is SENT AGAIN under its own operation id, after the
- *   server's checks. A refund has an action of its own for that (`SEND_AGAIN`), because a question about
- *   one never sends it. A first hold is not sent again: Fixora keeps no payment method;
+ * - `NOT_APPLIED`: SENT AGAIN under its own operation id, after the server's checks, by an action of its
+ *   own (`SEND_AGAIN`). A first hold is not sent again: Fixora keeps no payment method;
  * - `UNKNOWN`: the provider is asked what became of it, and nothing is sent;
  * - `PENDING`, `CONFIRMED`, `DECLINED`: Fixora goes by the answer it has, and nobody is asked;
- * - `IN_PROGRESS`: as the answer turns out by then, so a raise or a charge may be sent again.
+ * - `IN_PROGRESS`: the provider is being asked now, and nothing is sent.
  *
  * A request never asked for (`NOT_ASKED`) has no such button (`callOffer`).
  */
@@ -60,7 +58,6 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
     action: 'READ',
   });
   const firstHold = intent.command === 'AuthorizePayment';
-  const refund = intent.command === 'RefundPayment';
   switch (intent.provider_answer.status) {
     case 'NOT_APPLIED':
       return firstHold
@@ -71,19 +68,12 @@ export function askInWords(intent: ProviderRequest, at: (instant: string) => str
             title: `Send again what the provider did not take: ${what}`,
             statement: `The provider did not take ${request}. This sends the same request to the provider once more. If the provider takes it this time, ${effectOf(intent)}.${repeatedOf(intent)} ${CHECKED}`,
             movesMoney: true,
-            action: refund ? 'SEND_AGAIN' : 'READ',
+            action: 'SEND_AGAIN',
           };
     case 'IN_PROGRESS':
-      return firstHold || refund
-        ? only(
-            `The provider is being asked now, about ${request}. Nothing is sent again. ${CONFIRMED_NEXT}`,
-          )
-        : {
-            title: question,
-            statement: `The provider is being asked now, about ${request}. Wait for its answer if you can. If the provider turns out not to have taken it, it is sent once more, and then ${effectOf(intent)}. ${CHECKED}`,
-            movesMoney: true,
-            action: 'READ',
-          };
+      return only(
+        `The provider is being asked now, about ${request}. Nothing is sent again. ${CONFIRMED_NEXT}`,
+      );
     case 'PENDING':
       return only(
         `The provider took ${request} and has not finished it. Nothing is sent again, and the provider is not asked again: Fixora waits for its report.`,

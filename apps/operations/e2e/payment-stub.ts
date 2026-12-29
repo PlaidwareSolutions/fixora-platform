@@ -825,7 +825,10 @@ export class PaymentStub {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'SEND_AGAIN') {
-      if (refund === undefined || intent.provider_answer.status !== 'NOT_APPLIED') {
+      if (
+        intent.command === 'AuthorizePayment' ||
+        intent.provider_answer.status !== 'NOT_APPLIED'
+      ) {
         return refused('NOTHING_TO_SEND');
       }
       replace({

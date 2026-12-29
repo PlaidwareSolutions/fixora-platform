@@ -580,6 +580,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-false-charge-review',
         // G-COM-005-13: the staff checks of an earlier refund
         'commerce-refund-check',
+        // G-COM-002-16: a request that never arrived
+        'commerce-not-taken-read',
+        'commerce-not-taken-confirmation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

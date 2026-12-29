@@ -61,6 +61,7 @@ import {
   releaseSaidCharged,
 } from './false-charge.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
+import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
 import {
@@ -107,8 +108,16 @@ import {
  * charge is taken into the record; and a report of a charge that is false is set aside by a second person. For the
  * kept hold of an ended job that second person also takes a charge into the record that the report told of, and
  * for a payment that waits whatever does not fit together (`readNeedsTwo`).
+ *
+ * G-COM-002-16 (FIX-COM-005 box 2): a request whose answer was lost and that never arrived. `READ` keeps what
+ * proves it, and `CONFIRM_NOT_TAKEN` by another person closes the request as one that took nothing.
  */
-export const RECONCILE_ACTIONS = Object.freeze(['READ', 'CONFIRM'] as const);
+export const RECONCILE_ACTIONS = Object.freeze([
+  'READ',
+  'CONFIRM',
+  'SEND_AGAIN',
+  'CONFIRM_NOT_TAKEN',
+] as const);
 export type ReconcileAction = (typeof RECONCILE_ACTIONS)[number];
 
 export interface ReconcilePaymentInput {
@@ -827,6 +836,100 @@ async function requireRequestToSend(
   }
 }
 
+/**
+ * `CONFIRM_NOT_TAKEN` (FIX-COM-005 box 2; G-COM-002-16): the second person confirms that the read a colleague
+ * asked for shows that the request never arrived at the provider. Refused for the colleague
+ * (`SECOND_PERSON_NEEDED`; the database holds it too), for a read that did not show it (`NOTHING_TO_CONFIRM`) or was replaced (`READ_REPLACED`), while the request may
+ * still arrive (`TOO_EARLY`), and when anything says that it did (`REPORT_DISAGREES`).
+ *
+ * The request is closed as one that took nothing, and its items under this person. No money moves. What that
+ * lets happen next is each kind's own rule: the payment of a first hold ends and another card can be entered; a
+ * raise can be asked for again; a charge can be tried again, and an item goes on saying that it must be; a
+ * refund no longer counts against what can still be refunded.
+ */
+async function confirmNeverArrived(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly paymentId: string;
+    readonly operationId: string;
+    readonly reason: string;
+    readonly checkId: string;
+    readonly expectedVersion: unknown;
+  },
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, paymentId, operationId, reason, checkId } = input;
+  // the request, then the payment: the order of a claim and of a report
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent?.paymentId !== paymentId) throw new AppError(COMMERCE_INTENT_NOT_FOUND);
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
+  requireExpectedVersion(payment.version, input.expectedVersion);
+  if (actor.userId === payment.payerUserId) throw notParticipant();
+  if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
+    throw notParticipant();
+  }
+  const standing = await notTakenStanding(runtime, tx, intent);
+  if (standing === 'NO') throw notApplicable('NOTHING_TO_CONFIRM');
+  const check = await runtime.intents.latestNotTakenCheck(tx, operationId);
+  if (check?.id !== checkId) throw notApplicable('READ_REPLACED');
+  if (!check.nothingTaken) throw notApplicable('NOTHING_TO_CONFIRM');
+  if (standing === 'TOO_EARLY' || !(await isReadLateEnough(tx, operationId, check))) {
+    throw notApplicable('TOO_EARLY');
+  }
+  if (await isSaidToHaveArrived(runtime, tx, payment, intent, check)) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  if (check.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
+  if (intent.resolution === null) {
+    await openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
+      resolve: true,
+      actor: personActor(actor),
+    });
+  }
+  await runtime.intents.confirmNotTaken(tx, {
+    operationId,
+    check,
+    confirmedByUserId: actor.userId,
+  });
+  if (intent.providerOperation === 'authorize') {
+    const ended = endUntakenAuthorization(payment, { basis: 'NOT_TAKEN' });
+    await runtime.payments.savePayment(tx, ended.change);
+    await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
+  }
+  const closed = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
+  if (intent.providerOperation === 'capture') {
+    // the charge is still owed, and nothing else would show it
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
+      actor: personActor(actor),
+    });
+  }
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.reconcile.confirm-not-taken',
+    before: payment,
+    after: await loadPayment(runtime, tx, paymentId),
+    reason,
+    extra: {
+      operation_id: operationId,
+      refund_id: intent.refundId,
+      provider_read_id: check.id,
+      provider_read_at: check.startedAt.toISOString(),
+      read_by_user_id: check.readByUserId,
+      confirmed_by_user_id: actor.userId,
+      closed_reconciliation_item_ids: closed.map((i) => i.id).join(' '),
+    },
+  });
+  const facts = await readPaymentFacts(runtime, tx, paymentId);
+  return Object.freeze({
+    outcome: 'changed' as const,
+    aggregateId: paymentId,
+    data: Object.freeze({ payment: toPaymentDto(facts), result: 'APPLIED' as const }),
+  });
+}
+
 export async function reconcilePaymentCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -838,20 +941,31 @@ export async function reconcilePaymentCommand(
   return observed(runtime, name, paymentId, async () => {
     const operationId = readId(input.operationId, 'operation_id');
     const action = input.action;
-    if (action !== 'READ' && action !== 'CONFIRM' && action !== 'SEND_AGAIN') {
+    if (!(RECONCILE_ACTIONS as readonly unknown[]).includes(action)) {
       throw requestInvalid(['action']);
     }
     const reason = reasonText(input.reason);
     const providerReadId =
       input.providerReadId === undefined ? null : readId(input.providerReadId, 'provider_read_id');
     // only a confirmation names a read
-    if (action !== 'CONFIRM' && providerReadId !== null) {
+    if (action !== 'CONFIRM' && action !== 'CONFIRM_NOT_TAKEN' && providerReadId !== null) {
       throw requestInvalid(['provider_read_id']);
     }
     requireProviders(runtime);
     const payment = await runtime.payments.loadPayment(tx, paymentId);
     if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    if (action === 'CONFIRM_NOT_TAKEN') {
+      if (providerReadId === null) throw requestInvalid(['provider_read_id']);
+      return confirmNeverArrived(runtime, tx, {
+        actor,
+        paymentId,
+        operationId,
+        reason,
+        checkId: providerReadId,
+        expectedVersion: input.expectedVersion,
+      });
+    }
     const { intent, byRead } = await intentOf(
       runtime,
       tx,

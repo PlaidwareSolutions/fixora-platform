@@ -468,7 +468,7 @@ const BY_DETAIL: Readonly<
       NOTHING_TO_SEND: entry(
         'refetch',
         'There is no refund to send again',
-        `Only a refund the provider did not take, and whose request is still open, can be sent again. ${NOTHING}`,
+        `Only a request the provider did not take, and which is still open, can be sent again. A first hold never can: the customer enters a card again. ${NOTHING}`,
       ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',

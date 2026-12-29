@@ -43,7 +43,8 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'rel
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
  *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
  *   checked it (`isCheckByPerson`), with no item left open. For a hold, Fixora's own latest read that
- *   it is gone counts as well (G-COM-005-15).
+ *   it is gone counts as well (G-COM-005-15), and for every one that two people saw at the provider that it
+ *   never arrived (G-COM-002-16).
  *
  * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
@@ -53,7 +54,7 @@ export async function requestInTheWay(
   tx: Transaction,
   request: Pick<
     ProviderCallIntent,
-    'operationId' | 'providerOperation' | 'resolution' | 'updatedAt'
+    'operationId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
   >,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
@@ -76,6 +77,14 @@ export async function requestInTheWay(
   }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
+  // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said about it since
+  if (
+    request.notTakenAt !== null &&
+    open.length === 0 &&
+    !(await runtime.providerEvents.hasReportOfCall(tx, operationId))
+  ) {
+    return undefined;
+  }
   if (resolution === 'APPLIED') {
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
     const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
