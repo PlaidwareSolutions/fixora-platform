@@ -193,6 +193,23 @@ const NEEDS_CODE: ApiAnswer = {
   },
 };
 
+const NO_ANSWER: ApiAnswer = {
+  status: 503,
+  body: {
+    error: {
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'SERVER PROSE',
+      retryable: true,
+      details: {},
+    },
+  },
+};
+
+/** The read the gate itself makes: refused, the gate would ask for the code in place of the screen. */
+const isGateRead = ({ path, query }: ApiRequestView): boolean =>
+  path === '/api/v1/manage/diagnostic-reviews' ||
+  (path.endsWith('/technician-activation-reviews') && query.limit === '1');
+
 /** Signs in on the screen; the keys of the commands it sends, of which the first is refused. */
 async function enter(page: Page, path: string, me: MeAnswer, handler: Handler): Promise<string[]> {
   const sent: string[] = [];
@@ -206,6 +223,15 @@ async function enter(page: Page, path: string, me: MeAnswer, handler: Handler): 
   await signInWithEmailCode(page);
   return sent;
 }
+
+const HELD: ReviewStub['held'][number] = {
+  diagnostic_case_id: caseId(5),
+  version: 5,
+  hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
+  usable: 1,
+  arriving: 0,
+  updated_at: '2026-11-05T09:00:00.000Z',
+};
 
 const enterCode = (page: Page) => page.getByRole('button', { name: 'Enter the code' });
 
@@ -240,19 +266,82 @@ for (const screen of SCREENS) {
   });
 }
 
+/**
+ * The other way round: what was said about a command whose answer never came is not about the code, so
+ * it stays when a later read is refused for the code and the code is then entered in another tab.
+ */
+const OUTCOME_UNKNOWN = SCREENS.filter(
+  // the lists keep what they say inside their form, and the read of a review is the gate's own
+  ({ name }) => !['the claims', 'the incidents', 'a review'].includes(name),
+);
+for (const screen of OUTCOME_UNKNOWN) {
+  test(`the warning about a lost answer stays on ${screen.name} after the code`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(/Failed to load resource/);
+    const handler = screen.handler();
+    let read: 'answered' | 'needs the code' = 'answered';
+    const stubs = await stub(page, screen.me);
+    stubs.handler = (request) => {
+      if (request.method !== 'GET') return NO_ANSWER;
+      return read === 'answered' || isGateRead(request) ? handler(request) : NEEDS_CODE;
+    };
+    await page.goto(screen.path);
+    await signInWithEmailCode(page);
+    const panel = page.locator(`[data-action="${screen.action}"]`);
+    for (const [label, value] of Object.entries(screen.typed ?? {})) {
+      await panel.getByLabel(label).fill(value);
+    }
+    await panel.getByRole('button', { name: 'Review and confirm' }).click();
+    await panel.getByRole('button', { name: /^Confirm: / }).click();
+    const warning = page.locator('[data-refusal]');
+    await expect(warning).toHaveCount(1, { timeout: 15_000 });
+    const said = await warning.innerText();
+
+    read = 'needs the code';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(enterCode(page)).toBeVisible();
+    read = 'answered';
+    await enterCode(page).click();
+    await expect(panel).toBeVisible();
+    await expect(warning).toHaveCount(1);
+    expect(await warning.innerText()).toBe(said);
+  });
+}
+
+test('the warning about a lost answer stays on the review queue after the code', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const rs = new ReviewStub();
+  rs.held = [HELD];
+  let read: 'answered' | 'needs the code' = 'answered';
+  const stubs = await stub(page, REVIEWER_ME);
+  stubs.handler = (request) => {
+    if (request.method !== 'GET') return NO_ANSWER;
+    return read === 'answered' || isGateRead(request) ? rs.handler(request) : NEEDS_CODE;
+  };
+  await page.goto('/ops/ai-review');
+  await signInWithEmailCode(page);
+  const row = page.locator('[data-section="held"] tbody tr');
+  await row.getByRole('button', { name: 'Send to review' }).click();
+  await row.getByRole('button', { name: 'Confirm', exact: true }).click();
+  const warning = page.locator('[data-refusal]');
+  await expect(warning).toHaveCount(1, { timeout: 15_000 });
+  const said = await warning.innerText();
+  read = 'needs the code';
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(enterCode(page)).toBeVisible();
+  read = 'answered';
+  await enterCode(page).click();
+  await expect(row).toBeVisible();
+  expect(await warning.innerText()).toBe(said);
+});
+
 test('a code entered in another tab brings back the review queue', async ({ page }) => {
   expectConsoleErrors(/Failed to load resource/);
   const rs = new ReviewStub();
-  rs.held = [
-    {
-      diagnostic_case_id: caseId(5),
-      version: 5,
-      hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
-      usable: 1,
-      arriving: 0,
-      updated_at: '2026-11-05T09:00:00.000Z',
-    },
-  ];
+  rs.held = [HELD];
   const sent = await enter(page, '/ops/ai-review', REVIEWER_ME, rs.handler);
   const row = page.locator('[data-section="held"] tbody tr');
   const route = async (): Promise<void> => {

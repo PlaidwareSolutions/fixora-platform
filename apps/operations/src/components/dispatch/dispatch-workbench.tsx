@@ -178,10 +178,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
   const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const scope = dispatchScope(requestId);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/dispatch' });

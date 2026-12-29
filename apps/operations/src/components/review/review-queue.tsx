@@ -140,10 +140,7 @@ export function ReviewQueue() {
 
   const [rowRefusal, setRowRefusal] = useState<Refusal | undefined>(undefined);
   const shell = useShell();
-  const code = useSecondFactor(() => {
-    setRowRefusal(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setRowRefusal);
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/ai-review' });
   }, [reporter]);

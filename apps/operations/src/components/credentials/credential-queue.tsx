@@ -124,10 +124,7 @@ export function CredentialQueue() {
   const { reporter } = useServices();
   const deps = useCredentialDeps();
   const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
-  const code = useSecondFactor(() => {
-    setNotice(undefined);
-    refresh();
-  });
+  const code = useSecondFactor(refresh, setNotice);
   const context: DecisionContext | undefined =
     deps === undefined
       ? undefined
