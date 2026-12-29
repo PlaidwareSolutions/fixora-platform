@@ -178,6 +178,8 @@ limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), the day's li
 `LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD`), `REDIS_URL` (the private reference) and the provider.
 Nobody has decided the day's limits: outside Production a missing one is a low placeholder for tests
 (5 reads a person, 10 a home, 25 in all, one US dollar), and the start line of the log says so. The rules refuse a manifest, and the API refuses to start, with only some of them.
+The API also refuses to start when the day's or the month's money does not cover one call at its highest
+cost, or when one person may have as many reads in a day as everybody together.
 Even then no label is read before an approved rollout of label reading is active.
 
 `PUBLIC_LABEL_PHOTO` of `homeowner-web` (FIX-HO-023) is **`off` in all three manifests**. It shows the
