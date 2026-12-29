@@ -89,7 +89,7 @@ export function CredentialRows({
     return (
       <div className="empty">
         <span className="icon-chip" data-icon="badge" aria-hidden="true" />
-        <p>No credentials recorded.</p>
+        <p>No credentials yet. Use Add a credential below to add the first one.</p>
       </div>
     );
   }
@@ -263,9 +263,14 @@ export function AddCredentialForm({
             ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
             : null}
           {licence
-            ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
-                maxLength: 8,
-              })
+            ? text(
+                'jurisdiction',
+                'Country and state, as letters (for example US-TX)',
+                'jurisdiction',
+                {
+                  maxLength: 8,
+                },
+              )
             : null}
           {text('issuedOn', 'Issued on (optional)', 'issuedOn', {
             type: 'date',

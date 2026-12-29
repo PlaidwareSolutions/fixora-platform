@@ -238,6 +238,13 @@ const ON = {
   LABEL_READING_RATE_LIMIT: '7',
   LABEL_READING_RATE_WINDOW_MS: '60000',
 };
+/** The day's limits, as somebody who decided them would set them. */
+const DAY = {
+  LABEL_READING_PERSON_DAILY_LIMIT: '2',
+  LABEL_READING_HOME_DAILY_LIMIT: '3',
+  LABEL_READING_DAILY_LIMIT: '4',
+  LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: '500000',
+};
 const REDIS = { REDIS_URL: 'redis://127.0.0.1:1/0' };
 
 function start(
@@ -290,7 +297,29 @@ describe('label reading is off until all of it is configured', () => {
   });
 
   test('production refuses a provider until its signed terms are recorded (OD-W2-09)', () => {
-    expect(refused({ ...ON, ...REDIS }, 'production')).toEqual(['LABEL_READING_PROVIDER']);
+    expect(refused({ ...ON, ...REDIS, ...DAY }, 'production')).toEqual(['LABEL_READING_PROVIDER']);
+  });
+
+  test("the day's limits: a low placeholder that says so outside production, and each one required in production (D-47)", () => {
+    const placeholder = start({ ...ON, ...REDIS });
+    expect(placeholder?.placeholderLimits).toBe(true);
+    expect(placeholder?.composition).toMatchObject({
+      dailyReadLimit: 25,
+      dailySpendLimitMicroUsd: 1_000_000,
+    });
+    const decided = start({ ...ON, ...REDIS, ...DAY });
+    expect(decided?.placeholderLimits).toBe(false);
+    expect(decided?.composition).toMatchObject({
+      dailyReadLimit: 4,
+      dailySpendLimitMicroUsd: 500_000,
+    });
+    for (const key of Object.keys(DAY)) {
+      expect(start({ ...ON, ...REDIS, ...DAY, [key]: '' })?.placeholderLimits, key).toBe(true);
+      expect(refused({ ...ON, ...REDIS, ...DAY, [key]: '' }, 'production'), key).toEqual(
+        [key, 'LABEL_READING_PROVIDER'].sort(),
+      );
+      expect(refused({ ...ON, ...REDIS, ...DAY, [key]: '0' }), key).toEqual([key]);
+    }
   });
 
   test('the measured values can be lowered by configuration, never raised past the safe maximum', () => {

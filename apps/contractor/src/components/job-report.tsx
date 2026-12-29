@@ -31,9 +31,9 @@ import { StateView } from './state-view';
  * are pure (props in, markup out) so the unit tests render them directly.
  */
 
-export const SCOPE_NOTE = 'How many jobs your whole company has, and how far along they are.';
-export const NOTHING_YET =
-  'Your company has no assignments or work orders yet, so every count is zero.';
+export const SCOPE_NOTE =
+  'How many jobs your company has, and how far along they are. Each technician sees the details of their own jobs in the Fixora technician app.';
+export const NOTHING_YET = 'Your company has no jobs yet, so every count is zero.';
 
 function CountTable({
   caption,
@@ -58,7 +58,7 @@ function CountTable({
         <thead>
           <tr>
             <th scope="col">Status</th>
-            <th scope="col">Count</th>
+            <th scope="col">Jobs</th>
           </tr>
         </thead>
         <tbody>
@@ -85,7 +85,7 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
   const id = useId();
   const [all, setAll] = useState(false);
   const assignments: readonly CountRow[] = [
-    { label: 'Live now', count: report.live, known: true },
+    { label: 'Open now', count: report.live, known: true },
     ...workFirst(report.ended).map((row) => ({ ...row, label: `Ended: ${row.label}` })),
   ];
   return (
@@ -100,14 +100,14 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
       ) : null}
       <div className="pair counts-pair" id={id}>
         <CountTable
-          caption="Assignments"
+          caption="Jobs given to your company"
           rows={assignments}
           testId="assignment-counts"
           all={all}
           keep={1}
         />
         <CountTable
-          caption="Work orders by state"
+          caption="Where the work stands"
           rows={workFirst(report.byState)}
           testId="work-order-counts"
           all={all}
@@ -123,7 +123,7 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
             setAll(!all);
           }}
         >
-          Show all states
+          Show every status
         </button>
       ) : null}
     </>

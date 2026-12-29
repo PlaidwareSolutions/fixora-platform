@@ -20,7 +20,7 @@ const compose = (over: Partial<WorkOrderLabelDeps> = {}) =>
     workOrderFacts: () => Promise.resolve({ serviceRequestId: 'request', technicianId: 'tech' }),
     contractorOfTechnician: () => Promise.resolve('company'),
     getWorkOrder: () => Promise.resolve({}),
-    requestFacts: () => Promise.resolve({ requesterUserId: 'homeowner' }),
+    requestFacts: () => Promise.resolve({ requesterUserId: 'homeowner', propertyId: 'home' }),
     ...over,
   });
 
@@ -29,11 +29,14 @@ describe('the facts of a technician label read (FIX-DIAG-013)', () => {
     const facts = compose();
     expect(await facts.organizationOf('order')).toBe('company');
     expect(await facts.homeownerOf('order')).toBe('homeowner');
+    expect(await facts.propertyOf('order')).toBe('home');
     const unknown = compose({ workOrderFacts: () => Promise.resolve(undefined) });
     expect(await unknown.organizationOf('order')).toBeUndefined();
     expect(await unknown.homeownerOf('order')).toBeUndefined();
+    expect(await unknown.propertyOf('order')).toBeUndefined();
     const noRequest = compose({ requestFacts: () => Promise.resolve(undefined) });
     expect(await noRequest.homeownerOf('order')).toBeUndefined();
+    expect(await noRequest.propertyOf('order')).toBeUndefined();
   });
 
   test('the technician is the one Service Execution shows the work order to; any other failure is unknown', async () => {

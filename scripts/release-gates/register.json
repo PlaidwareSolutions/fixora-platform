@@ -1674,6 +1674,26 @@
       ]
     },
     {
+      "id": "PR-12",
+      "class": "protection",
+      "title": "A sample rule for a homeowner who cannot be reached closes no job in Production",
+      "why": "G-FUL-002-1, Q7a. How many tries, how far apart and how long after the first are not decided. A version marked as a placeholder is a sample: Production denies it, so staff cannot close a job for this reason. With no active version nobody can either (OUT-01).",
+      "code": [
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "'How many recorded tries without an answer, how many minutes apart for each to count, and how many hours after the first of them, before staff may close a job whose homeowner cannot be reached (G-FUL-002-1, Q7a). A version marked placeholder is a sample, never a decided rule, and closes nothing in Production.',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "'PLACEHOLDER_NOT_FOR_RELEASE',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "return { outcome: 'deny', reasons: ['PLACEHOLDER_NOT_FOR_RELEASE'] };"
+        }
+      ]
+    },
+    {
       "id": "OUT-01",
       "class": "outside",
       "title": "Policies that need an approved, active version in the Production database",
@@ -1710,6 +1730,10 @@
         {
           "file": "domains/marketplace-fulfillment/src/policies/scheduling.ts",
           "text": "name: 'fulfillment.scheduling',"
+        },
+        {
+          "file": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "text": "name: 'fulfillment.unreached-homeowner',"
         },
         {
           "file": "domains/marketplace-supply/src/policies/onboarding-approval.ts",

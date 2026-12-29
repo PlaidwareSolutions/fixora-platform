@@ -35,7 +35,7 @@ import { Cell, Records, When } from '../blocks';
  */
 
 export const CLEAR_STATEMENT =
-  'This clears the block with the clear reason you chose and records your reason with your account, the policy concerned and the state before and after; the record is audited, and your reason is never shown back. It needs a sign-in from the last 15 minutes, and Fixora refuses it if you belong to the company concerned or are the technician. Clearing does not make the technician eligible by itself: every other requirement still applies. It cannot be undone.';
+  'This clears the block with the reason for clearing you chose and records your reason with your account, the policy concerned and the state before and after; the record is audited, and your reason is never shown back. It needs a sign-in from the last 15 minutes, and Fixora refuses it if you belong to the company concerned or are the technician. Clearing does not make the technician eligible by itself: every other requirement still applies. It cannot be undone.';
 
 function ClearBlock({
   context,
@@ -73,7 +73,7 @@ function ClearBlock({
       }}
     >
       <div className="field">
-        <label htmlFor={`clear-reason-${id}`}>Clear reason</label>
+        <label htmlFor={`clear-reason-${id}`}>Reason for clearing</label>
         <select
           id={`clear-reason-${id}`}
           value={chosen ?? ''}
@@ -81,7 +81,7 @@ function ClearBlock({
             setClearReason(event.target.value);
           }}
         >
-          <option value="">Choose a clear reason</option>
+          <option value="">Choose a reason for clearing</option>
           {CLEAR_REASON_CODES.map((code) => (
             <option key={code} value={code}>
               {CLEAR_REASON[code]}
@@ -248,7 +248,7 @@ export function OverrideHistory({
       testId={`history-${subject}`}
       label="Override history"
       caption="Overrides, newest first"
-      columns={['When', 'What', 'Block', 'Clear reason', 'Policy', 'By']}
+      columns={['When', 'What', 'Block', 'Reason for clearing', 'Policy', 'By']}
     >
       {entries.map((entry) => (
         <tr role="row" key={entry.manual_override_id}>
@@ -259,7 +259,7 @@ export function OverrideHistory({
           <Cell label="Block">
             {entry.eligibility_block_id === null ? 'None' : shortRef(entry.eligibility_block_id)}
           </Cell>
-          <Cell label="Clear reason">
+          <Cell label="Reason for clearing">
             {entry.clear_reason_code === null ? 'None' : CLEAR_REASON[entry.clear_reason_code]}
           </Cell>
           <Cell label="Policy">
