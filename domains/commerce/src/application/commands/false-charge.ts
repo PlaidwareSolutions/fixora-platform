@@ -16,7 +16,6 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { isCaptureAttempt } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-release.js';
-import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
   namedHolds,

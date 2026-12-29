@@ -1710,6 +1710,23 @@ export function createProviderEventRepository(): ProviderEventRepository {
           });
     },
 
+    async hasCheckOfPossibleLoss(tx: Transaction, paymentId) {
+      const operation = 'hasCheckOfPossibleLoss';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+             SELECT 1 FROM commerce.dispute_checks k
+               LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
+              WHERE k.payment_id = $1
+                AND (k.finding IN ('LOST', 'OPEN', 'UNKNOWN_DISPUTE')
+                  OR (k.finding = 'MISSING_DISPUTE' AND r.check_id IS NULL))
+           ) AS found`,
+        [paymentId],
+      );
+      return rows[0]?.found === true;
+    },
+
     async recordSweepFailure(tx: Transaction, input) {
       const operation = 'recordSweepFailure';
       assertTransaction(tx, operation);
