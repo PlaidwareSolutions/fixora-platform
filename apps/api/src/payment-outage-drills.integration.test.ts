@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { registerPaymentProviders } from '@fixora/platform-payments';
 import { createStripePaymentProviders } from '@fixora/platform-payments-stripe';
-import { lapseTestPaymentCall } from '@fixora/platform-payments/testing';
+import { ageTestPaymentCall, lapseTestPaymentCall } from '@fixora/platform-payments/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
@@ -58,6 +58,9 @@ interface Intent {
   readonly resolution: string | null;
   readonly provider_read: { readonly id: string; readonly found: string } | null;
   readonly provider_answer: { readonly needs_confirmation: boolean } | null;
+  readonly not_taken: {
+    readonly read: { readonly id: string; readonly nothing_taken: boolean } | null;
+  } | null;
 }
 interface PayoutView {
   readonly state: string;
@@ -300,6 +303,12 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
       operation_id: (await waiting(job)).operation_id,
       action: 'READ',
     });
+  /** A person orders that a request the provider did not take goes out again. */
+  const sendAgain = async (job: Job) =>
+    byStaff(job, 'reconcilePayment', '/reconcile', {
+      operation_id: (await waiting(job)).operation_id,
+      action: 'SEND_AGAIN',
+    });
   /** A person asks the provider what happened, sees that it did, and only then confirms it. */
   async function readAndConfirm(job: Job, before: string, after: string): Promise<void> {
     ok(await read(job), 202);
@@ -361,7 +370,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(movedSince(moves)).toEqual([['HOLD', PRICE]]);
 
     const { operation_id: number } = await waiting(job);
-    ok(await read(job), 202);
+    ok(await sendAgain(job), 202);
     await inState(job, 'CAPTURED');
     expect(await openItems(job)).toEqual([]);
     expect(movedSince(moves)).toEqual([
@@ -417,7 +426,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(provider.asked.length - asks).toBe(3);
   }, 180_000);
 
-  test('14. an error page in front of the provider: nobody knows, the provider has nothing, and "not found" is never taken for "nothing happened"', async () => {
+  test('14. an error page in front of the provider: nobody knows, the provider has nothing, and "not found" is never taken for "nothing happened"; a day later two people end it, and the homeowner enters a card again', async () => {
     const moves = provider.moved.length;
     const asks = provider.asked.length;
     const job = await pricedJob();
@@ -454,6 +463,37 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     expect(await openItems(job)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
     expect(movedSince(moves)).toEqual([]);
     expect(provider.asked.length - asks).toBe(1);
+
+    // section 5, step 6: a day later one person asks, and another one ends it
+    const number = (await waiting(job)).operation_id;
+    await a().database.transaction((tx) => ageTestPaymentCall(tx, number, 24 * 3_600));
+    ok(await read(job), 202);
+    const shown = async () => (await waiting(job)).not_taken?.read ?? null;
+    await expect.poll(shown, { timeout: 15_000 }).toMatchObject({ nothing_taken: true });
+    const end = async (who: Person) =>
+      byStaff(
+        job,
+        'reconcilePayment',
+        '/reconcile',
+        {
+          operation_id: number,
+          action: 'CONFIRM_NOT_TAKEN',
+          provider_read_id: (await shown())?.id,
+        },
+        who,
+      );
+    const alone = await end(staff);
+    expect([alone.status, alone.body]).toMatchObject([
+      409,
+      { error: { details: { reason: 'SECOND_PERSON_NEEDED' } } },
+    ]);
+    ok(await end(secondStaff));
+    expect(await homeownerSees(job)).toBe('AUTH_FAILED');
+    expect(await openItems(job)).toEqual([]);
+    await newPayment(job);
+    ok(await hold(job), 202);
+    await inState(job, 'AUTHORIZED');
+    expect(movedSince(moves)).toEqual([['HOLD', PRICE]]);
   }, 120_000);
 
   test('15. Fixora loses its database while the provider charges the card: the charge is not lost and not made again', async () => {
@@ -665,7 +705,7 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     ok(await charge(job), 202);
     await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
     provider.mode = 'answers';
-    ok(await read(job), 202);
+    ok(await sendAgain(job), 202);
     await inState(job, 'CAPTURED');
     const [, first, second] = provider.asked.slice(asks);
     expect(second).toBe(first);

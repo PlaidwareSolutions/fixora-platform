@@ -203,7 +203,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     readonly readId?: string;
     readonly version?: number;
   }
-  async function reconcile(of: Asked, action: 'READ' | 'CONFIRM', over: Over = {}) {
+  async function reconcile(of: Asked, action: 'READ' | 'SEND_AGAIN' | 'CONFIRM', over: Over = {}) {
     const version = over.version ?? (await versionOf(of.paymentId));
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -218,8 +218,8 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     );
   }
   /** A staff READ, run as the route runs it: the command, then the read after its commit. */
-  async function look(of: Asked, actor = STAFF) {
-    const result = await reconcile(of, 'READ', { actor });
+  async function look(of: Asked, actor = STAFF, action: 'READ' | 'SEND_AGAIN' = 'READ') {
+    const result = await reconcile(of, action, { actor });
     return app.providerCalls.advance(followUpOf(result), { resolverUserId: actor });
   }
   async function seenCharged(of: Asked): Promise<string> {
@@ -318,7 +318,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         async () => {
           const of = await sent(() => scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
           fake.scripts.capture.script(answer('DECLINED', of.hold, null));
-          await look(of);
+          await look(of, STAFF, 'SEND_AGAIN');
           return of;
         },
         'PROVIDER_NOT_APPLIED',

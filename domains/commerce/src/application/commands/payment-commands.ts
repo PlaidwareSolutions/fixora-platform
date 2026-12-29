@@ -9,6 +9,7 @@ import type {
   NewProviderCallIntent,
   Payment,
   ProviderCallIntent,
+  Refund,
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PARTIES_UNAVAILABLE,
@@ -611,6 +612,21 @@ export async function refundPaymentCommand(
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
+    const covered = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      // by itself, or together with later refunds that are paid or on their way
+      (owed) =>
+        refunds
+          .filter(
+            (r) =>
+              r.requestedAt > owed.requestedAt && r.status !== 'FAILED' && !tookNothing.has(r.id),
+          )
+          .reduce((sum, r) => sum + r.amount.amountMinor, amount.amountMinor) >=
+        owed.amount.amountMinor,
+      actor.userId,
+    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),
@@ -643,10 +659,36 @@ export async function refundPaymentCommand(
         ...(tookNothing.size === 0
           ? {}
           : { refunds_that_took_nothing: [...tookNothing].join(',') }),
+        ...(covered.length === 0 ? {} : { closed_reconciliation_item_ids: covered.join(',') }),
       },
     });
     return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });
   });
+}
+
+/**
+ * Closes the items that say that a refund is still owed because its request never arrived (`confirmNotTaken`),
+ * once a refund that covers it is asked for. The new one has items of its own.
+ */
+export async function closeOwedRefundItems(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  isCovered: (refund: Refund) => boolean,
+  userId: string,
+): Promise<readonly string[]> {
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const closed: string[] = [];
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    const refund = refunds.find((r) => r.id === intent.refundId);
+    if (intent.notTakenAt === null || refund === undefined || !isCovered(refund)) continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId)) {
+      if (item.status !== 'OPEN' || item.kind !== 'PROVIDER_NOT_APPLIED') continue;
+      await closeItem(runtime, tx, item.id, userId);
+      closed.push(item.id);
+    }
+  }
+  return Object.freeze(closed);
 }
 
 /** Re-exported for the composition's typing of every command's records. */

@@ -609,7 +609,7 @@ Tested on `main` at 1ada59e00 with a scripted provider and a real test database:
 **Limits of item 2:**
 
 - News that arrives between the last check and the send itself is not seen. That window cannot be closed on Fixora's side.
-- A raise or refund Stripe answers with "pending" holds back the next one until Stripe reports the first. While the first is open, no person can clear it: **G-COM-002-16**.
+- A raise or refund Stripe answers with "pending" holds back the next one until Stripe reports the first. While the first is open, no person can clear it. A request that never arrived can be ended by two people since 2026-12-29: **G-COM-002-16**.
 - A refund whose own answer was a decline and that is later reported as made now opens a conflict item, also while its decline item is open, so a second refund is held back. **Built** with the change for a declined refund (OD-COM-003-03). This entry can close once that change is on `main`.
 - One person may close the item and then ask for the refund again (OD-COM-002-05, decided, not built). For a hold or a raise the homeowner asks, not the person who closed it.
 - The sweep looks back seven days for a request that is still in the way. If the worker stood still for longer, no item is opened by itself; the next request is still refused.
@@ -628,7 +628,10 @@ Not a founder decision. Example: staff refund $50 and Stripe's answer never arri
 
 - **Why.** `READ` leaves the request open when Stripe shows nothing (ADR-0019 PC-5: a lookup that finds nothing is not a confirmation). `CONFIRM` is refused, because there is nothing to confirm. Closing the item is refused (`INTENT_OPEN`). A raise or refund that Stripe answered with "pending" and never reports on ends the same way. Before G-COM-002-14 a later refund was still possible, which is the risk that rule removes. **A first hold is stuck the same way** (added 2026-12-28): the job then takes no other card, and the homeowner's page goes on saying that Fixora waits for the card provider.
 - **Now.** Fails closed: a person has the item, and nothing more is sent. Test money only; an engineer must act.
-- **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05). **Not built.**
+- **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05).
+- **Built 2026-12-29 (test money; recommended option under the standing instruction),** for a first hold, a raise, a charge and a refund. 23 hours after the first try, one person asks Stripe. If its own record shows that nothing arrived, another person confirms it with a reason. No money moves. Afterwards the homeowner can enter a card again, or the raise, charge or refund can be asked for again. It is refused when anything ever said that the money moved. A question no longer sends anything: sending again is an order of its own. A raise is also ended when Stripe shows its hold as gone and never charged; its payment ends with it, and the homeowner enters a card again.
+- **Differs from the remedy above:** the second person is the one who confirms, not the one who asks again. Two people have then looked, before anything can be asked for.
+- **Still open:** a raise or a refund that Stripe answered with "pending" and never reports on. It did arrive, so this command does not serve it. A raise that did arrive, but whose answer and report were both lost, waits until its hold ends. Also the sandbox run (Z-63). **It goes on blocking live keys until both are done.**
 
 ### G-COM-002-17 After a stop, a refund's only item still says "declined" although Stripe answered that it was made (lead item; raised by the review of pull request #803). **Blocks live keys.**
 
