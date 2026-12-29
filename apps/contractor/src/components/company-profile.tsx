@@ -9,9 +9,10 @@ import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useCommand, useLoad } from '../lib/use-server';
+import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
-import { PageHead, RefusedPage } from './page';
-import { StateView, type ViewState } from './state-view';
+import { PageHead, RefusedPage, focusOnMount } from './page';
+import { StateView } from './state-view';
 
 /**
  * The company profile and the agreement (FIX-CON-002). Everything shown is what the server answered
@@ -81,7 +82,7 @@ export function ProfileForm({
         </button>
       </p>
       {saved ? (
-        <p className="done" role="status" data-testid="profile-saved">
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="profile-saved">
           Name saved.
         </p>
       ) : null}
@@ -151,6 +152,7 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   );
   const command = useCommand<ContractorResponse>(retry);
   const [saved, setSaved] = useState(false);
+  const [sent, setSent] = useState<string | undefined>(undefined);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -159,27 +161,26 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   }
   const company = result.data;
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
-  const state: ViewState | undefined = failed?.state;
   return (
     <section className="card" aria-labelledby="profile-heading">
       <h2 id="profile-heading">Company name</h2>
-      {failed !== undefined && state !== undefined && state !== 'validation' ? (
-        <StateView
-          state={state}
-          reference={failed.failure.correlationId}
-          retryAfterMs={failed.retryAfterMs}
-        />
+      <CommandFailure failed={failed} />
+      {failed?.state === 'conflict' && sent !== undefined && sent !== company.legal_name ? (
+        <p data-testid="profile-sent">
+          You entered: <strong>{sent}</strong>
+        </p>
       ) : null}
       {/* keyed by version: after a save or a reload to the latest version the form starts from it */}
       <ProfileForm
         key={company.version}
         initialName={company.legal_name}
         version={company.version}
-        problem={state === 'validation' ? 'Check the legal name and try again.' : undefined}
+        problem={failed?.state === 'validation' ? 'Check the legal name and try again.' : undefined}
         pending={command.pending}
         saved={saved && command.outcome?.ok === true}
         onSubmit={(legalName) => {
           setSaved(false);
+          setSent(legalName);
           void command
             .submit((intent) =>
               api.call('updateContractorProfile', {

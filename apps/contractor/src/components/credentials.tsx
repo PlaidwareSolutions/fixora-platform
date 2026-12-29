@@ -2,7 +2,6 @@
 
 import type {
   ApiResult,
-  CommandOutcome,
   ContractorCredentialsResponse,
   Intent,
   SubmitCredentialRequest,
@@ -45,6 +44,7 @@ import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
+import { CommandFailure } from './command-failure';
 import { OrganizationView } from './organization-view';
 import {
   AddPanel,
@@ -530,20 +530,6 @@ export function UploadControl({
           : {})}
       />
     </div>
-  );
-}
-
-type Failed = Extract<CommandOutcome<unknown>, { readonly ok: false }>;
-
-/** A failed submission, unless it is about what was typed (the form says that itself). */
-export function CommandFailure({ failed }: { readonly failed: Failed | undefined }) {
-  if (failed === undefined || failed.state === 'validation') return null;
-  return (
-    <StateView
-      state={failed.state}
-      reference={failed.failure.correlationId}
-      retryAfterMs={failed.retryAfterMs}
-    />
   );
 }
 

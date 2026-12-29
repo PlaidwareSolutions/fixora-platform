@@ -1243,7 +1243,7 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 6: the amount that counts** is the one the provider gave back. The refund keeps the asked amount beside it. The limit for further refunds, the state of the payment and `REFUND_COMPLETED` use what was given back. Together never more than was charged.
 - **Section 7: `CONFIRM_NOT_TAKEN` on two more refunds,** which did arrive and gave nothing back themselves: one that was sent more than once and then declined, and one that the provider shows only under the reference of another recorded refund. All limits of the amendment above hold.
 - **Section 8.** Staff see on the request what can be confirmed, with which amount and whether it takes a second person (`refund_shown`). A refund that was paid with another amount shows both (`amount` is what was given back, `asked_amount` what was asked for).
-- **Section 8, what is still owed.** A declined refund reads `not_paid` too, not only one that never arrived. The payer reads `CLOSED` while the bank decides a dispute, because nothing is promised then; staff still read `OWED`. An item for staff names the refund that it is about (`refund_id`).
+- **What is still owed (beside section 8).** A declined refund reads `not_paid` too, not only one that never arrived. The payer reads `CLOSED` while the bank decides a dispute, because nothing is promised then; staff still read `OWED`. An item for staff names the refund that it is about (`refund_id`).
 - **Section 15.** The audit row of the confirmation names both people and both amounts.
 - **Section 16.** `commerce.refund_confirmations` (migration `0174`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
 

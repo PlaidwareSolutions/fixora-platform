@@ -389,7 +389,8 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
   await axe(page);
   // the same page for a colleague
   const request = ps.payment(1).intents[0];
-  if (request?.refund_shown == null) throw new Error('no refund shown');
+  if (request?.refund_shown === undefined || request.refund_shown === null)
+    throw new Error('no refund shown');
   ps.payment(1).intents = [
     { ...request, refund_shown: { ...request.refund_shown, read_by_user_id: OTHER_STAFF_ID } },
   ];

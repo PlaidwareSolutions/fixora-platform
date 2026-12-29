@@ -140,10 +140,7 @@ export const refundedAmount = (refund: Pick<Refund, 'amount' | 'confirmedAmount'
 
 /** What the refunds take of the capture. A failed one took nothing and no longer counts (FIX-COM-005). */
 const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
-  sum(
-    payment.currency,
-    refunds.filter((r) => r.status !== 'FAILED').map(refundedAmount),
-  );
+  sum(payment.currency, refunds.filter((r) => r.status !== 'FAILED').map(refundedAmount));
 
 /** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
 export const refundsExceedCapture = (
@@ -151,13 +148,8 @@ export const refundsExceedCapture = (
   captures: readonly PaymentCapture[],
   refunds: readonly Pick<Refund, 'amount' | 'confirmedAmount'>[],
 ): boolean =>
-  compare(
-    sum(
-      payment.currency,
-      refunds.map(refundedAmount),
-    ),
-    capturedAmount(payment, captures),
-  ) > 0;
+  compare(sum(payment.currency, refunds.map(refundedAmount)), capturedAmount(payment, captures)) >
+  0;
 
 // CreatePayment ---------------------------------------------------------------------------------
 

@@ -47,7 +47,8 @@ export async function refundShownPaid(
   const { payment, intent, refunds, read } = input;
   const fact = paidRefundOf(read);
   if (fact?.providerReference === null || fact === null) return undefined;
-  if (recordedForOthers(refunds, intent.refundId).includes(fact.providerReference)) return undefined;
+  if (recordedForOthers(refunds, intent.refundId).includes(fact.providerReference))
+    return undefined;
   const needsTwo =
     read.otherRefund !== null ||
     (await reportDisagreesWithRead(runtime, tx, {
