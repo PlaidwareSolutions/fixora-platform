@@ -1225,13 +1225,13 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (15), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (16), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(15);
+      expect(CONSUMERS).toHaveLength(16);
     });
 
     test.each(CONSUMERS)(
