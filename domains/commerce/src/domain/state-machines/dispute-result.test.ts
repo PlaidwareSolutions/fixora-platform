@@ -18,6 +18,7 @@ describe('returnedByDisputes', () => {
     providerReference: 'dp_TEST_1',
     occurredAt: at(minute),
     recorded: true,
+    confirmed: true,
     itemOpen: false,
     receivedAt: at(minute),
     ...more,

@@ -184,7 +184,11 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
           {payment.dispute_check === null ? null : (
-            <DisputeCheckResult check={payment.dispute_check} byBank={payment.dispute_return} />
+            <DisputeCheckResult
+              check={payment.dispute_check}
+              byBank={payment.dispute_return}
+              recorded={payment.recorded_charge}
+            />
           )}
         </dd>
       </dl>

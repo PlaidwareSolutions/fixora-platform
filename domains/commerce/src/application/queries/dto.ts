@@ -244,6 +244,8 @@ export interface ReportedChargeDto {
 
 export interface StaffPaymentDto extends PaymentDto {
   readonly reported_charge: ReportedChargeDto | null;
+  /** Whether two staff members took the charge into the record from the provider's: no payout follows from it. */
+  readonly recorded_charge: boolean;
   readonly hold_release_request: HoldReleaseRequestDto | null;
   /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
   readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
@@ -300,6 +302,8 @@ export interface PaymentFacts {
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
+  /** Whether what the disputes gave back counts for a refund: then `disputeReturn` says it (G-COM-005-34). */
+  readonly disputesCounted: boolean;
   readonly reportedCharge: ReportedChargeDto | null;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
@@ -436,6 +440,12 @@ function chargeDifference(facts: PaymentFacts): ChargeDifferenceDto | null {
   });
 }
 
+const disputeReturn = (facts: PaymentFacts): PaymentDto['dispute_return'] =>
+  Object.freeze({
+    undecided: facts.disputeReturn === null,
+    amount: toWire(facts.disputeReturn ?? zero(facts.payment.currency)),
+  });
+
 export function toPaymentDto(facts: PaymentFacts): PaymentDto {
   const { payment } = facts;
   const capture = facts.captures[0];
@@ -459,13 +469,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
-    dispute_return:
-      facts.recordedChargeJob === null
-        ? null
-        : Object.freeze({
-            undecided: facts.disputeReturn === null,
-            amount: toWire(facts.disputeReturn ?? zero(payment.currency)),
-          }),
+    dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
     // the payer sees the refund that replaced a failed one, not both
     refunds: Object.freeze(facts.refunds.filter((r) => r.status !== 'FAILED').map(toRefundDto)),
     requests: Object.freeze(
@@ -518,6 +522,8 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           }),
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
     reported_charge: facts.reportedCharge,
+    recorded_charge: facts.recordedChargeJob !== null,
+    dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
     payer_user_id: facts.payment.payerUserId,

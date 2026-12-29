@@ -10,7 +10,7 @@ import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
-import { disputeReturnOf } from '../commands/given-back.js';
+import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -158,8 +158,13 @@ export async function readStaffPaymentFacts(
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
       ? aboutList.operationId
       : null;
+  const disputesCounted = await areDisputesCounted(runtime, tx, facts.payment);
   return Object.freeze({
     ...facts,
+    disputeReturn: disputesCounted
+      ? await disputeReturnOf(runtime, tx, facts.payment)
+      : facts.disputeReturn,
+    disputesCounted,
     refundListToAsk,
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,

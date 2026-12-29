@@ -164,8 +164,8 @@ export async function refundsFitTheCharge(
  * Whether the provider reported a dispute that this payment does not show as `DISPUTED`, and that
  * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
  * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
- * Of a recorded charge (G-COM-005-16), closing the item of one that was refused is not enough: only a check at
- * the provider says what the bank gave back.
+ * Closing the item of one that was refused is not enough (G-COM-005-16, G-COM-005-34): only a check at the
+ * provider says what the bank gave back.
  */
 export async function isDisputeOnlyReported(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds'>,
@@ -204,7 +204,7 @@ export async function noDisputeOfRefund(
  * Whether a refund stopped by a dispute stays open instead of being closed (G-COM-002-26): it was tried
  * before, and the payment does not read `DISPUTED`, so the report may be a mistake. Once closed, a tried
  * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `SEND_AGAIN` sends
- * the same request again after the dispute's item is closed. The same for a recorded charge that reads
+ * the same request again after a check at the provider settled the dispute and its item is closed. The same for a recorded charge that reads
  * `DISPUTED`: what is owed may leave once the dispute has ended. The caller holds the intent's lock.
  */
 export async function triedRefundWaits(

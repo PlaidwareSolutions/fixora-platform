@@ -67,6 +67,27 @@ const notApplicable = (reason: string) => ({
 });
 const nothing = succeed({ found: false as const });
 
+/** Until `other`, a second session, waits for a row that `tx` holds; it must not end before that. */
+async function untilItWaits(tx: Transaction, other: Promise<unknown>): Promise<void> {
+  const progress = { ended: false };
+  const end = () => {
+    progress.ended = true;
+  };
+  other.then(end, end);
+  const waits = async () => {
+    // a transaction reads the activity once and keeps it
+    await tx.query('SELECT pg_stat_clear_snapshot()');
+    const { rows } = await tx.query(
+      "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+    );
+    return rows.length > 0;
+  };
+  while (!progress.ended && !(await waits())) {
+    await new Promise((next) => setTimeout(next, 10));
+  }
+  expect(progress.ended).toBe(false);
+}
+
 describe('G-COM-005-14: the hold ended before the charge', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
@@ -882,7 +903,7 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           [id, of.id],
         );
         recording = appRejection(confirmed());
-        await new Promise((done) => setTimeout(done, 300));
+        await untilItWaits(tx, recording);
       });
       expect(await recording).toMatchObject({ code: 'COMMERCE_LIVE_PAYMENT_EXISTS' });
       expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
@@ -1727,22 +1748,8 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       let run: Promise<unknown> | undefined;
       await inTx(async (tx) => {
         await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [of.id]);
-        const progress = { ended: false };
-        run = app.jobs.releaseHolds({ now: world.now }).finally(() => {
-          progress.ended = true;
-        });
-        const waits = async () => {
-          // a transaction reads the activity once and keeps it
-          await tx.query('SELECT pg_stat_clear_snapshot()');
-          const { rows } = await tx.query(
-            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
-          );
-          return rows.length > 0;
-        };
-        while (!progress.ended && !(await waits())) {
-          await new Promise((next) => setTimeout(next, 10));
-        }
-        expect(progress.ended).toBe(false);
+        run = app.jobs.releaseHolds({ now: world.now });
+        await untilItWaits(tx, run);
       });
       expect(await run).toMatchObject({ outcomes: { charge_corrected: 1 } });
       expect((await paymentOf(of.id)).unfinished_work_charge).not.toBeNull();

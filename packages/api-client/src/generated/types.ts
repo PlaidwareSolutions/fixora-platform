@@ -3164,7 +3164,7 @@ export type ChargeDifference = {
   readonly other_payment_charged: boolean;
 } | null;
 
-/** G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. Null for every other payment: then this says nothing about its disputes. */
+/** G-COM-005-16: what the bank gave back to the payer when a charge that two staff members recorded was disputed. `undecided`: a dispute was reported and it is not known yet what it gave back, also when Fixora could not record that report; until then nothing is refunded. `amount` is what the bank gave back, zero when nothing and while it is not known. In the staff view also for an ordinary payment that does not read DISPUTED and of which a dispute was reported (G-COM-005-34). Null for every other payment: then this says nothing about its disputes. */
 export type DisputeReturn = {
   readonly undecided: boolean;
   readonly amount: Money;
@@ -3545,6 +3545,7 @@ export type StaffPaymentResponse = {
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
   readonly dispute_return: DisputeReturn;
+  readonly recorded_charge: boolean;
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;
