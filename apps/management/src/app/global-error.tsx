@@ -12,6 +12,9 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
+      <head>
+        <title>Something went wrong - Fixora management</title>
+      </head>
       <body>
         <main>
           <section role="alert" data-state="render-error">

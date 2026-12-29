@@ -29,9 +29,10 @@ export const TEST_MARKER =
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9-]+\.sql$/;
 const QUALIFIED_NAME = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
-// A signature: no argument, or argument types such as `(text)` or `(text, uuid)` (FIX-ID-003).
+// A signature: no argument, or argument types such as `(text)`, `(text, uuid)` (FIX-ID-003) or
+// `(text,uuid)`, as PostgreSQL itself writes one.
 const QUALIFIED_FUNCTION =
-  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, [a-z][a-z0-9_ ]*)*)?\)$/;
+  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, ?[a-z][a-z0-9_ ]*)*)?\)$/;
 
 /**
  * The tables the bundled migration set creates, sorted by name, one per line, for the `tables` of a
@@ -229,6 +230,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.slas',
   'operations.timeline_entries',
   'platform.audit_events',
+  'platform.business_setting_changes',
+  'platform.business_settings',
   'platform.event_redeliveries',
   'platform.feature_flag_rollouts',
   'platform.feature_flags',
@@ -433,6 +436,9 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'operations.reject_delete()',
   'operations.runbook_references_guard()',
   'platform.audit_events_append_only()',
+  'platform.business_setting_changes_guard()',
+  'platform.business_setting_value_valid(text,jsonb)',
+  'platform.business_settings_guard()',
   'platform.feature_flag_rollouts_guard()',
   'platform.feature_flag_rules_valid(jsonb)',
   'platform.feature_flags_guard()',

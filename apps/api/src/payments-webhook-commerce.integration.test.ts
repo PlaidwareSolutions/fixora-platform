@@ -378,7 +378,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
     };
     const held = () =>
       adm().rows<{ provider_event_id: string; kind: string; status: string }>(
-        `SELECT u.provider_event_id, u.event_type, u.provider_account_reference, i.kind, i.status
+        `SELECT u.provider_event_id, u.event_type, u.provider_payee_reference, i.kind, i.status
            FROM commerce.unreadable_provider_events u
            JOIN commerce.reconciliation_items i ON i.id = u.reconciliation_item_id
           WHERE u.provider = 'stripe' ORDER BY u.created_at`,
@@ -409,7 +409,7 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
       }
       const row = {
         event_type: 'refund.updated',
-        provider_account_reference: 'acct_Fx0000000001',
+        provider_payee_reference: 'acct_Fx0000000001',
         kind: 'UNREADABLE_PROVIDER_EVENT',
         status: 'OPEN',
       };

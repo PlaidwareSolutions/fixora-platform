@@ -1,4 +1,4 @@
--- 0178_commerce-unreadable-provider-events.sql (G-COM-006-3; a provisional number until landing)
+-- 0180_commerce-unreadable-provider-events.sql (G-COM-006-3; a provisional number until landing)
 -- owner: commerce
 --
 -- The payment provider can send an authentic event that Fixora has no exact reading of: a new status, a
@@ -20,9 +20,9 @@ CREATE TABLE commerce.unreadable_provider_events (
   event_type text NOT NULL CONSTRAINT unreadable_provider_events_event_type_check
     CHECK (event_type ~ '^[a-z][a-z0-9_.]{0,99}$'),
   -- the provider's own reference of the account the event is about
-  provider_account_reference text NOT NULL
-    CONSTRAINT unreadable_provider_events_provider_account_reference_check
-    CHECK (provider_account_reference ~ '^[\x21-\x7e]{1,255}$'),
+  provider_payee_reference text NOT NULL
+    CONSTRAINT unreadable_provider_events_provider_payee_reference_check
+    CHECK (provider_payee_reference ~ '^[A-Za-z0-9_-]{1,200}$'),
   reconciliation_item_id uuid NOT NULL REFERENCES commerce.reconciliation_items (id),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT unreadable_provider_events_pkey PRIMARY KEY (provider, provider_event_id)

@@ -68,6 +68,7 @@ export type {
 } from './ports.js';
 export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
+  UNREADABLE_EVENT_ACCOUNT_PATTERN,
   UNREADABLE_EVENT_ID_PATTERN,
   UNREADABLE_EVENT_TYPE_PATTERN,
   type UnreadablePaymentEvent,

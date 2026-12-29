@@ -76,6 +76,7 @@ export const PAYMENT_WEBHOOK_UNREADABLE = 'unreadable_event';
 
 /** What is stored and shown to staff, so narrower than what a provider may send. */
 export const UNREADABLE_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
+export const UNREADABLE_EVENT_ACCOUNT_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
 export const UNREADABLE_EVENT_TYPE_PATTERN = /^[a-z][a-z0-9_.]{0,99}$/;
 
 /**
@@ -91,8 +92,8 @@ export function unreadableEventPayload(event: UnreadablePaymentEvent): {
   if (!UNREADABLE_EVENT_ID_PATTERN.test(event.eventId)) {
     throw new TypeError('unreadableEventPayload: the event id is not one that may be stored');
   }
-  if (!isProviderReference(event.accountReference)) {
-    throw new TypeError('unreadableEventPayload: the account is a provider reference');
+  if (!UNREADABLE_EVENT_ACCOUNT_PATTERN.test(event.accountReference)) {
+    throw new TypeError('unreadableEventPayload: the account is not one that may be stored');
   }
   return Object.freeze({
     [PAYMENT_WEBHOOK_UNREADABLE]: event.eventId,
@@ -109,7 +110,8 @@ export function unreadableEventOf(payload: unknown): UnreadablePaymentEvent | nu
   const { [PAYMENT_WEBHOOK_UNREADABLE]: eventId, account_reference: accountReference } = payload;
   return typeof eventId === 'string' &&
     UNREADABLE_EVENT_ID_PATTERN.test(eventId) &&
-    isProviderReference(accountReference)
+    typeof accountReference === 'string' &&
+    UNREADABLE_EVENT_ACCOUNT_PATTERN.test(accountReference)
     ? Object.freeze({ eventId, accountReference })
     : null;
 }

@@ -420,8 +420,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
-    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0177), CONFIDENTIAL
-    // G-COM-006-3: the provider's events nobody could read (0178), CONFIDENTIAL
+    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0179), CONFIDENTIAL
+    // G-COM-006-3: the provider's events nobody could read (0180), CONFIDENTIAL
     expect(comments).toHaveLength(41);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
@@ -941,7 +941,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider',
         'provider_event_id',
         'event_type',
-        'provider_account_reference',
+        'provider_payee_reference',
         'reconciliation_item_id',
         'created_at',
       ],

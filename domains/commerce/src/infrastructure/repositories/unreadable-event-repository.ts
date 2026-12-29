@@ -1,20 +1,16 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type { UnreadableEventRepository } from '../../domain/aggregates/model.js';
-import {
-  assertThat,
-  isProvider,
-  isProviderReference,
-  isUuid,
-} from '../../domain/value-objects/checks.js';
+import { assertThat, isProvider, isUuid } from '../../domain/value-objects/checks.js';
 import { assertTransaction, insertOne } from './sql.js';
 
 /**
- * G-COM-006-3 (migration `0178`): the provider's events Fixora could not read, by their labels only, and
+ * G-COM-006-3 (migration `0180`): the provider's events Fixora could not read, by their labels only, and
  * the item that lists them. The table is append only. Nothing here is logged.
  */
 
 const EVENT_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const ACCOUNT = /^[A-Za-z0-9_-]{1,200}$/;
 const EVENT_TYPE = /^[a-z][a-z0-9_.]{0,99}$/;
 
 const assertEvent = (
@@ -37,7 +33,7 @@ interface ListedRow extends QueryRow {
   readonly reconciliation_item_id: string;
   readonly provider_event_id: string;
   readonly event_type: string;
-  readonly provider_account_reference: string;
+  readonly provider_payee_reference: string;
 }
 
 export const unreadableEventRepository: UnreadableEventRepository =
@@ -100,10 +96,10 @@ export const unreadableEventRepository: UnreadableEventRepository =
       assertTransaction(tx, operation);
       assertEvent(operation, event);
       assertThat(
-        isProviderReference(event.accountReference),
+        ACCOUNT.test(event.accountReference),
         operation,
         'accountReference',
-        'a provider reference',
+        'an account id',
       );
       assertThat(
         isUuid(event.reconciliationItemId),
@@ -115,7 +111,7 @@ export const unreadableEventRepository: UnreadableEventRepository =
         tx,
         operation,
         `INSERT INTO commerce.unreadable_provider_events
-           (provider, provider_event_id, event_type, provider_account_reference, reconciliation_item_id)
+           (provider, provider_event_id, event_type, provider_payee_reference, reconciliation_item_id)
          VALUES ($1, $2, $3, $4, $5) RETURNING provider_event_id`,
         [
           event.provider,
@@ -140,7 +136,7 @@ export const unreadableEventRepository: UnreadableEventRepository =
       );
       if (reconciliationItemIds.length === 0) return Object.freeze([]);
       const { rows } = await tx.query<ListedRow>(
-        `SELECT reconciliation_item_id, provider_event_id, event_type, provider_account_reference
+        `SELECT reconciliation_item_id, provider_event_id, event_type, provider_payee_reference
            FROM commerce.unreadable_provider_events
           WHERE reconciliation_item_id = ANY($1::uuid[])
           ORDER BY created_at, provider_event_id`,
@@ -152,7 +148,7 @@ export const unreadableEventRepository: UnreadableEventRepository =
             reconciliationItemId: row.reconciliation_item_id,
             eventId: row.provider_event_id,
             eventType: row.event_type,
-            accountReference: row.provider_account_reference,
+            accountReference: row.provider_payee_reference,
           }),
         ),
       );

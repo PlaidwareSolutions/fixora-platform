@@ -77,7 +77,13 @@ describe('unreadable webhook payloads (G-COM-006-3)', () => {
     for (const eventId of ['', 'evt<1>', 'evt_1#', 'e'.repeat(201)]) {
       expect(() => unreadableEventPayload({ ...event, eventId })).toThrow(TypeError);
     }
-    expect(() => unreadableEventPayload({ ...event, accountReference: '' })).toThrow(TypeError);
+    // the account is stored and shown to staff: nothing that could be an address of a person
+    for (const accountReference of ['', 'someone@example.com', 'acct 1']) {
+      expect(() => unreadableEventPayload({ ...event, accountReference })).toThrow(TypeError);
+      expect(
+        unreadableEventOf({ unreadable_event: 'evt_1', account_reference: accountReference }),
+      ).toBeNull();
+    }
   });
 
   test('its receipt can never be the receipt of an event', () => {
