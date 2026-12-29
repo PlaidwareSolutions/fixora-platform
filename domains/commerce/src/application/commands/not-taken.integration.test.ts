@@ -884,6 +884,10 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       // together the two later ones would reach the first one's amount, but only this one gives money back
       await refundOf(of, 1_000n);
       expect(await owed()).toBe(2);
+      // each item names its own refund
+      const { refunds, reconciliation_items: items } = await paymentOf(of.id);
+      const named = items.filter((i) => i.status === 'OPEN').map((i) => i.refund_id);
+      expect(new Set(named)).toEqual(new Set([refunds[0]?.id, refunds[1]?.id]));
       expect(await asPayer(of)).toMatchObject([
         { not_paid: 'OWED', amount: { amount_minor: Number(REFUNDED) } },
         { not_paid: 'OWED' },

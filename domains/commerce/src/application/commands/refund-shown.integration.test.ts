@@ -699,6 +699,38 @@ describe('a refund that the provider shows otherwise', () => {
     });
   });
 
+  test('a declined refund is still owed, but not once the provider shows it as on its way', async () => {
+    const of = await plainNo('declined');
+    expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'PENDING',
+        providerReference: of.reference,
+        amount: FIFTY,
+        occurredAt: AT,
+      }),
+    );
+    fake.scripts.listRefunds.script(listed(shown(of.reference, 'PENDING')));
+    await ask(of, STAFF);
+    expect(await refundOf(of)).not.toHaveProperty('not_paid');
+    // also once a person closed the alert about the two answers: not every alert can be closed meanwhile
+    const items = (await paymentOf(of.paymentId)).reconciliation_items;
+    const conflict = items.find((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(OTHER_STAFF),
+        paymentId: of.paymentId,
+        reconciliationItemId: conflict?.id,
+        reason: 'looked at it',
+        expectedVersion: conflict?.version,
+      }),
+    );
+    expect(await openKinds(of.paymentId)).toContain('PROVIDER_DECLINED');
+    expect(await refundOf(of)).not.toHaveProperty('not_paid');
+  });
+
   test('the database itself refuses one person for both steps, a second confirmation, and any change', async () => {
     const of = await answered(6_000, FIFTY);
     await look(of, FIFTY);

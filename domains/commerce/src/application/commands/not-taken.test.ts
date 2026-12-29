@@ -273,7 +273,9 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
       expect(await of()).toBe('NO');
       // the other one is not recorded as paid: nobody knows yet which of the two it is
       said.own = [{ state: 'SUCCEEDED', providerReference: 're_1' }];
-      kept.refunds = [{ id: 'refund-1', status: 'REQUESTED', providerReference: 're_1' }];
+      kept.refunds = kept.refunds.map((r) =>
+        r.id === 'refund-1' ? { ...r, status: 'REQUESTED' } : r,
+      );
       expect(await of()).toBe('NO');
     });
   });

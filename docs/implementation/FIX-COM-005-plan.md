@@ -1272,7 +1272,7 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 | RS-12 | A declined refund is owed as well, and the payer reads it (`not_paid`), until it is paid, covered or closed. Not while the provider last showed it as still on its way. During a dispute the payer reads that nothing is promised; staff still read that it is owed | Before, an owed refund that was sent again and declined looked as if it were still coming |
 | RS-13 | An item names the refund that it is about (`refund_id`, staff only) | A second refund that only waits must not read as owed |
 
-**Broken by hand, each restored.** BROKEN
+**Broken by hand, each restored.** 37 rules, one at a time: 36 made a test fail. The one left compares the currency of a refund that the provider paid with another amount; it cannot fail while only USD exists.
 
 **Open, by area.**
 
