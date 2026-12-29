@@ -2581,6 +2581,9 @@ export type HomeownerServiceRequestResponse = {
       readonly reason_codes: readonly string[];
     };
   };
+  readonly closed_by_staff?: {
+    readonly reason_code: string | null;
+  };
 };
 
 /** The request a command returned. */
@@ -2633,6 +2636,32 @@ export type DispatchRequestResponse = {
   readonly postal_code: string | null;
   readonly reason: string | null;
   readonly version: number;
+  readonly homeowner_contacts?: readonly HomeownerContact[];
+};
+
+/** One recorded try to reach the homeowner (G-FUL-002-1, Q7a): the way, what came of it and when. */
+export type HomeownerContact = {
+  readonly channel: string;
+  readonly outcome: string;
+  readonly recorded_at: string;
+};
+
+/** The request and the tries to reach its homeowner since it last came to a person, oldest first. */
+export type HomeownerContactsResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly homeowner_contacts: readonly HomeownerContact[];
+};
+
+/** One try to reach the homeowner. Closed codes only. */
+export type RecordHomeownerContactRequest = {
+  readonly channel: "PHONE" | "TEXT_MESSAGE" | "EMAIL";
+  readonly outcome: "NOT_REACHED" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";
+};
+
+/** The version the person read, and why the job is closed. */
+export type CloseBeforeWorkRequest = {
+  readonly expected_version: number;
+  readonly reason_code: "HOMEOWNER_NOT_REACHED" | "HOMEOWNER_ASKED";
 };
 
 /** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
@@ -6414,6 +6443,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
+  readonly closeServiceRequestBeforeWork: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: CloseBeforeWorkRequest;
+    readonly data: HomeownerContactsResponse;
+  };
   readonly endVisitUnderWay: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -6431,6 +6466,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: MatchingResponse;
+  };
+  readonly recordHomeownerContact: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: RecordHomeownerContactRequest;
+    readonly data: HomeownerContactsResponse;
   };
   readonly offerJob: {
     readonly params: { readonly requestId: string; };

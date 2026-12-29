@@ -107,6 +107,8 @@ consumes:
   - CUSTOMER_SIGNED_OFF
   # Amendment 2026-12-02 (FIX-ENG-008 Part B, plan D-7): a sign-up may carry a referral reference
   - USER_REGISTERED
+  # Amendment 2026-12-28 (G-FUL-002-1, Q7a): staff closed the homeowner's job before its work
+  - REQUEST_CLOSED_BEFORE_WORK
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

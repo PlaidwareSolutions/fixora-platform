@@ -172,6 +172,7 @@ export type {
   ManualDispatchRequiredPayloadV1,
   MatchCandidatesGeneratedPayloadV1,
   MatchingStartedPayloadV1,
+  ServiceRequestClosedBeforeWorkPayloadV1,
   ServiceRequestedPayloadV1,
   TechnicianArrivedPayloadV1,
   TechnicianAssignedPayloadV1,

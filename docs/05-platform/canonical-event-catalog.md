@@ -248,6 +248,7 @@ Use IDs/object references.
 | `TECHNICIAN_EN_ROUTE` | `marketplace-fulfillment` | v1 | Business fact |
 | `TECHNICIAN_ARRIVED` | `marketplace-fulfillment` | v1 | Business fact |
 | `MANUAL_DISPATCH_REQUIRED` | `marketplace-fulfillment` | v1 | Business fact |
+| `REQUEST_CLOSED_BEFORE_WORK` | `marketplace-fulfillment` | v1 | Business fact |
 | `WORK_ORDER_CREATED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_ACCEPTED` | `service-execution` | v1 | Business fact |
 | `TECHNICIAN_FINDING_RECORDED` | `service-execution` | v1 | Business fact |
@@ -595,3 +596,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 - `WORK_STOPPED_UNFINISHED` (owner `service-execution`) is registered at version 1: the work order, its service request and the instant its assignment ended; `INTERNAL`. Work had started and was not completed. Published once for each work order. It carries no reason, person, price or address.
 - `WORK_COMPLETED_IN_ENDED_VISIT` (owner `service-execution`) is registered at version 1 with the same fields and class. The work was completed in the instant in which its visit was ended, so nobody else is to be sent. Published once for each work order.
+
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (`REQUEST_CLOSED_BEFORE_WORK` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 2 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
+
+- `REQUEST_CLOSED_BEFORE_WORK` (owner `marketplace-fulfillment`) is registered at version 1: the service request, its state, the reason code (`HOMEOWNER_NOT_REACHED` or `HOMEOWNER_ASKED`) and the instant; `INTERNAL`. Staff closed the job before any work started. It carries no person, way of contact, price or address.

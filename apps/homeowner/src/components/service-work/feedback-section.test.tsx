@@ -75,6 +75,7 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     expect(feedbackNotice({ kind: 'conflict' })).toBe(FEEDBACK_WORDS.conflict);
     expect(feedbackNotice({ kind: 'offline' })).toBe(FEEDBACK_WORDS.offline);
     expect(feedbackNotice({ kind: 'refused' })).toBe(FEEDBACK_WORDS.refused);
+    expect(feedbackNotice({ kind: 'empty' })).toBe(FEEDBACK_WORDS.empty);
     expect(feedbackNotice({ kind: 'invalid' })).toBe(FEEDBACK_WORDS.invalid);
     expect(feedbackNotice({ kind: 'step_up' })).toBe(FEEDBACK_WORDS.stepUp);
     expect(feedbackNotice({ kind: 'failed', state: 'unexpected' })).toBeUndefined();
