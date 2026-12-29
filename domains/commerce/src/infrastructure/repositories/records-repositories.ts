@@ -290,9 +290,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
            FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
         [paymentId],
       );
-      return new Map(
-        rows.map((row) => [row.id, { about: row.about, refundId: row.refund_id }]),
-      );
+      return new Map(rows.map((row) => [row.id, { about: row.about, refundId: row.refund_id }]));
     },
 
     async listOpenReconciliationItems(tx: Transaction, limit) {
