@@ -2819,6 +2819,46 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
+    test('G-COM-005-37: a recorded refund is read by its own reference, and one that failed counts with whatever amount', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.refund.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: 're_first',
+          amount,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await run(fake, {
+        operation: 'refund',
+        input: { operationId, captureReference: 'pi_held', amount },
+      });
+      const other = USD(ASKED - 1n);
+      for (const [answered, finding] of [
+        [shows('DECLINED', 're_recorded', amount, 'REFUND'), 'DECLINED'],
+        [shows('DECLINED', 're_recorded', other, 'REFUND'), 'DECLINED'],
+        [shows('DECLINED', 're_recorded', null, 'REFUND'), 'DECLINED'],
+        // another refund, or paid with another amount, is no finding
+        [shows('DECLINED', 're_first', amount, 'REFUND'), 'NOTHING'],
+        [shows('SUCCEEDED', 're_recorded', other, 'REFUND'), 'NOTHING'],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        expect(
+          await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+            refundReference: 're_recorded',
+          }),
+        ).toMatchObject({ finding });
+        expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({
+          providerReference: 're_recorded',
+        });
+      }
+      await expect(
+        readClosedCall(db(), fake.providers, operationId, CONTEXT, { refundReference: '' }),
+      ).rejects.toThrow(TypeError);
+    });
+
     test('G-COM-004-1: for a refused release the hold is read for being gone, or charged with exactly the held amount; only the charge gives a fact', async () => {
       const fake = createScriptedPaymentProvider();
       const amount = USD(ASKED);
