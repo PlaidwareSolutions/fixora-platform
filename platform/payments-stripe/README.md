@@ -38,8 +38,9 @@ only module of the repository that imports the Stripe server SDK (`src/transport
 - `onboardPayee` until the connected-account configuration is decided (P2-O4). It creates the account
   through Accounts v2 (`POST /v2/core/accounts`), the one request sent with a newer API version; no
   name and no email is sent (ADR-0021, amendment of 2026-12-29).
-- The manual payout schedule of a new account is not set by any code yet (P2-O4). Stripe's default
-  pays out daily, so it must be set before onboarding is switched on.
+- No hosted page is given to a company before Stripe has confirmed the manual payout schedule of its
+  account; Stripe's default pays out daily (ADR-0021, amendment "Stripe never pays a company out by
+  itself").
 - `createPayout` and `getPayoutStatus` until G-COM-002-8.
 
 ## One table for each environment

@@ -306,6 +306,45 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     });
   });
 
+  it('G-COM-005-16: an earlier payment of the same work that was charged is read beside the current one', async () => {
+    const difference = { reason: 'OTHER_PAYMENT', authorized: 18550, owed: 18550 };
+    const bodies: Record<string, unknown> = {
+      [PAY]: paymentBody({ state: 'AUTHORIZED', holds: [18550] }),
+      [OTHER]: paymentBody({ id: OTHER, state: 'CAPTURED', capture: 18550, difference }),
+    };
+    const reads = async (state: string, broken = false) => {
+      const { api, calls } = fake({
+        getServiceRequest: request(state),
+        listWorkOrdersForServiceRequest: list,
+        getPaymentStatus: statusBody({ state: 'AUTHORIZED', beside: [OTHER] }),
+        getCurrentScope: scopeBody(),
+      });
+      const each = {
+        call: (operation: string, input: { params: { paymentId: string } }) =>
+          operation === 'getPayment'
+            ? Promise.resolve({
+                ok: true,
+                data: broken ? bodies[PAY] : bodies[input.params.paymentId],
+              })
+            : (api.call as unknown as (o: string, i: unknown) => unknown)(operation, input),
+      } as unknown as Pick<ApiClient, 'call'>;
+      const answer = await loadServicePayment(each, REQUEST, C);
+      if (answer === 'pending' || !answer.ok) throw new Error('not read');
+      return { data: answer.data, calls };
+    };
+    const { data: now, calls } = await reads('ASSIGNED');
+    if (now.kind !== 'payment') throw new Error(now.kind);
+    expect(calls).toHaveLength(4);
+    expect(now.payment?.id).toBe(PAY);
+    expect(now.beside.map((p) => p.id)).toEqual([OTHER]);
+    // the job ended meanwhile: both are still told, the charged one first
+    const { data: ended } = await reads('CANCELLED');
+    expect(ended.kind === 'ended' ? ended.past.map((p) => p.id) : ended.kind).toEqual([OTHER, PAY]);
+    // never half of it
+    expect((await reads('ASSIGNED', true)).data.kind).toBe('unreadable');
+    expect((await reads('CANCELLED', true)).data.kind).toBe('unreadable');
+  });
+
   it('a payment body for another payment is unreadable, never shown', async () => {
     const { api } = fake({
       getServiceRequest: request('SCHEDULED'),

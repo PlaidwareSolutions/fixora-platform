@@ -8,7 +8,7 @@ import {
   PAYMENT_CALL_LEASE_SECONDS,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   RECORD_LIST_PAGES,
@@ -25,10 +25,11 @@ import {
 } from './recorder.test-support.js';
 import {
   CLAIM_TO_SEND_MARGIN_MS,
-  MAX_REQUESTS_PER_CALL,
+  FOLLOW_UP_REQUESTS_PER_CALL,
   PROVIDER_CALL_LEASE_MS,
   STRIPE_ACCOUNT_CREATION_API_VERSION,
   STRIPE_API_VERSION,
+  STRIPE_FOLLOW_UP_TIMEOUT_MS,
   STRIPE_REQUEST_TIMEOUT_MS,
 } from './transport.js';
 
@@ -94,7 +95,9 @@ describe('the client (ADR-0021 SC-1, plan P2-D4, P2-D5)', () => {
   test('the deadline of a call is held below the provider-call lease, with the claim margin', () => {
     expect(PROVIDER_CALL_LEASE_MS).toBe(PAYMENT_CALL_LEASE_SECONDS * 1000);
     expect(
-      MAX_REQUESTS_PER_CALL * STRIPE_REQUEST_TIMEOUT_MS + CLAIM_TO_SEND_MARGIN_MS,
+      STRIPE_REQUEST_TIMEOUT_MS +
+        FOLLOW_UP_REQUESTS_PER_CALL * STRIPE_FOLLOW_UP_TIMEOUT_MS +
+        CLAIM_TO_SEND_MARGIN_MS,
     ).toBeLessThan(PROVIDER_CALL_LEASE_MS);
   });
 
@@ -1033,6 +1036,34 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       amount: USD(14_000n),
       occurredAt: new Date(Date.parse(DATE)),
       processingFee: USD(436n),
+      platformFee: USD(2_100n),
+    });
+  });
+
+  test('G-COM-005-21: a charge that names no platform fee, or two different ones, reads as none', async () => {
+    const captured = object('payment_intent_captured');
+    const charge = captured.latest_charge as Record<string, unknown>;
+    const transaction = charge.balance_transaction as Record<string, unknown>;
+    const read = async (over: Record<string, unknown>) => {
+      const p = ports([ok({ ...captured, latest_charge: { ...charge, ...over } })]);
+      return p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      );
+    };
+    expect(await read({ application_fee_amount: null })).toMatchObject({ platformFee: null });
+    expect(await read({ application_fee_amount: 2_000 })).toMatchObject({ platformFee: null });
+    expect(await read({ balance_transaction: 'txn_Fx0000000001' })).toMatchObject({
+      platformFee: USD(2_100n),
+    });
+    // the list of fees is there and names no platform fee: only "none" fits it
+    const unnamed = { balance_transaction: { ...transaction, fee_details: [] } };
+    expect(await read(unnamed)).toMatchObject({ platformFee: null });
+    expect(await read({ ...unnamed, application_fee_amount: 0 })).toMatchObject({
+      platformFee: USD(0n),
+    });
+    expect(await read({ application_fee_amount: 0, balance_transaction: null })).toMatchObject({
+      platformFee: USD(0n),
     });
   });
 
@@ -1440,6 +1471,9 @@ const ONBOARDING: StripePayeeOnboarding = {
   returnUrl: 'https://example.test/return',
 };
 
+/** Stripe's answer that it no longer pays the account out by itself. */
+const HELD = ok(object('balance_settings_manual'));
+
 describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
   test('onboarding is refused before any send while the account configuration is undecided', async () => {
     const p = ports([ok(object('account_v2'))]);
@@ -1451,15 +1485,15 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     expect(p.sent).toHaveLength(0);
   });
 
-  test('with a decided configuration: the account under the key, then a hosted onboarding link', async () => {
-    const p = ports([ok(object('account_v2')), ok(object('account_link'))], {
+  test('with a decided configuration: the account under the key, its payouts held, then a hosted onboarding link', async () => {
+    const p = ports([ok(object('account_v2')), HELD, ok(object('account_link'))], {
       payeeOnboarding: ONBOARDING,
     });
     const answer = await p.payouts.onboardPayee(
       { operationId: OP, payeeOrganizationId: '00000000-0000-4000-8000-0000000000aa' },
       CONTEXT,
     );
-    expect(p.sent).toHaveLength(2);
+    expect(p.sent).toHaveLength(3);
     expect(p.sent[0]).toMatchObject({
       method: 'POST',
       path: '/v2/core/accounts',
@@ -1479,8 +1513,16 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     expect(p.sent.map((sent) => sent.stripeVersion)).toEqual([
       STRIPE_ACCOUNT_CREATION_API_VERSION,
       STRIPE_API_VERSION,
+      STRIPE_API_VERSION,
     ]);
     expect(p.sent[1]).toMatchObject({
+      method: 'POST',
+      path: '/v1/balance_settings',
+      account: ACCOUNT,
+      form: { 'payments[payouts][schedule][interval]': 'manual' },
+    });
+    expect(p.sent[1]?.idempotencyKey ?? '').not.toContain('fixora');
+    expect(p.sent[2]).toMatchObject({
       path: '/v1/account_links',
       form: { account: ACCOUNT, type: 'account_onboarding' },
     });
@@ -1498,7 +1540,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, context);
 
   test('who carries fees and losses, and the dashboard, are the values given, never fixed in code', async () => {
-    const p = ports([ok(object('account_v2')), ok(object('account_link'))], {
+    const p = ports([ok(object('account_v2')), HELD, ok(object('account_link'))], {
       payeeOnboarding: {
         ...ONBOARDING,
         dashboard: 'full',
@@ -1517,9 +1559,9 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
 
   test('an account whose link could not be made is still answered, without a link', async () => {
     for (const reply of [error('invalid_request'), error('server_error')]) {
-      const p = ports([ok(object('account_v2')), reply], { payeeOnboarding: ONBOARDING });
+      const p = ports([ok(object('account_v2')), HELD, reply], { payeeOnboarding: ONBOARDING });
       expect(await onboard(p)).toMatchObject({ payeeReference: ACCOUNT, onboarding: null });
-      expect(p.sent).toHaveLength(2);
+      expect(p.sent).toHaveLength(3);
     }
   });
 
@@ -1586,7 +1628,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
   });
 
   test('a repeat of an unclear creation sends the same key and the same body', async () => {
-    const p = ports([dropped, ok(object('account_v2')), ok(object('account_link'))], {
+    const p = ports([dropped, ok(object('account_v2')), HELD, ok(object('account_link'))], {
       payeeOnboarding: ONBOARDING,
     });
     expect(await failureCode(onboard(p))).toBe('PROVIDER_OUTCOME_UNKNOWN');
@@ -1610,20 +1652,116 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     }
   });
 
-  test('a new v2 account, read before the company has signed up, is not active', async () => {
-    const p = ports([ok(object('account_new_v2_read_by_v1'), DATE)]);
-    expect(await p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)).toMatchObject({
-      status: 'RESTRICTED',
-    });
+  const schedule = (interval: unknown) => ({
+    payments: { payouts: { schedule: { interval } } },
+  });
+  const notHeld: readonly [string, Reply, string][] = [
+    ['refused', error('invalid_request'), 'PROVIDER_REJECTED'],
+    ['not permitted for this key', error('permission'), 'PROVIDER_REJECTED'],
+    ['not taken', error('rate_limited'), 'PROVIDER_UNAVAILABLE'],
+    ['answered with 500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['dropped after the send', dropped, 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['answered with a daily schedule', ok(schedule('daily')), 'PROVIDER_INVALID_RESPONSE'],
+    ['answered without a schedule', ok({ payments: null }), 'PROVIDER_INVALID_RESPONSE'],
+  ];
+  test.each(notHeld)(
+    'holding the payouts is %s: the company gets no page to sign up on, so it can take no money',
+    async (_name, reply, code) => {
+      const first = ports([ok(object('account_v2')), reply], { payeeOnboarding: ONBOARDING });
+      // the account exists and is recorded, or a second one would be made
+      expect(await onboard(first)).toMatchObject({ payeeReference: ACCOUNT, onboarding: null });
+      expect(first.sent.map((sent) => sent.path)).toEqual([
+        '/v2/core/accounts',
+        '/v1/balance_settings',
+      ]);
+      const later = ports([reply], { payeeOnboarding: ONBOARDING });
+      expect(
+        await failureCode(
+          later.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT),
+        ),
+      ).toBe(code);
+      expect(only(later.sent).path).toBe('/v1/balance_settings');
+    },
+  );
+
+  test('the requests after the first one have the shorter deadline the lease is reckoned with', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      await onboard(
+        ports([ok(object('account_v2')), HELD, ok(object('account_link'))], {
+          payeeOnboarding: ONBOARDING,
+        }),
+      );
+      const deadlines = timers.mock.calls.map(([, ms]) => ms).filter((ms) => (ms ?? 0) >= 1000);
+      expect(deadlines).toEqual([
+        STRIPE_REQUEST_TIMEOUT_MS,
+        STRIPE_FOLLOW_UP_TIMEOUT_MS,
+        STRIPE_FOLLOW_UP_TIMEOUT_MS,
+      ]);
+    } finally {
+      timers.mockRestore();
+    }
   });
 
-  test('another onboarding link for an account that exists: one request, no Fixora key, no new account', async () => {
-    const p = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+  test('a company that has not signed up yet is not finished, never restricted and never ready', async () => {
+    const status = async (changes: Record<string, unknown>) => {
+      const p = ports([ok(object('account_new_v2_read_by_v1', changes), DATE)]);
+      return (await p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)).status;
+    };
+    expect(await status({})).toBe('PENDING');
+    // the same reason after the company sent its details, or when Stripe does not say
+    expect(await status({ details_submitted: true })).toBe('RESTRICTED');
+    expect(await status({ details_submitted: undefined })).toBe('RESTRICTED');
+    // right after the sign-up Stripe checks what the company sent (the shapes the sandbox answered)
+    for (const waits of ['individual.verification.document', 'individual.address.line1']) {
+      const requirements = {
+        currently_due: [],
+        disabled_reason: 'requirements.pending_verification',
+        pending_verification: [waits],
+      };
+      expect(await status({ details_submitted: true, requirements })).toBe('PENDING');
+      expect(await status({ requirements })).toBe('PENDING');
+    }
+    // a reason of Stripe's own is a restriction, signed up or not
+    for (const disabled_reason of ['rejected.fraud', 'under_review', 'platform_paused', 'new']) {
+      expect(await status({ requirements: { currently_due: [], disabled_reason } })).toBe(
+        'RESTRICTED',
+      );
+    }
+  });
+
+  test('an account that Stripe pays out by itself, or does not say, is never ready', async () => {
+    const payouts = (interval: unknown) => ({ payouts: { schedule: { interval } } });
+    for (const settings of [
+      payouts('daily'),
+      payouts('weekly'),
+      payouts('monthly'),
+      payouts(null),
+      { payouts: null },
+      null,
+      undefined,
+    ]) {
+      const p = ports([ok(object('account', { settings }), DATE)]);
+      expect(await p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT)).toMatchObject({
+        status: 'AUTOMATIC_PAYOUTS',
+      });
+    }
+  });
+
+  test('another onboarding link for an account that exists: its payouts are held first, no Fixora key, no new account', async () => {
+    const p = ports([HELD, ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
     expect(await p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)).toEqual({
       url: 'https://connect.stripe.com/setup/e/acct_Fx0000000001/Fx0000000001',
       expiresAt: new Date(1764583500 * 1000),
     });
-    expect(only(p.sent)).toMatchObject({
+    expect(p.sent).toHaveLength(2);
+    expect(p.sent[0]).toMatchObject({
+      method: 'POST',
+      path: '/v1/balance_settings',
+      account: ACCOUNT,
+      form: { 'payments[payouts][schedule][interval]': 'manual' },
+    });
+    expect(p.sent[1]).toMatchObject({
       method: 'POST',
       path: '/v1/account_links',
       account: null,
@@ -1634,12 +1772,12 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
         return_url: ONBOARDING.returnUrl,
       },
     });
-    expect(p.sent[0]?.idempotencyKey ?? '').not.toContain('fixora');
+    for (const sent of p.sent) expect(sent.idempotencyKey ?? '').not.toContain('fixora');
   });
 
   test('another onboarding link is refused before any send while onboarding is withheld, or for no account', async () => {
     const withheld = ports([ok(object('account_link'))]);
-    const decided = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+    const decided = ports([HELD, ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
     for (const [p, payeeReference] of [
       [withheld, ACCOUNT],
       [decided, 'cus_Fx0000000001'],
@@ -1654,7 +1792,7 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
 
   test('a link without an address or a time is no answer', async () => {
     for (const changes of [{ url: 7 }, { expires_at: null }, { expires_at: 1.5 }]) {
-      const p = ports([ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
+      const p = ports([HELD, ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
       expect(
         await failureCode(p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)),
       ).toBe('PROVIDER_INVALID_RESPONSE');
@@ -1821,12 +1959,15 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
     id: `dp_Fx${String(n).padStart(10, '0')}`,
     object: 'dispute',
     status,
+    amount: 700 + n,
+    currency: 'usd',
   });
   const page = (hasMore: unknown, ...data: unknown[]) =>
     ok({ object: 'list', data, has_more: hasMore });
   const item = (n: number, standing = 'WON') => ({
     providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
     standing,
+    amount: money(BigInt(700 + n), 'USD'),
   });
   const read = (replies: Reply[], query = QUERY) => {
     const p = ports(replies);

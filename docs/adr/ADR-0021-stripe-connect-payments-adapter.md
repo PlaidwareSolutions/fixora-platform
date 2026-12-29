@@ -161,11 +161,12 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - **Amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a charge is read through its hold.** A capture creates no object that carries Fixora's id, so a search for one finds nothing, however often it is repeated. When a person asks about a charge, the PaymentIntent it was asked on is read by its reference. `succeeded` with exactly the held amount received shows the charge; `canceled` shows that the hold is gone and nothing was charged; any other status shows nothing. One PaymentIntent can be captured only once, so this answers for every attempt on it. Rules: ADR-0019 PC-5, third amendment. Not yet seen in the sandbox (G-COM-005-11).
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
 - **`onboardPayee`** creates a connected account for a contractor company (since 2026-12-29 through Accounts v2, see the amendment of that date), with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
-- **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. One request, without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
+- **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. Two requests since 2026-12-29 (the manual payout schedule first, then the link), without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
   - `PENDING` otherwise.
+  - Since 2026-12-29 also `AUTOMATIC_PAYOUTS`, and a company that has not signed up is `PENDING` (see the amendment "Stripe never pays a company out by itself").
   The status is read at payout evaluation (G-COM-002-7's remedy).
 - **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
   - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
@@ -215,7 +216,9 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
   - `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`) says for each environment whether a provider may be selected, which kind of key it takes, and whether onboarding, payouts and raises are on. It is code, never configuration. It replaces the constants `DEPLOYED_PAYEE_ONBOARDING`, `DEPLOYED_PAYOUTS` and `DEPLOYED_HOLD_RAISES`, which were one value for all environments. Every one of the three stays off everywhere.
   - Development and Staging take test keys only.
   - **Production may select no provider at all.** With `PAYMENT_PROVIDER=stripe` the API and the worker refuse to start there, with a test key and with a live key. Before this, a test key would have been taken. The rule of the deployment manifests (`unselected` in Production) stays as it was.
-  - Opening Production takes three reviewed changes: `PRODUCTION_PAYMENT_APPROVAL` names a decision record in `docs/01-business/founder-decisions/`, `LIVE_KEY_ENVIRONMENTS` lists Production, and the webhook check takes live events (SC-5). A test key stays refused there also then.
+  - Opening Production takes these reviewed changes in the payment code: `PRODUCTION_PAYMENT_APPROVAL` names a decision record in `docs/01-business/founder-decisions/`, `LIVE_KEY_ENVIRONMENTS` lists Production, and the webhook check takes live events (SC-5). A test key stays refused there also then.
+  - It takes a further change in the deployment rules (`scripts/railway/rules.mjs`): `PRODUCTION_ADAPTERS_OFF` holds `PAYMENT_PROVIDER` at `unselected`, and `PRODUCTION_SEALED_ALLOWED` names no payment secret. Neither changes here.
+  - The table goes by the `APP_ENV` a service runs with (register G-COM-006-4).
 - **Each environment has its own test-mode account or sandbox,** with its own keys and webhook secret (evidence criterion 8).
 
 - **Note, 2026-12-02 (FIX-HO-013 Part 2; no rule above changes): the browser side.** The publishable key is served by the API on the card-entry answer (`PaymentEntry.client_key`, lead decision 2026-12-02; homeowner-web holds no Stripe variable), for hosted fields only, and is never stored, logged or audited by Commerce. The homeowner app loads Stripe's browser library from Stripe's own origin, never bundled, in `apps/homeowner/src/lib/payment/entry.ts` only (`ARCH_VENDOR_SDK_SINGLE_MODULE`), and opens it with that key, the payee's connected account (SC-2 option A) and the SetupIntent's client secret. The content security policy names these origins on `/service/:id/payment` only, and never in Production while SC-10 keeps it test-free of any provider: `script-src https://js.stripe.com https://*.js.stripe.com`; `frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com`; `connect-src https://api.stripe.com`. A change to that list is a change to this note (FIX-SEC-002; FIX-HO-013 invariant 4). The library's address and calls are unverified against the live library until the first Staging smoke (FIX-HO-013 plan section 9.2).
@@ -324,7 +327,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 ## Amendment 2026-12-29: a company's account is created through Accounts v2 (SC-1, SC-7, SC-8; P2-O4)
 
-**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` stays `null` and payouts stay withheld. Who carries fees and losses stays an owner item (below).
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. **Nothing is switched on:** `DEPLOYED_PAYEE_ONBOARDING` (since the same day the `payeeOnboarding` of each environment, SC-10) stays `null` and payouts stay withheld. Who carries fees and losses stays an owner item (below).
 
 - **Why.** Stripe refuses `POST /v1/accounts` for Fixora's sandbox and names `POST /v2/core/accounts` instead. Without this change no company could get an account.
 - **What is sent.** One request with the country, the dashboard, who collects fees, who carries losses, the request for card payments (the company is the seller, FD-11) and `metadata.fixora_operation_id`. Every value but the last two comes from the onboarding setting; none is fixed in the adapter as policy.
@@ -336,7 +339,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
   - A repeat with **other** settings under the same key can be refused for its settings before Stripe looks at the key (sandbox); if Stripe supports the other settings, it answers `409` `idempotency_error`. So a refused repeat never proves that the first request made nothing. The payments package already keeps such a call unclear.
   - A key counts per API. A request once sent to v1 must not be repeated on v2. None exists: onboarding was never switched on.
   - The settings must not change while an onboarding call is unclear.
-- **`getPayeeStatus`.** Unchanged. A new account that has not signed up reads `RESTRICTED` (`requirements.past_due`), not `PENDING`. Only `ACTIVE` may ever allow a payout.
+- **`getPayeeStatus`.** The read stays on v1. Stripe gives a new account that has not signed up the reason `requirements.past_due`; the next amendment says how it is read. Only `ACTIVE` may ever allow a payout.
 - **Webhooks.** Unchanged. Stripe documents that v2 accounts still send v1 events. The new events without an object ("thin") are not subscribed, and the verifier refuses them.
 
 **Who carries fees and losses (owner item, P2-O4; proposed, not decided).** Stripe takes these values once, at creation.
@@ -349,9 +352,41 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | The same with the full dashboard | Accepted at both versions | The company has all of Stripe's dashboard. Stripe writes that it can still make payouts by hand unless Stripe agrees to restrict it, which works against OD-W6-07 A |
 
 - **Limit of the proposal.** When Stripe carries losses, the Express dashboard also lets the company **give refunds and answer disputes** itself, and Stripe does not let the platform remove that (<https://docs.stripe.com/connect/express-dashboard>, read 2026-12-29). The Express choice narrows what a company can do outside Fixora; it does not end it. A refund made there reaches Fixora without a Fixora id, and a person gets it.
-- **Payouts (P2-O4).** A new account pays out **every day by itself**. SC-2 needs the manual schedule. The sandbox accepted `manual` through the balance settings, for both dashboards. No code sets it yet. **It must be set before onboarding is switched on**, and the platform's settings must not let a company change its schedule or pay itself out from the Express dashboard.
+- **Payouts (P2-O4).** A new account pays out **every day by itself**. SC-2 needs the manual schedule. The sandbox accepted `manual` through the balance settings, for both dashboards. The next amendment sets it before a company can sign up. The platform's settings must not let a company change its schedule or pay itself out from the Express dashboard.
 - **Seen in the sandbox, 2026-12-29 (test money).** With the adapter's own code, through the smoke run: an account and its hosted link. With requests written by hand: the settings of the table; the creation without an email or a name; the same key with the same body (the same account) and with another valid body (`409`); the form of the errors; the account in the v1 read and in the v1 list.
-- **Not seen yet:** an account created this way that finished the hosted sign-up and then took a charge; a `429` of the v2 API.
+- **Not seen yet:** a `429` of the v2 API. An account that finished the hosted sign-up and took a charge is recorded in the next amendment.
+
+## Amendment 2026-12-29: Stripe never pays a company out by itself, and a new account is "not finished" (SC-2, SC-7; P2-O4)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It builds on the amendment about Accounts v2. **Nothing is switched on:** onboarding and payouts stay withheld.
+
+**Example.** A company signs up and earns its first $400. Stripe's default would send it to the bank the next day, before anybody at Fixora released it (OD-W6-07 A). Now the company cannot sign up until Stripe has confirmed that it pays out by hand only.
+
+- **When it is set.** Before every hosted page: right after the account is created, and again each time another address is asked for. The adapter sets the schedule to `manual` through Stripe's balance settings, on the company's account.
+- **What counts.** Only Stripe's own answer that the schedule is `manual`. A refusal, a lost answer or any other schedule gives **no hosted page**. A company that has not signed up can take no charge, so there is no money that Stripe could pay out.
+- **What staff see then.** The account is recorded, so no second one is made, and the answer has no setup address. Asking for a new address sets the schedule again.
+- **No Fixora key.** The request sets a value and makes nothing. Under a key of SC-4, Stripe would repeat an old failure for a day.
+- **Deadlines.** `onboardPayee` now makes three requests. The first may take 30 seconds, the two after it 15 seconds each, so the whole still fits the lease as before.
+- **`getPayeeStatus`** reads the account once, as before, and answers one of four:
+
+| Status | When |
+| --- | --- |
+| `PENDING`, not finished | Something is still to do, and Stripe did not limit the account. **New:** also when the reason is `requirements.past_due` and the company has not sent its details (`details_submitted` is false), and when it is `requirements.pending_verification`: Stripe is checking what the company sent. Every new account goes through both |
+| `RESTRICTED` | Any other reason Stripe gives, or `requirements.past_due` after the company sent its details, or when Stripe does not say whether it did |
+| `AUTOMATIC_PAYOUTS` (new) | Ready at Stripe, but the schedule is not `manual`, or Stripe does not say. A person puts it right on Stripe's dashboard; Fixora gives no setup address for it and says why (`COMMERCE_PAYEE_PAYOUTS_NOT_HELD`) |
+| `ACTIVE` | Ready, and the schedule is `manual`. **Only this one may ever allow a payment or a payout** |
+
+- **What people see today.** No screen shows this status. The company app has no payment sign-up yet (OD-W6-21 B is not built), and staff see only whether a new setup address was made. A screen that shows `PENDING` says that the company still has to finish its details with Stripe, never that it is restricted.
+- **Limits.**
+  - Commerce still counts a company as ready once its account is recorded, **for a payment as well as for a payout**: the card entry, a hold and a payout all go by the recorded account (G-COM-002-7). It does not read this status yet. That read must be built for both before onboarding is switched on; it then takes `ACTIVE` only.
+  - Somebody can change the schedule later on Stripe's side. The status shows it when it is read; nothing watches it. The platform's Stripe settings must not let a company change its schedule or pay itself out.
+  - A restricted key needs the permission to write balance settings (SC-10).
+- **Seen in the sandbox, 2026-12-29 (test money).** With the adapter's own code, through the smoke run:
+  - A new account: the schedule reads `manual`, `details_submitted` is false, the reason is `requirements.past_due`, and Stripe carries losses and takes its fees from the company.
+  - Right after a person finished the hosted sign-up: `details_submitted` is true, nothing is due, and the reason is `requirements.pending_verification`. About 25 seconds later charges and payouts were enabled, the reason was gone, and the schedule was **still** `manual`: `ACTIVE`.
+  - On that account: a hold of 50.00, a raise refused before it was sent, a charge of 45.00 with a fee of 5.00 for Fixora, a refund of 9.00 with 1.00 of that fee returned, a released hold, a second release answered as already ended, and a release of the charged hold declined.
+  - With requests written by hand: a charge of 200.00 with a fee of 20.00 for Fixora. Stripe took its own fee of 6.10 from the company, which kept 173.90 (OD-W6-05). A payout of 50.00 asked for by hand was paid within 10 seconds; one above the balance was refused (`balance_insufficient`).
+  - No payout happened by itself **while it was watched, which was minutes only**. A longer look belongs before live keys.
 
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 
