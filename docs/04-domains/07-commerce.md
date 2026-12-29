@@ -1213,6 +1213,14 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - **Section 9.** No new event: the charge is announced by `PAYMENT_CAPTURED`. When such a payment stays `DISPUTED`, the `payment_state` of `REFUND_COMPLETED` tells how much of the charge was refunded, by the rule it always had.
 - **Section 16.** `commerce.dispute_check_returns` (migration `0175`): what the provider's list of a check showed as given back by the bank, in all. Rows are never changed. A check that did not see every dispute ended has none.
 
+# Amendment 2026-12-29: news about the hold before the first charge (G-COM-005-24; sections 5, 8 and 15)
+
+Recommended option, taken under the part-owner's standing instruction; test money only, looked at again before live keys.
+
+- **No charge of a hold that was said to be charged.** `CapturePayment` refuses with `CHARGE_REPORTED` once a report, an answer, a read or a dispute said so, and the claim of the call asks again: such a call is not sent, and its request is closed with a person.
+- **The way out is the one of point 4a, also while the job goes on:** one person asks (`READ`, on the request of the hold), another confirms (`CONFIRM`). A charge is recorded as in the amendment above; otherwise the report is set aside and the payment stays as it is.
+- **Section 8.** The payer and staff see `charge_in_doubt`: the card is held and something said that this hold was charged.
+
 # Amendment 2026-12-29: a further refund waits for a check of the earlier one (G-COM-005-13, G-COM-002-23, G-COM-002-29; sections 6, 7, 8, 15 and 16)
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event or permission changes.

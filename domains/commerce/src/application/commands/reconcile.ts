@@ -61,7 +61,7 @@ import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import {
   holdsOfPayment,
   isOtherHoldSaidCharged,
-  isKeptHoldSaidCharged,
+  isHeldSaidCharged,
   readStandingOf,
   recordedChargeFor,
 } from './false-charge.js';
@@ -715,7 +715,7 @@ async function confirmRead(
     }
   }
   if (intent.providerOperation === 'authorize') {
-    const kept = await isKeptHoldSaidCharged(runtime, tx, payment);
+    const kept = await isHeldSaidCharged(runtime, tx, payment);
     const waits = payment.state === 'AUTH_FAILED' || payment.state === 'AUTHORIZATION_PENDING';
     if (read.ofHold === 'CHARGED' && (kept || waits)) {
       return confirmHoldChargedByTwo(runtime, tx, input, read);

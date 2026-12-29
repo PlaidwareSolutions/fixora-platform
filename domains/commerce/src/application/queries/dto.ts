@@ -86,6 +86,11 @@ export interface PaymentDto {
   readonly hold_release: HoldReleaseDto | null;
   readonly unfinished_work_charge: UnfinishedWorkChargeDto | null;
   readonly charge_difference: ChargeDifferenceDto | null;
+  /**
+   * The card is held, and something said that this hold was charged (G-COM-005-24): Fixora has recorded no charge,
+   * asks for none, and two people check it. Only for a hold that stands; every other state says so already.
+   */
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturnDto | null;
 }
 
@@ -334,6 +339,7 @@ export interface PaymentFacts {
   readonly keptHoldDecisions: readonly KeptHoldDecision[];
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
+  readonly chargeInDoubt: boolean;
   /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
   readonly disputesCounted: boolean;
   /** What those disputes gave back; `null` while nobody can tell. Zero when they are not counted. */
@@ -546,6 +552,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
           }),
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
+    charge_in_doubt: facts.chargeInDoubt,
     dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
     refunds: refundsForPayer(facts),
     requests: Object.freeze(

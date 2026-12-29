@@ -85,6 +85,11 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
       copyKey(view({ state: 'CAPTURE_PENDING', requests: [request] }));
     expect(charging('WAITING')).toBe('CAPTURE_PENDING');
     expect(charging('RESOLVED')).toBe('chargeChecking');
+    // G-COM-005-24: "Nothing has been charged" is not said once something said otherwise
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550], inDoubt: true }))).toBe(
+      'chargeChecking',
+    );
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550] }))).toBe('AUTHORIZED');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {

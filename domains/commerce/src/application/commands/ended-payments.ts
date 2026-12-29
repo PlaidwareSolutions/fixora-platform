@@ -7,7 +7,6 @@ import {
   isCaptureAttempt,
   isChargeReported,
   isHoldShownCharged,
-  isReplacedHoldRelease,
   itemsAbout,
 } from './capture-attempts.js';
 import { isGivenBack } from './given-back.js';
@@ -47,20 +46,6 @@ export async function isEverSaidCharged(
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
   return isChargeReported(runtime, tx, payment, authorizations, attempts, about, since);
-}
-
-/**
-/**
- * ADR-0023 RH-14: whether a new hold took the place of an earlier one of this payment, and anything ever said
- * that a hold of the payment was charged. The new one is not charged then: a person decides.
- */
-export async function isReplacedHoldInDoubt(
-  runtime: Records,
-  tx: Transaction,
-  payment: Payment,
-): Promise<boolean> {
-  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
-  return intents.some(isReplacedHoldRelease) && isEverSaidCharged(runtime, tx, payment);
 }
 
 /**

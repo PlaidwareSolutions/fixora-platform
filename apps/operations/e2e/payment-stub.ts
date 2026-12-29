@@ -97,6 +97,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   replaced_hold_releases: [],
   unfinished_work_charge: null,
   charge_difference: null,
+  charge_in_doubt: false,
   dispute_return: null,
   recorded_charge: false,
   kept_hold_decisions: [],
