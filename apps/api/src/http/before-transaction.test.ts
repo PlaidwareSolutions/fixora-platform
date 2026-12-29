@@ -99,7 +99,7 @@ describe('beforeTransaction (G-COM-002-7)', () => {
     const h = await start(
       (request) =>
         new Promise((resolve) => {
-          request.signal?.addEventListener('abort', () => {
+          request.signal.addEventListener('abort', () => {
             aborted = true;
             resolve();
           });

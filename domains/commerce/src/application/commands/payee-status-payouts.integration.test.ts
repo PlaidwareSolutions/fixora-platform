@@ -78,12 +78,14 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx) => (await tx.query(sql, params as never)).rows as R[]);
-  const says = (...statuses: readonly Status[]) =>
+  const says = (...statuses: readonly Status[]) => {
     fake.scripts.getPayeeStatus.script(
       ...statuses.map((status) => succeed({ status, occurredAt: AT })),
     );
-  const silent = () =>
+  };
+  const silent = () => {
     fake.scripts.getPayeeStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayeeStatus'));
+  };
   const asked = () => fake.scripts.getPayeeStatus.callCount;
   const account = (payeeOrganizationId: string, status: Status | null) =>
     inTx((tx) => seedPayeeReference(tx, { payeeOrganizationId }, fake.providers.provider, status));
@@ -233,7 +235,7 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
     await staff('evaluatePayoutEligibility', s.payoutId);
     return { s, result: await staff('releasePayout', s.payoutId) };
   };
-  const pays = () =>
+  const pays = () => {
     fake.scripts.createPayout.script(
       succeed({
         status: 'SUCCEEDED',
@@ -242,6 +244,7 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
         occurredAt: AT,
       }),
     );
+  };
 
   describe('a staff decision', () => {
     test.each([
@@ -438,6 +441,8 @@ describe('G-COM-002-7: a company is paid out only while the provider says it is 
 
     test('no answer: counted as a failed look, which tells a person after the fifth', async () => {
       const s = await waiting();
+      // a second payout of the company: it is not asked about twice in one run
+      await waiting(null, { company: s.payeeOrganizationId });
       const start = world.now.getTime();
       for (let look = 0; look < 5; look += 1) {
         world.now = new Date(start + look * 30 * 60_000);

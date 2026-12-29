@@ -74,16 +74,18 @@ describe('G-COM-002-7: a company is charged for only while the provider says it 
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx) => (await tx.query(sql, params as never)).rows as R[]);
-  const says = (...statuses: readonly Status[]) =>
+  const says = (...statuses: readonly Status[]) => {
     fake.scripts.getPayeeStatus.script(
       ...statuses.map((status) => succeed({ status, occurredAt: AT })),
     );
-  const silent = (times = 1) =>
+  };
+  const silent = (times = 1) => {
     fake.scripts.getPayeeStatus.script(
       ...Array.from({ length: times }, () =>
         scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayeeStatus'),
       ),
     );
+  };
   const asked = () => fake.scripts.getPayeeStatus.callCount;
   const account = (status: Status | null, of = job) =>
     inTx((tx) => seedPayeeReference(tx, of, fake.providers.provider, status));
@@ -446,7 +448,7 @@ describe('G-COM-002-7: a company is charged for only while the provider says it 
       });
 
       test('the release of a hold when the job ended', async () => {
-        const paymentId = await held();
+        await held();
         const before = await turns();
         const scope = world.scopes.get(job.workOrderId);
         if (scope === undefined) throw new Error('no scope');

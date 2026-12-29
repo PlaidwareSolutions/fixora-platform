@@ -659,11 +659,11 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       stranger.message,
       stranger.details,
     ]);
-    // the payee is not active at the provider
+    // the company has no account at the provider (G-COM-002-7)
     const inactive = seedJob(world);
     const inactivePayment = await payable(inactive, { payee: false });
     expect((await appRejection(prepare(inactive, inactivePayment))).code).toBe(
-      'COMMERCE_PARTIES_UNAVAILABLE',
+      'COMMERCE_PAYEE_NOT_READY',
     );
     // a cancelled work order is not charged, so no customer is made for it
     const cancelled = seedJob(world);
