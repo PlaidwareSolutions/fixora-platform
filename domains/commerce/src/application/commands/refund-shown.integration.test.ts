@@ -588,6 +588,26 @@ describe('a refund that the provider shows otherwise', () => {
       },
     );
 
+    test('it stays owed until later refunds cover it, each with the amount that was given back', async () => {
+      const of = await sentTwice(6_000);
+      await age(of, WINDOW);
+      await prove(of, 'refused', []);
+      await confirm(of, OTHER_STAFF, 'CONFIRM_NOT_TAKEN');
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      world.now = new Date(world.now.getTime() + 60_000);
+      // $50 were asked for and $20 given back; $30 more are not the $60 that are owed
+      const part = await askRefund(of.paymentId, STAFF, 5_000);
+      fake.scripts.refund.script(answer('SUCCEEDED', part.reference, usd(2_000n)));
+      await app.providerCalls.advance(part.ask);
+      await look(part, usd(2_000n));
+      await confirm(part);
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      await pay(await askRefund(of.paymentId, STAFF, 3_000), usd(3_000n));
+      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      await askRefund(of.paymentId, STAFF, 1_000);
+      expect(await openKinds(of.paymentId)).toEqual([]);
+    });
+
     test('a report that it was paid: it is not ended', async () => {
       const of = await sentTwice();
       await age(of, WINDOW);

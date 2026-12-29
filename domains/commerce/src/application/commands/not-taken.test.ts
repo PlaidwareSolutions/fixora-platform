@@ -14,7 +14,9 @@ const said = vi.hoisted(() => ({
   uncompared: undefined as { conflict: boolean } | undefined,
   lastShown: null as string | null,
   doubts: [] as string[],
-  own: [] as { state: string }[],
+  own: [] as { state: string; providerReference?: string | null }[],
+  call: { status: 'UNKNOWN', ownAnswer: null as string | null, attempts: 1 },
+  shownPaid: null as string | null,
   answerExpected: false,
   inRepeatWindow: false,
   until: new Date('2026-12-29T09:00:00.000Z'),
@@ -33,11 +35,17 @@ vi.mock('@fixora/platform-payments', async (original) => ({
   listOwnAnswers: () => Promise.resolve(said.own),
   isPaymentCallInRepeatWindow: () => Promise.resolve(said.inRepeatWindow),
   paymentCallRepeatableUntil: () => Promise.resolve(said.isRecorded ? said.until : undefined),
-  readPaymentCall: () => Promise.resolve({ status: 'UNKNOWN' }),
+  readPaymentCall: () => Promise.resolve({ status: said.call.status }),
+  latestClosedCallRead: () =>
+    Promise.resolve(
+      said.shownPaid === null
+        ? undefined
+        : { fact: { outcome: 'CONFIRMED', providerReference: said.shownPaid }, otherRefund: null },
+    ),
   readPaymentCallStanding: () =>
     Promise.resolve({
-      ownAnswer: null,
-      attempts: 1,
+      ownAnswer: said.call.ownAnswer,
+      attempts: said.call.attempts,
       settledAfterLoss: false,
       answerExpected: said.answerExpected,
       answerPossibleUntil: said.answerPossibleUntil,
@@ -70,11 +78,12 @@ let kept: {
   items: { kind: string; status: string }[];
   refundChecks: { operationId: string; refundsShown: string }[];
   unknownRefundAt: Date | null;
+  refunds: { id: string; status: string; providerReference: string | null }[];
 };
 
 beforeEach(() => {
   Object.assign(said, structuredClone(QUIET));
-  kept = { report: false, items: [], refundChecks: [], unknownRefundAt: null };
+  kept = { report: false, items: [], refundChecks: [], unknownRefundAt: null, refunds: [] };
 });
 
 const runtime = () =>
@@ -93,7 +102,7 @@ const runtime = () =>
     intents: { listIntentsForPayment: () => Promise.resolve([]) },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
-      listRefunds: () => Promise.resolve([]),
+      listRefunds: () => Promise.resolve(kept.refunds),
       loadPayment: () => Promise.resolve({ state: 'AUTHORIZATION_PENDING' }),
     },
     keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
@@ -206,6 +215,42 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     expect(await standing()).toBe('ASK');
     said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
     expect(await standing()).toBe('NO');
+  });
+
+  describe('a refund whose request is closed (RS-8, RS-9)', () => {
+    const of = () =>
+      notTakenStanding(
+        runtime(),
+        tx,
+        request('refund', { resolution: 'RECONCILIATION', refundId: 'refund-2' }),
+      );
+    beforeEach(() => {
+      kept.refunds = [
+        { id: 'refund-1', status: 'COMPLETED', providerReference: 're_1' },
+        { id: 'refund-2', status: 'REQUESTED', providerReference: null },
+      ];
+      said.call = { status: 'DECLINED', ownAnswer: 'DECLINED', attempts: 2 };
+      said.own = [{ state: 'NOT_APPLIED' }, { state: 'DECLINED', providerReference: 're_2' }];
+    });
+
+    test('declined at its only try: the answer is proof already, also beside another recorded refund', async () => {
+      expect(await of()).toBe('ASK');
+      said.call.attempts = 1;
+      expect(await of()).toBe('NO');
+    });
+
+    test('shown under the name of another refund: only an answer that names that one, or nothing, is no other news', async () => {
+      said.shownPaid = 're_1';
+      said.call = { status: 'SUCCEEDED', ownAnswer: 'SUCCEEDED', attempts: 1 };
+      said.own = [{ state: 'SUCCEEDED', providerReference: 're_1' }];
+      expect(await of()).toBe('ASK');
+      said.own = [{ state: 'SUCCEEDED', providerReference: 're_3' }];
+      expect(await of()).toBe('NO');
+      // the other one is not recorded as paid: nobody knows yet which of the two it is
+      said.own = [{ state: 'SUCCEEDED', providerReference: 're_1' }];
+      kept.refunds = [{ id: 'refund-1', status: 'REQUESTED', providerReference: 're_1' }];
+      expect(await of()).toBe('NO');
+    });
   });
 
   test('a read counts only from after both limits', async () => {
