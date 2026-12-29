@@ -51,6 +51,8 @@ export const NOTIFICATION_CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
   entry('APPOINTMENT_SCHEDULED', 'service_updates', 'APPOINTMENT'),
   entry('SCOPE_CHANGE_REQUESTED', 'service_updates', 'WORK_ORDER'),
   entry('WORK_COMPLETED', 'service_updates', 'WORK_ORDER'),
+  // G-FUL-002-1, Q7a: staff closed the job before its work started
+  entry('REQUEST_CLOSED_BEFORE_WORK', 'service_updates', 'SERVICE_REQUEST'),
   entry('PRIVACY_EXPORT_READY', 'account_notices', 'PRIVACY_EXPORT'),
 ]);
 

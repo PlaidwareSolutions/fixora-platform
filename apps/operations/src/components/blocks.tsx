@@ -154,14 +154,27 @@ export function Cell({
 }
 
 /** The missing second factor in place of a page, with the gate's own way to enter the code. */
-export function SecondFactorNeeded({ reference }: { readonly reference: string }) {
+export function SecondFactorNeeded({
+  reference,
+  onRetry,
+}: {
+  readonly reference: string;
+  /** Reads the page again beside the gate's question: the code may have been entered elsewhere. */
+  readonly onRetry?: () => void;
+}) {
   const { retryAccess } = useShell();
   return (
     <>
       <StateView state="second_factor_required" reference={reference} />
       {retryAccess === undefined ? null : (
         // HIGH review m-4: the gate's own second-factor flow, not a reload; drafts sit above the gate
-        <button type="button" onClick={retryAccess}>
+        <button
+          type="button"
+          onClick={() => {
+            onRetry?.();
+            retryAccess();
+          }}
+        >
           Enter the code
         </button>
       )}

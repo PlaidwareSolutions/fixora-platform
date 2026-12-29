@@ -114,12 +114,15 @@ export const toAppointmentDto = (value: Appointment): AppointmentDto =>
 export interface HomeownerServiceRequestDto extends ServiceRequestDto {
   readonly current_appointment_id: string | null;
   readonly allowed_actions?: { readonly cancel: { readonly reason_codes: readonly string[] } };
+  /** Fixora closed the request, and which of the two reasons a homeowner is told (Q7a); absent otherwise. */
+  readonly closed_by_staff?: { readonly reason_code: string | null };
 }
 
 export const toHomeownerServiceRequestDto = (
   value: ServiceRequest,
   currentAppointmentId: string | null,
   cancelReasonCodes?: readonly string[],
+  closedByStaff?: { readonly reasonCode: string | null },
 ): HomeownerServiceRequestDto =>
   Object.freeze({
     ...toServiceRequestDto(value),
@@ -131,6 +134,9 @@ export const toHomeownerServiceRequestDto = (
             cancel: Object.freeze({ reason_codes: Object.freeze([...cancelReasonCodes]) }),
           }),
         }),
+    ...(closedByStaff === undefined
+      ? {}
+      : { closed_by_staff: Object.freeze({ reason_code: closedByStaff.reasonCode }) }),
   });
 
 /**

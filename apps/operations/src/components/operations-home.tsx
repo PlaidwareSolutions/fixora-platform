@@ -54,7 +54,7 @@ const SECTIONS = [
     href: '/ops/complaints',
     title: 'Complaints',
     icon: 'message',
-    note: 'What went wrong, and the answer given',
+    note: 'Problems customers reported, and complaints on a job',
     testId: undefined,
   },
   {
