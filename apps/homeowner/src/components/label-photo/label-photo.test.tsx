@@ -76,7 +76,7 @@ describe('the label photo panel (FIX-HO-023)', () => {
   it('says that there are no more photos today, and offers none', () => {
     const html = view({ kind: 'problem', problem: 'day_full' });
     expect(html).toContain('No more photos today');
-    expect(html).toContain('again tomorrow');
+    expect(html).toContain('again in a day');
     expect(html).not.toContain('Take another photo');
     expect(html).not.toContain('Try again<');
   });

@@ -786,7 +786,7 @@ export const DIAGNOSIS_LABEL_DAY_LIMIT_REACHED = labelError(
   'POLICY',
   429,
   false,
-  'No more labels can be read from photos today. Type the details, or try again tomorrow.',
+  'No more labels can be read from photos for now. Type the details, or try again in a day.',
 );
 /**
  * The relation, the consent, a count or the cost record could not be read or written, or as many reads as this

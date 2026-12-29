@@ -58,6 +58,16 @@ export interface RateLimiter {
   hit(bucket: string, identity: RateLimitIdentity): Promise<RateLimitDecision>;
 }
 
+/** What `createRateLimiter` gives: the limiter, and a look at a count that does not raise it. */
+export interface PeekingRateLimiter extends RateLimiter {
+  /**
+   * How many more requests of `identity` the window of `bucket` lets through, 0 or more; nothing is
+   * counted. **It reserves nothing:** another request may take the last place before the next `hit`, so
+   * only `hit` lets a request through. It rejects as `hit` does, and never answers a number it did not read.
+   */
+  remaining(bucket: string, identity: RateLimitIdentity): Promise<number>;
+}
+
 const ALLOWED: RateLimitDecision = Object.freeze({ outcome: 'allowed' });
 
 /** The identity's key segment: SHA-256 of provider, NUL, subject, in lower-case hex (decision D11). */
@@ -103,7 +113,7 @@ function isIncrementResult(value: unknown): value is { count: number; ttlMs: num
  * idempotent replay is a request like any other and counts. Misconfiguration throws a `TypeError`
  * that never repeats a value.
  */
-export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
+export function createRateLimiter(options: RateLimiterOptions): PeekingRateLimiter {
   if (!isRecord(options)) throw new TypeError('createRateLimiter: options must be an object');
   if (!isRedisStore(options.store)) {
     throw new TypeError('createRateLimiter: store must be a RedisStore with incrementWithTtl');
@@ -124,30 +134,46 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     rules.set(bucket, Object.freeze({ limit: rule.limit, windowMs: rule.windowMs }));
   }
 
-  const limiter: RateLimiter = {
+  /** The rule and the key of one count; a `TypeError` for an unknown bucket or a malformed identity. */
+  const countOf = (
+    bucket: unknown,
+    identity: unknown,
+    where: string,
+  ): { readonly rule: RateLimitRule; readonly key: string } => {
+    const rule = typeof bucket === 'string' ? rules.get(bucket) : undefined;
+    if (typeof bucket !== 'string' || rule === undefined) {
+      throw new TypeError(`rateLimiter.${where}: the bucket has no rule in this limiter`);
+    }
+    if (!isIdentity(identity)) {
+      throw new TypeError(
+        `rateLimiter.${where}: identity must be { provider, subject } with non-empty strings`,
+      );
+    }
+    const id = identityDigest(identity);
+    return { rule, key: redisKey(environment, { purpose: 'rate-limit', entity: bucket, id }) };
+  };
+  const asked = async (ask: () => Promise<unknown>): Promise<unknown> => {
+    try {
+      return await ask();
+    } catch (cause) {
+      if (cause instanceof TypeError) throw cause; // a closed store or a bad key: a composition fault
+      throw new AppError(RATE_LIMIT_UNAVAILABLE, { cause });
+    }
+  };
+
+  const limiter: PeekingRateLimiter = {
     buckets: Object.freeze([...rules.keys()]),
+    async remaining(bucket, identity) {
+      const { rule, key } = countOf(bucket, identity, 'remaining');
+      const stored = await asked(() => store.get(key));
+      if (stored === null) return rule.limit;
+      const count = typeof stored === 'string' && /^\d+$/.test(stored) ? Number(stored) : undefined;
+      if (!isPositiveInteger(count)) throw new AppError(RATE_LIMIT_UNAVAILABLE);
+      return Math.max(0, rule.limit - count);
+    },
     async hit(bucket, identity) {
-      const rule = typeof bucket === 'string' ? rules.get(bucket) : undefined;
-      if (rule === undefined) {
-        throw new TypeError('rateLimiter.hit: the bucket has no rule in this limiter');
-      }
-      if (!isIdentity(identity)) {
-        throw new TypeError(
-          'rateLimiter.hit: identity must be { provider, subject } with non-empty strings',
-        );
-      }
-      const key = redisKey(environment, {
-        purpose: 'rate-limit',
-        entity: bucket,
-        id: identityDigest(identity),
-      });
-      let counted: unknown;
-      try {
-        counted = await store.incrementWithTtl(key, rule.windowMs);
-      } catch (cause) {
-        if (cause instanceof TypeError) throw cause; // a closed store or a bad key: a composition fault
-        throw new AppError(RATE_LIMIT_UNAVAILABLE, { cause });
-      }
+      const { rule, key } = countOf(bucket, identity, 'hit');
+      const counted = await asked(() => store.incrementWithTtl(key, rule.windowMs));
       if (!isIncrementResult(counted)) throw new AppError(RATE_LIMIT_UNAVAILABLE);
       if (counted.count <= rule.limit) return ALLOWED;
       return Object.freeze({
