@@ -9585,8 +9585,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await lookedAt(s);
         expect(await reasonsNow(s)).toEqual([]);
         await paidOnce(s);
-        // nobody withdrew it (owner decision 2026-12-24: a refund that was sent never is)
-        expect(await refundOf(s, refund)).toEqual(before);
+        // nobody withdrew it (owner decision 2026-12-24: a refund that was sent never is). It is only not
+        // promised any more, because a person closed its item (G-COM-002-16)
+        const promised = how === 'declined' ? undefined : 'OWED';
+        expect(before?.not_paid).toBe(promised);
+        expect(await refundOf(s, refund)).toEqual({
+          ...before,
+          ...(promised === undefined ? {} : { not_paid: 'CLOSED' }),
+        });
       },
     );
 

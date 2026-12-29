@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -212,7 +212,7 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     // G-COM-002-23: only a refund is sent without it, because it gives money back; G-COM-004-1: a
     // release asks the opposite, that the job ended
     expect(advance.text).toMatch(
-      /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund'\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund'\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*\}\s*if \(replayed !== undefined\) \{\s*outcome = replayed;\s*\} else if \(prepared\.kind === 'CALL' && providers !== undefined && !onlyReads\) \{\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
     // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
@@ -264,9 +264,12 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
       .map((module) => module.name);
 
   test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
-    expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
+    // a request may be ended as never arrived only if nothing at all was ever said of it (G-COM-002-16), which
+    // is asked for every kind of request
+    const everyKind = ['commands/not-taken.ts', 'commands/refund-record.ts'];
+    expect(askers('closedCallDoubts').sort()).toEqual(everyKind);
     expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
-    expect(askers('closedCallLastShown')).toEqual(['commands/refund-record.ts']);
+    expect(askers('closedCallLastShown').sort()).toEqual(everyKind);
     // whether a hold was shown as charged is asked in one place too, for every request about it
     expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
     // the other one asks whether an unclear report is there at all
@@ -279,6 +282,7 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
   test('everybody who may give the money back again asks it', () => {
     expect(askers('wasRefundSaidPaid').sort()).toEqual([
       'commands/earlier-requests.ts',
+      'commands/not-taken.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
       'commands/refund-unpaid.ts',
@@ -297,7 +301,7 @@ describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
     expect(advances.length).toBeGreaterThan(0);
     for (const advance of advances) {
       expect(advance[1]).toMatch(/\{\s*recordOnly: true, actor: RUN\.actor\s*\}/);
-      // never a person's READ, which may send a call the provider did not take
+      // never a person's question or order: an order may send a call the provider did not take
       expect(advance[1]).not.toMatch(/\bread\b/);
     }
   });
