@@ -141,6 +141,7 @@ test('AC: a contractor administrator lands in their organization, with the role 
     'Service areas', // FIX-CON-007
     'Credentials', // FIX-CON-005
     'Insurance', // FIX-CON-006
+    'Support',
   ]);
   await checkAccessibility();
 });
