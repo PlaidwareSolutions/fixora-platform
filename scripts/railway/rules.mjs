@@ -268,6 +268,9 @@ export const SECTION_SOURCES = Object.freeze({
   paymentsSection: 'platform/payments-stripe/src/config.ts',
   // FIX-DIAG-013 step 3 (ADR-0016, amendment of 2026-12-25): off unless a provider is named
   labelReadingSection: 'apps/api/src/label-reading/config.ts',
+  // FIX-VS-012 Part 2b (plan B-1): the scripted partner of the Staging partner run, composed by
+  // fixora-api (the test receiver) and fixora-worker (the deliveries); off in every manifest
+  integrationScriptedPartnerSection: 'platform/integrations/src/stand-in.ts',
 });
 
 /**
@@ -313,6 +316,15 @@ export const SEALED_SELECTORS = Object.freeze([
     value: 'anthropic',
     names: Object.freeze(['LABEL_READING_PROVIDER_API_KEY']),
   }),
+  // FIX-VS-012 Part 2b (plan B-3): both services share the test receiver's secret while the scripted
+  // partner is on, in either mode; with off it may be absent
+  ...['answering', 'down'].map((value) =>
+    Object.freeze({
+      key: 'INTEGRATION_SCRIPTED_PARTNER',
+      value,
+      names: Object.freeze(['INTEGRATION_SECRET_TEST_RECEIVER']),
+    }),
+  ),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
   Object.freeze({
@@ -1001,6 +1013,12 @@ function checkCrossField(service, variables) {
       fail('DIAGNOSIS_PROCESSING is on with an AI provider selected (FIX-DIAG-009 D-5)');
     }
   }
+  // FIX-VS-012 Part 2b (plan B-1). MIRROR: the enum of `integrationScriptedPartnerSection`; the
+  // process refuses an unknown value, so a manifest never carries one
+  const scriptedPartner = variables.INTEGRATION_SCRIPTED_PARTNER;
+  if (scriptedPartner !== undefined && !['off', 'answering', 'down'].includes(scriptedPartner)) {
+    fail('INTEGRATION_SCRIPTED_PARTNER must be off, answering or down');
+  }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
     const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
@@ -1537,6 +1555,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)
   LABEL_READING_PROVIDER: 'none',
   PUBLIC_LABEL_PHOTO: 'off',
+  // FIX-VS-012 Part 2b: the scripted partner is never composed in Production (OD-W10-03 A)
+  INTEGRATION_SCRIPTED_PARTNER: 'off',
 });
 
 /**

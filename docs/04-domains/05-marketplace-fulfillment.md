@@ -553,3 +553,10 @@ Recommended option, confirmed by the part-owner on 2026-12-28: once the technici
 - **The read (section 8).** GetDispatchRequest also returns the recorded tries since the request last came to a person.
 - **Section 9, Domain Events Produced.** `REQUEST_CLOSED_BEFORE_WORK` version 1: the request, its state, the reason code and the instant. Engagement tells the homeowner from it.
 - **Not touched.** The hold on the card, any fee, and the request's old work order.
+
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
+
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+
+- **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
+- **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.
