@@ -892,7 +892,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect(fake.scripts.createPayout.callCount).toBe(0);
   });
 
-  /** A capture asked and not yet answered: no capture holds the charge. `answered` applies it. */
+  /**
+   * A capture that the provider is working on: it was sent and not yet answered, so no capture holds the charge.
+   * `answered` lets the provider answer and applies it. (A report that comes before the call is sent stops the
+   * call instead: G-COM-005-24, `kept-holds.integration.test.ts`.)
+   */
   async function captureAsked(job: Job, charge: string) {
     const paymentId = await authorized(job, charge);
     world.policies.set('commerce.platform-fee', {
@@ -909,8 +913,24 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       }),
     );
     fake.scripts.capture.script(answer('SUCCEEDED', charge, job.price));
+    const { promise: sent, resolve: arrive } = Promise.withResolvers<undefined>();
+    const { promise: replied, resolve: reply } = Promise.withResolvers<undefined>();
+    const gateway = Object.freeze({
+      ...fake.gateway,
+      capture: async (...args: Parameters<typeof fake.gateway.capture>) => {
+        arrive(undefined);
+        await replied;
+        return fake.gateway.capture(...args);
+      },
+    });
+    const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
+    const call = composeFor(db(), world, providers, { outbox }).providerCalls.advance(
+      followUpOf(asked),
+    );
+    await Promise.race([sent, call]);
     const answered = async () => {
-      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      reply(undefined);
+      expect(await call).toMatchObject({ kind: 'APPLIED' });
     };
     return { paymentId, answered };
   }
