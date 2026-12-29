@@ -34,10 +34,10 @@ function Gated({
   children,
 }: {
   readonly heading: string;
-  readonly children: (twin: PropertyTwinResponse, recheck: () => void) => ReactNode;
+  readonly children: (twin: PropertyTwinResponse, reread: () => Promise<void>) => ReactNode;
 }) {
   const raw = useSearchParams().get('property');
-  const { access, recheck } = usePropertyAccess(isUuid(raw) ? raw : undefined);
+  const { access, recheck, reread } = usePropertyAccess(isUuid(raw) ? raw : undefined);
   const [kept, setKept] = useState<PropertyTwinResponse | undefined>(undefined);
   const refused = access.phase === 'error' && REFUSED.has(access.state);
   const latest = access.phase === 'ready' ? access.twin : refused ? undefined : kept;
@@ -76,7 +76,7 @@ function Gated({
   return (
     <>
       <NotReadAgain phase={access.phase} expired={isExpired(access)} onRetry={recheck} />
-      {children(twin, recheck)}
+      {children(twin, reread)}
     </>
   );
 }
@@ -139,7 +139,7 @@ export function ArchivedHome({ propertyId }: { readonly propertyId: string }) {
 /** A page that changes one home: signed in, the home readable, and not archived. */
 export function EditGate(props: {
   readonly heading: string;
-  readonly children: (twin: PropertyTwinResponse, recheck: () => void) => ReactNode;
+  readonly children: (twin: PropertyTwinResponse, reread: () => Promise<void>) => ReactNode;
 }) {
   return (
     <Protected>

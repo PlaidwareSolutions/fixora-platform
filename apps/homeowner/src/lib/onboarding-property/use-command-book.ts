@@ -11,9 +11,9 @@ import { type PressOutcome, runPress } from './press';
 /**
  * Runs the named steps of an onboarding action, each with its own `Idempotency-Key` kept across
  * retries of an unchanged payload (see `intent-book.ts`). Renewal and conflict handling are those of
- * `submitCommand`.
+ * `submitCommand`; a `refetch` that answers a promise keeps the step pending until it is settled.
  */
-export function useCommandBook(refetch?: () => void) {
+export function useCommandBook(refetch?: () => unknown) {
   const { session } = useServices();
   const book = useRef(createIntentBook());
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
@@ -36,9 +36,7 @@ export function useCommandBook(refetch?: () => void) {
         submitCommand({
           session: owner,
           ...options,
-          refetch: () => {
-            reload.current?.();
-          },
+          refetch: () => reload.current?.(),
         }),
       );
       setPending(undefined);

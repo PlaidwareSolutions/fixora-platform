@@ -394,6 +394,105 @@ test('AC-07: an item whose request never arrived is added once, also after the h
   expect(await at.items()).toEqual(['furnace FX-700 -']);
 });
 
+/** While `held`, the newest state of the home waits; `sent` is the version of each change that went out. */
+async function heldReads(page: Page, change: 'systems' | 'equipment') {
+  const at = {
+    held: false,
+    waiting: 0,
+    fail: false,
+    sent: [] as number[],
+    release: (): void => undefined,
+  };
+  const open = new Promise<void>((resolve) => {
+    at.release = resolve;
+  });
+  await page.route('**/api/v1/properties/*/twin', async (route) => {
+    if (!at.held) return route.continue();
+    at.waiting += 1;
+    await open;
+    return at.fail ? route.abort('connectionreset') : route.continue();
+  });
+  await page.route(`**/api/v1/properties/*/${change}`, (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { expected_version: number };
+      at.sent.push(body.expected_version);
+    }
+    return route.continue();
+  });
+  return at;
+}
+
+for (const [name, change] of [
+  ['Add system', 'systems'],
+  ['Add equipment', 'equipment'],
+] as const) {
+  test(`AC-07: "${name}" refused as out of date can be pressed again only with the new version`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    const owner = await signInAs('homeowner');
+    const at = await equipmentStep(page, owner);
+    await expect(at.fresh).toBeVisible();
+    const reads = await heldReads(page, change);
+    const elsewhere = await api(owner, 'POST', `/properties/${at.propertyId}/systems`, {
+      expected_version: 2,
+      category_key: 'plumbing',
+    });
+    expect(elsewhere.status).toBe(201);
+    reads.held = true;
+    const button = page.getByRole('button', { name, exact: true });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => reads.waiting).toBeGreaterThan(0);
+    // the page has had time to show the refusal; a quick second press, by any way
+    await page.waitForTimeout(500);
+    await button.evaluate((element: HTMLButtonElement) => {
+      element.click();
+    });
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(button).toBeDisabled();
+    expect(reads.sent).toEqual([2]);
+
+    reads.release();
+    await expect(page.locator('section.state[data-state="conflict"]')).toBeVisible();
+    await expect(at.list).toContainText('Plumbing');
+    await expect(button).toBeFocused();
+    await checkAccessibility();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('section.state')).toHaveCount(0);
+    await expect.poll(() => reads.sent).toEqual([2, 3]);
+  });
+}
+
+test('AC-07: when the home cannot be read again after a refusal the page says that, and nothing goes out before it can', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const at = await equipmentStep(page, owner);
+  await expect(at.fresh).toBeVisible();
+  const reads = await heldReads(page, 'systems');
+  const elsewhere = await api(owner, 'POST', `/properties/${at.propertyId}/systems`, {
+    expected_version: 2,
+    category_key: 'plumbing',
+  });
+  expect(elsewhere.status).toBe(201);
+  reads.held = true;
+  reads.fail = true;
+  await at.press('Add system');
+  await expect.poll(() => reads.waiting).toBeGreaterThan(0);
+  reads.release();
+  await expect(page.getByRole('button', { name: 'Add system' })).toHaveCount(0);
+  await expect(page.locator('section.state')).toHaveCount(1);
+  await expect(page.locator('section.state')).not.toHaveAttribute('data-state', 'conflict');
+  reads.held = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(at.list).toContainText('Plumbing');
+  await at.press('Add system');
+  await expect.poll(() => reads.sent).toEqual([2, 3]);
+});
+
 test('AC-07: skipping the equipment step writes nothing after the creation', async ({
   page,
   signInAs,

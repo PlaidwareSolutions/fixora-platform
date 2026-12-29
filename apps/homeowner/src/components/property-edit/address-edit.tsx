@@ -52,13 +52,13 @@ export function AddressSaved({ property }: { readonly property: PropertyResponse
 
 function AddressEdit({
   property,
-  recheck,
+  reread,
 }: {
   readonly property: PropertyResponse;
-  readonly recheck: () => void;
+  readonly reread: () => Promise<void>;
 }) {
   const { api } = useServices();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(reread);
   const alive = useAlive();
   // what the person types stays through a re-read; the version sent is that of the record the form
   // was last compared with
@@ -180,8 +180,8 @@ function AddressEdit({
 export function AddressEditPage() {
   return (
     <EditGate heading={HEADING}>
-      {({ property }, recheck) => (
-        <AddressEdit key={property.property_id} property={property} recheck={recheck} />
+      {({ property }, reread) => (
+        <AddressEdit key={property.property_id} property={property} reread={reread} />
       )}
     </EditGate>
   );

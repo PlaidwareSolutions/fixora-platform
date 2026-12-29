@@ -44,9 +44,9 @@ export function EquipmentFlow() {
   // opened from a home that is already set up: no longer a step of adding it
   const later = query.get('back') === 'list';
   const propertyId = isUuid(raw) ? raw : undefined;
-  const { access, recheck } = usePropertyAccess(propertyId);
+  const { access, recheck, reread: readHomeAgain } = usePropertyAccess(propertyId);
   const alive = useAlive();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(readHomeAgain);
   const [values, setValues] = useState<EquipmentValues>({
     systemCategory: 'heating_cooling',
     systemId: '',
@@ -80,6 +80,10 @@ export function EquipmentFlow() {
     if (document.activeElement === document.body)
       document.getElementById('equipment-save')?.focus();
   }, [equipmentNotice, nothingTyped]);
+  useEffect(() => {
+    if (systemNotice === undefined) return;
+    if (document.activeElement === document.body) document.getElementById('system-save')?.focus();
+  }, [systemNotice]);
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
