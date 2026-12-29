@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
+import { stateToSay } from '../lib/commands';
 import {
   INITIAL_INVITE,
   type Failure,
@@ -172,6 +173,7 @@ function FailureView({
     <>
       <StateView
         state={failure.state}
+        change
         {...(failure.reference === undefined ? {} : { reference: failure.reference })}
         onRetry={onRetry}
       />
@@ -185,7 +187,7 @@ function FailureView({
 }
 
 function stateOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): Failure['state'] {
-  return outcome.state;
+  return stateToSay(outcome);
 }
 
 function referenceOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): string {
