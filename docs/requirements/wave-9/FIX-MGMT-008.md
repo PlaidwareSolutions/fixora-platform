@@ -1,6 +1,6 @@
 # FIX-MGMT-008 - Pricing/configuration administration
 
-**Status:** READY
+**Status:** BLOCKED
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 15 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Held in Wave 9, blocked until a price list exists (OD-W9-19, correction W9-C9): a move needs a destination wave, and no later wave has a price list either.
 **Priority:** P1
