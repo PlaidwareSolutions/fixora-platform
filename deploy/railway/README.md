@@ -787,7 +787,8 @@ owner's (spend, with FIX-DEP-003).
    holds every migration their build carries **and none newer** (D-3: `DATABASE_MIGRATION_AHEAD` in
    Production).
 5. **Smoke:** `smoke.mjs --environment production --sha <commit>`, once FIX-DEP-003 adds the
-   Production manifest (hand-off H-1). A failure or exit 2 stops every further promotion until it is
+   Production manifest (hand-off H-1). It judges the released commit: `main` may be ahead, but a service
+   left out of the release fails. A failure or exit 2 stops every further promotion until it is
    fixed or reverted.
 6. **Record:** the smoke SUMMARY line and the UTC time as a comment on the approval pull request.
 

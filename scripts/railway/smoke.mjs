@@ -7,7 +7,8 @@
  *   node scripts/railway/smoke.mjs --environment <staging|development|production> [--sha <commit>] [--root <dir>]
  *
  * Production (FIX-DEP-003, hand-off H-1 of FIX-DEP-008 D-4) is refused, exit 2, before any call while
- * any of its IDs or the owner's region, budget and backup posture is unset.
+ * any of its IDs or the owner's region, budget and backup posture is unset. It runs the approved commit, not
+ * the newest one of `main`, so check (10) judges it by the commit that is smoked (FIX-DEP-008 D-7).
  *
  * Exit codes: 0 every check passed; 1 a check failed; 2 refused or ambiguous (usage, an off-`main`
  * or CI-failed commit, a superseded context, an unrecognised status description, a waiting budget
@@ -70,7 +71,8 @@
  *      RAILWAY_DRIFT) fails; names only, no value;
  * (10) currency: every service accepted above serves a build no watched path (and no migration)
  *      has changed since, up to the newest `main` commit (git, fail closed); one behind `main`
- *      fails, unless that newest commit's `checks` run is still going (ambiguous, exit 2).
+ *      fails, unless that newest commit's `checks` run is still going (ambiguous, exit 2). In
+ *      Production the same is asked up to the smoked commit: `main` is ahead of it by design.
  * A deployment Railway marked SKIPPED at the commit is accepted only as a proven skip: the running
  * deployment's commit is an ancestor of the commit and no file changed between them matches the
  * service's watch patterns (git, fail closed); checks (4) to (7) then read the running deployment.
@@ -268,6 +270,43 @@ export function isReadOnlyRailway(args) {
   return (
     Array.isArray(args) &&
     READ_ONLY_RAILWAY.some((words) => words.every((word, index) => args[index] === word))
+  );
+}
+
+/**
+ * What `apply.mjs verify` may ask Railway in check (9): the link guard's two calls and its four reads.
+ * `apply` and `plan` share its code, so the smoke holds the line itself and does not rely on the mode.
+ */
+const READ_ONLY_VERIFY = Object.freeze([
+  Object.freeze(['link']),
+  Object.freeze(['status']),
+  Object.freeze(['service', 'list']),
+  Object.freeze(['environment', 'config']),
+  Object.freeze(['domain', 'list']),
+  Object.freeze(['tcp-proxy', 'list']),
+]);
+
+/** Whether a Railway argv is one `apply.mjs verify` may make (`READ_ONLY_VERIFY`). */
+export function isReadOnlyVerify(args) {
+  return (
+    Array.isArray(args) &&
+    READ_ONLY_VERIFY.some((words) => words.every((word, index) => args[index] === word))
+  );
+}
+
+/**
+ * Whether a `gh` argv is one of the two this tool may make: `auth status`, or `api --method GET <path>`
+ * and nothing after the path (a field or an input would be a body).
+ */
+export function isReadOnlyGh(args) {
+  if (!Array.isArray(args)) return false;
+  if (args.length === 2) return args[0] === 'auth' && args[1] === 'status';
+  return (
+    args.length === 4 &&
+    args[0] === 'api' &&
+    args[1] === '--method' &&
+    args[2] === 'GET' &&
+    /^repos\/[^\s-]/.test(args[3])
   );
 }
 
@@ -1007,9 +1046,15 @@ function watchedChange(git, service, commit, sha) {
  * newest `main` commit's own `checks` run has not finished, its deploy may still come: REFUSED
  * (exit 2), never a pass. Services the earlier checks failed, refused or found superseded are not
  * judged again.
+ *
+ * Production releases one approved commit at a time, so `main` is ahead of it by design: there every
+ * service is asked up to the smoked commit itself. A service that serves an older build although a file
+ * it watches changed was left out of the release, and nothing will deploy it by itself: FAIL.
  */
 function checkCurrency(report, io, targets, facts, sha, newer) {
-  const head = newer.at(-1) ?? sha;
+  const released = targets.environment === PRODUCTION;
+  const head = released ? sha : (newer.at(-1) ?? sha);
+  const target = released ? 'the released commit' : 'the newest main commit';
   let headCi;
   const headSettled = () => {
     if (headCi === undefined) {
@@ -1036,33 +1081,41 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
     if (fact === undefined) continue;
     const serving = fact.deployed ? sha : fact.commit;
     if (serving === head) {
-      report.pass(10, service.name, `serves the newest main commit ${head}`);
+      report.pass(10, service.name, `serves ${target} ${head}`);
       continue;
     }
     if (typeof serving !== 'string' || !FULL_SHA.test(serving)) {
       report.refuse(
         10,
         service.name,
-        `its running deployment ${fact.deployment} records no full commit, so its currency with main (${head}) cannot be proven`,
+        `its running deployment ${fact.deployment} records no full commit, so its currency with ${target} (${head}) cannot be proven`,
       );
       continue;
     }
     const change = watchedChange(io.git, service, serving, head);
     if (change.verdict === 'refuse') {
-      report.refuse(10, service.name, `currency with main ${head}: ${change.detail}`);
+      report.refuse(10, service.name, `currency with ${target} ${head}: ${change.detail}`);
       continue;
     }
     if (change.verdict !== 'changed') {
       report.pass(
         10,
         service.name,
-        `serves ${serving}; no watched path changed up to the newest main commit ${head}`,
+        `serves ${serving}; no watched path changed up to ${target} ${head}`,
       );
       continue;
     }
     const cause = change.migration
       ? `a migration (${change.file})`
       : `${change.file} (watched by ${change.pattern})`;
+    if (released) {
+      report.fail(
+        10,
+        service.name,
+        `left out of the release: serves ${serving}, but ${cause} changed up to the released commit ${head}; deploy that commit to it`,
+      );
+      continue;
+    }
     const ci = headSettled();
     if (ci.state === 'pending') {
       report.refuse(
@@ -1851,7 +1904,7 @@ export async function main(
   {
     out = console.log,
     root = REPO_ROOT,
-    gh = createGhRunner(),
+    gh: injectedGh = createGhRunner(),
     railway: injectedRailway,
     railwayConfig = RAILWAY_CONFIG_PATH,
     fetch: fetchImpl = globalThis.fetch,
@@ -1861,7 +1914,7 @@ export async function main(
     sleep = realSleep,
     now = Date.now,
     manifests,
-    verify: injectedVerify,
+    verify = applyMain,
   } = {},
 ) {
   let parsed;
@@ -1888,6 +1941,10 @@ export async function main(
   const base = resolve(parsed.values.root ?? root);
   const report = createReport(out);
   let sha;
+  const gh = (args) => {
+    if (!isReadOnlyGh(args)) throw new Refusal('a gh call is not a read this tool may make');
+    return injectedGh(args);
+  };
   const finish = (code) => {
     out(summaryLine({ environment, sha, code, counts: report.counts, at: now() }));
     return code;
@@ -1959,14 +2016,19 @@ export async function main(
       resolves,
       sleep,
       now,
-      verify:
-        injectedVerify ??
-        ((env, dir, write) =>
-          applyMain(['verify', '--environment', env, '--root', dir], {
-            runner: railwayRunner,
-            out: write,
-            railwayConfig,
-          })),
+      verify: (env, dir, write) =>
+        verify(['verify', '--environment', env, '--root', dir], {
+          runner: (args, options) => {
+            if (!isReadOnlyVerify(args)) {
+              throw new Refusal(
+                `railway ${String(args[0])} ${String(args[1])} is not a read verify may make`,
+              );
+            }
+            return railwayRunner(args, options);
+          },
+          out: write,
+          railwayConfig,
+        }),
     };
     out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
     const contexts = await awaitStatuses(io, targets, sha, newer);

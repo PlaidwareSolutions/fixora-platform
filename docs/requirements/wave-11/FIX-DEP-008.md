@@ -83,7 +83,7 @@ Set by the plan, following the FIX-DEP-007 record. Each promotion records its co
 
 - [ ] A promotion without the owner's recorded approval is refused (tested against a fixture).
 - [ ] The pre-deploy step runs with the migration login; the application login cannot run DDL (tested on Staging or a CI database).
-- [ ] The Production smoke check is read-only and turns an unreachable dependency into a failure (tested).
+- [x] The Production smoke check is read-only and turns an unreachable dependency into a failure (tested).
 - [ ] The rollback procedure is rehearsed on Staging with a recorded result; across a migration it rolls forward.
 - [ ] The Manifest and IDS release wording is reconciled (specification amendment, outline section 11).
 
