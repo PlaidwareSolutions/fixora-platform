@@ -439,6 +439,19 @@ main .file-rows {
   border-radius: 18px;
   background: #000000;
 }
+/* The camera view has its size before the first picture arrives: otherwise the picture pushes "Start
+   recording" away from under the finger, and the press is lost. svh: it stays when the browser bar goes. */
+.capture .viewfinder > video {
+  display: block;
+  aspect-ratio: 4 / 3;
+  max-height: 60svh;
+  object-fit: contain;
+}
+@media (orientation: portrait) {
+  .capture .viewfinder > video {
+    aspect-ratio: 3 / 4;
+  }
+}
 @media (min-width: 64rem) {
   .capture {
     display: grid;
