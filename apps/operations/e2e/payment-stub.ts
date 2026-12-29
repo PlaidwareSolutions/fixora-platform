@@ -481,7 +481,9 @@ export class PaymentStub {
       const allowed = FIELDS[name] ?? [];
       const sent = Object.keys(fields).sort();
       const extra = sent.filter((f) => !allowed.includes(f));
-      const confirmsRead = name.endsWith('-reconcile') && fields.action === 'CONFIRM';
+      const confirmsRead =
+        name.endsWith('-reconcile') &&
+        (fields.action === 'CONFIRM' || fields.action === 'CONFIRM_NOT_TAKEN');
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))

@@ -316,3 +316,15 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
   - Updating a payout "only accepts the metadata as arguments" (<https://docs.stripe.com/api/payouts/update>). So metadata can be changed after the payout was made, and is weaker than the key.
 - **Not found in the documentation:** who else can change a payout's metadata on a connected account, for example in Stripe's dashboard. The limits above assume that somebody can.
 - **To verify in the sandbox run:** that the three later events carry the metadata, and whether a payout Stripe makes by its own schedule ever does.
+
+## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction; not a separate answer.
+
+- **What it changes.** SC-4 says: when a bound read finds nothing, a person waits until the 30-day event list shows no event about Fixora's id, or Stripe confirms in writing. For these four requests the object itself is now looked at instead, and two people are needed. The rest of SC-4 stays: **key expiry alone is never the condition**, and an unclear call is never sent again.
+- **Why the object is enough.** A hold or a refund that exists is in Stripe's list of the customer's PaymentIntents, or of the charge's refunds. These lists have no delay, unlike the search (ADR-0019, S10). An event could tell no more than the object does.
+- **A first hold and a refund.** The list since the request was made is read to its end, and each entry is compared by the Fixora id in its metadata. Only a complete list without it proves it. A list that was not read to its end, or a failed read, proves nothing.
+- **A charge and a raise.** The PaymentIntent is read: it still waits to be captured, or it still has its earlier amount.
+- **Three conditions besides.** The read began after the 23 hours in which Fixora may send the request, and after its last answer could come. No report, answer or other read ever said that it arrived. Another staff member than the one who asked confirms exactly that read.
+- **What is left, and blocks live keys.** After an incident Stripe may still create an object later (ADR-0019, S7). A late hold would hold the card a second time and charge nothing. A late charge or raise is limited by its one hold. A late refund could be a second one: Stripe never returns more than was charged, and once it is reported Fixora opens an item and stops every further refund.
+- **To verify in the sandbox run (Z-63):** that both lists show an entry at once, and that the metadata set on creation is in them.

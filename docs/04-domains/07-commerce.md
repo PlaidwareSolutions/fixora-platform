@@ -695,7 +695,7 @@ Recorded under ADR-0019 PC-7 and OD-W6-25 option A, with the plan `docs/implemen
   - c. No other alert about the payment is open (`RECONCILIATION_ITEM_OPEN`).
   - d. The person did not close an alert that an earlier charge of this payment was in doubt: any alert about one, other than the plain declined one (`SECOND_PERSON_NEEDED`; OD-COM-002-05, test money only).
   - e. The hold is still the approved price (`HOLD_NOT_CURRENT`) and was made less than 7 days ago (`HOLD_LAPSED`). Seven days is how long the chosen provider keeps a hold (ADR-0021), not a business rule.
-- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent days after the press (a staff `READ`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
+- **Just before the call is sent, a, b and the hold's age are checked again,** because a call can be sent later than the press (a staff `SEND_AGAIN`, or a replayed request). If one no longer holds, nothing is sent and the attempt is closed with an open item: `PROVIDER_CALL_NOT_SENT`, or the `PROVIDER_NOT_APPLIED` it already had. Once the hold has lapsed, a new try answers `HOLD_LAPSED`.
 - **The declined item.** The staff member who tries again closes it. A second decline opens its own.
 - **Section 9.** `PAYMENT_CAPTURE_FAILED` is published for the first declined attempt of a payment only, because Trust & Risk records a fraud signal for each one.
 - **Section 15.** `payment.capture.retry`: the reason, the new operation id, the one it follows, the attempt number, the closed item and the fee policy version. The platform fee is read again on each try, so the contractor's share can change if the fee rule changed in between; the audit records the version used.
@@ -784,7 +784,7 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-9
 - **Checked again before the send.** The same check runs in the claim. When it fails there, nothing is sent and the request stays open; the sweep hands it to a person (`PROVIDER_CALL_NOT_SENT`).
 - **The late answer.** When a call answers "succeeded" after a report declined it, or "pending" under another reference, a person gets one `PROVIDER_ANSWER_CONFLICT` item, also when the report had not settled the call record.
 - **No answer at all.** `ReconcilePayments` opens one `PROVIDER_OUTCOME_UNKNOWN` item for an ended request that is still in the way (its call never answered for itself, or its answer was saved and not compared), unless an item about it is open already. A request sent twice whose second answer is a decline gets that item at once.
-- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, no command ends it (register G-COM-002-16).
+- **An open request.** While the earlier request itself is still open, no person can clear it: its item cannot be closed (`INTENT_OPEN`). For a lost answer Stripe knows nothing about, two people end it since 2026-12-29 (last amendment; G-COM-002-16).
 - **Not covered.** A capture and a payout have rules of their own.
 
 # Amendment 2026-12-25: a payout is retried only once the earlier one is settled (G-COM-002-19, OD-COM-002-04; section 7)
@@ -927,7 +927,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 - **Section 7: `ReconcilePayment` also serves a refund whose request was closed without a result.** `READ` keeps what the provider's own record shows for exactly that refund and moves nothing. `CONFIRM` names that read (`provider_read_id`) and records the refund as paid; the payment moves as for any completed refund. Nobody types a result.
 - **Refused** (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`): `OPEN` while the call's own answer may still come; `NOTHING_TO_CONFIRM` when nothing was read, or the read did not show it paid; `READ_REPLACED` when a newer read exists; `REPORT_DISAGREES` when a provider report, or the call's own answer, stands against the read (another amount or another refund), also after its alert was closed; `SECOND_PERSON_NEEDED` for whoever closed an alert about conflicting answers on this refund; `RESOLVED` once it is recorded.
-- **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company. Since 2026-12-25 this holds for every `READ` too, not only for `CONFIRM`: a `READ` may send a request again, and what it shows holds back other refunds.
+- **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company. Since 2026-12-25 this holds for every `READ` too, not only for `CONFIRM`: what a `READ` shows holds back other refunds. (Since 2026-12-29 a `READ` sends nothing at all.)
 - **Until it is recorded.** While the latest read that found anything says paid, no other refund of that payment is asked for or sent (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`), because the money may have moved. A read that shows it as not paid lifts this.
 - **A refund shown as paid is not sent again.** `RetryDeclinedRefund` is refused (`REFUND_REPORTED_PAID`), when staff ask and in the claim. If the refund was replaced already, the read makes it count again and the new one is not sent. This settles the first case that the declined-refund amendment left open; the withdrawal below settles the second, a new refund that was not sent.
 - **One refund at the provider is one refund here.** A confirmation is refused when another refund of the payment already holds that reference (`PROVIDER_REFERENCE_MISMATCH`).
@@ -1103,8 +1103,8 @@ No state, arrow, event or permission changes.
 
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No state, arrow, event, permission or table changes.
 
-- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `READ`, for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
-- **After that** nothing is sent. The request is closed, its item stays open, and the same `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
+- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `SEND_AGAIN` (until 2026-12-29 a `READ`), for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
+- **After that** nothing is sent. The request is closed, its item stays open, and a `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
 - **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
 - **Section 15.** `payment.request.not-sent-again` records the end with a fixed reason code.
 
@@ -1201,7 +1201,30 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 
 - **Section 7.** `RefundPayment` and `RetryDeclinedRefund` are refused with `EARLIER_REFUND_NOT_CHECKED` until every earlier refund of the payment that was sent and is not recorded as paid was checked at the provider: `ReconcilePayment` with `READ` on its request. The provider must show that it paid nothing, and no paid or waiting refund of the charge that Fixora has no record of. The same is asked just before the send. This also holds for a payment that ended.
 - **Two people.** If the outcome of the earlier refund was ever in doubt, whoever asks for the new one is not the only person who checked (`SECOND_PERSON_NEEDED`). A refund the provider plainly refused at its only try needs no second person.
-- **A question never sends a refund.** `ReconcilePayment` has a third action, `SEND_AGAIN`, for an open refund that the provider did not take or that was never sent (`NOTHING_TO_SEND` otherwise). It is refused while an item about a dispute is open (`DISPUTE_REPORTED`), and to whoever closed one (`SECOND_PERSON_NEEDED`). `READ` still sends a raise or a charge again.
+- **A question never sends a refund.** `ReconcilePayment` has a third action, `SEND_AGAIN`, for an open refund that the provider did not take or that was never sent (`NOTHING_TO_SEND` otherwise). It is refused while an item about a dispute is open (`DISPUTE_REPORTED`), and to whoever closed one (`SECOND_PERSON_NEEDED`). The next amendment does the same for every other request.
 - **An unknown refund at the provider** opens a `PROVIDER_ANSWER_CONFLICT` item and stops every further refund of the payment.
 - **Section 15.** `payment.refund.send-again` records who sent a refund again.
 - **Section 16.** `commerce.refund_checks` (migration `0172`): who checked which request and when, and whether the answer was clear. Rows are never changed.
+
+# Amendment 2026-12-29: a request that never arrived can be ended by two people (G-COM-002-16; sections 5, 6, 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No event, state or permission is new.
+
+**The case.** The answer to a first hold, a raise, a charge or a refund was lost, and the provider knows nothing about it. Until now nobody could end it: the homeowner could not enter another card, and nothing further could be asked for.
+
+- **Section 7: a question sends nothing, for every kind of request.** `ReconcilePayment` with `READ` only asks. `SEND_AGAIN` sends a raise, a charge, a refund or the release of a hold again, if the provider did not take it or it was never sent (`NOTHING_TO_SEND` otherwise). It never sends a first hold: the homeowner enters the card again. All checks before a send and the 23 hours stay as they are.
+- **Section 7: `CONFIRM_NOT_TAKEN`,** a fourth action. It names the read (`provider_read_id`) that shows that the request never arrived. It is refused:
+  - to the person who asked for that read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
+  - when the read does not prove it, or the outcome is known (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
+  - while the request may still arrive (`TOO_EARLY`): only a read that began after the 23 hours in which Fixora may send it, and after the last answer it may still give, counts;
+  - when anything ever said that the money moved: a report, an answer, another read, or a conflict item, also a closed one (`REPORT_DISAGREES`).
+- **What proves it.** "Not found" alone never does. A first hold: the customer's whole list of holds since the request, read to its end, has none with its id. A refund: the same for the charge's list of refunds. A charge: the hold still stands uncharged. A raise: the hold still has its earlier amount.
+- **What follows. No money moves.** The request is closed as one that took nothing, and its open items are closed under the second person.
+  - **First hold:** the payment ends (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and the homeowner can enter a card again.
+  - **Raise:** it can be asked for again.
+  - **Charge:** it can be tried again (`RetryDeclinedCapture`). An open `PROVIDER_NOT_APPLIED` item goes on saying that it is owed.
+  - **Refund:** it no longer counts against what may be refunded. A further refund still needs the check of the amendment above.
+- **News that comes later all the same** opens an item and stands in the way again.
+- **Section 8.** Staff see on a request from when it can be proven, what the last read showed, when, and by whom (`not_taken`), and when it was ended (`not_taken_at`).
+- **Section 15.** `payment.request.send-again`, `payment.reconcile.not-taken-read` and `payment.reconcile.confirm-not-taken`: who, the reason, and which read.
+- **Section 16.** `commerce.not_taken_reads` and `commerce.not_taken_confirmations` (migration `0173`). The database itself refuses the same person twice and a read that proves nothing. Rows are never changed.

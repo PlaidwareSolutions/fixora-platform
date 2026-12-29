@@ -75,8 +75,8 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 | What was asked | The provider did not take it | Nobody knows |
 | --- | --- | --- |
 | Card form | The homeowner tries again | The homeowner tries again. If their customer record at the provider is unclear, the answer is `COMMERCE_PAYMENT_ENTRY_HELD`: tell the commerce lead |
-| Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`) |
-| Higher hold, charge, refund | `READ` sends a higher hold or a charge again under the same number. It never sends a refund: that is `SEND_AGAIN`, and not by whoever closed an item about a dispute of the payment. If the provider refused it for good, `READ` sends nothing: a charge can be tried again (`retryDeclinedCapture`), a higher hold asked for again, and a refund too once it was checked (below). A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. `READ` does not send an unclear request again |
+| Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`). It shows nothing: step 6 |
+| Higher hold, charge, refund | `SEND_AGAIN` sends it again under the same number, within 23 hours of the first try. A refund not by whoever closed an item about a dispute of the payment. `READ` only asks. If the provider refused it for good, nothing is sent: a charge can be tried again (`retryDeclinedCapture`), a higher hold asked for again, and a refund too once it was checked (below). A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. An unclear request is never sent again. It shows nothing: step 6 |
 | Payout | A second staff member may send the same payout again within 23 hours of the first request (`repeatPayoutRelease`). See `payment-dispute-item.md` | `reconcilePayout`, `READ`, then `CONFIRM`. Never pay the contractor another way |
 
 5. **A further refund** (`refundPayment`, `retryDeclinedRefund`) waits until every earlier one that was sent and is not recorded as paid was
@@ -88,8 +88,12 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
    the provider and tell the commerce lead. Two cases to know:
    - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the
      provider shows it as paid.
-   - **The provider never got the request** (for example an error page answered in its place). Fixora cannot
-     close this item yet (G-COM-002-16), and the homeowner cannot enter another card for that job.
+   - **The provider never got the request** (for example an error page answered in its place). Two people end
+     it. 23 hours after the first try, one person presses "Check with the provider". If the page then says that
+     the request never arrived, **another** person confirms it with a reason (`CONFIRM_NOT_TAKEN`). No money
+     moves. After a card hold the homeowner can enter a card again; a higher hold, a charge or a refund can be
+     asked for again. `TOO_EARLY`: wait until the time shown on the page and check again.
+     `REPORT_DISAGREES`: something said that the money moved. Do not go on; tell the commerce lead.
 7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
