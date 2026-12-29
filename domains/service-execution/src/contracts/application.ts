@@ -217,7 +217,7 @@ export {
   minimumJobPricePolicy,
   contextSchema as minimumJobPriceContextSchema,
 } from '../policies/minimum-job-price.js';
-export { wrongMinimumJobPriceValues } from '../policies/minimum-job-price-values.js';
+export { wrongMinimumJobPriceValues } from '../domain/value-objects/minimum-job-price-values.js';
 export type {
   ServicePolicyDecision,
   ServicePolicyRequest,

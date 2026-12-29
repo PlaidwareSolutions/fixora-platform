@@ -1,3 +1,5 @@
+import type { WireInteger } from '@fixora/money';
+
 /**
  * The demo price list of OD-W9-19 (FIX-MGMT-008): one lowest job price for each pilot trade, in cents.
  * Examples chosen by engineering, NOT approved amounts, and marked so in every version. No migration,
@@ -9,7 +11,7 @@ export const DEMO_PRICE_LIST = Object.freeze([
   Object.freeze({ tradeCode: 'HVAC', minimumAmountMinor: 12_000 }),
 ] as const);
 
-export const demoPriceValues = (minimumAmountMinor: number) => ({
+export const demoPriceValues = (minimumAmountMinor: WireInteger) => ({
   minimumAmountMinor,
   currency: 'USD',
   placeholder: true,

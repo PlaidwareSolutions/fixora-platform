@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { wrongMinimumJobPriceValues } from './minimum-job-price-values.js';
-import { minimumJobPricePolicy } from './minimum-job-price.js';
+import { minimumJobPricePolicy } from '../../policies/minimum-job-price.js';
 
 const good = { minimumAmountMinor: 9_500, currency: 'USD', placeholder: true };
 const waits = { kind: 'unresolved', decision: 'OD-W6-05' };
