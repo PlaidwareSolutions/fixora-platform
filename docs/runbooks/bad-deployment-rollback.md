@@ -57,8 +57,10 @@ service that does not start, or work that waits and is not done.
    migration file. Repair it with a new commit, first on Staging. On Production the new commit needs its own
    approval record: **[owner]**.
 4. **The migration itself failed.** The failed file was undone as a whole; files of the same release that ran
-   before it stay. With `DATABASE_COMMIT_UNKNOWN` nobody knows yet: run `migrate --plan` first, which shows whether
-   the file is applied. Not every service is still the old one:
+   before it stay. With `DATABASE_COMMIT_UNKNOWN` nobody knows yet. Redeploy the **same** commit of
+   `fixora-api`: its pre-deploy step runs `migrate --plan` with the right files, and applies only what is missing.
+   Do not run the plan inside the API that still runs: it is the old build, does not know the new file, and may
+   answer `DATABASE_MIGRATION_DRIFT` because the database is ahead of it. On Production: **[owner]**. Not every service is still the old one:
 
    | Service | What runs now |
    | --- | --- |

@@ -76,9 +76,10 @@ the service; the replaced volume is kept, unmounted.
 2. **[owner]** Turning backups on first chooses a schedule, and with it Railway's fixed retention (6,
    27 or 89 days): a retention decision, and spend. It amends `RAILWAY_RECOVERY` under its own
    decision ID.
-3. Restore from the service's Backups tab; deploy the staged change.
-4. Run "After any restore" below.
-5. **[owner]** Deleting the old, unmounted volume.
+3. **[owner]** Stop `fixora-api`, `fixora-worker` and `fixora-ai-worker`, before anything is restored.
+4. Restore from the service's Backups tab; deploy the staged change.
+5. Run "After any restore" below.
+6. **[owner]** Deleting the old, unmounted volume.
 
 ### B. Point-in-time recovery (not available; needs the owner and an ADR)
 
@@ -86,10 +87,12 @@ Restores into a **sibling service** (`<source>-restored-<stamp>`) with a manual 
 eleventh service (`RAILWAY_SERVICE_SET`) and a Railway storage bucket, a new kind of infrastructure.
 
 1. **[owner]** An ADR and the owner's approval before PITR is enabled anywhere (OD-DATA-006-02).
-2. **[owner]** The restore itself, the cutover of `DATABASE_URL` and the later removal of either
-   service.
-3. Run steps 2 and 3 of "After any restore" against the sibling before any cutover; the other steps belong to
-   the cutover.
+2. **[owner]** The restore into the sibling. The live database goes on meanwhile.
+3. Run steps 2 and 3 of "After any restore" against the sibling.
+4. **[owner]** Stop `fixora-api`, `fixora-worker` and `fixora-ai-worker`, before the cutover: what they
+   still write to the old database would be lost.
+5. **[owner]** The cutover of `DATABASE_URL`, then "After any restore" from step 4 on.
+6. **[owner]** The later removal of either service.
 
 ### C. Logical dump and restore (the drill's path)
 
@@ -108,14 +111,17 @@ on, because Production does not exist. Until FIX-PROD-001 has restored one Produ
 beside the live database, no Production backup counts as proven. Then, in this order:
 
 1. **[owner]** Approve the restore, and with it the loss of everything written since the backup.
-2. **[owner]** Restore. Where the provider can make a copy beside the live database, use that and compare it
+2. **[owner]** Stop `fixora-api`, `fixora-worker` and `fixora-ai-worker`: before the restore over the live
+   database, or before the cutover to a copy.
+3. **[owner]** Restore. Where the provider can make a copy beside the live database, use that and compare it
    first; restoring over the live database is the last resort.
-3. "After any restore", in its order. `fixora-api`, `fixora-worker` and `fixora-ai-worker` stay stopped until
-   step 6 there: a service that runs writes, and shows people data that should be gone.
+4. "After any restore", in its order. The three services stay stopped until step 6 there: a service that runs writes, and shows people data that should be gone.
 
 **Not solved yet (FIX-PROD-001 has to show it before Production is used).** Steps 2 and 3 there need the
 migration login while the three services are stopped. Only the pre-deploy step of `fixora-api` has that login, and a
 deployment of `fixora-api` that migrates also starts the API. There is no tried way to migrate alone.
+Development and Staging have the same problem. They hold synthetic data only, so there `fixora-api` may run for
+these two steps.
 
 Nothing of Production is copied to another environment or to somebody's computer.
 
@@ -123,7 +129,8 @@ Nothing of Production is copied to another environment or to somebody's computer
 
 In this order. No backend service is started before step 6.
 
-1. `fixora-api`, `fixora-worker` and `fixora-ai-worker` are stopped, and stay so. On Production: **[owner]**.
+1. `fixora-api`, `fixora-worker` and `fixora-ai-worker` were stopped before the restore or the cutover; check
+   that they still are.
 2. `migrate --plan` against the restored database (with the release's migration credential once
    FIX-DEP-007 sets it; today `fixora-api`'s single `DATABASE_URL`, OD-DEP-002-02):
    `pnpm --filter @fixora/platform-database db:migrate --plan`. Read its
@@ -140,7 +147,8 @@ In this order. No backend service is started before step 6.
    - an email or a payment request that went out after the backup may no longer be known to the database, so the
      worker could ask for it a second time. No procedure for this exists yet.
 5. Redis: follow the section below. It is empty before a worker starts, so that no job from after the backup
-   meets the older database.
+   meets the older database. This signs staff out of the Operations and Management apps wherever those have
+   `REDIS_URL`: they sign in again.
 6. Redeploy `fixora-api`, `fixora-worker` and `fixora-ai-worker`: each asserts the schema baseline at
    start (`assertSchemas`) and refuses to start on a database without it. The pre-deploy of `fixora-api` applies
    whatever is still pending, so step 3 comes first.
