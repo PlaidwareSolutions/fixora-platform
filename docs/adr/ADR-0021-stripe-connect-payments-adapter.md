@@ -362,3 +362,25 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Three conditions for all.** The read began after the 23 hours in which Fixora may send the request, and after its last answer could come. No report, answer or other read ever said that it arrived; the two exceptions are in ADR-0019 PC-5, amendment of 2026-12-29. Another staff member than the one who asked confirms exactly that read.
 - **What is left, and blocks live keys.** After an incident Stripe may still create an object later (ADR-0019, S7). A late hold would hold the card a second time and charge nothing. A late charge or raise is limited by its one hold. **A late refund could be a second one:** Stripe never returns more than was charged, and once it is reported Fixora opens an item and stops every further refund.
 - **To verify in the sandbox run (Z-63), before live keys:** that both lists show an entry at once, and that the metadata set on creation is in them.
+
+## Amendment 2026-12-29: raises of a hold are asked for only where the account has them (OD-W6-03; G-HO-013-H5-2)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction; not a separate answer.
+
+- **What the sandbox showed (2026-12-29, platform account, test money, version `2026-10-28.endive`).** A hold that sends `request_incremental_authorization: if_available` on an account without the feature is refused whole: HTTP 400, `invalid_request_error`, `payment_intent_invalid_parameter`. The same request without the option is held (`requires_capture`). So `if_available` is not a wish that Stripe may ignore.
+- **The rule.** `DEPLOYED_HOLD_RAISES` is `withheld`, by reviewed code and never by configuration. While it is, no hold asks for the option and `adjustAuthorization` is refused before any send (`PROVIDER_REJECTED`).
+- **No second try with other parameters.** The same key with another body is an error at Stripe, and another key could hold the card twice. For the same reason the constant changes only while no hold is being asked for.
+- **What people see while it is withheld.** After approved extra work that costs more, the homeowner reads that nothing confirms the new total, and where to get help. Staff get an item. **The page still offers "Hold the new total" and "Try again", which cannot work now, and each press opens another item.** It is corrected with G-HO-013-H5-1. Neither total can be charged; the way to be paid is G-HO-013-H5-1, before live keys.
+- **Two statuses without a rule.** Stripe's error text of this version names `requires_reauthorization` and `expired` for a PaymentIntent. An answer, a hold read or a webhook about a hold with one of them is unclear and goes to a person; a read about a charge or a release proves nothing by it. A webhook about a hold counts only while the PaymentIntent is in `requires_capture`.
+
+**Other answers of the same run, as evidence for SC-8 and ADR-0023:**
+
+| Request | Answer |
+| --- | --- |
+| A second capture after a part capture | 400 `payment_intent_unexpected_state`, the intent attached |
+| Release of a charged hold; a second release; capture of a released hold | The same |
+| A capture above the hold | 400 `amount_too_large`; the hold stands |
+| A declined card at the hold | 402 `card_error`, the intent in `requires_payment_method` |
+| A refund that fails later | First `succeeded`; about a minute later `refund.failed`, without an idempotency key (G-COM-005-37) |
+
+**Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).

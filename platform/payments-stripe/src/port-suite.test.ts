@@ -220,6 +220,7 @@ function portsWith(method: PortMethod, reply: Reply): PortUnderTest {
       returnUrl: 'https://example.test/return',
     },
     payouts: 'enabled',
+    holdRaises: 'enabled',
     clock: () => new Date('2026-12-01T12:00:00.000Z'),
   });
   return {

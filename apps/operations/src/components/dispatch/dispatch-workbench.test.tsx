@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { OPS_CASE_READ_PERMISSION } from '../../lib/access';
+import { DISPATCH_ASSIGN_PERMISSION, OPS_CASE_READ_PERMISSION } from '../../lib/access';
 import { type DispatchCaseLink, OPS_CASE_CREATE_PERMISSION } from '../../lib/dispatch/case-link';
 import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
 import {
@@ -38,6 +38,7 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: DispatchRefusal;
+    noticeFrom?: string | undefined;
     permissions?: readonly string[];
     caseLink?: DispatchCaseLink;
   } = {},
@@ -68,7 +69,11 @@ function body(
           caseLink: options.caseLink,
           onCaseLink: noop,
         }}
-        notice={options.notice}
+        notice={
+          options.notice === undefined
+            ? undefined
+            : { refusal: options.notice, from: options.noticeFrom }
+        }
       />
     </ShellContext.Provider>,
   );
@@ -444,6 +449,32 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     expect(markup).toContain('That technician is not eligible');
     expect(markup).toContain('CREDENTIAL_EXPIRED');
     expect(markup).toContain('corr-1');
+  });
+});
+
+describe('a refusal stands by the button it answers', () => {
+  const notice: DispatchRefusal = { id: 'unavailable', effect: 'retry', reference: 'corr-1' };
+  const place = (state: string, noticeFrom?: string) => {
+    const markup = body(dispatchWorkbench({ request: exception({ state }) }), {
+      notice,
+      noticeFrom,
+      permissions: [OPS_CASE_CREATE_PERMISSION, DISPATCH_ASSIGN_PERMISSION],
+    });
+    expect(markup.match(/data-refusal=/g)).toHaveLength(1);
+    const panel = markup.lastIndexOf('data-action="', markup.indexOf('data-refusal='));
+    return /^data-action="([a-z-]+)"/.exec(markup.slice(panel))?.[1];
+  };
+  it('in the panel of the action, of the technician list and of the case', () => {
+    expect(place('OFFERING', 'escalate')).toBe('escalate');
+    expect(place('OFFERING', 'offer')).toBe('offer');
+    expect(place('MANUAL_DISPATCH', 'technicians')).toBe('assign');
+    expect(place('OFFERING', 'open-case')).toBe('open-case');
+  });
+
+  it('above the actions when that panel is gone, or when it is about no action', () => {
+    expect(place('ASSIGNED', 'assign')).toBeUndefined();
+    expect(place('ASSIGNED', 'technicians')).toBeUndefined();
+    expect(place('OFFERING')).toBeUndefined();
   });
 });
 
