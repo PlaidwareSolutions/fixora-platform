@@ -31,10 +31,14 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
   `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
   `profile_saved`, `agreement_accepted`, `service_zones_viewed`, `service_zones_saved`,
   `technician_invited`, `members_viewed`, `member_removed`, `team_viewed`, `member_roles_changed`.
+- To-do list (`src/lib/to-do.ts`): the dashboard names what waits for the company (the agreement, a
+  credential that was not accepted or expires, no insurance, service areas or technicians yet), each a
+  link to its page. It repeats the answers of reads those pages already make, computes no expiry, names
+  no requirement, and says that nothing is waiting only when every read was answered.
 - Invite and remove (FIX-CON-004): `/technicians/invite` creates the technician slot and an
   organization invitation and shows the one-time link exactly once for the administrator to copy and
   send (OD-W3-14); the link lives only in the screen's state, never in storage, the address bar, a
-  report or a log. `/technicians/members` lists the company's members and removes one after a confirm
+  report or a log. `/technicians/members` (opened from Team and roles) lists the company's members and removes one after a confirm
   step (the member's access ends on their next request). The server authorizes both.
 - Team and roles (FIX-CON-011): `/team`. The members come from `listOrganizationMembers`; an administrator sets the complete role set of one member through `changeOrganizationMemberRoles` after a review step that names the consequences. The roles on offer are OD-W3-07's two (administrator and technician, one or both), looked up in the shared label table and sent, never compared (ADR-0012 R10). A member holding a role outside the table has no button (fail closed). Making somebody an administrator needs a sign-in within 15 minutes: the person signs in again on the same screen and confirms the same change (G-OPSW-007-8). The server decides everything, including the last-administrator refusal; funnel names `team_viewed` and `member_roles_changed`.
 - Service areas (FIX-CON-007): `/service-zones`. The regions, their ZIP lists and the trades are read from the server (`getServiceZoneOptions`); the app holds none (a source scan keeps it so). A save sends the whole set at the contractor version, also for a technician's zones.

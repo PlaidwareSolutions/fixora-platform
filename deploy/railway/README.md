@@ -173,8 +173,11 @@ Development and Staging, and no key has been created. Production refuses a provi
 Switching it on is the owners' step, in this order: a key used for nothing else, **with a spend limit
 of its own at the provider**, because this service faces the internet; the sealed variable; then in
 the manifest the month's limit (`LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD`, OD-W12-08), the rate
-limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), `REDIS_URL` (the private reference)
-and the provider. The rules refuse a manifest, and the API refuses to start, with only some of them.
+limit (`LABEL_READING_RATE_LIMIT`, `LABEL_READING_RATE_WINDOW_MS`), the day's limits
+(`LABEL_READING_PERSON_DAILY_LIMIT`, `LABEL_READING_HOME_DAILY_LIMIT`, `LABEL_READING_DAILY_LIMIT`,
+`LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD`), `REDIS_URL` (the private reference) and the provider.
+Nobody has decided the day's limits: outside Production a missing one is a low placeholder for tests
+(5 reads a person, 10 a home, 25 in all, one US dollar), and the start line of the log says so. The rules refuse a manifest, and the API refuses to start, with only some of them.
 Even then no label is read before an approved rollout of label reading is active.
 
 `PUBLIC_LABEL_PHOTO` of `homeowner-web` (FIX-HO-023) is **`off` in all three manifests**. It shows the

@@ -31,7 +31,7 @@ describe('OrganizationView (AC: a signed-in contractor sees their organization; 
   it('shows the no-organization state, a clear explanation and no contractor data, not an error', () => {
     const markup = html({ phase: 'none' });
     expect(markup).toContain('data-state="no_organization"');
-    expect(markup).toContain('No organization yet');
+    expect(markup).toContain('You are not part of a company yet');
     expect(markup).not.toContain('role="alert"');
     expect(markup).not.toContain('organization-name');
   });

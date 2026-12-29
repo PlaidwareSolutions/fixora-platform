@@ -225,9 +225,7 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await expect(row.getByTestId('change-consequences')).toContainText(
     'will be able to manage the company profile',
   );
-  await expect(row.getByTestId('change-consequences')).toContainText(
-    'applies on their next request',
-  );
+  await expect(row.getByTestId('change-consequences')).toContainText('takes effect the next time');
   await expect(row.getByRole('group', { name: /^Confirm the roles of member/ })).toBeFocused();
   // going back sends nothing
   await row.getByRole('button', { name: 'Back' }).click();

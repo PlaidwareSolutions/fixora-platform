@@ -214,7 +214,7 @@ function EvidenceForm({
       </div>
       <CheckedField
         id="claim-evidence-reference"
-        label="Its reference"
+        label="Reference of that record"
         value={reference}
         invalid={reference !== '' && !isUuid(id)}
         error={NOT_AN_IDENTIFIER}

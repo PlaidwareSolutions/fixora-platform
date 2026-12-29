@@ -329,8 +329,14 @@ test('AC: an administrator removes a member after confirming; the list is reload
   const world = newWorld();
   await mockServer(page, world);
   await signIn(page);
-  await page.goto('/technicians/members');
-  await expect(page.getByRole('heading', { name: 'Company members', level: 1 })).toBeVisible();
+  await page.goto('/team');
+  await page.getByRole('link', { name: 'Remove someone' }).click();
+  await expect(page).toHaveURL(/\/technicians\/members$/);
+  await expect(page.getByRole('heading', { name: 'Remove someone', level: 1 })).toBeVisible();
+  // the open page belongs to Team and roles, where it was opened from
+  await expect(
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Team and roles' }),
+  ).toHaveAttribute('aria-current', 'true');
   const rows = page.getByTestId('member-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0).getByTestId('member-self')).toBeVisible();
@@ -340,7 +346,7 @@ test('AC: an administrator removes a member after confirming; the list is reload
     .nth(1)
     .getByRole('button', { name: /^Remove member/ })
     .click();
-  await expect(rows.nth(1)).toContainText('ends on their next request');
+  await expect(rows.nth(1)).toContainText('lose access to the company');
   await checkAccessibility();
   // the question takes the focus from the button it replaces, and gives it back
   await expect(
