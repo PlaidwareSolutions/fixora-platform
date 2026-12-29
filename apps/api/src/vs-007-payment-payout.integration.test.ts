@@ -511,6 +511,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     };
   };
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /**
    * Book, match, offer, accept, schedule, en route, arrive (FIX-VS-004), then the work order the
    * worker's consumer creates: accept and confirm the scope with its price. The card is held here
@@ -530,10 +533,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     let offerId = '';
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],

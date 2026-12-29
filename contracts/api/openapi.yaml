@@ -10379,6 +10379,7 @@ paths:
         - POLICY_TEST_VALUES_NOT_PERMITTED
         - POLICY_VERSION_NOT_FOUND
         - POLICY_VERSION_TRANSITION_INVALID
+        - POLICY_VERSION_VALUES_INVALID
         - RISK_ACTOR_NOT_PERMITTED
         - RISK_INPUT_SOURCE_UNAVAILABLE
         - RISK_REQUEST_INVALID
@@ -10476,6 +10477,7 @@ paths:
         - POLICY_VERSION_IMMUTABLE
         - POLICY_VERSION_NOT_FOUND
         - POLICY_VERSION_TRANSITION_INVALID
+        - POLICY_VERSION_VALUES_INVALID
         - RISK_ACTOR_NOT_PERMITTED
         - RISK_REQUEST_INVALID
         - RISK_TRANSITION_REASON_REQUIRED
@@ -20583,7 +20585,7 @@ paths:
     post:
       operationId: createServiceRequest
       summary: 'Create a service request'
-      description: 'CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner sends blocks the booking offer lists (FIX-FUL-006): booking is refused unless the scheduling and booking-blocks policies allow it and the property has a time zone (fail closed). Permission service-request.create.'
+      description: 'CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner sends blocks the booking offer lists (FIX-FUL-006): booking is refused unless the scheduling and booking-blocks policies allow it and the property has a time zone (fail closed). While the caller has an open request for the same case that known_request_ids does not name, the booking is refused FULFILLMENT_OPEN_REQUEST_EXISTS (409) and nothing is written; details.open_request_ids are their own unnamed open requests. Permission service-request.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -20654,6 +20656,7 @@ paths:
         - FULFILLMENT_IDEMPOTENCY_MISMATCH
         - FULFILLMENT_INVALID_STATE_TRANSITION
         - FULFILLMENT_OPEN_OFFER_EXISTS
+        - FULFILLMENT_OPEN_REQUEST_EXISTS
         - FULFILLMENT_POLICY_UNAVAILABLE
         - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_PRECONDITION_NOT_MET
@@ -41965,6 +41968,11 @@ components:
             properties:
               starts_at: { type: string, format: date-time }
               ends_at: { type: string, format: date-time }
+        known_request_ids:
+          description: "The caller's own open requests for this case that they have been shown while they still ask for another one (one result may be booked more than once). An open request that is not named refuses the booking FULFILLMENT_OPEN_REQUEST_EXISTS, also when the field is absent. An id that is not an open request of the caller changes nothing and is not reported."
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
     CancelServiceRequestRequest:
       description: 'The cancellation: a reason from the provisional closed list (pending OD-W4-10).'
       type: object

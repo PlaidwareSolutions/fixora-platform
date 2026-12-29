@@ -917,6 +917,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         POLICY_APPROVAL_SEPARATION_REQUIRED,
         // founder round 25: a version with TEST_ values is approved in Development and Staging only
         POLICY_TEST_VALUES_NOT_PERMITTED,
+        POLICY_VERSION_VALUES_INVALID, // PE-15 as amended 2026-12-29
         RISK_INPUT_SOURCE_UNAVAILABLE,
       ],
       handle: async (request) => {
@@ -958,6 +959,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         POLICY_SCOPE_CONFLICT,
         POLICY_EFFECTIVE_WINDOW_INVALID,
         POLICY_VERSION_IMMUTABLE,
+        POLICY_VERSION_VALUES_INVALID, // PE-15 as amended 2026-12-29
         // founder round 25 (review of #494): TEST_ values activate in Development and Staging only
         POLICY_TEST_VALUES_NOT_PERMITTED,
       ],
