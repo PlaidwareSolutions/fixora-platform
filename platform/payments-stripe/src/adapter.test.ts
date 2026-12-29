@@ -335,7 +335,7 @@ describe('authorize (SC-2 direct charge, SC-6, SC-8)', () => {
         'PROVIDER_INVALID_RESPONSE',
       );
     }
-    const refund = ports([ok(object('refund_succeeded', { id: 'pi_Fx0000000001' }))]);
+    const refund = ports([CHARGED, ok(object('refund_succeeded', { id: 'pi_Fx0000000001' }))]);
     expect(
       await failureCode(
         refund.gateway.refund(
@@ -850,10 +850,10 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
     });
   });
 
-  test('a zero fee is sent as zero (the policy value decides, not the adapter)', async () => {
+  test('a zero fee is no fee: none is sent, so the charge has none to give back', async () => {
     const p = ports([ok(object('payment_intent_captured'))]);
     await p.gateway.capture({ ...CAPTURE, platformFee: USD(0n) }, CONTEXT);
-    expect(only(p.sent).form.application_fee_amount).toBe('0');
+    expect(only(p.sent).form).not.toHaveProperty('application_fee_amount');
   });
 
   test('a missing or unusable platform fee (defensive; the port requires it) captures nothing', async () => {
@@ -917,21 +917,32 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
   });
 });
 
+const CHARGED = ok(object('payment_intent_captured'));
+
 describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 item 5)', () => {
-  test('every refund sets refund_application_fee; Fixora computes no returned fee', async () => {
-    const p = ports([ok(object('refund_succeeded'))]);
+  test('the refund of a charge with a fee asks for the fee back; Fixora computes no returned fee', async () => {
+    const p = ports([CHARGED, ok(object('refund_succeeded'))]);
     const answer = await p.gateway.refund(
       { operationId: OP, captureReference: `${ACCOUNT}/pi_Fx0000000001`, amount: USD(4_000n) },
       CONTEXT,
     );
-    const sent = only(p.sent);
+    const [read, sent] = p.sent;
+    expect(p.sent).toHaveLength(2);
+    // a read, under no key: nothing changes at Stripe before the refund itself
+    expect(read).toMatchObject({
+      method: 'GET',
+      path: '/v1/payment_intents/pi_Fx0000000001',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: { 'expand[0]': 'latest_charge' },
+    });
     expect(sent).toMatchObject({
       method: 'POST',
       path: '/v1/refunds',
       account: ACCOUNT,
       idempotencyKey: `fixora.v1.refund.${OP}`,
     });
-    expect(sent.form).toEqual({
+    expect(sent?.form).toEqual({
       payment_intent: 'pi_Fx0000000001',
       amount: '4000',
       refund_application_fee: 'true',
@@ -947,7 +958,7 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
 
   test('a refund refused for the charge state proves nothing applied: PROVIDER_OUTCOME_UNKNOWN', async () => {
     for (const name of ['unexpected_state', 'already_refunded', 'already_captured']) {
-      const p = ports([error(name)]);
+      const p = ports([CHARGED, error(name)]);
       expect(
         await failureCode(
           p.gateway.refund(
@@ -961,21 +972,71 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
         ),
         name,
       ).toBe('PROVIDER_OUTCOME_UNKNOWN');
-      expect(p.sent).toHaveLength(1);
+      expect(p.sent).toHaveLength(2);
     }
   });
 
   test('a charge reference refunds the charge; a pending refund is PENDING with its reference', async () => {
-    const p = ports([ok(object('refund_pending'))]);
+    const p = ports([
+      ok(object('payment_intent_captured').latest_charge),
+      ok(object('refund_pending')),
+    ]);
     const answer = await p.gateway.refund(
       { operationId: OP, captureReference: `${ACCOUNT}/ch_Fx0000000001`, amount: USD(4_000n) },
       CONTEXT,
     );
-    expect(only(p.sent).form.charge).toBe('ch_Fx0000000001');
+    expect(p.sent.map(({ path }) => path)).toEqual(['/v1/charges/ch_Fx0000000001', '/v1/refunds']);
+    expect(p.sent[1]?.form).toMatchObject({
+      charge: 'ch_Fx0000000001',
+      refund_application_fee: 'true',
+    });
     expect(answer).toMatchObject({
       status: 'PENDING',
       providerReference: `${ACCOUNT}/re_Fx0000000002`,
     });
+  });
+
+  const REFUND = {
+    operationId: OP,
+    captureReference: `${ACCOUNT}/pi_Fx0000000001`,
+    amount: USD(4_000n),
+  };
+
+  test('a charge without a fee is refunded without asking for one: Stripe refuses that (run of 2026-12-29)', async () => {
+    const zero = object('payment_intent_captured', {
+      latest_charge: { id: 'ch_Fx0000000001', object: 'charge', application_fee_amount: 0 },
+    });
+    for (const charged of [object('payment_intent_read_before_refund'), zero]) {
+      const p = ports([ok(charged), ok(object('refund_succeeded'))]);
+      expect(await p.gateway.refund(REFUND, CONTEXT)).toMatchObject({ status: 'SUCCEEDED' });
+      expect(p.sent[1]?.form).toEqual({
+        payment_intent: 'pi_Fx0000000001',
+        amount: '4000',
+        'metadata[fixora_operation_id]': OP,
+      });
+    }
+  });
+
+  test.each([
+    // nothing was sent that could change anything, so an unclear read is "not sent"
+    ['a server error', error('server_error'), 'PROVIDER_UNAVAILABLE'],
+    ['a lost connection', { throws: new TypeError('fetch failed') }, 'PROVIDER_UNAVAILABLE'],
+    ['a busy provider', error('rate_limited'), 'PROVIDER_UNAVAILABLE'],
+    ['a charge Stripe does not have', error('not_found'), 'PROVIDER_REJECTED'],
+    [
+      'a charge that does not say whether it has a fee',
+      ok(object('payment_intent_captured', { latest_charge: { id: 'ch_Fx0000000001' } })),
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+    [
+      'a payment without its charge',
+      ok(object('payment_intent_captured', { latest_charge: null })),
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+  ] as const)('no refund is sent after %s', async (_name, reply, code) => {
+    const p = ports([reply]);
+    expect(await failureCode(p.gateway.refund(REFUND, CONTEXT))).toBe(code);
+    expect(p.sent).toHaveLength(1);
   });
 });
 
@@ -1026,6 +1087,13 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['404 on a mutating call', error('not_found'), 'PROVIDER_REJECTED'],
     ['401 authentication', error('authentication'), 'PROVIDER_REJECTED'],
     ['403 permission', error('permission'), 'PROVIDER_REJECTED'],
+    // as Stripe really answers them (test mode run of 2026-12-29): without its request id
+    ['401 a wrong key, as given', error('wrong_key'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['403 a company Stripe does not know', error('account_invalid'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['400 resource_missing', error('resource_missing'), 'PROVIDER_REJECTED'],
+    ['400 without a code', error('no_fee_to_give_back'), 'PROVIDER_REJECTED'],
+    ['400 parameter_unknown', error('parameter_unknown'), 'PROVIDER_REJECTED'],
+    ['400 url_invalid', error('url_invalid'), 'PROVIDER_REJECTED'],
     ['409 a concurrent request under the key', error('conflict'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],

@@ -27,6 +27,9 @@ type Obj = Record<string, unknown>;
  * - `gateway-error`: something in front of the provider answers with a 503 page; the request was not taken.
  * - `cuts-after-taking`: takes a request that changes something, then the connection breaks; every read fails with 503.
  * - `silent-after-taking`: the same, but it never answers at all.
+ *
+ * One read is answered in the three `-after-taking` modes: the look at the charge just before a refund.
+ * Without it the refund is not sent at all, and its lost answer could not be rehearsed.
  */
 export type ProviderMode =
   | 'answers'
@@ -149,6 +152,10 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
         latest_charge: {
           id: id('ch'),
           object: 'charge',
+          application_fee_amount:
+            form.get('application_fee_amount') === null
+              ? null
+              : amountOf(form, 'application_fee_amount'),
           balance_transaction: {
             id: id('txn'),
             object: 'balance_transaction',
@@ -260,7 +267,9 @@ export async function createPaymentProviderServer(): Promise<PaymentProviderServ
       tooBusy();
       return;
     }
-    if (now === 'gateway-error' || (now !== 'answers' && !changes && !ofAccount)) {
+    const beforeRefund = !changes && url.searchParams.get('expand[0]') === 'latest_charge';
+    const answersAnyway = ofAccount || beforeRefund;
+    if (now === 'gateway-error' || (now !== 'answers' && !changes && !answersAnyway)) {
       response.writeHead(503, { 'content-type': 'text/html' });
       response.end('<html><body>503 Service Unavailable</body></html>');
       return;

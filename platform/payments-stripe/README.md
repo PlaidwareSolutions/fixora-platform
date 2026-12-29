@@ -21,7 +21,9 @@ only module of the repository that imports the Stripe server SDK (`src/transport
   after 30 s, and a test holds two requests plus a 30 s margin below the 120 s provider-call lease.
 - Amounts are minor units on both sides (USD only); nothing is scaled or rounded.
 - It never computes a fee: the platform fee comes from Commerce's active `commerce.platform-fee`
-  version; refunds always set `refund_application_fee` so Stripe returns the fee in proportion.
+  version. A refund first reads the charge, and sets `refund_application_fee` when the charge has a fee, so
+  Stripe returns it in proportion. Stripe refuses that option for a charge without one, so a fee of zero is
+  never sent (ADR-0021, amendment 2026-12-29).
 - It has no call that writes a dispute (SC-11).
 - A payout or a refund looked up by operation id is searched on every page of its list since the call was
   claimed, up to 50 pages of 100. Past that the lookup fails as unknown; it never says "not found".
@@ -77,3 +79,34 @@ steps are recorded as skipped. The events step gives each listed event the versi
 (`STRIPE_WEBHOOK_API_VERSION`) and fails the run when the verifier refuses a type the endpoint
 subscribes to. The endpoint itself is created with exactly that version
 (`docs/runbooks/payment-webhook-resend.md`). The printed record has step names, outcomes and timings only.
+
+## The port suite in Stripe's test mode (manual, never in CI)
+
+The same suite the fake passes, with this adapter and Stripe's test mode (plan P2-10). It needs a test key
+and a test connected account in the US that finished its sign-up and has a bank account.
+
+```sh
+pnpm --filter '@fixora/platform-payments-stripe...' build
+STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_CONNECTED_ACCOUNT=… \
+  pnpm --filter @fixora/platform-payments-stripe port-suite:test-mode > port-suite-record.txt
+```
+
+- `--only=createPayout,getPayoutStatus` runs some methods only, for example when Stripe has marked an
+  earlier payout paid.
+- Exit code 1: a case failed, or nothing was run. `INCOMPLETE`: no case failed and some were not reached.
+- `madeBy` says who made an outcome:
+  - `STRIPE`: Stripe's own answer.
+  - `LINE`: the connection failed on our side, on purpose.
+  - `ALTERED`: a real Stripe answer changed in one field on our side. Stripe did not send that outcome.
+  - `SPOILED`: Stripe's own refusal of the adapter's request, to which the run added a field Stripe does not
+    know. It shows how a refusal is told, not that Stripe finds a fault in the adapter's own request.
+- Stripe may pay a test payout before it can be read or cancelled. The two cases that need one still on its way
+  are then `ALTERED`.
+- `beyond` lists checks that are not cases of the suite and are never counted as such: a wrong key, an unknown
+  company, and refunds of charges without a fee. One that goes another way fails the run.
+- The record holds no id, key, message or address. `fixtures` compares Stripe's answers with
+  `src/fixtures/*.json` by field and kind.
+- **It leaves test objects behind:** about seven new test companies, some customers, charges, holds, refunds and
+  disputes. It may pay out the account's whole available test balance. For one case it sets the account's
+  payout schedule to daily, then back to manual. If the run is stopped in between, run it again with
+  `--only=getPayeeStatus`.
