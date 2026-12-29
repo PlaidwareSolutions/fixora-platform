@@ -4,6 +4,9 @@
  * Every page and log carries many random identifiers, and one of them can hold the same six digits
  * as a one-time code by chance (CI met one in a correlation id). A check that searches for a short
  * code therefore reads the text without its random identifiers, and only without these.
+ *
+ * This entry resolves to its source, not to `dist`: CI lists the browser specs of `tests/e2e` before
+ * anything is built. So it imports nothing and uses only syntax that Playwright and Node can strip.
  */
 
 /**

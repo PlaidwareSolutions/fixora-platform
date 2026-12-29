@@ -27,7 +27,7 @@
     },
     "./leak-check": {
       "types": "./dist/leak-check.d.ts",
-      "default": "./dist/leak-check.js"
+      "default": "./src/leak-check.ts"
     },
     "./pins": {
       "types": "./dist/pins.d.ts",
