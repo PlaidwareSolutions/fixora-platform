@@ -70,6 +70,41 @@ describe('createRateLimiter (FIX-SEC-002, decision D11)', () => {
     expect(store.keys().join()).not.toContain('alice');
   });
 
+  test('remaining says how many more are let through, and counts nothing', async () => {
+    const { time, store, limiter } = setup();
+    expect(await limiter.remaining('writes', ALICE)).toBe(3);
+    expect(store.keys()).toEqual([]);
+    await limiter.hit('writes', ALICE);
+    for (let i = 0; i < 5; i += 1) expect(await limiter.remaining('writes', ALICE)).toBe(2);
+    for (let i = 0; i < 4; i += 1) await limiter.hit('writes', ALICE);
+    expect(await limiter.remaining('writes', ALICE)).toBe(0); // never below
+    expect(await limiter.remaining('writes', BOB)).toBe(3);
+    time.advance(10_000);
+    expect(await limiter.remaining('writes', ALICE)).toBe(3);
+    await expect(limiter.remaining('other', ALICE)).rejects.toThrow(TypeError);
+    await expect(limiter.remaining('writes', { provider: '', subject: 'x' })).rejects.toThrow(
+      TypeError,
+    );
+  });
+
+  test('remaining fails closed: no number when the count cannot be read', async () => {
+    const base = createMemoryRedisStore();
+    const over = (get: RedisStore['get']) =>
+      createRateLimiter({
+        store: { ...base, get },
+        environment: 'staging',
+        rules: { writes: { limit: 5, windowMs: 1_000 } },
+      }).remaining('writes', ALICE);
+    await expect(over(() => Promise.reject(new Error('gone')))).rejects.toMatchObject({
+      code: 'RATE_LIMIT_UNAVAILABLE',
+    });
+    for (const value of ['', 'x', '-1', '0', '1.5', undefined]) {
+      await expect(over(() => Promise.resolve(value as never))).rejects.toMatchObject({
+        code: 'RATE_LIMIT_UNAVAILABLE',
+      });
+    }
+  });
+
   test('fails closed: a store failure or an unusable answer is RATE_LIMIT_UNAVAILABLE with the cause, never allowed', async () => {
     const base = createMemoryRedisStore();
     const cause = new Error('connection lost');
