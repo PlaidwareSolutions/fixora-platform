@@ -142,7 +142,7 @@ function Row({
         : removalRefusal(failed.failure) === 'already_gone'
           ? 'This member is no longer in the company.'
           : mayBeCarriedOut(failed)
-            ? `We could not confirm whether this member was removed. Reload the page to check, or remove them again. Support reference ${failed.failure.correlationId}.`
+            ? `We could not confirm whether this member was removed. Go back to team and roles to check, or remove them again. Support reference ${failed.failure.correlationId}.`
             : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
   return (
     <MemberRow
@@ -194,17 +194,17 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
     (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
     'members-me',
   );
-  // the last removal was confirmed: said while the list that would show it cannot be read
-  const [removed, setRemoved] = useState(false);
+  // the last removal was confirmed: said above the list, also while the list cannot be read
+  const [removed, setRemoved] = useState<string | undefined>(undefined);
   if (members.result.phase === 'loading') return <StateView state="loading" />;
   if (members.result.phase === 'error') {
     return (
       <>
-        {removed ? (
+        {removed === undefined ? null : (
           <p className="done" role="status" data-testid="member-removed">
-            The member was removed. The list could not be read again just now.
+            Member {removed} was removed. The list could not be read again just now.
           </p>
-        ) : null}
+        )}
         <StateView
           state={members.result.state}
           reference={members.result.failure.correlationId}
@@ -223,20 +223,27 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
     );
   }
   return (
-    <ul className="rows roster" aria-label="Company members">
-      {list.map((member) => (
-        <Row
-          key={member.organization_membership_id}
-          organizationId={organizationId}
-          member={member}
-          identity={identityOf(member.user_id, self)}
-          reload={(confirmed) => {
-            setRemoved(confirmed);
-            members.retry();
-          }}
-        />
-      ))}
-    </ul>
+    <>
+      {removed === undefined ? null : (
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="member-removed">
+          Member {removed} was removed.
+        </p>
+      )}
+      <ul className="rows roster" aria-label="Company members">
+        {list.map((member) => (
+          <Row
+            key={member.organization_membership_id}
+            organizationId={organizationId}
+            member={member}
+            identity={identityOf(member.user_id, self)}
+            reload={(confirmed) => {
+              setRemoved(confirmed ? memberRef(member.user_id) : undefined);
+              members.retry();
+            }}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
