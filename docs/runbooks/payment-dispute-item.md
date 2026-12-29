@@ -191,6 +191,8 @@ If the page says no, it says why in words. The codes below are the server's:
 
 The provider reported something that Fixora cannot match to a payment (G-COM-004-9). No payment at Fixora has changed because of it. An open `UNMATCHED_REFUND` item does hold payouts: those of every payment with a refund that took nothing, because the report may be about one of them.
 
+The item shows what to look up at the provider: the record's identifier, the company's account it is in, the reported amount and its time. Never send these to a homeowner or a company, and never copy them into a public place.
+
 | Item kind | What it usually means |
 | --- | --- |
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard. **It can be one of our own payments:** find the charge first |

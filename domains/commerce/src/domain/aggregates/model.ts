@@ -662,6 +662,16 @@ export interface ReconciliationResolution {
   readonly resolvedAt: Date;
 }
 
+/** What the provider's report behind an item is about (G-COM-004-9). CONFIDENTIAL: staff only, never logged. */
+export interface ReportedProviderRecord {
+  /** The provider's identifier of the record; null when the report named none. */
+  readonly reference: string | null;
+  /** Null when the report named no amount. */
+  readonly amount: Money | null;
+  /** When it happened, as the provider says. */
+  readonly occurredAt: Date;
+}
+
 export interface ReconciliationRepository {
   createReconciliationItem(
     tx: Transaction,
@@ -680,13 +690,18 @@ export interface ReconciliationRepository {
   ): Promise<ReadonlyMap<string, ReconciliationItemSubject>>;
   /**
    * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
-   * company's onboarding request also names that company (G-COM-002-11 (b)).
+   * company's onboarding request also names that company (G-COM-002-11 (b)). An item the provider's own
+   * report opened also names the provider's record and the reported amount, for staff (G-COM-004-9).
    */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
   ): Promise<
-    readonly { readonly item: ReconciliationItem; readonly payeeOrganizationId: string | null }[]
+    readonly {
+      readonly item: ReconciliationItem;
+      readonly payeeOrganizationId: string | null;
+      readonly providerRecord: ReportedProviderRecord | null;
+    }[]
   >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at

@@ -62585,7 +62585,8 @@
                 "version",
                 "payment_id",
                 "payout_id",
-                "payee_organization_id"
+                "payee_organization_id",
+                "provider_record"
               ],
               "additionalProperties": false,
               "properties": {
@@ -62635,6 +62636,55 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "provider_record": {
+                  "description": "The record at the payment provider that its report was about, so that staff can look it up there; null when no report opened the item (G-COM-004-9). Staff only: no answer to a homeowner or a company holds it, and a client never logs it.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "reference",
+                    "amount",
+                    "occurred_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "reference": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "amount": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "amount_minor",
+                        "currency"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount_minor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      }
+                    },
+                    "occurred_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
                 }
               }
             }

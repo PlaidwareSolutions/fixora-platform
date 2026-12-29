@@ -161,7 +161,20 @@ test('an unmatched report is closed with a reason, at its own version', async ({
   const reports: string[] = [];
   page.on('console', (message) => reports.push(message.text()));
   const ps = unmatchedStub();
+  // G-COM-004-9: which record to look up at the provider, and the reported amount
+  ps.providerRecords.set(itemId(2), {
+    reference: 'acct_stub1/dp_stub2',
+    amount: usd(8_700),
+    occurred_at: '2026-12-20T09:30:00.000Z',
+  });
   await enter(page, ps, '/ops/payments');
+  const record = page.locator(`[data-provider-record="${itemId(2)}"]`);
+  await expect(record).toHaveCount(2);
+  for (const shown of await record.all()) {
+    await expect(shown).toHaveText(
+      'Look up at the provider: dp_stub2, in the company account acct_stub1. Reported amount: $87.00. Reported for 2026-12-20 09:30 UTC.',
+    );
+  }
   await expect(panel(page, LOOSE)).toContainText('which charge the dispute is about');
   await expect(review(page, LOOSE)).toBeDisabled();
   await giveReason(page, LOOSE);
@@ -188,7 +201,7 @@ test('an unmatched report is closed with a reason, at its own version', async ({
   await axe(page);
   const text = reports.join('\n');
   expect(text).toContain('payment_exception_resolved');
-  expect(text).not.toMatch(/0000\d{4}-0000|Checked/);
+  expect(text).not.toMatch(/0000\d{4}-0000|Checked|acct_|dp_|87\.00/);
   noViolations(ps);
 });
 

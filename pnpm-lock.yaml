@@ -444,6 +444,9 @@ importers:
       '@fixora/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract

@@ -59,6 +59,7 @@
     "@fixora/api-client": "workspace:*",
     "@fixora/eslint-config": "workspace:*",
     "@fixora/money": "workspace:*",
+    "@fixora/platform-adapters": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
     "@fixora/platform-scheduler": "workspace:*",
     "@fixora/test-utils": "workspace:*",

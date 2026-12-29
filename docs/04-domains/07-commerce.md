@@ -1273,3 +1273,10 @@ FAILED -> PAID
 - **Section 9.** No new event: `PAYOUT_FAILED` and `PAYOUT_PAID` announce the two moves, so the last event says what is true.
 - **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm` with the reason, the read and its result. `commerce.payout_outcome_reviews` keeps who read, who confirmed and the reference found paid; a read is confirmed once and no row is deleted.
 - **Still without a command** (register G-COM-005-19): a request sent more often than payouts are named for it, a payout that no reference names, a `RELEASED` or `PAID` payout that holds the reference of another provider payout than the one found paid (`PROVIDER_REFERENCE_MISMATCH`; the item stays open), one paid with another amount, and two that were paid.
+
+# Amendment 2026-12-29: staff find the provider's record, and a refused key is seen (G-COM-002-5, G-COM-004-9; sections 8 and 14)
+
+Plan: `docs/implementation/G-COM-002-5-plan.md`. Test money only; no permission and no table is added.
+
+- **Section 8, `GetReconciliationStatus`.** Each open item carries `provider_record`: the provider's reference, the reported amount and its time, or null when no report of the provider opened the item. It is the only answer that holds a provider reference; the route needs `payment.staff-read`. No answer to a homeowner or a company, no log line and no audit row holds it.
+- **Section 14.** A read of the provider that the API makes and that fails is counted by the read and its stable error code (`payment_provider.read_failures`). `PROVIDER_REJECTED` and `PROVIDER_INVALID_RESPONSE` open one record under Job failures, `commerce-staff-provider-reads`; the next read the provider answers closes it. It changes no payment, payout or request.

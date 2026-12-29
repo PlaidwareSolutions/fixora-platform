@@ -1,5 +1,6 @@
 import type {
   KeptHoldOptionsResponse,
+  ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
   RecoverPayeeAccountResponse,
@@ -283,6 +284,11 @@ export class PaymentStub {
   payouts: StubPayout[] = [];
   /** Items tied to no payment, listed beside the payments' own open items. */
   looseItems: StubItem[] = [];
+  /** What the provider's report behind an item is about, by the item's id (G-COM-004-9). */
+  readonly providerRecords = new Map<
+    string,
+    ReconciliationItemListResponse['items'][number]['provider_record']
+  >();
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
@@ -401,6 +407,7 @@ export class PaymentStub {
         payment_id,
         payout_id,
         payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
+        provider_record: this.providerRecords.get(item.id) ?? null,
       });
       return ok({
         items: [
