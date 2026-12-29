@@ -1270,6 +1270,24 @@
           "file": "domains/home-intelligence/src/application/commands/waitlist-commands.ts",
           "text": "export const REMOVE_USER_WAITLIST_ENTRIES_KEYS: readonly string[] = Object.freeze([]);",
           "support": true
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "if (enabled && environment === 'production') {"
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "'Whether the worker decides on account erasure requests, hold check and veto window (true), or composes neither the consumer nor the sweep (false, the default); it erases nothing; refused as true in production',"
+        },
+        {
+          "file": "apps/worker/src/account-erasure-config.ts",
+          "text": "'account erasure decisions are not switched on in production while no erasure pass is scheduled (FIX-PROD-005, OD-ENG-004-02); leave it unset or false',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-worker].variables.ACCOUNT_ERASURE_DECISIONS_ENABLED"
         }
       ]
     },

@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
+
 import {
   type Stubs,
   TOTP_CODE,
@@ -248,9 +250,15 @@ test('AC-15: no secret, recovery code or one-time code in a URL, storage, a cook
     return [dump(window.localStorage), dump(window.sessionStorage), document.cookie].join('\n');
   });
   const haystacks = { urls: urls.join('\n'), stored, logs: logs.join('\n') };
-  for (const needle of [TOTP_SECRET, ...TOTP_RECOVERY, TOTP_CODE, '135791']) {
+  for (const needle of [TOTP_SECRET, ...TOTP_RECOVERY]) {
     for (const [where, text] of Object.entries(haystacks)) {
       expect(text.includes(needle), `${needle} found in ${where}`).toBe(false);
+    }
+  }
+  // a random id can hold the same six digits by chance, so random ids are taken out first
+  for (const needle of [TOTP_CODE, '135791']) {
+    for (const [where, text] of Object.entries(haystacks)) {
+      expect(withoutRandomIds(text).includes(needle), `${needle} found in ${where}`).toBe(false);
     }
   }
   // the reporter's development sink is the console: the second-factor events carry names only

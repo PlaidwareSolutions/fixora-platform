@@ -1275,9 +1275,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             ).map((rest) => [one, ...rest]),
           );
     const ORDERS = [1, 2, 3].flatMap((length) => ordersOf(KINDS, length));
+    interface Asked {
+      readonly s: Seeded;
+      readonly operationId: string;
+    }
     /** One row about this request, as it arrives, and whether each payout it identifies failed for good. */
-    const rowOf = (s: Seeded, operationId: string, order: readonly Kind[], late: boolean) => {
-      const x = `po_${randomUUID().slice(0, 8)}`;
+    const rowOf = (x: string, { s, operationId }: Asked, order: readonly Kind[], late: boolean) => {
       const known = order.some(([, whose]) => whose === 'own id' || whose === 'own data');
       const aboutX = order.flatMap(([what, whose]) =>
         whose === 'own id' || whose === 'own data' || (known && whose === 'by reference')
@@ -1311,6 +1314,87 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           (about) => about.length === 0 || (about.at(-1) === 'failed' && !about.includes('paid')),
         ),
       };
+    };
+    type Row = ReturnType<typeof rowOf>;
+    const sameArrival = (report: Row['arrivals'][number]): string =>
+      JSON.stringify(report, (_key, value: unknown) =>
+        typeof value === 'bigint' ? String(value) : value,
+      );
+    /**
+     * Runs `judge` after every row of ORDERS in both directions, and returns what it saw row by row.
+     * Rows that begin with the same reports share the recording of them: the reports form a tree, and
+     * a savepoint undoes each branch, so `judge` sees exactly its own row's reports and nothing of
+     * another row. The branches are divided over the payouts, which run side by side; all is undone.
+     */
+    const inEveryOrder = async <One extends Asked, Judged>(
+      asked: readonly One[],
+      judge: (tx: Transaction, one: One) => Promise<Judged>,
+    ): Promise<{ readonly row: Row; readonly judged: Judged }[]> => {
+      const undo = new Error('undone');
+      const seen: { readonly row: Row; readonly judged: Judged }[] = [];
+      const walk = async (
+        tx: Transaction,
+        one: One,
+        rows: readonly Row[],
+        place: number,
+      ): Promise<void> => {
+        const branches = new Map<string, Row[]>();
+        const steps: (() => Promise<void>)[] = [];
+        for (const row of rows) {
+          const next = row.arrivals[place];
+          if (next === undefined) {
+            steps.push(async () => {
+              seen.push({ row, judged: await judge(tx, one) });
+            });
+            continue;
+          }
+          const same = branches.get(sameArrival(next));
+          if (same !== undefined) {
+            same.push(row);
+            continue;
+          }
+          const branch = [row];
+          branches.set(sameArrival(next), branch);
+          steps.push(async () => {
+            await recordReport(tx, next);
+            await walk(tx, one, branch, place + 1);
+          });
+        }
+        const [only, ...others] = steps;
+        // a single step needs no undo of its own: undoing what led to it undoes it too
+        if (others.length === 0) return only?.();
+        await tx.query('SAVEPOINT branch');
+        for (const step of steps) {
+          await step();
+          await tx.query('ROLLBACK TO SAVEPOINT branch');
+        }
+        await tx.query('RELEASE SAVEPOINT branch');
+      };
+      await Promise.all(
+        asked.map(async (one, payout) => {
+          const x = `po_${randomUUID().slice(0, 8)}`;
+          const firsts = new Map<string, Row[]>();
+          for (const order of ORDERS) {
+            for (const late of [false, true]) {
+              const row = rowOf(x, one, order, late);
+              const first = row.arrivals.slice(0, 1).map(sameArrival).join('');
+              firsts.set(first, [...(firsts.get(first) ?? []), row]);
+            }
+          }
+          const mine = [...firsts.values()].filter((_, at) => at % asked.length === payout);
+          for (const rows of mine) {
+            const run = inTx(async (tx) => {
+              await walk(tx, one, rows, 0);
+              throw undo;
+            });
+            await expect(run).rejects.toBe(undo);
+          }
+        }),
+      );
+      // every row was judged, once
+      expect(seen).toHaveLength(ORDERS.length * 2);
+      expect(new Set(seen.map(({ row }) => row.name)).size).toBe(ORDERS.length * 2);
+      return seen;
     };
     /** Closes the payout's open items as `userId`: closing an item is no permission to pay again. */
     const closeOpenItems = async (
@@ -2939,50 +3023,40 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       test.each(noes)(
         'G-COM-005-19: too busy, the repeat is %s, then every order of up to three reports: no retry while an identified payout may have been paid',
         async (_name, answer) => {
-          const undo = new Error('undone');
           let allowed = 0;
           // several payouts share the rows, each row undone; nothing is ever sent
-          const each = 6;
           const payouts: { readonly s: Seeded; readonly operationId: string }[] = [];
-          while (payouts.length < each) payouts.push(await turnedDown(answer()));
+          while (payouts.length < 10) payouts.push(await turnedDown(answer()));
           const before = calls();
-          const tryRows = async ({ s, operationId }: (typeof payouts)[number], share: number) => {
-            for (const order of ORDERS.filter((_, row) => row % each === share)) {
-              for (const late of [false, true]) {
-                const { name, arrivals, failedForGood } = rowOf(s, operationId, order, late);
-                let state: string | undefined;
-                let said: unknown;
-                const run = inTx(async (tx) => {
-                  for (const report of arrivals) await recordReport(tx, report);
-                  const payout = await payoutRepository.loadPayout(tx, s.payout.id);
-                  state = payout?.state;
-                  if (state === 'FAILED') await closeOpenItems(tx, s, OTHER_STAFF);
-                  said = await saidBy(
-                    app.commands.retryFailedPayout(tx, {
-                      actor: person(STAFF),
-                      payoutId: s.payout.id,
-                      expectedVersion: payout?.version ?? 0,
-                      reason: 'test retry',
-                    }),
-                  );
-                  throw undo;
-                });
-                await expect(run, name).rejects.toBe(undo);
-                if (said === 'ALLOWED') allowed += 1;
-                // what is not failed cannot be retried at all; what is must have failed for good
-                expect({ name, said }).toEqual({
-                  name,
-                  said:
-                    state !== 'FAILED'
-                      ? 'COMMERCE_INVALID_STATE_TRANSITION'
-                      : failedForGood
-                        ? 'ALLOWED'
-                        : 'EARLIER_REQUEST_UNDECIDED',
-                });
-              }
-            }
-          };
-          await Promise.all(payouts.map(tryRows));
+          const seen = await inEveryOrder(payouts, async (tx, { s }) => {
+            const payout = await payoutRepository.loadPayout(tx, s.payout.id);
+            if (payout?.state === 'FAILED') await closeOpenItems(tx, s, OTHER_STAFF);
+            const said = await saidBy(
+              app.commands.retryFailedPayout(tx, {
+                actor: person(STAFF),
+                payoutId: s.payout.id,
+                expectedVersion: payout?.version ?? 0,
+                reason: 'test retry',
+              }),
+            );
+            return { state: payout?.state, said };
+          });
+          for (const {
+            row: { name, failedForGood },
+            judged: { state, said },
+          } of seen) {
+            if (said === 'ALLOWED') allowed += 1;
+            // what is not failed cannot be retried at all; what is must have failed for good
+            expect({ name, said }).toEqual({
+              name,
+              said:
+                state !== 'FAILED'
+                  ? 'COMMERCE_INVALID_STATE_TRANSITION'
+                  : failedForGood
+                    ? 'ALLOWED'
+                    : 'EARLIER_REQUEST_UNDECIDED',
+            });
+          }
           expect(allowed).toBeGreaterThan(0);
           expect(calls()).toBe(before);
         },
@@ -6146,10 +6220,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       ] as const)(
         'G-COM-005-19: %s, reported failed, the retry refused, then every order of up to three reports: started again only when every attempt answered and all failed',
         async (name, make, everyAnswer) => {
-          const undo = new Error('undone');
-          const each = 6;
           const payouts: Awaited<ReturnType<typeof neverAnswered>>[] = [];
-          while (payouts.length < each) {
+          while (payouts.length < 10) {
             const one = await thenStuck(await make(), refusedNext);
             if (name === 'sent twice, one answer missing') {
               await inTx((tx) => dropFirstTestAnswer(tx, one.first.operationId));
@@ -6161,42 +6233,37 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
           const before = fake.scripts.createPayout.callCount;
           let allowed = 0;
-          const tryRows = async ({ s, first }: (typeof payouts)[number], share: number) => {
-            // the stuck request's own item cannot be closed by hand (PAYOUT_STUCK)
-            const own = (await itemsOf(s.payout.id)).flatMap(({ id, status }) =>
-              status === 'OPEN' ? [id] : [],
+          // the stuck request's own item cannot be closed by hand (PAYOUT_STUCK)
+          const asked = await Promise.all(
+            payouts.map(async ({ s, first }) => ({
+              s,
+              operationId: first.operationId,
+              own: (await itemsOf(s.payout.id)).flatMap(({ id, status }) =>
+                status === 'OPEN' ? [id] : [],
+              ),
+            })),
+          );
+          const seen = await inEveryOrder(asked, async (tx, { s, own }) => {
+            await closeOpenItems(tx, s, THIRD_STAFF, own);
+            const payout = await payoutRepository.loadPayout(tx, s.payout.id);
+            const said = await saidBy(
+              app.commands.startPayoutAgain(tx, {
+                actor: person(OTHER_STAFF),
+                payoutId: s.payout.id,
+                expectedVersion: payout?.version ?? 0,
+                reason: 'account number fixed',
+              }),
             );
-            for (const order of ORDERS.filter((_, row) => row % each === share)) {
-              for (const late of [false, true]) {
-                const row = rowOf(s, first.operationId, order, late);
-                let said: unknown;
-                let state: string | undefined;
-                const run = inTx(async (tx) => {
-                  for (const report of row.arrivals) await recordReport(tx, report);
-                  await closeOpenItems(tx, s, THIRD_STAFF, own);
-                  const payout = await payoutRepository.loadPayout(tx, s.payout.id);
-                  state = payout?.state;
-                  said = await saidBy(
-                    app.commands.startPayoutAgain(tx, {
-                      actor: person(OTHER_STAFF),
-                      payoutId: s.payout.id,
-                      expectedVersion: payout?.version ?? 0,
-                      reason: 'account number fixed',
-                    }),
-                  );
-                  throw undo;
-                });
-                await expect(run, row.name).rejects.toBe(undo);
-                if (said === 'ALLOWED') allowed += 1;
-                expect({ row: row.name, state, said }).toEqual({
-                  row: row.name,
-                  state: 'RELEASE_PENDING',
-                  said: everyAnswer && row.failedForGood ? 'ALLOWED' : 'EARLIER_REQUEST_UNDECIDED',
-                });
-              }
-            }
-          };
-          await Promise.all(payouts.map(tryRows));
+            return { state: payout?.state, said };
+          });
+          for (const { row, judged } of seen) {
+            if (judged.said === 'ALLOWED') allowed += 1;
+            expect({ row: row.name, ...judged }).toEqual({
+              row: row.name,
+              state: 'RELEASE_PENDING',
+              said: everyAnswer && row.failedForGood ? 'ALLOWED' : 'EARLIER_REQUEST_UNDECIDED',
+            });
+          }
           if (everyAnswer) expect(allowed).toBeGreaterThan(0);
           else expect(allowed).toBe(0);
           expect(fake.scripts.createPayout.callCount).toBe(before);
@@ -6986,7 +7053,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           // the confirmation has read the payout and waits for the release's lock
           await vi.waitFor(async () => {
             const waiting = await rows(
-              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+              "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
             );
             expect(waiting).toHaveLength(1);
           });

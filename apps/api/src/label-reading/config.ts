@@ -214,6 +214,18 @@ export function labelReadingSettingsFrom(
   }
   const day = { ...PLACEHOLDER_DAY_LIMITS };
   for (const key of DAY_LIMIT_KEYS) day[key] = config[key] ?? day[key];
+  if (day.LABEL_READING_PERSON_DAILY_LIMIT >= day.LABEL_READING_DAILY_LIMIT) {
+    throw new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: SECTION,
+        key: 'LABEL_READING_PERSON_DAILY_LIMIT',
+        message:
+          'must be below LABEL_READING_DAILY_LIMIT, a placeholder too: one person could use up the day of everybody',
+        owner: OWNER,
+      },
+    ]);
+  }
   return Object.freeze({
     apiKey,
     monthlySpendLimitMicroUsd,
@@ -228,4 +240,27 @@ export function labelReadingSettingsFrom(
     maxPhotoBytes: config.LABEL_READING_MAX_PHOTO_BYTES,
     maxReadsAtOnce: config.LABEL_READING_MAX_READS_AT_ONCE,
   });
+}
+
+/**
+ * The spend limits that one call at its highest cost does not fit into. A read reserves that cost before it
+ * is sent, so with such a limit every read would be refused, for good and without a word at the start.
+ */
+export function spendLimitsBelow(
+  settings: LabelReadingSettings,
+  callCostCeilingMicroUsd: number,
+): ConfigFinding[] {
+  const limits = {
+    LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: settings.day.spendMicroUsd,
+    LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: settings.monthlySpendLimitMicroUsd,
+  };
+  return Object.entries(limits)
+    .filter(([, limit]) => limit < callCostCeilingMicroUsd)
+    .map(([key]) => ({
+      code: 'CONFIG_INVALID',
+      section: SECTION,
+      key,
+      message: `must cover one call at its highest cost, ${String(callCostCeilingMicroUsd)}: every read would be refused`,
+      owner: OWNER,
+    }));
 }
