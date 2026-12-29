@@ -197,7 +197,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     // the regular check sends what is open of every payment: nothing is left open by an earlier test
     await inTx((tx) =>
       tx.query(
-        `UPDATE commerce.provider_call_intents SET resolution = CASE WHEN reconciliation_item_id IS NULL THEN 'APPLIED' ELSE 'RECONCILIATION' END, resolved_at = now()
+        `UPDATE commerce.provider_call_intents SET resolution = CASE WHEN reconciliation_item_id IS NULL THEN 'APPLIED' ELSE 'RECONCILIATION' END, resolved_at = greatest(now(), asked_at)
          WHERE resolution IS NULL`,
       ),
     );
