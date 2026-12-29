@@ -16,6 +16,7 @@ import {
 } from './payment-commands.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
+import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { reasonText } from './reason-text.js';
 import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
@@ -84,6 +85,8 @@ export async function retryDeclinedRefundCommand(
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
     const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId);
+    const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+    const notPaid = await refundsNotPaidOf(runtime, tx, intents);
     const asked = retryDeclinedRefund(payment, {
       actor: personOf(actor),
       captures: await runtime.payments.listCaptures(tx, paymentId),
@@ -95,6 +98,7 @@ export async function retryDeclinedRefundCommand(
         refundId,
         userId: actor.userId,
       }),
+      isCovered: refunds.some((r) => r.id === refundId && isRefundCovered(r, { refunds, notPaid })),
       requestedAt: runtime.clock(),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined

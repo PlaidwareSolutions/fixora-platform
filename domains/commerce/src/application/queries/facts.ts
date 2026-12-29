@@ -8,18 +8,18 @@ import {
 
 import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
+import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { isAboutHold } from '../commands/capture-attempts.js';
-import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
+import { isRefundCovered, refundsNotPaidOf } from '../commands/refund-cover.js';
+import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
-import { readRefundRecord } from '../commands/refund-record.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type {
   IntentDto,
-  NotPaid,
   PaymentFacts,
   RefundShownDto,
   ReportedChargeDto,
@@ -43,6 +43,14 @@ export async function readPaymentFacts(
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
+  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const inQuestion = new Set<string>();
+  for (const refund of refunds) {
+    const intent = intents.find((i) => i.refundId === refund.id);
+    if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
+      inQuestion.add(refund.id);
+    }
+  }
   return Object.freeze({
     payment,
     authorizations,
@@ -51,33 +59,14 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
     reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
-    refundsNotPaid: await refundsNotPaidOf(runtime, tx, intents),
+    refundsNotPaid: notPaid,
+    refundsInQuestion: inQuestion,
+    refundsCovered: new Set(
+      refunds
+        .filter((r) => notPaid.has(r.id) && isRefundCovered(r, { refunds, notPaid }))
+        .map((r) => r.id),
+    ),
   });
-}
-
-/**
- * The refunds whose requests ended while the provider paid nothing, a declined one included. Not one about which
- * two answers disagree now, or that the provider last showed as still on its way: nobody can say then that it is
- * still owed.
- */
-export async function refundsNotPaidOf(
-  runtime: CommerceRuntime,
-  tx: Transaction,
-  intents: PaymentFacts['intents'],
-): Promise<ReadonlyMap<string, NotPaid>> {
-  const [paymentId] = intents.map((i) => i.paymentId);
-  const found = new Map<string, NotPaid>();
-  if (paymentId === undefined) return found;
-  const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId, { andDeclined: true });
-  for (const { refundId, operationId } of intents) {
-    if (refundId === null || !tookNothing.has(refundId)) continue;
-    if ((await readRefundRecord(runtime, tx, operationId)).mayStillBePaid) continue;
-    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-    const open = items.filter((item) => item.status === 'OPEN');
-    if (open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
-    found.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
-  }
-  return found;
 }
 
 /** The newest read of any request about the hold: an older one is not confirmed any more. */
@@ -167,7 +156,7 @@ async function notTakenOf(
 async function refundsShownOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { payment, intents, refunds }: PaymentFacts,
+  { payment, intents, refunds, captures }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReadonlyMap<string, RefundShownDto>> {
   const found = new Map<string, RefundShownDto>();
@@ -178,6 +167,8 @@ async function refundsShownOf(
     const shown = await refundShownPaid(runtime, tx, { payment, intent, refunds, read });
     const amount = shown?.fact.amount ?? null;
     if (shown === undefined || amount === null || !shown.confirmable) continue;
+    // RS-7: the whole charge, given back for a part of it: no command records that yet
+    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount })) continue;
     found.set(
       intent.operationId,
       Object.freeze({
@@ -186,6 +177,26 @@ async function refundsShownOf(
         read_by_user_id: shown.readByUserId,
       }),
     );
+  }
+  return found;
+}
+
+/** Each recorded refund that its newest read shows as failed, for a second person to confirm. */
+async function refundsFailedOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { intents, refunds }: PaymentFacts,
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): Promise<StaffPaymentFacts['refundsFailed']> {
+  const found = new Map<string, { readonly read_by_user_id: string }>();
+  for (const { operationId, refundId } of intents) {
+    const read = reads.get(operationId);
+    const refund = refunds.find((r) => r.id === refundId);
+    if (read === undefined || refund === undefined || !showsRecordedFailed(read, refund)) continue;
+    const check = await runtime.providerEvents.loadRefundCheckOfRead(tx, read.id);
+    if (check !== undefined) {
+      found.set(operationId, Object.freeze({ read_by_user_id: check.readByUserId }));
+    }
   }
   return found;
 }
@@ -262,5 +273,6 @@ export async function readStaffPaymentFacts(
     reads,
     notTaken: await notTakenOf(runtime, tx, facts.intents),
     refundsShown: await refundsShownOf(runtime, tx, facts, reads),
+    refundsFailed: await refundsFailedOf(runtime, tx, facts, reads),
   });
 }

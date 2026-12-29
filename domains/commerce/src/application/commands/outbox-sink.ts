@@ -104,6 +104,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   // nothing was charged and the hold stands as before
   'Payment:withdrawKeptHoldCharge': NO_EVENT,
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
+  // G-COM-005-37: section 9 names no event for it, and nothing in Fixora acts on REFUND_COMPLETED yet
+  'Payment:takeBackRefund': NO_EVENT,
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
   'Payment:openDispute': Object.freeze({ by: BY_FACT, fact: 'DISPUTE_OPENED' as const }),
   // FIX-COM-002 Part 3 (P3-D9): the payout moves a person's command or the release's answer makes

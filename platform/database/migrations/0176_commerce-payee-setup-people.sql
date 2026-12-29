@@ -1,4 +1,4 @@
--- 0175_commerce-payee-setup-people.sql (FIX-COM-005 box 2; OD-COM-002-06, recommended option for test money)
+-- 0176_commerce-payee-setup-people.sql (FIX-COM-005 box 2; OD-COM-002-06, recommended option for test money)
 -- owner: commerce
 --
 -- Which staff member had a hand in setting up a contractor company's account at the payment provider: asked for

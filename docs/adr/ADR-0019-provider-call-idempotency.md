@@ -133,6 +133,15 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
     A reference that is recorded for another refund is still never confirmed as paid here. Two people may then say that this request took nothing of its own (amendment of 2026-12-29 at the end of PC-5).
 
+    **Amendment 2026-12-29 of conditions 1 and 5 (G-COM-005-37; recorded under the engineering lead's delegated authority; the recommended option, taken under the part-owner's standing instruction, not a separate answer; test money only, looked at again before live keys): two people may take back a refund that failed after it was recorded as paid.** The provider may answer a refund as paid and report later that it failed. The call's row and its answer are not changed, and a report alone still moves nothing. Every condition must hold:
+
+    - The refund is recorded as paid, and a report since then, or the last read, says that it failed.
+    - The read is bound to the provider's own reference of exactly that recorded refund, and shows it as failed. Its amount does not matter, because the reference names it.
+    - One staff member asked for that read, and another one confirms exactly it. The database holds that they are two, and that a recorded refund changes in no other way. Everything condition 5 says about who may not confirm holds for the second person.
+    - No report received since the read began says that it was paid, and no newer read exists.
+
+    From then on the request counts as one that took nothing. A later report that it was paid opens an item, stops every other refund of the payment, and is recorded only by a new read and its confirmation, by somebody other than the person who took the record back.
+
     **Third amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask about a charge that reads declined or unknown.** The cases: a charge the provider declined and made after all; one sent more than once and then declined; one refused for another reason than the card; and one whose answer was lost. A charge leaves no object of its own at the chosen provider, so a read by its operation id finds nothing. The hold does answer, because one hold can be charged only once. The seven conditions of the second amendment hold, with these differences:
 
     1. The payment still waits for its charge, a call for the request is recorded, and no answer to any request to charge this payment is still expected. Only the last request that was sent is asked about: a later one is sent only after the one before it had answered that it took nothing. Its request may be closed, or still open with an unknown outcome.

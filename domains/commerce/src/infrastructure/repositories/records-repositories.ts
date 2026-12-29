@@ -852,6 +852,9 @@ const REPORTS_OF_REFUND = `FROM commerce.provider_event_facts f
              LEFT JOIN commerce.provider_event_fact_sweeps s
                ON s.provider_event_id = f.provider_event_id
             WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
+              -- G-COM-005-37: two people took the record back that this report spoke of
+              AND NOT EXISTS (SELECT 1 FROM commerce.refund_take_backs t
+                               WHERE t.operation_id = $1 AND f.created_at < t.read_at)
               AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
                 OR s.restored_operation_id = $1
                 OR ((e.provider_object_reference = ANY($2::text[])
@@ -1034,6 +1037,28 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [operationId],
       );
       return Object.freeze(rows.map((row) => row.provider_reference));
+    },
+
+    async latestRefundDeclineAt(tx: Transaction, input) {
+      const operation = 'latestRefundDeclineAt';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<{ at: Date | null } & QueryRow>(
+        `SELECT max(f.created_at) AS at
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE f.subject = 'REFUND' AND f.outcome = 'DECLINED'
+            AND e.provider = $1 AND e.provider_object_reference = $2`,
+        [input.provider, input.providerReference],
+      );
+      return rows[0]?.at ?? null;
     },
 
     async refundReportStanding(tx: Transaction, input) {

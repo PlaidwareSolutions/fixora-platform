@@ -328,6 +328,11 @@ const BY_DETAIL: Readonly<
         'The provider reported that this refund was paid',
         `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If it shows another amount, tell the commerce lead. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
       ),
+      REFUND_COVERED: entry(
+        'refetch',
+        'Another refund already gives this money back',
+        `Nothing is owed for this refund any more, so it is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+      ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
         'It is not certain that the earlier charge or refund took no money',
@@ -538,12 +543,12 @@ const BY_DETAIL: Readonly<
       CONFIRMATION_WAITING: entry(
         'refetch',
         'The provider shows that this money has moved, or may still move',
-        `Go to the payment’s page. When the provider shows it as paid, confirm it there; that closes the item. When it is still on its way, ask the provider again later. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
+        `Go to the payment’s page. When the provider shows it as paid, confirm it there; that closes the item. When it is still on its way, ask the provider again later. When a refund that was recorded as paid is said to have failed, ask the provider about it there, and a colleague confirms the answer. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',

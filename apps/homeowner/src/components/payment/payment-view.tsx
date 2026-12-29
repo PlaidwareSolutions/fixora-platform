@@ -114,6 +114,9 @@ export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
 
 /** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
 function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.inQuestion) {
+    return 'refund: a person at Fixora is checking whether it went through';
+  }
   if (refund.completed && refund.completedAt !== null) {
     return `refunded, ${when(refund.completedAt)}`;
   }

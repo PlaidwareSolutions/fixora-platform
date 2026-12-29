@@ -43,6 +43,7 @@ import {
   endUnchargedPayment,
   failAuthorization,
   openDispute,
+  takeBackRefund,
   prepareAuthorizationAdjustment,
   prepareRefund,
   requestAuthorization,
@@ -99,12 +100,14 @@ import {
  * (G-COM-005-14), also before one was asked for (G-COM-002-16).
  */
 const HOLD_ENDED = ['AUTHORIZED>AUTH_FAILED', 'CAPTURE_PENDING>AUTH_FAILED'];
-const isHoldEnded = (edge: string): boolean => HOLD_ENDED.includes(edge);
-const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
+/** And a refund that was recorded as paid and failed at the provider afterwards (G-COM-005-37). */
+const REFUND_TAKEN_BACK = ['PARTIALLY_REFUNDED>CAPTURED', 'REFUNDED>PARTIALLY_REFUNDED'];
+const isOfPayment = (edge: string): boolean => [...HOLD_ENDED, ...REFUND_TAKEN_BACK].includes(edge);
+const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isOfPayment)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
 const PAYOUT_EDGES = [
   ...specificationEdges('Payout'),
-  ...amendmentEdges().filter((edge) => !isHoldEnded(edge)),
+  ...amendmentEdges().filter((edge) => !isOfPayment(edge)),
 ];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
@@ -168,10 +171,11 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the two of a hold that ended (G-COM-005-14, G-COM-002-16), and the two of a refund taken back (G-COM-005-37)', () => {
     expect(amendmentEdges().sort()).toEqual([
       ...HOLD_ENDED,
       'FAILED>RELEASE_PENDING',
+      ...REFUND_TAKEN_BACK,
       'RELEASED>FAILED',
     ]);
   });
@@ -260,12 +264,7 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual([
-      'AUTH_FAILED',
-      'REFUNDED',
-      'DISPUTED',
-      'VOIDED',
-    ]);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['AUTH_FAILED', 'DISPUTED', 'VOIDED']);
     expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
   });
 
@@ -368,6 +367,13 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
           refundId: refund(usd(4_000n)).id,
           fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
         }),
+  takeBackRefund: (p) =>
+    takeBackRefund(p, {
+      refunds: [refund(usd(4_000n), 'COMPLETED')],
+      refundId: refund(usd(4_000n)).id,
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+    }),
   openDispute: (p) =>
     openDispute(p, {
       appliedAt: APPLIED_AT,
@@ -582,6 +588,7 @@ describe('operations that move no state run only in their states', () => {
           otherItemOpen: false,
           conflictClosedByActor: false,
         },
+        isCovered: false,
         requestedAt: NOW,
       }),
     withdrawUnsentRefund: (p) =>

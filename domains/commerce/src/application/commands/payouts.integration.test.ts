@@ -2084,7 +2084,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await expect(repeatedBy(STAFF)).rejects.toMatchObject({
           cause: { constraint: 'payout_release_by_another_person' },
         });
-        expect(await repeatedBy(THIRD_STAFF)).toHaveLength(1);
+        expect(await repeatedBy(randomUUID())).toHaveLength(1);
         expect(calls()).toBe(1);
       });
 

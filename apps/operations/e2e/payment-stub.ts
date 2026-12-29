@@ -799,7 +799,11 @@ export class PaymentStub {
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
     const refund = payment.refunds.find((r) => r.id === intent.refund_id);
-    if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
+    if (
+      refund !== undefined &&
+      (refund.in_question === true ||
+        (intent.resolution === 'RECONCILIATION' && refund.status === 'REQUESTED'))
+    ) {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
     if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
@@ -1080,11 +1084,12 @@ export class PaymentStub {
     operation: string,
     found: NonNullable<StubIntent['provider_read']>['found'],
     refund_shown: StubIntent['refund_shown'] = null,
+    failed: Partial<Pick<StubIntent, 'refund_failed'>> = {},
   ): void {
     const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
     const store = (): void => {
       payment.intents = payment.intents.map((i) =>
-        i.operation_id === operation ? { ...i, provider_read, refund_shown } : i,
+        i.operation_id === operation ? { ...i, provider_read, refund_shown, ...failed } : i,
       );
     };
     this.waitingReads.push(store);
@@ -1137,11 +1142,46 @@ export class PaymentStub {
               needs_second_person: this.refundPaidAmount !== undefined,
               read_by_user_id: ME_ID,
             },
+        // recorded as paid, and failed since (G-COM-005-37)
+        refund.in_question === true && this.refundRead === 'DECLINED'
+          ? { refund_failed: { read_by_user_id: ME_ID } }
+          : {},
       );
       return this.waiting({ payment });
     }
     if (fields.provider_read_id !== intent.provider_read?.id) {
       return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
+    }
+    const { refund_failed: failed, ...rest } = intent;
+    if (failed !== undefined) {
+      if (failed.read_by_user_id === ME_ID) {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', {
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+      }
+      const { id, payment_id, amount, requested_at } = refund;
+      payment.version += 1;
+      payment.state = 'CAPTURED';
+      payment.refunds = payment.refunds.map((r) =>
+        r === refund
+          ? {
+              id,
+              payment_id,
+              amount,
+              requested_at,
+              status: 'REQUESTED' as const,
+              completed_at: null,
+              not_paid: 'OWED' as const,
+            }
+          : r,
+      );
+      payment.intents = payment.intents.map((i) =>
+        i === intent
+          ? { ...rest, resolution: 'RECONCILIATION' as const, resolved_at: AT, not_taken_at: AT }
+          : i,
+      );
+      this.closeItems(payment, intent.reconciliation_item_id);
+      return ok({ payment, result: 'APPLIED' });
     }
     const shown = intent.refund_shown;
     if (shown?.needs_second_person === true && shown.read_by_user_id === ME_ID) {

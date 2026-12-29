@@ -96,6 +96,7 @@ import {
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
+import { showsRecordedFailed } from './refund-failed.js';
 import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
@@ -2129,8 +2130,13 @@ async function askTheRecord(
     ) {
       if (intent.providerOperation !== 'refund') return { scope };
       const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
+      const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+      const recorded =
+        refunds.find((r) => r.id === intent.refundId && r.status === 'COMPLETED')
+          ?.providerReference ?? null;
       return {
-        scope,
+        // of one that is recorded as paid, exactly that refund is asked about (G-COM-005-37)
+        scope: recorded === null ? scope : { ...scope, refundReference: recorded },
         refundsOf: {
           captureReference: capture?.providerReference ?? null,
           startedAt: await runtime.providerEvents.providerAskStart(tx),
@@ -2221,6 +2227,8 @@ async function onReadKept(
   ) {
     await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
   }
+  const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
+  if (recorded !== undefined) return recorded;
   if (read.finding !== 'SUCCEEDED' && showed === null) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
@@ -2273,6 +2281,38 @@ async function onReadKept(
     reconciliationKind: kind,
     reconciliationItemId:
       open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
+    resolved: true,
+  });
+}
+
+/**
+ * G-COM-005-37: the read of a refund that is recorded as paid. When the provider shows it as failed, another
+ * person confirms that next, so an item stays open that says so. Whatever else it shows moves nothing.
+ * `undefined` for every other request.
+ */
+async function tellOfRecordedRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+): Promise<AdvanceOutcome | undefined> {
+  if (intent.providerOperation !== 'refund') return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
+  const refund = refunds.find((r) => r.id === intent.refundId);
+  if (refund?.status !== 'COMPLETED') return undefined;
+  const latest = await latestClosedCallRead(tx, intent.operationId);
+  if (latest?.id !== read.readId || !showsRecordedFailed(latest, refund)) {
+    return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
+  }
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId:
+      (await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind)) ??
+      (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
   });
 }

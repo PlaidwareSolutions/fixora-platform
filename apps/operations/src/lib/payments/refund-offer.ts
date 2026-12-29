@@ -1,5 +1,11 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import {
+  COVERED_REFUND_ITEM,
+  type ItemKindText,
+  OWED_REFUND_ITEM,
+  REFUND_IN_QUESTION_ITEM,
+} from './labels';
 import { amountText } from './money';
 import { isNotTaken } from './not-taken';
 import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
@@ -30,6 +36,8 @@ export type RefundOffer =
       readonly list: boolean;
       /** The latest read, which shows it as paid: record that. */
       readonly confirm: ShownPaid | undefined;
+      /** It is recorded as paid, and the latest read shows it as failed (G-COM-005-37): take the record back. */
+      readonly failed?: ShownFailed;
     };
 
 /** What a read shows as paid, which may be another amount than Fixora asked for (G-COM-005-17). */
@@ -39,6 +47,12 @@ export interface ShownPaid {
   /** Another staff member than the one who asked the provider confirms it. */
   readonly needsTwo: boolean;
   readonly readByUserId: string | null;
+}
+
+/** A read that shows a refund as failed which Fixora has recorded as paid. */
+export interface ShownFailed {
+  readonly read: NonNullable<PaymentIntent['provider_read']>;
+  readonly readByUserId: string;
 }
 
 /**
@@ -69,6 +83,20 @@ const NOTHING: RefundOffer = Object.freeze({ request: undefined });
 
 export function refundOffer(payment: StaffPaymentResponse, refund: Refund): RefundOffer {
   const request = payment.intents.find((intent) => intent.refund_id === refund.id);
+  if (request !== undefined && refund.in_question === true) {
+    const { provider_read: read, refund_failed: failed } = request;
+    return {
+      request,
+      again: false,
+      withdraw: false,
+      check: true,
+      list: false,
+      confirm: undefined,
+      ...(read === null || failed === undefined
+        ? {}
+        : { failed: { read, readByUserId: failed.read_by_user_id } }),
+    };
+  }
   if (request !== undefined && request.operation_id === payment.refund_list_operation_id) {
     return { request, again: false, withdraw: false, check: false, list: true, confirm: undefined };
   }
@@ -83,7 +111,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
   const offer = {
     request,
-    again: waiting && notPaid && !seemsPaid,
+    again: waiting && notPaid && !seemsPaid && refund.covered !== true,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
     list: false,
@@ -100,8 +128,9 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): string {
   // a declined one can be sent again itself, so another one beside it could give the money back twice
   const ended = (r: Refund): boolean =>
-    r.not_paid !== undefined &&
-    payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED';
+    r.covered === true ||
+    (r.not_paid !== undefined &&
+      payment.intents.find((i) => i.refund_id === r.id)?.provider_answer.status !== 'DECLINED');
   const { refunds } = payment;
   const others =
     again === undefined
@@ -127,7 +156,7 @@ export const isRefundJudgedBy = (
       payment.intents.some(
         (intent) => intent.refund_id === refund.id && intent.not_taken_by_user_id === userId,
       ) &&
-      !isPaidInstead(refund, payment.refunds),
+      !(refund.covered === true && isPaidInstead(refund, payment.refunds)),
   );
 
 /** Later refunds that are recorded as paid gave this money back. An amount nobody can read counts as nothing. */
@@ -136,14 +165,39 @@ const isPaidInstead = (owed: Refund, refunds: readonly Refund[]): boolean =>
     .filter((r) => r.requested_at > owed.requested_at && r.completed_at !== null)
     .reduce((sum, r) => sum + r.amount.amount_minor, 0) >= owed.amount.amount_minor;
 
-/** The item of a refund that is still owed, not one of another refund that only waits. A request about a payout has a text of its own. */
-export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
+/**
+ * The words for the open item of a refund that was not paid: still owed, given back by another one, or recorded as
+ * paid and said to have failed since. Not for one
+ * of another refund that only waits. A request about a payout has a text of its own.
+ */
+export function refundItemText(
+  payment: StaffPaymentResponse,
+  item: PaymentItem,
+): ItemKindText | undefined {
+  if (
+    item.kind === 'PROVIDER_ANSWER_CONFLICT' &&
+    item.status === 'OPEN' &&
+    payment.refunds.some((r) => r.in_question === true && r.id === item.refund_id)
+  ) {
+    return REFUND_IN_QUESTION_ITEM;
+  }
+  if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) return OWED_REFUND_ITEM;
+  return isItemOf(payment, item, (refund) => refund.covered === true)
+    ? COVERED_REFUND_ITEM
+    : undefined;
+}
+
+const isItemOf = (
+  payment: StaffPaymentResponse,
+  item: PaymentItem,
+  which: (refund: Refund) => boolean,
+): boolean =>
   item.status === 'OPEN' &&
   (item.kind === 'PROVIDER_NOT_APPLIED' || item.kind === 'PROVIDER_DECLINED') &&
   !isAboutPayout(payment, item) &&
   payment.refunds.some(
     (refund) =>
-      refund.not_paid === 'OWED' &&
+      which(refund) &&
       // an older server does not say which refund the item is about
       (item.refund_id === undefined || item.refund_id === refund.id),
   );
@@ -151,6 +205,9 @@ export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentIte
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
 export function refundInWords(refund: Refund, at: (instant: string) => string): string {
   if (refund.completed_at !== null) {
+    if (refund.in_question === true) {
+      return `recorded as refunded ${at(refund.completed_at)}, but the provider said later that it failed. Check it below; the customer reads that Fixora is checking it`;
+    }
     const asked =
       refund.asked_amount === undefined
         ? ''
@@ -159,6 +216,9 @@ export function refundInWords(refund: Refund, at: (instant: string) => string): 
   }
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  if (refund.covered === true) {
+    return 'did not go through, and another refund gives this money back';
   }
   if (refund.not_paid !== undefined) {
     return refund.not_paid === 'OWED'

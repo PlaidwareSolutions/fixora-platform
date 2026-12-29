@@ -16,6 +16,7 @@ import type {
   Refund,
 } from '../../domain/aggregates/model.js';
 import { isCaptureAttempt, isHoldShownCharged, itemsAbout } from './capture-attempts.js';
+import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -179,9 +180,18 @@ export async function providerReadStanding(
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'VOID_PENDING') return 'NO';
   } else {
-    if (intent.resolution !== 'RECONCILIATION') return 'NO';
     const refund = await refundOf(runtime, tx, intent);
-    if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+    if (refund === undefined) return 'NO';
+    if (refund.status === 'COMPLETED') {
+      // G-COM-005-37: recorded as paid, and said to have failed since
+      const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+      if (
+        payment === undefined ||
+        !(await isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent))
+      ) {
+        return 'NO';
+      }
+    } else if (intent.resolution !== 'RECONCILIATION') return 'NO';
   }
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (call === undefined) return 'NO';

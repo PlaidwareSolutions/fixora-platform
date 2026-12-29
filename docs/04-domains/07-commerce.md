@@ -1243,9 +1243,35 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 6: the amount that counts** is the one the provider gave back. The refund keeps the asked amount beside it. The limit for further refunds, the state of the payment and `REFUND_COMPLETED` use what was given back. Together never more than was charged.
 - **Section 7: `CONFIRM_NOT_TAKEN` on two more refunds,** which did arrive and gave nothing back themselves: one that was sent more than once and then declined, and one that the provider shows only under the reference of another recorded refund. All limits of the amendment above hold.
 - **Section 8.** Staff see on the request what can be confirmed, with which amount and whether it takes a second person (`refund_shown`). A refund that was paid with another amount shows both (`amount` is what was given back, `asked_amount` what was asked for).
-- **What is still owed (beside section 8).** A declined refund reads `not_paid` too, not only one that never arrived. The payer reads `CLOSED` while the bank decides a dispute, because nothing is promised then; staff still read `OWED`. An item for staff names the refund that it is about (`refund_id`).
+- **What is still owed (beside section 8).** A declined refund reads `not_paid` too, not only one that never arrived. The payer reads `CLOSED` while the bank decides a dispute, because nothing is promised then; staff still read `OWED`. An item for staff names the refund that it is about (`refund_id`). One rule says what is still owed, for the payer, for staff and for the commands: other refunds of the payment that are paid or on their way and give back as much cover it. Staff then read `CLOSED` and `covered`, and `RetryDeclinedRefund` is refused (`REFUND_COVERED`).
 - **Section 15.** The audit row of the confirmation names both people and both amounts.
 - **Section 16.** `commerce.refund_confirmations` (migration `0174`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
+
+# Amendment 2026-12-29: a refund that failed after it was recorded as paid (G-COM-005-37; sections 5, 7, 8, 15 and 16)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, event type or permission is new.
+
+**The case.** The provider answers a refund as paid, and says later that it failed. Until now the payment went on reading as refunded, and the amount could never be given back again.
+
+- **A report alone changes nothing.** It opens a `PROVIDER_ANSWER_CONFLICT` item, as before. While that is not settled, no other refund of the payment is sent.
+- **Section 8.** Until it is settled, the payer and staff read `in_question` on the refund. The payer's page says that Fixora is checking the refund, never that the money went back. Staff also see when the last read shows the refund as failed, and who asked for it (`refund_failed`).
+- **Section 7: `READ` asks for the provider's record of exactly that refund. `CONFIRM` of that read takes the recorded refund back.** It is refused:
+  - to the person who asked for the read (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company, as every `ReconcilePayment`;
+  - when the read does not show this very refund as failed (`NOTHING_TO_CONFIRM`), or a newer read exists (`READ_REPLACED`);
+  - when a report since the read says that it was paid (`REPORT_DISAGREES`).
+- **What follows. No money moves.** The refund is asked for but not paid (`COMPLETED` to `REQUESTED`), and every sum leaves it out. From then on it is a refund that took nothing, as in the two amendments above: it reads as owed, an open `PROVIDER_NOT_APPLIED` item says so, a new refund is possible under the same checks, and the same rule says when another refund covers it. Only refunds asked for after it was taken back do: one that was paid before was a refund of its own. No amount covers two of them.
+- **Section 5: two arrows.** The payment stands where its other refunds leave it. It stays `PARTIALLY_REFUNDED` while another refund is paid.
+
+```text
+REFUNDED -> PARTIALLY_REFUNDED
+PARTIALLY_REFUNDED -> CAPTURED
+```
+
+- **A report that it was paid after all** never records it by itself. It opens a `PROVIDER_ANSWER_CONFLICT` item, which stops every other refund of the payment. A new read and its confirmation settle it, never by the person who took the record back, and never above what was charged.
+- **`ResolveReconciliationItem`** does not close the last item about such a refund while the provider's last word is that it failed (`CONFIRMATION_WAITING`): the way out is the read and its confirmation.
+- **Other domains** are not told with an event that a published `REFUND_COMPLETED` no longer holds. None of them keeps an amount from it today; one that does must read the payment.
+- **Section 15.** `payment.refund.take-back` names both people, the reason, the read and the time of the record that was taken back.
+- **Section 16.** `commerce.refund_take_backs` (migration `0175`): which read, who asked, who confirmed. The database lets a refund leave `COMPLETED` only with such a row, and refuses the same person twice. Rows are never changed.
 
 # Amendment 2026-12-29: whoever sets up a company's account does not pay it, and whoever confirms a refund took nothing does not repeat it (OD-COM-002-06, OD-COM-002-05; sections 7, 8 and 16)
 
@@ -1253,5 +1279,5 @@ AUTHORIZED -> AUTH_FAILED
 
 - **Section 7: `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain`** refuse a person who had a hand in setting up the company's account at the provider (`PAYEE_SET_UP_BY_YOU`), for good and for that company only. The first two now also refuse the homeowner who pays for the job, as the other two did.
 - **Section 7: `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount`** (not its `LOOK`) record that person before the provider is asked.
-- **Section 16.** `commerce.payee_setup_people` (migration `0175`): company, provider, person, since when. Rows are never changed. The database itself refuses such a release and such a repeat.
-- **Refunds (OD-COM-002-05).** Whoever confirmed that a refund took nothing (`CONFIRM_NOT_TAKEN`) is refused by `RefundPayment` and `RetryDeclinedRefund` on that payment (`SECOND_PERSON_NEEDED`), until later refunds that are recorded as paid cover it. The one who asked the provider is not refused for that. Staff see who confirmed it (`not_taken_by_user_id`). The check of earlier refunds stays as it is.
+- **Section 16.** `commerce.payee_setup_people` (migration `0176`): company, provider, person, since when. Rows are never changed. The database itself refuses such a release and such a repeat.
+- **Refunds (OD-COM-002-05).** Whoever confirmed that a refund took nothing (`CONFIRM_NOT_TAKEN`), or that a recorded refund failed (G-COM-005-37), is refused by `RefundPayment` and `RetryDeclinedRefund` on that payment (`SECOND_PERSON_NEEDED`), until later refunds that are recorded as paid cover it. The one who asked the provider is not refused for that. Staff see who confirmed it (`not_taken_by_user_id`). The check of earlier refunds stays as it is.

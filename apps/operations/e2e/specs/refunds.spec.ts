@@ -408,6 +408,59 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
   expect(ps.violations).toEqual([]);
 });
 
+test('a refund that failed after it was recorded as paid: one asks, a colleague confirms, and it can be sent again', async ({
+  page,
+}) => {
+  const ps = refunded('CONFIRMED');
+  ps.refundRead = 'DECLINED';
+  const payment = ps.payment(1);
+  payment.state = 'PARTIALLY_REFUNDED';
+  payment.refunds = payment.refunds.map((r) => ({
+    ...r,
+    status: 'COMPLETED' as const,
+    completed_at: AT,
+    in_question: true,
+  }));
+  payment.intents = payment.intents.map((i) => ({ ...i, resolution: 'APPLIED' as const }));
+  payment.reconciliation_items = [
+    stubItem(1, { kind: 'PROVIDER_ANSWER_CONFLICT', refund_id: REFUND }),
+  ];
+  await open(page, ps);
+  await expect(page.getByTestId('refunds')).toContainText('the provider said later that it failed');
+  await expect(page.locator('[data-section="items"]')).toContainText(
+    'A refund that was recorded as paid may have failed',
+  );
+  await expect(panel(page, 'send-again')).toHaveCount(0);
+  await expect(await review(page, 'check')).toContainText(
+    'another staff member than you confirms that next',
+  );
+  await axe(page);
+  await confirm(page, 'check');
+  await expect(page.getByTestId('done')).toContainText('The result is not known yet');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const other = page.getByTestId(/^refund-second-person-/);
+  await expect(other).toContainText('it showed that this refund failed');
+  await expect(panel(page, 'failed')).toHaveCount(0);
+  await axe(page);
+  // the same page for a colleague
+  payment.intents = payment.intents.map((i) => ({
+    ...i,
+    refund_failed: { read_by_user_id: OTHER_STAFF_ID },
+  }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(other).toHaveCount(0);
+  await expect(await review(page, 'failed')).toContainText('it is owed again');
+  await axe(page);
+  await confirm(page, 'failed');
+  await expect(page.getByTestId('refunds')).toContainText('the customer still has to get it');
+  await expect(panel(page, 'send-again')).toHaveCount(1);
+  expect(posts(ps).map(([, body]) => (body as { action: string }).action)).toEqual([
+    'READ',
+    'CONFIRM',
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
 test('an older finding is not the new answer: it is named as older, and nobody confirms it', async ({
   page,
 }) => {

@@ -409,6 +409,11 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
     ]);
     for (const target of ['CAPTURED', 'REFUNDED']) {
       for (const t of PAYMENT_MACHINE.transitions.filter((r) => r.to === target)) {
+        // G-COM-005-37: back to CAPTURED, which a fact had already proven, when its only refund failed
+        if (t.operation === 'takeBackRefund') {
+          expect(`${t.from}>${t.to}`).toBe('PARTIALLY_REFUNDED>CAPTURED');
+          continue;
+        }
         expect(factOperations.has(t.operation), t.operation).toBe(true);
       }
     }

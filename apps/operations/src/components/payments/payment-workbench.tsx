@@ -13,7 +13,6 @@ import {
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  OWED_REFUND_ITEM,
   itemKind,
   requestInWords,
 } from '../../lib/payments/labels';
@@ -38,9 +37,9 @@ import {
 } from '../../lib/payments/payment-api';
 import { readOffer } from '../../lib/payments/read-offer';
 import {
-  isOwedRefundItem,
   isRefundJudgedBy,
   refundInWords,
+  refundItemText,
   refundOffer,
 } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
@@ -85,9 +84,8 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : isOwedRefundItem(payment, item)
-              ? OWED_REFUND_ITEM.label
-              : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
+            : (refundItemText(payment, item) ?? itemKind(item.kind, isAboutPayout(payment, item)))
+                .label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -273,7 +271,12 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [
+      offer.check,
+      offer.list,
+      offer.confirm !== undefined,
+      offer.failed !== undefined,
+    ]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);

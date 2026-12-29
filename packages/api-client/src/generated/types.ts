@@ -3348,6 +3348,8 @@ export type RefundResponse = {
   readonly failed_at?: string;
   readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
+  readonly in_question?: boolean;
+  readonly covered?: boolean;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3600,6 +3602,9 @@ export type StaffPaymentResponse = {
       readonly needs_second_person: boolean;
       readonly read_by_user_id: string | null;
     } | null;
+    readonly refund_failed?: {
+      readonly read_by_user_id: string;
+    };
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{

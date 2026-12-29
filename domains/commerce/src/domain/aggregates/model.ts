@@ -208,6 +208,8 @@ export interface Refund {
   readonly providerReference: string | null;
   readonly requestedAt: Date;
   readonly completedAt: Date | null;
+  /** When two people last took its completion back (G-COM-005-37); left out when they never did. */
+  readonly takenBackAt?: Date;
   /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
   readonly failedAt: Date | null;
   /** The failed refund this one was asked in place of. */
@@ -243,6 +245,24 @@ export interface RefundConfirmation {
   readonly readByUserId: string;
   readonly confirmedByUserId: string;
   readonly amount: Money;
+}
+
+/**
+ * Two people took back the record of a refund that failed at the provider after it was recorded as paid
+ * (G-COM-005-37): one asked the provider, another one confirmed it.
+ */
+export interface RefundTakeBack {
+  readonly refundId: string;
+  readonly operationId: string;
+  readonly providerReadId: string;
+  readonly readByUserId: string;
+  readonly confirmedByUserId: string;
+  /** The completion that is taken back. */
+  readonly completedAt: Date;
+  /** Since when it is owed again, by the clock of `Refund.requestedAt`. */
+  readonly takenBackAt: Date;
+  /** When the provider was asked: what it reported before says no longer that the refund was paid. */
+  readonly readAt: Date;
 }
 
 export interface Dispute {
@@ -448,6 +468,13 @@ export interface PaymentRepository {
     paymentId: string,
     input: RefundConfirmation,
   ): Promise<void>;
+  /** G-COM-005-37: a completed refund that failed afterwards is `REQUESTED` again, by two people only. */
+  takeBackRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundTakeBack,
+  ): Promise<UnderVersion<'refund', Refund>>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(
     tx: Transaction,
@@ -992,6 +1019,11 @@ export interface ProviderEventRepository {
    * people confirmed that this request took nothing; before that none.
    */
   refundsSetAside(tx: Transaction, operationId: string): Promise<readonly string[]>;
+  /** When the provider last reported this very refund as failed (the database's clock); `null`: never. */
+  latestRefundDeclineAt(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<Date | null>;
   /**
    * The same reports, without those that were applied: whether one waits for the sweep or for a person,
    * and when a person last closed the item of one (the database's clock).
@@ -1481,7 +1513,12 @@ export interface ProviderCallIntent {
   readonly keptHoldDecisionId: string | null;
   /** When it was taken back: the provider never did it, so it stands in nothing's way any more. */
   readonly withdrawnAt: Date | null;
-  /** When a second person confirmed that it never arrived at the provider: it took nothing (G-COM-002-16). */
+  /**
+   * When a second person confirmed that it took nothing: it never arrived at the provider (G-COM-002-16), or
+   * the refund was recorded as paid and failed afterwards, and that record was taken back (G-COM-005-37). Such
+   * a request reads as closed with a person (`RECONCILIATION`), also when an answer had been applied, until its
+   * refund is recorded as paid again.
+   */
   readonly notTakenAt: Date | null;
   /** Who confirmed that. */
   readonly notTakenByUserId: string | null;

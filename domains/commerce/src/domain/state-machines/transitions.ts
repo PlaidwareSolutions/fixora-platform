@@ -31,6 +31,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'confirmCapture',
   'endUnchargedPayment',
   'completeRefund',
+  'takeBackRefund',
   'openDispute',
   'requestAuthorizationRelease',
   'confirmAuthorizationRelease',
@@ -80,6 +81,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // the refund chain and the dispute branch from CAPTURED
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
+    // G-COM-005-37: the refund failed at the provider after it was recorded, and two people took it back
+    row('REFUNDED', 'takeBackRefund', 'PARTIALLY_REFUNDED'),
+    row('PARTIALLY_REFUNDED', 'takeBackRefund', 'CAPTURED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
     // G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole hold is freed. A charge
     // that was held back before it was sent leaves the payment in CAPTURE_PENDING with its hold
@@ -137,6 +141,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
   endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
+  takeBackRefund: Object.freeze(['ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
   requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization', 'FreeKeptHold']),
   confirmAuthorizationRelease: Object.freeze([
@@ -176,7 +181,7 @@ export const PAYMENT_MACHINE: MachineDefinition<PaymentState, PaymentOperation> 
   aggregate: 'Payment',
   states: PAYMENT_STATES,
   initial: 'CREATED',
-  terminal: Object.freeze(['AUTH_FAILED', 'REFUNDED', 'DISPUTED', 'VOIDED'] as const),
+  terminal: Object.freeze(['AUTH_FAILED', 'DISPUTED', 'VOIDED'] as const),
   transitions: PAYMENT_TRANSITIONS,
 });
 

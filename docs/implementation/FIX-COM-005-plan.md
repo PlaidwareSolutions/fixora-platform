@@ -411,9 +411,9 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A charge that was sent more than once and then declined | G-COM-005-12 d | Yes: CR "is not proven declined: no second try, and its last alert cannot be closed" |
 | A charge of another amount than asked | G-COM-005-16 | Built 2026-12-28 for a job that ended (last part of this file). For work that goes on or was completed, still open. Yes: CR "a charge: its last alert stays open, by the answer and by a report" |
 | A charge tried twice with different fees, and made after all | G-COM-005-21 | Yes: CL "nobody can record it: the split would be a guess, and the alert stays open" |
-| A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund is still open. Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
+| A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Built 2026-12-28 for a charge that the record shows exactly as asked: two people. A refund: two people since 2026-12-29 (RS-2). Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
-| A refund of another amount, or sent more than once and then refused | G-COM-005-17 | **Closable on purpose:** an open alert stops every further refund of the payment (G-COM-002-14). The refund keeps counting, so never too much goes back |
+| A refund of another amount, or sent more than once and then refused | G-COM-005-17 | Two people settle it since 2026-12-29 (RS-2, RS-9). **Another amount:** not closable once the provider's record shows it (`CONFIRMATION_WAITING`, RS-11). **Sent more than once and then refused:** closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back |
 | A refund shown as paid under a reference that another refund holds | G-COM-005-13, point 6 | Yes (`CONFIRMATION_WAITING`): CF "one refund at the provider is recorded for one refund here only" |
 | A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Closable on purpose,** as every refund's alert. No refund can be recorded on a disputed payment, so it stays `REQUESTED`. The payment itself reads `DISPUTED` |
 | A refund that was tried twice, could not be reached, or was tried before an earlier one was reported paid | G-COM-002-29 | **Closable on purpose,** for the same reason. The amount keeps counting, so never too much goes back. RA "tried twice, and every item closed: the amount is stuck, with nothing open" |
@@ -1264,24 +1264,60 @@ Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the brow
 | RS-4 | Two people also need the provider's whole list of refunds from the same read | The other word may be about a second refund |
 | RS-5 | Refused when a report since the read says something else, or a newer read exists | Only the newest fact counts |
 | RS-6 | The refund keeps what was asked and what was given back. Everything that counts money uses what was given back: the limit, the payment's state, the event, the comparison with the provider's list, the homeowner's page | Then the rest may go, and never more than was charged |
-| RS-7 | More than was charged, together with every other refund, is never recorded | Fails closed; a person has the item |
+| RS-7 | More than was charged, together with every other refund, is never recorded | Fails closed; a person has the item. The whole charge, given back for a part of it while nothing else was given back, cannot be recorded either: no arrow leads from charged to fully refunded in one step (OD-COM-003-01). The page then offers nothing to confirm; the item stays, and the commerce lead decides |
 | RS-8 | A refund that the provider shows as paid under the reference that Fixora recorded for another refund took nothing of its own. Two people end it with `CONFIRM_NOT_TAKEN` (rules NT-4, NT-5, NT-9 and NT-10) | One refund at the provider is one refund here. Money went back once |
 | RS-9 | The same way ends a refund that was sent more than once and then declined, when the list shows no paid refund that Fixora does not know | The decline says nothing about the first try; the provider's own list does |
 | RS-10 | From then on that reference says nothing about the ended refund. News under any other name still opens an item and stops every further refund | Otherwise the ended refund would stay in doubt for good |
 | RS-11 | While a refund paid with another amount waits to be confirmed, its item cannot be closed by hand (`CONFIRMATION_WAITING`), as for one paid as asked | Before, closing it was the only way on. Now it would hide money that went back |
 | RS-12 | A declined refund is owed as well, and the payer reads it (`not_paid`), until it is paid, covered or closed. Not while the provider last showed it as still on its way. During a dispute the payer reads that nothing is promised; staff still read that it is owed | Before, an owed refund that was sent again and declined looked as if it were still coming |
 | RS-13 | An item names the refund that it is about (`refund_id`, staff only) | A second refund that only waits must not read as owed |
+| RS-14 | One rule says whether a refund that was not paid is still owed (`refund-cover.ts`), for the payer's page, the staff page, the items and the commands. It is covered by refunds asked for later that are paid or on their way and together give back as much; by a later one of at least the amount that was not paid either (then that one is owed); or when it was asked for in place of an earlier one that was paid after all. Staff read `covered`, and it cannot be sent again (`REFUND_COVERED`) | Two rules said two things: a refund given back by another one could be sent once more |
+| RS-15 | The item of a covered refund is not closed by itself; the page says to close it | A closed item counts as a person's check, and a cover that fails makes the refund owed again |
 
 **Broken by hand, each restored.** 37 rules, one at a time: 36 made a test fail. The one left compares the currency of a refund that the provider paid with another amount; it cannot fail while only USD exists.
 
 **Open, by area.**
 
+- Two refunds that were not paid can together read as more than the charge, when neither covers the other. What is really given back never is: the limit counts each time.
+- When a refund that was to give back an earlier one pays less, only the two amounts on it say so. Nothing says how much is left: staff ask for the rest as a new refund.
+- A declined refund that another one covers still counts against what may be refunded, so the last part of the charge can then not be refunded here.
 - G-COM-005-13, points 1 and 4: only the sandbox run can answer point 1 (Z-63); point 4 waits for the charge's own rule (G-COM-005-16).
 - A refund that Fixora never asked for, for example one made by hand in the provider's dashboard, has no command. It stops every further refund of the payment.
-- A recorded refund that later fails at the provider: no command takes it back yet.
+- A recorded refund that later fails at the provider: built in the next part (G-COM-005-37).
 - The other part of G-COM-005-20, a charge, and a fee that is not known (G-COM-005-21) have rules of their own.
 
 Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`.
+
+## A refund that fails after it was recorded as paid can be taken back by two people (2026-12-29, its own pull request)
+
+**Test money only; recommended option under the part-owner's standing instruction; looked at again before live keys.** For G-COM-005-37. Follows the part above.
+
+**Seen in the provider's sandbox on 2026-12-29:** a refund was answered as paid and reported as failed more than a minute later. Until now the homeowner went on reading "refunded", and the amount could never be given back again.
+
+**The rule in one line.** A report never changes the record; the provider's own record of that refund, asked for by one person and confirmed by another, does.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| RF-1 | While the last word is that a recorded refund failed, the homeowner reads that Fixora is checking it (`in_question`), never that the money went back, on every page that shows the payment | The money may not have arrived |
+| RF-2 | Meanwhile no other refund of the payment is sent, and the item about it cannot be closed by hand (`CONFIRMATION_WAITING`) before the provider was asked | Otherwise it would hide a refund that never arrived |
+| RF-3 | `READ` asks for exactly the recorded refund by its own reference. Any other answer (paid, pending, nothing, another refund) proves nothing | Absence is no proof |
+| RF-4 | Another person than the one who asked confirms it (`CONFIRM`). The database refuses the same person twice, and lets a refund leave "paid" only with such a row about exactly that record | A judgement that makes money owed again |
+| RF-5 | Refused when a report since the read says that it was paid, or a newer read exists | Only the newest fact counts |
+| RF-6 | Then it is a refund that took nothing, with every rule that exists for one: owed, asked for again under the same checks, sent again (`RetryDeclinedRefund`), named by an item, covered by a refund that replaces it. The payment stands where its other refunds leave it | One set of rules, not a second one |
+| RF-7 | It is owed since it was taken back. A refund that was paid beside it before does not cover it, and one new refund never covers two that are owed | The cover rule of RS-14 took every later refund for a replacement. Two refunds that both failed would have read as settled by one |
+| RF-8 | "Paid after all" later opens an item, counts against the limit again and stops other refunds. A new read and its confirmation record it, not by the person who took it back. Beside a full replacement it can never be recorded above the charge | Never two refunds, never more than was charged |
+| RF-9 | A dispute does not stop the record from being put right, and no refund is sent during one | The record must be true while the bank decides |
+
+**What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
+
+**Open, by area.**
+
+- If the provider never reports that a refund failed, or its report is lost, nothing here notices it (the check of all refunds of a payment would).
+- Fixora sends no event that a published `REFUND_COMPLETED` no longer holds. No other domain keeps the amount today.
+- A page that shows "refunded" and stays open does not ask again by itself. It shows the change when it is opened again.
+- What the real provider does on a connected account (Z-63).
+
+Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; the homeowner's words in `payment-view.test.tsx`.
 
 ## Whoever sets up a company's account does not pay it (2026-12-29, its own pull request)
 

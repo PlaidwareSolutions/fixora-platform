@@ -852,6 +852,27 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
+/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+export const isWholeRefundOfCaptured = (
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+  },
+): boolean =>
+  payment.state === 'CAPTURED' &&
+  equals(
+    add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      input.amount,
+    ),
+    capturedAmount(payment, input.captures),
+  );
+
 export interface PrepareRefundInput {
   readonly actor: unknown;
   readonly captures: readonly PaymentCapture[];
@@ -928,6 +949,8 @@ export function retryDeclinedRefund(
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
+    /** Later refunds give this money back already (`isRefundCovered`). */
+    readonly isCovered: boolean;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
@@ -942,6 +965,7 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (input.isCovered) throw precondition('REFUND_COVERED');
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
@@ -1001,6 +1025,39 @@ export function withdrawUnsentRefund(
   return Object.freeze({
     ...keep(payment),
     failure: Object.freeze({ refundId: refund.id, failedAt: input.withdrawnAt }),
+  });
+}
+
+/**
+ * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
+ * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
+ * stands where the other refunds leave it. The caller proves it under the request's and the payment's lock.
+ */
+export function takeBackRefund(
+  payment: Payment,
+  input: {
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+  },
+): PaymentResult & { readonly completedAt: Date } {
+  const operation = 'takeBackRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
+    throw precondition('REFUND_NOT_REQUESTED');
+  }
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
+  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  return Object.freeze({
+    ...(stays ? keep(payment) : move(payment, operation)),
+    completedAt: refund.completedAt,
   });
 }
 

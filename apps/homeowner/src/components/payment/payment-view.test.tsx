@@ -311,6 +311,38 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).not.toContain('data-testid="payment-support"');
   });
 
+  it.each(['REFUNDED', 'PARTIALLY_REFUNDED', 'DISPUTED'] as const)(
+    'a refund that may have failed after it was recorded never reads as refunded, %s (G-COM-005-37)',
+    (state) => {
+      const html = renderToStaticMarkup(
+        <StatusSection
+          payment={view({
+            state,
+            holds: [18550],
+            capture: 18550,
+            refunds: [
+              { minor: 6000, completed: true, inQuestion: true },
+              { minor: 1000, completed: true },
+            ],
+          })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+      expect(html).toContain(
+        '$60.00 refund: a person at Fixora is checking whether it went through',
+      );
+      expect(html).not.toContain('$60.00 refunded');
+      expect(html).toContain('$10.00 refunded');
+      expect(html).toContain('data-testid="payment-support"');
+      expect(html).toContain(
+        STATUS_COPY[state === 'DISPUTED' ? 'DISPUTED' : 'refundChecking'].title,
+      );
+      expect(html).not.toContain(STATUS_COPY.REFUNDED.title);
+      expect(html).not.toContain(STATUS_COPY.PARTIALLY_REFUNDED.title);
+    },
+  );
+
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {
     const html = renderToStaticMarkup(
       <StatusSection
