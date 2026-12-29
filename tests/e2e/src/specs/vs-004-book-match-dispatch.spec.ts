@@ -247,7 +247,21 @@ test.describe
     await block.getByTestId('booking-window').check();
     await home.getByTestId('booking-review-button').click();
     await expect(home.getByTestId('booking-review-windows')).toHaveText(label);
+    // every earlier request of this journey is still open: the server names them all, makes nothing,
+    // and makes another one only after the homeowner asked for it
+    const earlier = Object.values(requests);
     await home.getByTestId('booking-send').click();
+    if (earlier.length > 0) {
+      const open = home.getByTestId('booking-open-request');
+      await expect(open.getByTestId('booking-open-it')).toHaveCount(earlier.length);
+      const links = await open
+        .getByTestId('booking-open-it')
+        .evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+      expect([...links].sort()).toEqual(
+        earlier.map((id) => `/diagnose/request?request=${id}`).sort(),
+      );
+      await open.getByTestId('booking-another').click();
+    }
     await expect(home).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
     await expect(home.getByTestId('request-outcome')).toHaveAttribute('data-outcome', 'matching');
     await expect(home.getByTestId('request-title')).toHaveText('Looking for a technician');

@@ -58,6 +58,17 @@ export const FULFILLMENT_WINDOWS_INVALID = defineError({
     'details.reason is one of NO_WINDOWS, TOO_SOON, TOO_FAR, WINDOW_TOO_SHORT, VALUES_INVALID, WINDOW_NOT_OFFERED (FIX-FUL-006: a window that is not exactly one offered block).',
 });
 
+export const FULFILLMENT_OPEN_REQUEST_EXISTS = defineError({
+  code: 'FULFILLMENT_OPEN_REQUEST_EXISTS',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'There is already an open request for this problem.',
+  owner: OWNER,
+  description:
+    "The caller has an open request for this case that the booking does not name in known_request_ids; nothing is written. details.open_request_ids are the ids of the caller's own open requests that were not named, never another person's.",
+});
+
 export const FULFILLMENT_POLICY_UNAVAILABLE = defineError({
   code: 'FULFILLMENT_POLICY_UNAVAILABLE',
   category: 'INTERNAL',
@@ -133,6 +144,7 @@ export const FULFILLMENT_RESCHEDULE_LIMIT = defineError({
 export const FULFILLMENT_APPLICATION_ERRORS = Object.freeze([
   FULFILLMENT_REQUEST_INVALID,
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_OPEN_REQUEST_EXISTS,
   FULFILLMENT_TRADE_NOT_BOOKABLE,
   FULFILLMENT_URGENCY_NOT_SUPPORTED,
   FULFILLMENT_WINDOWS_INVALID,

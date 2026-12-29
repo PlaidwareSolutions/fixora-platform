@@ -2757,6 +2757,7 @@ export type CreateServiceRequestRequest = {
     readonly starts_at: string;
     readonly ends_at: string;
   }>;
+  readonly known_request_ids?: readonly string[];
 };
 
 /** The cancellation: a reason from the provisional closed list (pending OD-W4-10). */
