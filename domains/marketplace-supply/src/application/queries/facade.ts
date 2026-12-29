@@ -108,6 +108,13 @@ export interface MarketplaceSupplyFacade {
    */
   listTradeCodes(): Promise<readonly string[]>;
   /**
+   * C-10: the id of a trade by its code, a retired one included, because a booked job keeps its trade;
+   * `null` for a code Supply does not hold. A failed read rejects (ADR-0011 S6).
+   */
+  tradeIdOfCode(tradeCode: string): Promise<string | null>;
+  /** C-10: whether the id is a trade that may be chosen for something new: one that is not retired. */
+  activeTradeExists(tradeId: string): Promise<boolean>;
+  /**
    * The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source.
    * A retired trade and its skills still match (FIX-SUP-007 D-7 d): a published result keeps its trade.
    */
@@ -229,6 +236,18 @@ export function createMarketplaceSupplyFacade(options: {
         Object.freeze(
           (await referenceRepository.listActiveTrades(tx)).map((trade) => trade.tradeCode),
         ),
+      );
+    },
+    async tradeIdOfCode(tradeCode: string) {
+      return database.transaction(
+        async (tx) =>
+          (await referenceRepository.listTrades(tx)).find((trade) => trade.tradeCode === tradeCode)
+            ?.id ?? null,
+      );
+    },
+    async activeTradeExists(tradeId: string) {
+      return database.transaction(async (tx) =>
+        (await referenceRepository.listActiveTrades(tx)).some((trade) => trade.id === tradeId),
       );
     },
     async techniciansForTrade(tradeCode: string, limit: number) {

@@ -44,6 +44,8 @@ export interface RequestParties {
    * `null`: the area is not known.
    */
   readonly geography: Readonly<Record<string, string>> | null;
+  /** C-10: the trade the request was booked for, as Supply's code. */
+  readonly tradeCode: string;
 }
 
 export interface ServiceFulfillmentPort {

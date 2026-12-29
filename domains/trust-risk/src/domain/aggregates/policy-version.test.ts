@@ -165,7 +165,7 @@ describe('D3, D6: a new draft is checked before any write', () => {
         policyDefinitionId: 'not-a-uuid',
         scope: {
           geography: { country: 'US', state: 'US-TX', market: MARKET_ID },
-          trade: MARKET_ID,
+          trade: 'plumbing',
         },
       });
     } catch (error) {
@@ -173,7 +173,7 @@ describe('D3, D6: a new draft is checked before any write', () => {
     }
     expect(caught).toBeInstanceOf(AppError);
     expect((caught as AppError).code).toBe('POLICY_SCOPE_INVALID');
-    expect((caught as AppError).details).toEqual({ reason: 'trade-not-supported' });
+    expect((caught as AppError).details).toEqual({ reason: 'malformed-identifier' });
   });
 
   test('a PolicyScope is accepted as the scope input', () => {

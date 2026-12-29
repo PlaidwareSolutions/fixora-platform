@@ -127,6 +127,7 @@ import {
   createServicePolicyAdapter,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
   acceptPlaceholderValues,
   minimumPriceAlert,
   interimSignoffStatementVersion,
@@ -616,6 +617,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+      // C-10: the trade of a job, for a minimum price of one trade (Supply, on the decision pool)
+      trades: createServiceTradeAdapter(fulfillmentSupply),
       // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
       // Identity's property access, on the decision pool)
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
@@ -751,6 +754,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           trustRisk: {
             application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),
+            activeTrade: (id) => fulfillmentSupply.activeTradeExists(id),
             // FIX-RISK-005 D4 (ADR-0011 P1): the sole-holder fact is read from the Customer & Identity
             // facade on the decision pool; advisory, and the route fails closed when it cannot answer
             isSoleActivePlatformHolder: (userId, permissionKey) =>

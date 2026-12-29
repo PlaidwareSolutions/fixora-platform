@@ -335,12 +335,14 @@ interface CancelWords {
   readonly legend: string;
   readonly terms: string;
   readonly keep: string;
+  readonly send: string;
 }
 
 const VISIT_WORDS: CancelWords = Object.freeze({
   legend: 'Why are you cancelling this appointment?',
   terms: `${CANCEL_FREE} ${CANCEL_VISIT_ONLY}`,
   keep: 'Keep the appointment',
+  send: 'Confirm cancellation',
 });
 
 export function CancelForm({
@@ -393,7 +395,7 @@ export function CancelForm({
           aria-disabled={sending || picked === undefined}
           data-testid="cancel-send"
         >
-          {sending ? 'Sending' : 'Confirm cancellation'}
+          {sending ? 'Sending' : words.send}
         </button>{' '}
         <button
           className="secondary"
