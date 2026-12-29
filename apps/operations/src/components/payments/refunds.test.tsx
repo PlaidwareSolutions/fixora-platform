@@ -206,6 +206,51 @@ describe('the buttons on the page', () => {
     expect(actions(covered({}))).toContain(`refund-send-again-${REFUND_ID}`);
   });
 
+  it('a refund recorded as paid that may have failed: checked first, and a colleague confirms (G-COM-005-37)', () => {
+    const at = '2026-12-21T10:00:00.000Z';
+    const said = (overrides: Partial<PaymentIntent> = {}, asked?: string) =>
+      page(
+        {
+          ...closed('CONFIRMED', { resolution: 'APPLIED', ...overrides }),
+          refunds: [refund({ status: 'COMPLETED', completed_at: at, in_question: true })],
+          reconciliation_items: [
+            item({ kind: 'PROVIDER_ANSWER_CONFLICT', about: 'PAYMENT', refund_id: REFUND_ID }),
+          ],
+        },
+        BOTH,
+        false,
+        asked,
+      );
+    const check = `refund-check-${REFUND_ID}`;
+    const reported = said();
+    expect(actions(reported)).toContain(check);
+    expect(actions(reported)).not.toContain(`refund-failed-${REFUND_ID}`);
+    expect(reported).toContain('the customer reads that Fixora is checking it');
+    expect(reported).toContain('A refund that was recorded as paid may have failed');
+
+    const failed = (reader: string) => ({
+      provider_read: {
+        id: READ_ID,
+        found: 'DECLINED' as const,
+        read_at: '2026-12-21T09:30:00.000Z',
+      },
+      refund_failed: { read_by_user_id: reader },
+    });
+    const mine = said(failed(PERSON_ID));
+    expect(actions(mine)).not.toContain(`refund-failed-${REFUND_ID}`);
+    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*Another staff member must/);
+    const theirs = said(failed(READ_ID));
+    expect(actions(theirs)).toContain(`refund-failed-${REFUND_ID}`);
+    expect(theirs).toContain('Confirm that the refund failed: $50.00');
+    expect(theirs).toContain('this refund failed after it was recorded as paid');
+    // a newer answer was asked for
+    expect(actions(said(failed(READ_ID), READ_ID))).not.toContain(`refund-failed-${REFUND_ID}`);
+    // nothing sends it again before the record is taken back
+    for (const markup of [reported, mine, theirs]) {
+      expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    }
+  });
+
   it('the item of another refund, which only waits, does not say that money is owed', () => {
     const about = (refundId: string | null) =>
       page({

@@ -266,7 +266,12 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [
+      offer.check,
+      offer.list,
+      offer.confirm !== undefined,
+      offer.failed !== undefined,
+    ]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);

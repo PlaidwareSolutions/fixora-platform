@@ -49,7 +49,7 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     const contract = spec.components.schemas.PaymentResponse?.properties.state.enum ?? [];
     expect([...PAYMENT_STATES].sort()).toEqual([...contract].sort());
     expect(Object.keys(STATUS_COPY).sort()).toEqual(
-      [...contract, 'checking', 'chargeChecking'].sort(),
+      [...contract, 'checking', 'chargeChecking', 'refundChecking'].sort(),
     );
   });
 
@@ -205,6 +205,13 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
       earlier: [view(o)],
     });
     expect(refreshDelay(with_({ state: 'REFUNDED' }))).toBeUndefined();
+    // G-COM-005-37: a refund that is being checked can still change
+    const checked = {
+      state: 'REFUNDED',
+      refunds: [{ minor: 1, completed: true, inQuestion: true }],
+    };
+    expect(refreshDelay(with_(checked))).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay(ended(checked))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(with_({ state: 'CAPTURE_PENDING' }))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(with_({ state: 'CAPTURE_PENDING', requests: ['WAITING'] }))).toBe(
       PAYMENT_POLL.waitingMs,

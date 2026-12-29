@@ -14,6 +14,7 @@ import type { ProviderRead } from '../../lib/payments/read-offer';
 import {
   type Refund,
   type RefundOffer,
+  type ShownFailed,
   type ShownPaid,
   alreadyListed,
 } from '../../lib/payments/refund-offer';
@@ -137,7 +138,11 @@ function CheckForm({
       reportAs="check_refund"
       title={`Check with the provider: refund of ${amountText(refund.amount)}`}
       about={`what became of the refund of ${nameOf(refund)}`}
-      next="If the provider shows it as paid, a person confirms that next."
+      next={
+        refund.in_question === true
+          ? 'If the provider shows that it failed, another staff member than you confirms that next.'
+          : 'If the provider shows it as paid, a person confirms that next.'
+      }
       found={read === null ? undefined : FOUND[read.found]}
     />
   );
@@ -187,6 +192,46 @@ function ConfirmPaidForm({
       found={`Asked ${when(paid.read.read_at)}, the provider ${what}.`}
       effect={`Confirming records the refund of ${nameOf(refund)} as paid${differs ? ` with ${shown}` : ''} under your name, and closes the open items about it.${rest}`}
       valid={readAmount(paid.amount) !== undefined}
+    />
+  );
+}
+
+/**
+ * It was recorded as paid and failed at the provider afterwards (G-COM-005-37). Whoever asked the provider is told
+ * that a colleague confirms it.
+ */
+function ConfirmFailedForm({
+  context,
+  payment,
+  refund,
+  request,
+  failed,
+}: RefundProps & { readonly request: PaymentIntent; readonly failed: ShownFailed }) {
+  const { userId } = useShell();
+  const { waits } = useAskedRead(payment, request);
+  const shown = amountText(refund.amount);
+  if (waits) return null;
+  if (userId !== undefined && failed.readByUserId === userId) {
+    return (
+      <p data-testid={`refund-second-person-${refund.id}`}>
+        You asked the provider, and it showed that this refund failed. Another staff member must
+        confirm that.
+      </p>
+    );
+  }
+  return (
+    <ConfirmReadForm
+      context={context}
+      payment={payment}
+      request={request}
+      read={failed.read}
+      id={`refund-failed-${refund.id}`}
+      testId={`refund-found-${refund.id}`}
+      reportAs="confirm_refund_failed"
+      title={`Confirm that the refund failed: ${shown}`}
+      found={`Asked ${when(failed.read.read_at)}, the provider showed that this refund failed after it was recorded as paid.`}
+      effect={`Confirming takes back the record of the refund of ${nameOf(refund)} under your name. The customer did not get this ${shown}, so it is owed again, and a refund can be asked for again. Nothing is sent to the card by this.`}
+      valid
     />
   );
 }
@@ -244,11 +289,14 @@ export function RefundActions({
   readonly mayReconcile: boolean;
 }) {
   if (offer.request === undefined) return null;
-  const { request, again, withdraw, check, list, confirm } = offer;
+  const { request, again, withdraw, check, list, confirm, failed } = offer;
   return (
     <>
       {mayReconcile && confirm !== undefined ? (
         <ConfirmPaidForm key={confirm.read.id} {...props} request={request} paid={confirm} />
+      ) : null}
+      {mayReconcile && failed !== undefined ? (
+        <ConfirmFailedForm key={failed.read.id} {...props} request={request} failed={failed} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
       {mayReconcile && list ? <RefundListForm {...props} request={request} /> : null}

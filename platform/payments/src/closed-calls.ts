@@ -119,10 +119,12 @@ const isReadOperation = (operation: string | undefined): operation is ReadOperat
 
 /**
  * What a read is bound to: `StatusReadScope` for a refund, and for a charge or a hold the provider's
- * reference of the hold. The owning domain recorded each.
+ * reference of the hold. The owning domain recorded each. `refundReference`: the refund that it recorded as
+ * paid; then exactly that one is read (G-COM-005-37), not the one that the call's row names.
  */
 export interface ClosedCallScope extends StatusReadScope {
   readonly holdReference?: string;
+  readonly refundReference?: string;
 }
 
 interface Shown {
@@ -134,7 +136,8 @@ interface Shown {
 /**
  * An answer that counts: that refund or that hold, done or not done, under the reference it was read
  * by (a refund found by its operation id has none). Done counts only with exactly the asked amount and
- * currency; "not done" may carry no amount, and never another one.
+ * currency; "not done" may carry no amount, and never another one, except a refund read by its own reference:
+ * it may have been paid with another amount before it failed (G-COM-005-37), and it took nothing either way.
  */
 function shownResult(
   answer: StatusAnswer,
@@ -146,7 +149,10 @@ function shownResult(
   if (!isProviderReference(answer.providerReference)) return null;
   if (readBy !== null && answer.providerReference !== readBy) return null;
   const exact = sameMoney(answer.amount, asked);
-  if (!exact && (answer.status === 'SUCCEEDED' || answer.amount !== null)) return null;
+  const isOwnRefund = subject === 'REFUND' && readBy !== null;
+  if (!exact && (answer.status === 'SUCCEEDED' || (answer.amount !== null && !isOwnRefund))) {
+    return null;
+  }
   return {
     finding: answer.status,
     reference: answer.providerReference,
@@ -243,11 +249,15 @@ export async function readClosedCall(
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
-  const { holdReference, ...account } = scope;
+  const { holdReference, refundReference, ...account } = scope;
   if (subject === 'CAPTURE' && !isProviderReference(holdReference)) {
     throw new TypeError(`${where}: a charge or a hold is read by the reference of its hold`);
   }
-  const readBy = subject === 'CAPTURE' ? (holdReference ?? null) : row.provider_reference;
+  if (refundReference !== undefined && !isProviderReference(refundReference)) {
+    throw new TypeError(`${where}: a recorded refund is read by its reference`);
+  }
+  const readBy =
+    subject === 'CAPTURE' ? (holdReference ?? null) : (refundReference ?? row.provider_reference);
   let answer: StatusAnswer = Object.freeze({ found: false });
   let failureCode: string | null = null;
   try {

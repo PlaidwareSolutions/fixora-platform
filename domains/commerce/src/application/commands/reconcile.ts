@@ -10,7 +10,12 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent, RequestReport } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  ProviderCallIntent,
+  Refund,
+  RequestReport,
+} from '../../domain/aggregates/model.js';
 import {
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
@@ -24,6 +29,7 @@ import {
   endRefusedRelease,
   confirmReportedCharge,
   endUnchargedPayment,
+  takeBackRefund,
   endUntakenAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
 import { precondition } from '../../domain/state-machines/common.js';
@@ -70,6 +76,7 @@ import {
   isRefundListInDoubt,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
+import { isRecordedRefundSaidFailed, showsRecordedFailed } from './refund-failed.js';
 import { refundShownPaid } from './refund-paid.js';
 import {
   closingOfChargeItem,
@@ -710,6 +717,85 @@ async function settled(
 }
 
 /**
+ * CONFIRM that a refund that is recorded as paid failed at the provider afterwards (G-COM-005-37): the read a
+ * colleague asked for shows exactly that refund as failed. The record is taken back: the refund is asked for and
+ * not paid, the payment stands where its other refunds leave it, and an item says that the money is still owed.
+ * No money moves. Never the person who asked for the read; not once a report since says that it was paid.
+ */
+async function confirmRefundFailed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+  refunds: readonly Refund[],
+  refund: Refund,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  if (!showsRecordedFailed(read, refund)) throw notApplicable('NOTHING_TO_CONFIRM');
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'REFUND',
+    operationIds: [intent.operationId],
+    providerReference: refund.providerReference,
+  });
+  if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedAt >= read.readAt)) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  const check = await runtime.providerEvents.loadRefundCheckOfRead(tx, read.id);
+  if (check === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
+  const { readByUserId } = check;
+  if (readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
+  const back = takeBackRefund(payment, {
+    refunds,
+    refundId: refund.id,
+    readByUserId,
+    confirmedByUserId: actor.userId,
+  });
+  const saved = await runtime.payments.savePayment(tx, back.change);
+  await runtime.payments.takeBackRefund(tx, payment.id, saved.version, {
+    refundId: refund.id,
+    operationId: intent.operationId,
+    providerReadId: read.id,
+    readByUserId,
+    confirmedByUserId: actor.userId,
+    completedAt: back.completedAt,
+    readAt: read.readAt,
+  });
+  await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));
+  const open = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  for (const item of open) await closeItem(runtime, tx, item.id, actor.userId);
+  // it is still owed, and nothing else would show it
+  const owed = await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
+    actor: personActor(actor),
+  });
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.refund.take-back',
+    before: payment,
+    after: await loadPayment(runtime, tx, payment.id),
+    reason: input.reason,
+    extra: {
+      operation_id: intent.operationId,
+      refund_id: refund.id,
+      recorded_as_paid_at: back.completedAt.toISOString(),
+      provider_read: read.finding,
+      provider_read_id: read.id,
+      provider_read_at: read.readAt.toISOString(),
+      read_by_user_id: readByUserId,
+      confirmed_by_user_id: actor.userId,
+      closed_reconciliation_item_ids: open.map((i) => i.id).join(','),
+      reconciliation_item_id: owed,
+    },
+  });
+  const facts = await readPaymentFacts(runtime, tx, payment.id);
+  return Object.freeze({
+    outcome: 'changed' as const,
+    aggregateId: payment.id,
+    data: Object.freeze({ payment: toPaymentDto(facts), result: 'APPLIED' as const }),
+  });
+}
+
+/**
  * CONFIRM of a refund or charge whose request ended without a result (G-COM-005-13, G-COM-005-12): what
  * the latest read found, applied by this person under the request's and the payment's locks. A closed
  * request keeps the resolution it was closed with; the refund or charge itself is recorded. A rule
@@ -752,6 +838,13 @@ async function confirmRead(
     : undefined;
   if (byTwo !== undefined && read.ofHold === 'CHARGED') {
     return confirmHoldChargedByTwo(runtime, tx, input, read);
+  }
+  if (intent.providerOperation === 'refund') {
+    const refunds = await runtime.payments.listRefunds(tx, payment.id);
+    const recorded = refunds.find((r) => r.id === intent.refundId);
+    if (recorded?.status === 'COMPLETED') {
+      return confirmRefundFailed(runtime, tx, input, read, refunds, recorded);
+    }
   }
   const ofRefund =
     intent.providerOperation === 'refund'
@@ -1226,6 +1319,18 @@ export interface ResolveReconciliationItemData {
   };
 }
 
+async function isRecordSaidFailed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund') return false;
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const refund = refunds.find((r) => r.id === intent.refundId);
+  return refund !== undefined && isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent);
+}
+
 export async function resolveReconciliationItemCommand(
   runtime: CustomerReferenceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
   tx: Transaction,
@@ -1261,7 +1366,11 @@ export async function resolveReconciliationItemCommand(
       if (locked?.paymentId === paymentId) {
         if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
         // G-COM-005-13: the last item that tells of money shown as moved stays until it is recorded
-        if (await isShownDoneOnly(runtime, tx, locked)) {
+        // G-COM-005-37: so does the one that tells of a recorded refund that is said to have failed
+        if (
+          (await isShownDoneOnly(runtime, tx, locked)) ||
+          (await isRecordSaidFailed(runtime, tx, payment, locked))
+        ) {
           const telling = (await itemsAboutRequest(runtime, tx, locked)).filter(
             (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
           );

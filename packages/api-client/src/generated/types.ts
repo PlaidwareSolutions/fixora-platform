@@ -3348,6 +3348,7 @@ export type RefundResponse = {
   readonly failed_at?: string;
   readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
+  readonly in_question?: boolean;
   readonly covered?: boolean;
 };
 
@@ -3599,6 +3600,9 @@ export type StaffPaymentResponse = {
       readonly needs_second_person: boolean;
       readonly read_by_user_id: string | null;
     } | null;
+    readonly refund_failed?: {
+      readonly read_by_user_id: string;
+    };
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{

@@ -1029,6 +1029,39 @@ export function withdrawUnsentRefund(
 }
 
 /**
+ * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
+ * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
+ * stands where the other refunds leave it. The caller proves it under the request's and the payment's lock.
+ */
+export function takeBackRefund(
+  payment: Payment,
+  input: {
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+  },
+): PaymentResult & { readonly completedAt: Date } {
+  const operation = 'takeBackRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
+    throw precondition('REFUND_NOT_REQUESTED');
+  }
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
+  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  return Object.freeze({
+    ...(stays ? keep(payment) : move(payment, operation)),
+    completedAt: refund.completedAt,
+  });
+}
+
+/**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only).

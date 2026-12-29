@@ -19,6 +19,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { tookNothing } from './capture-attempts.js';
+import { showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -79,7 +80,7 @@ export function refundsShown(
 export async function keepRefundCheck(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId' | 'refundId'>,
   actor: CommerceEventActor,
   read: KeptClosedCallRead | undefined,
   input: RefundCheckInput,
@@ -87,10 +88,24 @@ export async function keepRefundCheck(
   await runtime.payments.lockPayment(tx, intent.paymentId);
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
   const paid = read?.finding === 'SUCCEEDED' || read?.showed === 'PAID_OTHERWISE';
-  const latest = paid ? await latestClosedCallRead(tx, intent.operationId) : undefined;
+  const latest =
+    read === undefined ? undefined : await latestClosedCallRead(tx, intent.operationId);
   const own =
-    latest?.id === read?.readId ? (paidRefundOf(latest)?.providerReference ?? null) : null;
-  const shown = refundsShown(input, refunds, own);
+    paid && latest?.id === read.readId ? (paidRefundOf(latest)?.providerReference ?? null) : null;
+  // one that is recorded as paid and that this very read shows as failed is what a person takes back next; its
+  // absence from the list says the same thing once more (G-COM-005-37)
+  const failed = refunds.find(
+    (r) =>
+      r.id === intent.refundId &&
+      latest !== undefined &&
+      latest.id === read?.readId &&
+      showsRecordedFailed(latest, r),
+  );
+  const shown = refundsShown(
+    input,
+    refunds.filter((r) => r !== failed),
+    own,
+  );
   if (actor.type === 'user') {
     await runtime.providerEvents.recordRefundCheck(tx, {
       providerReadId: read?.readId ?? null,

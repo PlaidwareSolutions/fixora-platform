@@ -14,6 +14,7 @@ import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
 import { isRefundCovered, refundsNotPaidOf } from '../commands/refund-cover.js';
+import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
@@ -43,6 +44,13 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
+  const inQuestion = new Set<string>();
+  for (const refund of refunds) {
+    const intent = intents.find((i) => i.refundId === refund.id);
+    if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
+      inQuestion.add(refund.id);
+    }
+  }
   return Object.freeze({
     payment,
     authorizations,
@@ -52,6 +60,7 @@ export async function readPaymentFacts(
     keptHoldDecisions,
     reportedChargeConfirmed: await runtime.keptHolds.isReportedChargeConfirmed(tx, paymentId),
     refundsNotPaid: notPaid,
+    refundsInQuestion: inQuestion,
     refundsCovered: new Set(
       refunds
         .filter((r) => notPaid.has(r.id) && isRefundCovered(r, { refunds, notPaid }))
@@ -172,6 +181,26 @@ async function refundsShownOf(
   return found;
 }
 
+/** Each recorded refund that its newest read shows as failed, for a second person to confirm. */
+async function refundsFailedOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { intents, refunds }: PaymentFacts,
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): Promise<StaffPaymentFacts['refundsFailed']> {
+  const found = new Map<string, { readonly read_by_user_id: string }>();
+  for (const { operationId, refundId } of intents) {
+    const read = reads.get(operationId);
+    const refund = refunds.find((r) => r.id === refundId);
+    if (read === undefined || refund === undefined || !showsRecordedFailed(read, refund)) continue;
+    const check = await runtime.providerEvents.loadRefundCheckOfRead(tx, read.id);
+    if (check !== undefined) {
+      found.set(operationId, Object.freeze({ read_by_user_id: check.readByUserId }));
+    }
+  }
+  return found;
+}
+
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
 export const PAYMENT_PAYOUT_LIMIT = 50;
 
@@ -244,5 +273,6 @@ export async function readStaffPaymentFacts(
     reads,
     notTaken: await notTakenOf(runtime, tx, facts.intents),
     refundsShown: await refundsShownOf(runtime, tx, facts, reads),
+    refundsFailed: await refundsFailedOf(runtime, tx, facts, reads),
   });
 }

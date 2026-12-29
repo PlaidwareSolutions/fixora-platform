@@ -200,6 +200,12 @@ export const OWED_REFUND_ITEM: ItemKindText = kind(
   'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
 );
 
+/** G-COM-005-37: the last such item cannot be closed before the read and its confirmation settled it. */
+export const REFUND_IN_QUESTION_ITEM: ItemKindText = kind(
+  'A refund that was recorded as paid may have failed',
+  'Do not close it yet. Check this refund with the provider on this page. If the provider shows that it failed, another staff member confirms that: the refund then counts as not paid, and it can be asked for again. If the provider shows it as paid, this item can be closed.',
+);
+
 /** The same, once another refund gives the money back: nothing is left to send. */
 export const COVERED_REFUND_ITEM: ItemKindText = kind(
   'A refund did not go through, and another refund gives the money back',

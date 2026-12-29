@@ -129,6 +129,10 @@ export async function getRefund(
     const notPaid = facts.refundsNotPaid.get(found.id);
     // nothing is promised to the payer while the bank decides a dispute
     const isClosed = isCovered || payment.state === 'DISPUTED';
-    return toRefundDto(found, notPaid !== undefined && isClosed ? 'CLOSED' : notPaid);
+    return toRefundDto(
+      found,
+      notPaid !== undefined && isClosed ? 'CLOSED' : notPaid,
+      facts.refundsInQuestion.has(found.id),
+    );
   });
 }
