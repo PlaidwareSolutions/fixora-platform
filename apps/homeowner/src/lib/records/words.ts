@@ -96,17 +96,30 @@ export const RECORD_WORDS = Object.freeze({
   recorded: 'Fixora recorded the entry.',
   recordedCorrection: 'Fixora recorded the correction.',
   unreadableAnswer:
-    'Fixora answered in a form this app could not read. The page now shows what Fixora holds.',
+    'Fixora answered in a form this app could not read. The page now shows what Fixora has on record.',
   alreadyCorrected:
-    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora holds.',
+    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora has on record.',
   archived:
     'This home is archived in Fixora, so entries cannot be added or corrected. Nothing was recorded.',
   subjectGone:
-    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora holds.',
+    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora has on record.',
   refused: 'Your account cannot add or correct entries for this home. Nothing was recorded.',
   invalid: 'Fixora did not accept this entry. Nothing was recorded. Check the entry and try again.',
   confirmClosed: 'The entry on this page changed before you confirmed, so nothing was sent.',
-  failedPrefix: 'Nothing was recorded yet.',
+  gone: 'Nothing was recorded.',
+  // a send without a clear answer may have arrived: "nothing was recorded" is not known
+  notConfirmed:
+    'Fixora has not confirmed this entry. You can confirm it again: the same entry is never recorded twice.',
 });
 
 export type RecordWordKey = keyof typeof RECORD_WORDS;
+
+/** The same three, while the entries could not be read again: the page then shows nothing newer. */
+export const RECORD_WORDS_NOT_READ = Object.freeze({
+  unreadableAnswer:
+    'Fixora answered in a form this app could not read, and the newest details could not be read just now. Wait a moment, then check your entries.',
+  alreadyCorrected:
+    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now.',
+  subjectGone:
+    'Fixora could not find what this entry is about. Nothing was recorded. The newest details could not be read just now.',
+});

@@ -174,7 +174,11 @@ function RecordSection(props: SectionProps) {
       data-list={list}
     >
       {heading}
-      <OutcomeRegion list={list} notice={notice} />
+      <OutcomeRegion
+        list={list}
+        notice={notice}
+        current={state.phase === 'success' && !state.stale && state.data.kind !== 'unreadable'}
+      />
       {body}
     </section>
   );

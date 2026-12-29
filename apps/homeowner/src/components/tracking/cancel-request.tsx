@@ -27,7 +27,7 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
   },
   changed: {
     title: 'We could not cancel this request',
-    text: 'It changed in the meantime. Nothing was cancelled. What is shown here is what Fixora holds now.',
+    text: 'It changed in the meantime. Nothing was cancelled.',
   },
   unclear: {
     title: 'We could not confirm the cancellation',
@@ -37,6 +37,12 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
 
 export type Ends = 'request' | 'assignment' | 'visit';
 const LATER = 'If you need help later, you can send a new request.';
+/** What the wider choice does, beside "Cancel this appointment", before the person opens it. */
+const MEANS: Readonly<Record<Ends, string>> = Object.freeze({
+  request: 'This ends the whole request. Nobody will come.',
+  assignment: 'This ends the whole request. Nobody will come.',
+  visit: 'This ends the whole request, not only this visit. Nobody will come.',
+});
 const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
   request: `This closes the whole request, and no technician will come. ${LATER}`,
   assignment: `This closes the whole request. Your technician is taken off the job, and nobody will come. ${CANCEL_FREE} ${LATER}`,
@@ -50,6 +56,7 @@ export function CancelRequestView({
   sending,
   refusal,
   underWay,
+  stale = false,
   yields = false,
   reference,
   onOpen,
@@ -64,6 +71,8 @@ export function CancelRequestView({
   readonly refusal: CancelRefusal | undefined;
   /** The technician is on the way or there, as read: a request that changed cannot be cancelled here any more. */
   readonly underWay: boolean;
+  /** The last read of the request failed: the page shows nothing newer. */
+  readonly stale?: boolean;
   /** The person opened a form of the visit instead: it has the focus. */
   readonly yields?: boolean;
   readonly reference: string | undefined;
@@ -84,7 +93,14 @@ export function CancelRequestView({
       </p>
       {refusal !== undefined ? (
         <div role="alert" data-testid="cancel-request-refused" data-kind={refusal}>
-          <p>{REFUSED[refusal].text}</p>
+          <p>
+            {REFUSED[refusal].text}
+            {refusal !== 'changed'
+              ? null
+              : stale
+                ? ' The newest details could not be read just now.'
+                : ' This page shows how it stands now.'}
+          </p>
           {refusal === 'changed' && underWay ? (
             <p>
               Your technician is on the way or has arrived, so only a person at Fixora can stop this
@@ -129,18 +145,28 @@ export function CancelRequestView({
           }}
         />
       ) : (
-        <p className="actions">
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => {
-              onOpen(true);
-            }}
-            data-testid="cancel-request-open"
+        <>
+          <p className="actions">
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => {
+                onOpen(true);
+              }}
+              data-testid="cancel-request-open"
+              aria-describedby="cancel-request-means"
+            >
+              Cancel this request
+            </button>
+          </p>
+          <p
+            id="cancel-request-means"
+            className="help cancel-means"
+            data-testid="cancel-request-means"
           >
-            Cancel this request
-          </button>
-        </p>
+            {MEANS[ends]}
+          </p>
+        </>
       )}
     </section>
   );
@@ -151,6 +177,7 @@ export function CancelRequest({
   ends,
   reasons,
   underWay,
+  stale,
   yields,
   onForm,
   onSent,
@@ -161,6 +188,7 @@ export function CancelRequest({
   readonly ends: Ends;
   readonly reasons: readonly string[];
   readonly underWay: boolean;
+  readonly stale: boolean;
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
   /** Whether this form is open: if the request ends meanwhile, the page takes the focus. */
@@ -193,6 +221,7 @@ export function CancelRequest({
       sending={state.phase === 'sending'}
       refusal={refusal}
       underWay={underWay}
+      stale={stale}
       yields={yields && !back}
       reference={failure?.correlationId}
       onOpen={setOpen}

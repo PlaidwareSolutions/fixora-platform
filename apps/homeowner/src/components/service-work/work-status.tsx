@@ -16,18 +16,18 @@ export const WORK_COPY: Readonly<
   Record<WorkOutcome, { readonly title: string; readonly text: string; readonly support: boolean }>
 > = Object.freeze({
   reviewing: {
-    title: 'The scope of work is not confirmed',
-    text: 'Your technician confirms the scope of work before any work starts. Fixora holds no confirmed scope for this visit.',
+    title: 'Your technician has not confirmed the work yet',
+    text: 'Your technician confirms the work before it starts.',
     support: false,
   },
   confirmed: {
-    title: 'The scope of work is confirmed',
-    text: 'Your technician confirmed the scope of work. Work has not started.',
+    title: 'Your technician confirmed the work',
+    text: 'The work has not started.',
     support: false,
   },
   in_progress: {
     title: 'Work in progress',
-    text: "Fixora's record shows your technician has started the work.",
+    text: 'Your technician marked the work as started.',
     support: false,
   },
   change_waiting: {
@@ -38,7 +38,7 @@ export const WORK_COPY: Readonly<
   },
   change_approved: {
     title: 'The change to the scope of work was approved',
-    text: "Fixora's record shows the change approved. Your technician has not resumed the work.",
+    text: 'Your technician has not gone back to work yet.',
     support: false,
   },
   change_declined: {
@@ -53,17 +53,17 @@ export const WORK_COPY: Readonly<
   },
   closed: {
     title: 'This work is closed',
-    text: "Fixora's record shows this work order closed.",
+    text: "Fixora's record shows this work as closed.",
     support: false,
   },
   cancelled: {
     title: 'This work was cancelled',
-    text: "Fixora's record shows this work order cancelled.",
+    text: "Fixora's record shows this work as cancelled.",
     support: true,
   },
   neutral: {
     title: 'We could not show where the work stands',
-    text: 'This app could not read the state Fixora holds for the work on this visit.',
+    text: 'Something went wrong while reading it.',
     support: true,
   },
 });
@@ -129,7 +129,7 @@ export function WorkStatusCard({
         <p>
           {scopeHref === undefined ? null : (
             <Link href={scopeHref} data-testid="service-work-scope-link">
-              See the scope of work
+              See the work
             </Link>
           )}
           {copy.support && scopeHref !== undefined ? ' · ' : null}

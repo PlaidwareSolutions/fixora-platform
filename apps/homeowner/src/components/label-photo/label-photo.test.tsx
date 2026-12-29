@@ -76,7 +76,7 @@ describe('the label photo panel (FIX-HO-023)', () => {
   it('says that there are no more photos today, and offers none', () => {
     const html = view({ kind: 'problem', problem: 'day_full' });
     expect(html).toContain('No more photos today');
-    expect(html).toContain('again tomorrow');
+    expect(html).toContain('again in a day');
     expect(html).not.toContain('Take another photo');
     expect(html).not.toContain('Try again<');
   });
@@ -126,7 +126,12 @@ describe('where the photo is offered', () => {
   const form = (item: EquipmentResponse, using = services) =>
     render(
       using,
-      <IdentifyEquipment propertyId="p" equipment={item} version={1} onSaved={nothing} />,
+      <IdentifyEquipment
+        propertyId="p"
+        equipment={item}
+        version={1}
+        onReread={() => Promise.resolve()}
+      />,
     );
 
   it('nowhere while the setting is off: the form is complete with typing alone', () => {

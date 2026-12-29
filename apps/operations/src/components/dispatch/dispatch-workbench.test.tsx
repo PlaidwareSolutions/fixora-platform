@@ -124,6 +124,56 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     expect(markup).not.toContain('No windows');
   });
 
+  it('the codes are in the details for support and nowhere else', () => {
+    const markup = body(
+      dispatchWorkbench({
+        request: exception({
+          state: 'MANUAL_DISPATCH',
+          reason: 'STAFF_TAKEOVER',
+          trade_code: 'PLUMBING',
+        }),
+        workOrders: [workOrder({ state: 'IN_PROGRESS' })],
+      }),
+    );
+    const from = markup.indexOf('<details class="support"');
+    const to = markup.indexOf('</details>', from);
+    const support = markup.slice(from, to);
+    const rest = markup.slice(0, from) + markup.slice(to);
+    for (const code of ['MANUAL_DISPATCH', 'STAFF_TAKEOVER', 'PLUMBING', 'IN_PROGRESS']) {
+      expect(support, code).toContain(`<code>${code}</code>`);
+      expect(rest, code).not.toContain(code);
+    }
+    expect(rest).toContain('Plumbing');
+    expect(rest).toContain('In progress');
+  });
+
+  it('a candidate without a rank is explained, and only then', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const by = (rank: number | null) =>
+      body(dispatchWorkbench({ request, candidates: [candidate({ rank })] }));
+    expect(by(null)).toContain('data-testid="not-ranked"');
+    expect(by(null)).toContain('not ranked, eligible');
+    expect(by(1)).not.toContain('data-testid="not-ranked"');
+  });
+
+  it('who was taken off is marked from the server’s read, still offered, and never chosen for the person', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const chosen = (off: boolean) => {
+      const c = candidate({ assignment_ended_by_takeover: off });
+      const markup = body(dispatchWorkbench({ request, candidates: [c] }));
+      const option = new RegExp(`<option value="${c.technician_id}"( selected="")?>[^<]*`).exec(
+        markup,
+      );
+      return {
+        row: markup.includes('Taken off this request'),
+        option: option?.[0].includes(', taken off this request'),
+        chosen: option?.[1] !== undefined,
+      };
+    };
+    expect(chosen(true)).toEqual({ row: true, option: true, chosen: false });
+    expect(chosen(false)).toEqual({ row: false, option: false, chosen: true });
+  });
+
   it('a job whose technician is a party to it says so', () => {
     const reason = 'TECHNICIAN_OWN_HOUSEHOLD';
     const markup = body(dispatchWorkbench({ request: exception({ state: 'ASSIGNED', reason }) }));

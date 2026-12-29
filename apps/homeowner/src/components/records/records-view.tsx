@@ -174,9 +174,12 @@ export function ChainView({
 export function OutcomeRegion({
   list,
   notice,
+  current = true,
 }: {
   readonly list: string;
   readonly notice: RecordNotice;
+  /** The entries below are what the last read answered. */
+  readonly current?: boolean;
 }) {
   const failed = noticeState(notice);
   return (
@@ -188,7 +191,7 @@ export function OutcomeRegion({
         aria-live="polite"
         data-testid="record-outcome"
       >
-        {noticeWords(notice)}
+        {noticeWords(notice, current)}
       </p>
       {failed === undefined ? null : (
         <StateView

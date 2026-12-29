@@ -233,6 +233,12 @@ describe('FIX-HO-014 H-6, H-8: what the page says after an answer', () => {
     expect(html).not.toContain('role="status"');
     expect(html).toContain(`id="${IDS.notice}"`);
     expect(html).toContain('tabindex="-1"');
+    const notRead = renderToStaticMarkup(
+      <ActionNoticeView notice={{ kind: 'result', result: { kind: 'conflict' } }} stale />,
+    );
+    expect(notRead).toContain('Nothing was recorded.');
+    expect(notRead).toContain('could not be read just now');
+    expect(notRead).not.toContain('now shows');
     expect(renderToStaticMarkup(<ActionNoticeView notice={undefined} />)).not.toContain('<p');
     const stepUp = renderToStaticMarkup(<ActionStepUp />);
     expect(stepUp).toContain('role="alert"');

@@ -77,6 +77,8 @@ interface Stub {
   warrantyReads: number;
   readonly sent: { path: string; key: string | undefined; body: unknown }[];
   listBody?: unknown;
+  /** The entries cannot be read. */
+  readDown?: boolean;
 }
 
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
@@ -106,6 +108,12 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       }
       if (request.method() === 'GET') {
         stub.warrantyReads += 1;
+        if (stub.readDown === true) {
+          await answer(route, 503, {
+            error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+          });
+          return;
+        }
         await answer(route, 200, {
           data: stub.listBody ?? { property_id: P, warranties: stub.warranties, next_after: null },
         });
@@ -190,12 +198,32 @@ test('D-12: a correction that lost the race (409 HOME_RECORD_SUPERSEDED) is not 
   await warranties(page).getByTestId('record-confirm-send').click();
   const section = warranties(page);
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora holds.',
+    'This entry was already corrected. Nothing was recorded from your correction. The page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-outcome')).toBeFocused();
   await expect(section.getByTestId('record-form')).toHaveCount(0);
   expect(stub.sent).toHaveLength(1);
   await expect.poll(() => stub.warrantyReads).toBeGreaterThan(reads);
+});
+
+test('D-12: a refused correction while the entries cannot be read again: the page never says that it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { write: { status: 409, code: 'HOME_RECORD_SUPERSEDED' } });
+  await open(page);
+  await openCorrection(page);
+  stub.readDown = true;
+  const section = warranties(page);
+  await section.getByTestId('record-confirm-send').click();
+  const outcome = section.getByTestId('record-outcome');
+  await expect(outcome).toHaveText(
+    'This entry was already corrected. Nothing was recorded from your correction. The newest details could not be read just now.',
+  );
+  stub.readDown = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(outcome).toContainText('The page now shows what Fixora has on record.');
 });
 
 test('D-12: a subject Fixora cannot find (404) and an invalid entry (400) are shown, the form kept', async ({
@@ -211,7 +239,7 @@ test('D-12: a subject Fixora cannot find (404) and an invalid entry (400) are sh
   await section.getByTestId('record-review').click();
   await section.getByTestId('record-confirm-send').click();
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora holds.',
+    'Fixora could not find what this entry is about. Nothing was recorded. The page now shows what Fixora has on record.',
   );
   await expect(section.getByTestId('record-provider-input')).toHaveValue('Acme');
   stub.write = { status: 400, code: 'HOME_REQUEST_INVALID' };
@@ -236,7 +264,9 @@ test('D-11: a lost send keeps the confirm open; Confirm again retries with the s
   await section.getByTestId('record-review').click();
   await section.getByTestId('record-confirm-send').click();
   await expect(section.locator('[data-state="offline"]')).toBeVisible();
-  await expect(section.getByTestId('record-outcome')).toHaveText('Nothing was recorded yet.');
+  await expect(section.getByTestId('record-outcome')).toHaveText(
+    'Fixora has not confirmed this entry. You can confirm it again: the same entry is never recorded twice.',
+  );
   await expect(section.getByTestId('record-confirm')).toBeVisible();
   const lost = stub.sent.length;
   expect(lost).toBeGreaterThanOrEqual(1);

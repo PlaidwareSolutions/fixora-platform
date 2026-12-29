@@ -193,6 +193,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
             ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
             : noticeFor(notice, pendingId)
         }
+        stale={state.stale}
       />
       {failure === undefined ? null : (
         <StateView
@@ -225,7 +226,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
       ) : null}
       <p className="foot-links">
         <Link href={ROUTES.serviceScope(requestId)} data-testid="change-scope-link">
-          See the scope of work
+          See the work
         </Link>{' '}
         · <Link href={ROUTES.support}>Contact support</Link>
       </p>

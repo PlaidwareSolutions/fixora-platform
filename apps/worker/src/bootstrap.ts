@@ -11,6 +11,8 @@ import {
 } from '@fixora/domain-trust-risk';
 import {
   createClaimSlaMonitorJob,
+  createDeletionSweepJob,
+  createIdentityDeletionRequestedConsumer,
   createTrustRiskWorker,
 } from '@fixora/domain-trust-risk/application';
 import {
@@ -181,6 +183,7 @@ import {
   supplyExpirySection,
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
+import { accountErasureDecisionsFrom, accountErasureSection } from './account-erasure-config.js';
 import {
   FULFILLMENT_JOB_SETTINGS,
   FULFILLMENT_RETRY_SETTINGS,
@@ -401,6 +404,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportSection,
       privacyExportJobSection,
       fulfillmentMatchingSection,
+      accountErasureSection,
       emailProviderSection,
       engagementPromotionalSection,
       workerFixturesSection,
@@ -472,6 +476,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   // FIX-FUL-009 D-2: automatic matching is a per-environment switch, off unless set; production refuses it
   const matchingMode = fulfillmentMatchingModeFrom(
     config.fulfillment_matching,
+    config.runtime.APP_ENV,
+  );
+  // FIX-PROD-005: Trust & Risk's half of an account erasure (it decides, it erases nothing); off
+  // unless set, and refused in production here, before anything opens
+  const erasureDecisions = accountErasureDecisionsFrom(
+    config.account_erasure,
     config.runtime.APP_ENV,
   );
   // FIX-ID-006 Part C activation: the privacy export runs only when its settings, its job cadence
@@ -850,6 +860,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 ...createBookingExportConsumers(exportSection, customerIdentity.openHomes),
               ]),
           ...trustRisk.consumers,
+          // FIX-PROD-005: the hold check and the veto window of ACCOUNT_ERASURE_REQUESTED (ADR-0017).
+          // In this one list it gets its event route, the redispatch and the redelivery together
+          ...(erasureDecisions
+            ? [createIdentityDeletionRequestedConsumer({ outbox, logger, telemetry })]
+            : []),
           ...supply.consumers,
           ...fulfillment.consumers,
           ...serviceExecution.consumers,
@@ -973,6 +988,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-RISK-009 D-12: ClaimSLAMonitor reports the claims waiting in each state; no target,
           // writes nothing (OD-W6-16)
           createClaimSlaMonitorJob({ database, logger }),
+          // FIX-PROD-005: the late hold check and the re-open. No erasure pass is scheduled with it:
+          // the four passes go in together, after OD-ENG-004-02 (docs/runbooks/account-erasure.md)
+          ...(erasureDecisions
+            ? [createDeletionSweepJob({ database, outbox, logger, telemetry })]
+            : []),
           customerIdentity.accountDeletionJob,
           ...(customerIdentity.organizationInvitationExpiryJob === undefined
             ? []
@@ -1061,6 +1081,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
           flag_source: flagSource.name, // FIX-PLAT-010 D-4
           fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
+          account_erasure_decisions: erasureDecisions, // FIX-PROD-005: the switch, at every start
           promotional_delivery: promotionalDelivery, // FIX-ENG-007 D-12
           fixture_composition: fixtureMode.on, // FIX-PLAT-011: the switch, at every start
         });

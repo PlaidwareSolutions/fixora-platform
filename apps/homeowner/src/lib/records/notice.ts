@@ -1,6 +1,6 @@
 import type { ViewState } from '../../components/state-view';
 import type { RecordResult } from './send';
-import { RECORD_WORDS } from './words';
+import { RECORD_WORDS, RECORD_WORDS_NOT_READ } from './words';
 
 /**
  * What a list section says after an answer (FIX-HO-016 plan D-10, D-12): one notice at a time, in
@@ -12,28 +12,31 @@ export type RecordNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-export function noticeWords(notice: RecordNotice): string {
+/** `current`: the entries below are what the last read answered. */
+export function noticeWords(notice: RecordNotice, current = true): string {
   if (notice === undefined) return '';
   if (notice.kind === 'confirm_closed') return RECORD_WORDS.confirmClosed;
   const { result } = notice;
+  const words = current ? RECORD_WORDS : RECORD_WORDS_NOT_READ;
   switch (result.kind) {
     case 'recorded':
       return notice.correction ? RECORD_WORDS.recordedCorrection : RECORD_WORDS.recorded;
     case 'unreadable':
-      return RECORD_WORDS.unreadableAnswer;
+      return words.unreadableAnswer;
     case 'already_corrected':
-      return RECORD_WORDS.alreadyCorrected;
+      return words.alreadyCorrected;
     case 'archived':
       return RECORD_WORDS.archived;
     case 'subject_gone':
-      return RECORD_WORDS.subjectGone;
+      return words.subjectGone;
     case 'refused':
       return RECORD_WORDS.refused;
     case 'invalid':
       return RECORD_WORDS.invalid;
     case 'property_gone':
+      return RECORD_WORDS.gone;
     case 'failed':
-      return RECORD_WORDS.failedPrefix;
+      return RECORD_WORDS.notConfirmed;
   }
 }
 

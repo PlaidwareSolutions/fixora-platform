@@ -225,8 +225,12 @@ export const FEEDBACK_WORDS = Object.freeze({
   clear: 'Clear this answer',
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
+  reading: 'This changed in the meantime. Reading it again.',
   conflict:
-    'Nothing new was recorded. This page now shows what Fixora holds. Check it, then try again.',
+    'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
+  // the same, while the request could not be read again: the page then shows nothing newer
+  conflictNotRead:
+    'Nothing new was recorded, and the newest details could not be read just now. Wait a moment, then send your feedback again.',
   refused: 'You do not have access to do this. Nothing was recorded.',
   empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',

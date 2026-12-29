@@ -47,6 +47,27 @@ describe('submitCommand', () => {
     expect(refetched).toBe(1);
   });
 
+  it('says the conflict only once the new read is settled', async () => {
+    const session = await signedIn();
+    let settle = (): void => undefined;
+    let said = false;
+    const run = submitCommand({
+      session,
+      send: () => Promise.resolve(failure(409, 'VERSION_CONFLICT', { current_version: 7 })),
+      refetch: () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    }).then(() => {
+      said = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(said).toBe(false);
+    settle();
+    await run;
+    expect(said).toBe(true);
+  });
+
   it('does not refetch on other failures or on success', async () => {
     let refetched = 0;
     const refetch = () => {

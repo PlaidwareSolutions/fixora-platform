@@ -62,12 +62,24 @@ export function confirmWords(
 export const CHANGE_COPY = Object.freeze({
   recorded: (answer: { readonly topic: string; readonly enabled: boolean }) =>
     `Fixora recorded ${topicName(answer.topic)} as ${answer.enabled ? 'on' : 'off'}.`,
-  conflict: 'Nothing was changed. This page now shows what Fixora holds.',
+  conflict: 'Nothing was changed. This page now shows what Fixora has on record.',
   refused:
-    'Fixora did not switch this on, so nothing was changed. This page now shows what Fixora holds.',
+    'Fixora did not switch this on, so nothing was changed. This page now shows what Fixora has on record.',
   unreadable:
-    'Fixora answered in a way this app could not read. This page now shows what Fixora holds.',
-  unconfirmed: 'This app could not confirm your change. This page now shows what Fixora holds.',
+    'Fixora answered in a way this app could not read. This page now shows what Fixora has on record.',
+  unconfirmed:
+    'This app could not confirm your change. This page now shows what Fixora has on record.',
+  /** The same four, while the choices could not be read again: the page then shows nothing newer. */
+  notRead: Object.freeze({
+    conflict:
+      'Nothing was changed, and the newest details could not be read just now. Wait a moment, then check this choice again.',
+    refused:
+      'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now.',
+    unreadable:
+      'Fixora answered in a way this app could not read, and the newest details could not be read just now. Wait a moment, then check this choice again.',
+    unconfirmed:
+      'This app could not confirm your change, and the newest details could not be read just now. Wait a moment, then check this choice again.',
+  }),
   confirmClosed:
     'This choice changed before you confirmed, so nothing was sent. Check it again before you change it.',
 });

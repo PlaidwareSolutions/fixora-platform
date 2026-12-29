@@ -2619,6 +2619,7 @@ export type MatchCandidatesResponse = {
     readonly eligibility_result: string;
     readonly rank: number | null;
     readonly withdrawn: boolean;
+    readonly assignment_ended_by_takeover: boolean;
   }>;
 };
 

@@ -757,6 +757,24 @@ describe('deploy/railway/development.json', () => {
       const worker = manifest.services.find((service) => service.name === 'fixora-worker');
       assert.equal(worker.variables.FULFILLMENT_MATCHING_ENABLED, 'false', file);
     }
+    // FIX-PROD-005: the account erasure decisions, a worker key with a default (off), off everywhere
+    assert.equal(
+      context.keys.get('fixora-worker').allowed.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      true,
+    );
+    assert.equal(
+      context.keys.get('fixora-worker').required.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      false,
+    );
+    assert.equal(
+      context.keys.get('fixora-api').allowed.has('ACCOUNT_ERASURE_DECISIONS_ENABLED'),
+      false,
+    );
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.equal(worker.variables.ACCOUNT_ERASURE_DECISIONS_ENABLED, 'false', file);
+    }
   });
 
   const violations = [
@@ -4235,6 +4253,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'RAILWAY_PRODUCTION fixora-worker',
     ],
     [
+      'account erasure decisions on',
+      (m) => (byName(m, 'fixora-worker').variables.ACCOUNT_ERASURE_DECISIONS_ENABLED = 'true'),
+      'RAILWAY_PRODUCTION fixora-worker',
+    ],
+    [
       'fixture sign-in in a web client',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_AUTH_PROVIDER = 'fixture'),
       'RAILWAY_PRODUCTION homeowner-web',
@@ -4265,6 +4288,7 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-worker', 'INTEGRATION_SCRIPTED_PARTNER'],
       ['fixora-worker', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
+      ['fixora-worker', 'ACCOUNT_ERASURE_DECISIONS_ENABLED'],
       ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],
       ['fixora-ai-worker', 'DIAGNOSIS_AI_PROVIDER'],
       ['fixora-api', 'R2_ACCOUNT_ID'],
