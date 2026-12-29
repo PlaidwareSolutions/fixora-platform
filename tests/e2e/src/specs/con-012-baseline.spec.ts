@@ -385,7 +385,17 @@ const SCREENS: readonly Screen[] = [
     signedIn: false,
     ready: heading(/./),
   },
-  { name: 'dashboard', path: '/dashboard', signedIn: true, ready: heading(/./) },
+  {
+    name: 'dashboard',
+    path: '/dashboard',
+    signedIn: true,
+    ready: async (page) => {
+      await heading(/./)(page);
+      await expect(page.getByTestId('to-do')).not.toHaveAttribute('data-phase', 'loading');
+    },
+    // the licence that was not accepted and the technician who is not active yet
+    marker: { selector: '[data-testid="to-do-item"]', min: 2 },
+  },
   { name: 'profile', path: '/profile', signedIn: true, ready: heading(/./) },
   { name: 'team', path: '/team', signedIn: true, ready: heading(/./) },
   {

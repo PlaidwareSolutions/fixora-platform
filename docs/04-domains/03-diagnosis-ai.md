@@ -616,3 +616,14 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **A-58, audit and privacy (sections 14 and 15).** `diagnostic-safety-answers.read` holds the acting person, the case and the number of questions. No answer and no question is in a log, an event, an audit row, a list or a notice.
 - **A-58, failure (section 17).** When the safety policy cannot be read, a case with a yes is taken in as `review`; any other submit is refused as before.
 - **A-58, storage.** Migration 0163 keeps the question set and version, and the earlier words, with each answer; an answer from before it has none of them, and is read by the same rule.
+
+# Amendment 2026-12-28: FIX-DIAG-013 step 5 (the limits of one day for label reading)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged and reads together with it. The plan is `docs/implementation/FIX-DIAG-013-plan.md`, D-41 to D-49.
+
+- **A-59, four limits of a day.** Besides the month's limit (A-56) and the request limit (A-55), a label read needs room in four limits: reads of one person, reads of one home, reads of the whole environment, and the money of the whole environment. No reader can be composed without them. Nobody has decided a number: outside `production` a missing one is a low placeholder and the start line of the log says so; in `production` a missing one stops the start.
+- **A-59, the environment's reads and money.** They are counted from `diagnosis.label_read_calls` and `diagnosis.ai_provider_calls`, for the UTC calendar day in which the call began, in the same locked transaction that records the call before the photo is sent. So two reads at the same moment cannot both take the last one. No table, column or migration is added.
+- **A-59, a person's and a home's reads.** They are counted by the shared rate limiter in Redis, one atomic count each for 24 hours, under a digest and never a name or an address. They are not the authority for money. A read counts after the relation, the consent and the photo were checked and just before the call is recorded; a technician's read counts for the technician and for the home of the work order. A home that cannot be read refuses.
+- **A-59, no count, no read.** When Redis cannot be reached, no photo is sent: `RATE_LIMIT_UNAVAILABLE` at the door, before the photo is received, or `DIAGNOSIS_LABEL_CHECK_UNAVAILABLE` after it.
+- **A-59, the refusal.** `DIAGNOSIS_LABEL_DAY_LIMIT_REACHED` (429, not retryable), with words that say to type the details. The answer does not say whose limit it was; the metric `diagnosis.label_reads` does. Nothing was sent, so no audit row and no cost is written.
+- **Unchanged.** One attempt, the time limit, the month's limit, the audit row of a read that was sent, and the switch: `LABEL_READING_PROVIDER` is `none` in every environment. No event, table or state is added.

@@ -7,6 +7,7 @@ import { composeLabelReader } from './label-reading/index.js';
 import { LABEL_READ_BUCKET } from './routes/diagnosis.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
+import { ROOM_FOR_THE_DAY } from './test-support/label-reader.js';
 import { activateLabelRollout } from './test-support/label-rollout.js';
 import {
   type LabelAnswer,
@@ -49,6 +50,13 @@ describe('FIX-DIAG-013: the synthetic label set over the real operation', () => 
         apiKey: new SecretValue('test-key-not-real-0000'),
         monthlySpendLimitMicroUsd: limit,
         rate: { limit: 1000, windowMs: 1000 },
+        day: {
+          readsPerPerson: 1000,
+          readsPerHome: 1000,
+          reads: 1000,
+          spendMicroUsd: limit,
+          placeholder: false,
+        },
         maxPhotoBytes: 5_000_000,
         maxReadsAtOnce: 1,
       },
@@ -68,7 +76,7 @@ describe('FIX-DIAG-013: the synthetic label set over the real operation', () => 
       },
     );
     api = await startIdentityApi({
-      labelReading: composition,
+      labelReading: { ...composition, dayAllowance: ROOM_FOR_THE_DAY.dayAllowance },
       rateLimiter: {
         buckets: [LABEL_READ_BUCKET],
         hit: () => Promise.resolve({ outcome: 'allowed' }),
