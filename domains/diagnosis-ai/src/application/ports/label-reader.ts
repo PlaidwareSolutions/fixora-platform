@@ -25,16 +25,30 @@ export interface LabelCallUsage {
   readonly costMicroUsd: number;
 }
 
+/** Whether a call may be made now. `LIMIT_DAY`: the environment has no read or no money left today. */
+export type LabelCallPermission = 'ALLOWED' | 'NOT_AVAILABLE' | 'LIMIT_DAY';
+
 /**
  * The money side of one read: whether a call may be made now, the record written before the photo is
  * sent, and what the call used. A rejection means "unknown" and refuses.
  */
 export interface LabelCallAccount {
-  /** The active rollout is what the reader runs as, and the month's spend limit has room for a call. */
-  available(): Promise<boolean>;
-  /** Asks again and records the call, committed; only `true` lets the photo be sent. */
-  begin(): Promise<boolean>;
+  /** The active rollout is what the reader runs as, and the day and the month have room for a call. */
+  available(): Promise<LabelCallPermission>;
+  /** Asks again and records the call, committed; only `ALLOWED` lets the photo be sent. */
+  begin(): Promise<LabelCallPermission>;
   used(usage: LabelCallUsage): void;
+}
+
+/**
+ * A person's and a home's reads of one day (D-42): `take` counts one read of each and says whose day is
+ * full. Counted atomically by the composition; not the authority for money. A rejection refuses.
+ */
+export interface LabelDayAllowance {
+  take(who: {
+    readonly userId: string;
+    readonly propertyId: string;
+  }): Promise<'ALLOWED' | 'LIMIT_PERSON' | 'LIMIT_HOME'>;
 }
 
 /**

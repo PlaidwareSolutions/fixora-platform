@@ -142,12 +142,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
     'A request was held back because of the work order',
-    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first. If it is about a charge that was never sent and the work was completed after all, charge the card again on this page: that also closes this item. Otherwise, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   // G-COM-004-1 step 3 (ADR-0023)
   HOLD_NOT_RELEASED: kind(
     'The job ended, and the card hold is not freed',
-    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. Closing it does not free the hold. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. Look at the payment at the provider, and tell the commerce lead what must happen with the customer’s money.',
+    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. When work was started and not completed, a person decides on this page: free the whole hold, or propose a charge for the work done, which a second person confirms. When the work was completed, charge it as usual.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

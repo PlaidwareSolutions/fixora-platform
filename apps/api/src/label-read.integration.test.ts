@@ -20,7 +20,7 @@ import {
   type Principal,
   startIdentityApi,
 } from './test-support/identity-api.js';
-import { createScriptedLabelReader } from './test-support/label-reader.js';
+import { ROOM_FOR_THE_DAY, createScriptedLabelReader } from './test-support/label-reader.js';
 import { LABEL_RUNS_AS, activateLabelRollout } from './test-support/label-rollout.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
@@ -126,6 +126,10 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
   let workOrderId = '';
   let assignmentId = '';
 
+  /** Whose day each read was counted for, and what the count answers. */
+  const counted: unknown[] = [];
+  let ofTheDay: 'ALLOWED' | 'LIMIT_PERSON' | 'LIMIT_HOME' = 'ALLOWED';
+
   const composition: LabelReadingComposition = {
     reader,
     maxPhotoBytes: MAX_PHOTO_BYTES,
@@ -136,6 +140,13 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     maxReadsAtOnce: AT_ONCE,
     callCostCeilingMicroUsd: 5000,
     monthlySpendLimitMicroUsd: 1_000_000,
+    ...ROOM_FOR_THE_DAY,
+    dayAllowance: {
+      take: (who) => {
+        counted.push(who);
+        return Promise.resolve(ofTheDay);
+      },
+    },
     runsAs: LABEL_RUNS_AS,
   };
 
@@ -243,6 +254,8 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     answer = () => READING;
     bills = true;
     sent.length = 0;
+    counted.length = 0;
+    ofTheDay = 'ALLOWED';
     a().diagnosis.consent.fail(undefined);
     a().diagnosis.consent.grant(owner.userId);
   });
@@ -347,6 +360,32 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     }
     expect(noObjects()).toEqual([]);
   });
+
+  test("a read counts for the one who asks and for the home the label is in, a technician's too", async () => {
+    expect((await readHome()).status).toBe(200);
+    expect((await readJob()).status).toBe(200);
+    expect(counted).toEqual([
+      { userId: owner.userId, propertyId },
+      { userId: company.tech.userId, propertyId },
+    ]);
+  });
+
+  test.each(['LIMIT_PERSON', 'LIMIT_HOME'] as const)(
+    'a full day (%s) refuses both purposes unsent, writes nothing, and says to type it',
+    async (full) => {
+      ofTheDay = full;
+      const before = await everyRow(a());
+      for (const got of [await readHome(), await readJob()]) {
+        expect(outcome(got)).toEqual([429, 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED']);
+        const said = JSON.stringify(got.body);
+        expect(said).toContain('Type the details, or try again tomorrow.');
+        expect(said).not.toContain(full); // whose day it is stays with us
+      }
+      expect(changed(before, await everyRow(a()))).toEqual({});
+      expect(sent).toHaveLength(0);
+      expect(JSON.stringify(a().sink.records)).not.toContain(PHOTO);
+    },
+  );
 
   test("the phone's position is gone before the reader sees the photo", async () => {
     expect((await readHome()).status).toBe(200);
@@ -783,78 +822,98 @@ describe('FIX-DIAG-013: with no reader composed, as every deployable', () => {
   }, 60_000);
 });
 
-describe('FIX-DIAG-013: the last money of the month', () => {
-  test('two reads at the same moment and money for one: one is recorded, and no more than that is sent', async () => {
-    let photosSent = 0;
-    const api = await startIdentityApi({
-      requestTimeoutMs: 60_000,
-      rateLimiter: {
-        buckets: [LABEL_READ_BUCKET],
-        hit: () => Promise.resolve({ outcome: 'allowed' }),
-      },
-      labelReading: {
-        reader: createScriptedLabelReader((_photo, _signal, used) => {
-          photosSent += 1;
-          used({ inputUnits: 1, outputUnits: 1, costMicroUsd: 600 });
-          return READING;
-        }),
-        maxPhotoBytes: MAX_PHOTO_BYTES,
-        maxPhotoPixels: 2000,
-        maxPhotoSidePixels: 2000,
-        timeoutMs: 2000,
-        maxReadsAtOnce: 4,
-        callCostCeilingMicroUsd: 600,
-        monthlySpendLimitMicroUsd: 1000,
-        runsAs: LABEL_RUNS_AS,
-      },
-    });
-    try {
-      api.authorizer.useReal();
-      await activateLabelRollout(api.database);
-      const owner = await homeowner(api);
-      const created = await createPropertyCall(api, owner.principal, owner.householdId);
-      const propertyId = String(created.data.property_id);
-      await grantHousehold(api, propertyId, owner.householdId);
-      api.diagnosis.consent.grant(owner.userId);
-      const read = () =>
-        api.call({
-          operationId: 'readEquipmentLabel',
-          method: 'POST',
-          path: `/api/v1/properties/${propertyId}/equipment-label-reads`,
-          principal: owner.principal,
-          body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
-        });
-      const locks = async (which: string) => {
-        const [row] = await api.admin.rows<{ n: number }>(
-          `SELECT count(*)::int AS n FROM pg_locks
+const MONTH_FULL = [503, 'DIAGNOSIS_LABEL_READING_NOT_AVAILABLE'] as const;
+const DAY_FULL = [429, 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED'] as const;
+
+describe('FIX-DIAG-013: the last read there is room for', () => {
+  test.each([
+    ["the month's money", { monthlySpendLimitMicroUsd: 1000 }, MONTH_FULL],
+    ["the day's money", { dailySpendLimitMicroUsd: 1000 }, DAY_FULL],
+    ["the day's reads of the whole environment", { dailyReadLimit: 1 }, DAY_FULL],
+  ] as const)(
+    '%s: two reads at the same moment, one is recorded, and no more is sent',
+    async (_name, limits, full) => {
+      let photosSent = 0;
+      const api = await startIdentityApi({
+        requestTimeoutMs: 60_000,
+        rateLimiter: {
+          buckets: [LABEL_READ_BUCKET],
+          hit: () => Promise.resolve({ outcome: 'allowed' }),
+        },
+        labelReading: {
+          reader: createScriptedLabelReader((_photo, _signal, used) => {
+            photosSent += 1;
+            used({ inputUnits: 1, outputUnits: 1, costMicroUsd: 600 });
+            return READING;
+          }),
+          maxPhotoBytes: MAX_PHOTO_BYTES,
+          maxPhotoPixels: 2000,
+          maxPhotoSidePixels: 2000,
+          timeoutMs: 2000,
+          maxReadsAtOnce: 4,
+          callCostCeilingMicroUsd: 600,
+          monthlySpendLimitMicroUsd: 1_000_000,
+          ...ROOM_FOR_THE_DAY,
+          ...limits,
+          runsAs: LABEL_RUNS_AS,
+        },
+      });
+      try {
+        api.authorizer.useReal();
+        await activateLabelRollout(api.database);
+        const owner = await homeowner(api);
+        const created = await createPropertyCall(api, owner.principal, owner.householdId);
+        const propertyId = String(created.data.property_id);
+        await grantHousehold(api, propertyId, owner.householdId);
+        api.diagnosis.consent.grant(owner.userId);
+        const read = () =>
+          api.call({
+            operationId: 'readEquipmentLabel',
+            method: 'POST',
+            path: `/api/v1/properties/${propertyId}/equipment-label-reads`,
+            principal: owner.principal,
+            body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
+          });
+        const locks = async (which: string) => {
+          const [row] = await api.admin.rows<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_locks
             WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
               AND pid <> pg_backend_pid() AND ${which}`,
+          );
+          return row?.n;
+        };
+        let both: Promise<CallResult[]> = Promise.resolve([]);
+        await api.database.transaction(async (tx) => {
+          // no row can be written while this is held: without the reads' own lock both reads have
+          // looked at the money by the time it is let go, and both have found room
+          await tx.query('LOCK TABLE diagnosis.label_read_calls IN SHARE MODE');
+          both = Promise.all([read(), read()]);
+          await expect.poll(() => locks('NOT granted'), { timeout: 45_000 }).toBe(2);
+        });
+        const answers = await both;
+        // a read that waited too long has already answered 503 while its transaction still runs, so
+        // the count is taken when nothing holds a lock; it is the same however slow the machine is
+        await expect.poll(() => locks('true'), { timeout: 45_000 }).toBe(0);
+        const [row] = await api.admin.rows<{ n: number }>(
+          'SELECT count(*)::int AS n FROM diagnosis.label_read_calls',
         );
-        return row?.n;
-      };
-      let both: Promise<CallResult[]> = Promise.resolve([]);
-      await api.database.transaction(async (tx) => {
-        // no row can be written while this is held: without the month's own lock both reads have
-        // looked at the money by the time it is let go, and both have found room
-        await tx.query('LOCK TABLE diagnosis.label_read_calls IN SHARE MODE');
-        both = Promise.all([read(), read()]);
-        await expect.poll(() => locks('NOT granted'), { timeout: 45_000 }).toBe(2);
-      });
-      const answers = await both;
-      // a read that waited too long has already answered 503 while its transaction still runs, so
-      // the count is taken when nothing holds a lock; it is the same however slow the machine is
-      await expect.poll(() => locks('true'), { timeout: 45_000 }).toBe(0);
-      const [row] = await api.admin.rows<{ n: number }>(
-        'SELECT count(*)::int AS n FROM diagnosis.label_read_calls',
-      );
-      expect(row?.n).toBe(1);
-      expect(photosSent).toBeLessThanOrEqual(1);
-      expect(answers.filter(({ status }) => status === 200)).toHaveLength(photosSent);
-      expect(answers.filter(({ status }) => status !== 200).map((got) => got.status)).toContain(
-        503,
-      );
-    } finally {
-      await api.close();
-    }
-  }, 180_000);
+        expect(row?.n).toBe(1);
+        expect(photosSent).toBeLessThanOrEqual(1);
+        expect(answers.filter(({ status }) => status === 200)).toHaveLength(photosSent);
+        // the one that is not read is refused for the limit, or because it waited too long for the lock
+        const others = answers.filter(({ status }) => status !== 200).map(({ code }) => code);
+        expect(others.length).toBeGreaterThan(0);
+        for (const code of others) {
+          expect([full[1], 'DIAGNOSIS_LABEL_CHECK_UNAVAILABLE']).toContain(code);
+        }
+        // and the next one is told which it is, before anything is sent
+        const next = await read();
+        expect([next.status, next.code]).toEqual(full);
+        expect(photosSent).toBeLessThanOrEqual(1);
+      } finally {
+        await api.close();
+      }
+    },
+    180_000,
+  );
 });

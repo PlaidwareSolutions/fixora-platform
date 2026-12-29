@@ -102,6 +102,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
         windowEndsAt: A_END,
       }),
     );
+    await world.visitDayHasCome(visit.data.appointment.id);
     return { ...assigned, ...t, appointmentId: visit.data.appointment.id };
   }
 

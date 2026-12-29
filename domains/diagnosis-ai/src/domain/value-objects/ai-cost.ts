@@ -58,6 +58,8 @@ export interface AiProviderCallTotals {
   readonly costMicroUsd: number;
   /** Label reads that were sent, or about to be, with no recorded answer. */
   readonly unansweredCalls: number;
+  /** Every label read that was sent, or about to be, answered or not. */
+  readonly labelReads: number;
   /** The part of `costMicroUsd` that label reading cost. */
   readonly labelReadingCostMicroUsd: number;
 }
@@ -69,7 +71,7 @@ export interface AiProviderCallRepository {
   startLabelRead(tx: Transaction, call: NewLabelReadCall): Promise<void>;
   /** Serialises the reads that check a month's label cost and then start one, until the transaction ends. */
   lockLabelSpend(tx: Transaction): Promise<void>;
-  /** The calls recorded in `[from, to)`. A period with no call answers zeros. */
+  /** The calls recorded in `[from, to)`, a month or a day. A period with no call answers zeros. */
   totals(
     tx: Transaction,
     period: { readonly from: Date; readonly to: Date },
@@ -112,4 +114,13 @@ export function monthBoundsAt(instant: Date): MonthBounds {
     month: monthOf(instant),
     ...boundsOf(instant.getUTCFullYear(), instant.getUTCMonth()),
   });
+}
+
+/** The UTC calendar day an instant falls in. */
+export function dayBoundsAt(instant: Date): { readonly from: Date; readonly to: Date } {
+  const day = (offset: number): Date =>
+    new Date(
+      Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), instant.getUTCDate() + offset),
+    );
+  return Object.freeze({ from: day(0), to: day(1) });
 }

@@ -5,6 +5,7 @@ import {
   PAY,
   PRICE,
   WO,
+  AT,
   paymentBody,
   scopeBody,
   statusBody,
@@ -128,6 +129,39 @@ describe('FIX-HO-013 D-3: the payment allowlist', () => {
       typeof v === 'bigint' ? v.toString() : v,
     );
     expect(text).not.toMatch(/pi_|secret|4242|provider|operation|scope_version/);
+  });
+
+  it('FIX-COM-005 box 4: the charge for unfinished work is read whole or not at all', () => {
+    const of = (body: unknown) => {
+      const answer = parsePayment(body, PAY, WO);
+      return answer.kind === 'payment' ? answer.view.unfinishedCharge : 'unreadable';
+    };
+    const body = paymentBody({ state: 'CAPTURED', capture: 4000, unfinished: { minor: 4000 } });
+    const { unfinished_work_charge: charge, ...older } = body;
+    expect(of(body)).toEqual({
+      amount: expect.objectContaining({ currency: 'USD' }) as unknown,
+      chargedFor: 'WORK',
+      decidedAt: AT,
+    });
+    // a charge nobody decided is read as well, and told apart
+    expect(of({ ...body, unfinished_work_charge: { ...charge, charged_for: null } })).toMatchObject(
+      {
+        chargedFor: null,
+        decidedAt: AT,
+      },
+    );
+    // an API older than this page sends no such field
+    expect(of(older)).toBeNull();
+    for (const bad of [
+      { ...charge, charged_for: 'TRAVEL' },
+      { ...charge, charged_for: undefined },
+      { ...charge, decided_at: 'yesterday' },
+      { ...charge, amount: { amount_minor: 4000, currency: 'EUR' } },
+      { ...charge, amount: undefined },
+      'yes',
+    ]) {
+      expect(of({ ...body, unfinished_work_charge: bad })).toBe('unreadable');
+    }
   });
 
   it('another payment, another work order, an unknown state, another currency or a bad part is unreadable', () => {

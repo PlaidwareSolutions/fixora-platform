@@ -1,4 +1,7 @@
-import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
+import type {
+  LabelDayAllowance,
+  LabelReadingComposition,
+} from '@fixora/domain-diagnosis-ai/application';
 import { type AppEnvironment, type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import type { Logger } from '@fixora/platform-observability';
 import { type RedisConfig, createRedisStore, redisSection } from '@fixora/platform-queues/redis';
@@ -33,12 +36,34 @@ const MAX_PHOTO_SIDE_PIXELS = 8000;
 const PROVIDER_TIMEOUT_MS = 6000;
 /** How long the rate-limit counter may take; past it the read is refused before the photo is read. */
 const RATE_LIMIT_TIMEOUT_MS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The shared limiter's buckets of a person's and a home's day (plan D-42). */
+const PERSON_DAY_BUCKET = 'equipment-label-read-person-day';
+const HOME_DAY_BUCKET = 'equipment-label-read-home-day';
+
+/** Counts one read for the person and then for the home; a count that cannot be had rejects. */
+export function labelDayAllowance(limiter: RateLimiter): LabelDayAllowance {
+  const full = async (bucket: string, provider: string, subject: string): Promise<boolean> =>
+    (await limiter.hit(bucket, { provider, subject })).outcome !== 'allowed';
+  return Object.freeze({
+    async take({ userId, propertyId }: Parameters<LabelDayAllowance['take']>[0]) {
+      if (await full(PERSON_DAY_BUCKET, 'fixora-user', userId)) return 'LIMIT_PERSON';
+      return (await full(HOME_DAY_BUCKET, 'fixora-property', propertyId))
+        ? 'LIMIT_HOME'
+        : 'ALLOWED';
+    },
+  });
+}
+
+/** Everything the domain needs but the counts of a day, which need the open limiter. */
+export type LabelReaderComposition = Omit<LabelReadingComposition, 'dayAllowance'>;
 
 /** What the domain needs to read labels with the real provider. The versions come from the rollout. */
 export function composeLabelReader(
   settings: LabelReadingSettings,
   seams: { readonly fetch?: typeof fetch } = {},
-): LabelReadingComposition {
+): LabelReaderComposition {
   const price = labelPriceOf(LABEL_MODEL);
   return Object.freeze({
     reader: createAnthropicLabelReader({
@@ -57,6 +82,8 @@ export function composeLabelReader(
       outputUnits: MAX_OUTPUT_TOKENS,
     }),
     monthlySpendLimitMicroUsd: settings.monthlySpendLimitMicroUsd,
+    dailySpendLimitMicroUsd: settings.day.spendMicroUsd,
+    dailyReadLimit: settings.day.reads,
     runsAs: Object.freeze({
       providerKey: LABEL_PROVIDER_KEY,
       modelKey: LABEL_MODEL,
@@ -66,12 +93,21 @@ export function composeLabelReader(
 }
 
 export interface LabelReadingParts {
-  readonly composition: LabelReadingComposition;
-  /** The counter every label read passes first; it connects on the first read. Close it at the end. */
+  readonly composition: LabelReaderComposition;
+  /** Whether a limit in force is a placeholder nobody decided; the start line of the log says it. */
+  readonly placeholderLimits: boolean;
+  /**
+   * The counter every label read passes first, and the counts of a day on the same connection; it
+   * connects on the first read. Close it at the end.
+   */
   openRateLimiter(
     bucket: string,
     logger: Logger,
-  ): { readonly limiter: RateLimiter; close(): Promise<void> };
+  ): {
+    readonly limiter: RateLimiter;
+    readonly dayAllowance: LabelDayAllowance;
+    close(): Promise<void>;
+  };
 }
 
 /**
@@ -95,14 +131,25 @@ export function labelReadingFrom(input: {
       settings,
       input.fetch === undefined ? {} : { fetch: input.fetch },
     ),
+    placeholderLimits: settings.day.placeholder,
     openRateLimiter(bucket: string, logger: Logger) {
       const store = createRedisStore({
         config: redis,
         logger,
         commandTimeoutMs: RATE_LIMIT_TIMEOUT_MS,
       });
+      const limiter = createRateLimiter({
+        store,
+        environment,
+        rules: {
+          [bucket]: settings.rate,
+          [PERSON_DAY_BUCKET]: { limit: settings.day.readsPerPerson, windowMs: DAY_MS },
+          [HOME_DAY_BUCKET]: { limit: settings.day.readsPerHome, windowMs: DAY_MS },
+        },
+      });
       return Object.freeze({
-        limiter: createRateLimiter({ store, environment, rules: { [bucket]: settings.rate } }),
+        limiter,
+        dayAllowance: labelDayAllowance(limiter),
         close: () => store.close(),
       });
     },

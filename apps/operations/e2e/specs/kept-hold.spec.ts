@@ -1,0 +1,302 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  OTHER_STAFF_ID,
+  PAYMENTS_ME,
+  PaymentStub,
+  itemId,
+  operationId,
+  paymentId,
+  stubIntent,
+  stubItem,
+  stubPayment,
+  usd,
+} from '../payment-stub';
+
+/**
+ * The ways out for a payment that no command could move, in a real browser (FIX-COM-005): the decision about
+ * the kept hold of an unfinished job, a hold that was charged instead of freed, and a reported charge that was
+ * false. Rule R-1: stubs only, no provider.
+ */
+const REFUSED_STATUS = /Failed to load resource/;
+const REASON = 'Looked at the photos and the visit';
+const BASE = `/api/v1/manage/payments/${paymentId(1)}`;
+
+function kept(): PaymentStub {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, { reconciliation_items: [stubItem(1, { kind: 'HOLD_NOT_RELEASED' })] }),
+  ];
+  return ps;
+}
+/** A colleague proposed $45.00 for the material. */
+function proposed(): PaymentStub {
+  const ps = kept();
+  ps.payment(1).kept_hold_decisions = [
+    {
+      id: operationId(70),
+      outcome: 'CHARGE',
+      status: 'PROPOSED',
+      charge: {
+        amount: usd(4500),
+        held: usd(30000),
+        limit: usd(30000),
+        charged_for: 'MATERIALS',
+        evidence: { kind: 'MATERIAL', id: '00009900-0000-4000-8000-000000000000' },
+      },
+      proposed_by_user_id: OTHER_STAFF_ID,
+      proposed_at: '2026-12-21T10:00:00.000Z',
+      decided_by_user_id: null,
+      decided_at: null,
+      ended_at: null,
+    },
+  ];
+  return ps;
+}
+
+async function open(page: Page, ps: PaymentStub): Promise<void> {
+  const stubs = await stub(page, PAYMENTS_ME);
+  stubs.handler = ps.handler;
+  await page.goto(`/ops/payments/${paymentId(1)}`);
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('payment-state')).toBeVisible();
+}
+
+const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
+const posts = (ps: PaymentStub) =>
+  ps.requests.filter((r) => r.method === 'POST').map((r) => [r.path, r.body]);
+
+async function review(page: Page, id: string): Promise<Locator> {
+  await panel(page, id).getByLabel('Reason (required)').fill(REASON);
+  await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+  return page.getByTestId(`${id}-statement`);
+}
+const press = (page: Page, id: string): Promise<void> =>
+  panel(page, id)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+async function axe(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map((v) => v.id),
+    'axe violations',
+  ).toEqual([]);
+}
+
+test('free the whole hold: said before the click, asked once, and not shown as freed yet', async ({
+  page,
+}) => {
+  const ps = kept();
+  await open(page, ps);
+  const statement = await review(page, 'kept-hold-free');
+  await expect(statement).toContainText('free the hold of $300.00');
+  await expect(statement).toContainText('The customer pays nothing for this job');
+  await expect(statement).toContainText('sign-in from the last 15 minutes');
+  await axe(page);
+  await press(page, 'kept-hold-free');
+  await expect(page.getByTestId('done')).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('payment-state')).toContainText('asked to free the hold');
+  await expect(page.locator('[data-section="kept-hold-decisions"]')).toContainText(
+    'free the whole hold without a charge',
+  );
+  await expect(page.getByTestId('kept-hold')).toHaveCount(0);
+  expect(posts(ps)).toEqual([
+    [`${BASE}/kept-hold/release`, { expected_version: 3, reason: REASON }],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('propose a charge: every field is needed, nothing is sent, and the same person cannot confirm it', async ({
+  page,
+}) => {
+  const ps = kept();
+  await open(page, ps);
+  const form = panel(page, 'kept-hold-propose');
+  const go = form.getByRole('button', { name: 'Review and confirm' });
+  await expect(form).toContainText('At most $300.00.');
+  await expect(form.getByLabel('Amount to charge (USD)')).toHaveValue('');
+  await form.getByLabel('Reason (required)').fill(REASON);
+  await form.getByLabel('Amount to charge (USD)').fill('0');
+  await expect(form).toContainText('To charge nothing, free the hold instead');
+  await form.getByLabel('Amount to charge (USD)').fill('45.00');
+  await expect(go).toBeDisabled();
+  await form.getByLabel('What the charge is for').selectOption('MATERIALS');
+  await expect(go).toBeDisabled();
+  await form.getByLabel('The record that shows it').selectOption({ index: 1 });
+  await go.click();
+  const statement = page.getByTestId('kept-hold-propose-statement');
+  await expect(statement).toContainText('charge the customer’s card $45.00 for materials used');
+  await expect(statement).toContainText('Another staff member must confirm it');
+  await axe(page);
+  await press(page, 'kept-hold-propose');
+  await expect(page.getByTestId('done')).toContainText('Nothing was sent');
+  await expect(page.getByTestId('kept-hold-proposal')).toContainText('$45.00 for materials used');
+  await expect(page.getByTestId('kept-hold-no-confirm')).toContainText(
+    'Another staff member must do this',
+  );
+  await expect(panel(page, 'kept-hold-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('payment-state')).toContainText('Held on the card, not charged');
+  expect(posts(ps)).toEqual([
+    [
+      `${BASE}/kept-hold/charge`,
+      {
+        expected_version: 3,
+        amount: usd(4500),
+        charged_for: 'MATERIALS',
+        evidence: { kind: 'MATERIAL', id: '00009900-0000-4000-8000-000000000000' },
+        reason: REASON,
+      },
+    ],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('the second person sees amount, limit, record and reason, and confirms that proposal', async ({
+  page,
+}) => {
+  const ps = proposed();
+  await open(page, ps);
+  const facts = page.getByTestId('kept-hold-proposal');
+  for (const said of ['$45.00', '$300.00', 'P trap', 'The old trap was removed']) {
+    await expect(facts).toContainText(said);
+  }
+  const statement = await review(page, 'kept-hold-confirm');
+  await expect(statement).toContainText('charge the customer’s card $45.00');
+  await expect(statement).toContainText('how to object');
+  await axe(page);
+  await press(page, 'kept-hold-confirm');
+  await expect(page.getByTestId('done')).toContainText('The outcome is not known yet');
+  await expect(page.getByTestId('charged')).toHaveText('Nothing');
+  expect(posts(ps)).toEqual([
+    [
+      `${BASE}/kept-hold/charge/confirm`,
+      { expected_version: 3, decision_id: operationId(70), reason: REASON },
+    ],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a proposal is taken back, and the decision is open again', async ({ page }) => {
+  const ps = proposed();
+  await open(page, ps);
+  await review(page, 'kept-hold-withdraw');
+  await press(page, 'kept-hold-withdraw');
+  await expect(page.getByTestId('done')).toContainText('taken back');
+  await expect(panel(page, 'kept-hold-free')).toBeVisible();
+  await expect(panel(page, 'kept-hold-propose')).toBeVisible();
+  expect(ps.violations).toEqual([]);
+});
+
+test('an amount above the limit is refused in words, and what was typed is kept', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = kept();
+  await open(page, ps);
+  const form = panel(page, 'kept-hold-propose');
+  await form.getByLabel('Amount to charge (USD)').fill('300.01');
+  await form.getByLabel('What the charge is for').selectOption('WORK');
+  await form.getByLabel('The record that shows it').selectOption({ index: 2 });
+  await review(page, 'kept-hold-propose');
+  await press(page, 'kept-hold-propose');
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'That is more than can be charged',
+  );
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  await expect(form.getByLabel('Amount to charge (USD)')).toHaveValue('300.01');
+  expect(ps.payment(1).kept_hold_decisions).toEqual([]);
+});
+
+test('a hold that was charged instead of freed: read, then recorded, so that it can be refunded', async ({
+  page,
+}) => {
+  const ps = kept();
+  Object.assign(ps.payment(1), {
+    version: 6,
+    hold_release: 'PENDING',
+    hold_release_request: {
+      operation_id: operationId(1),
+      amount: usd(30000),
+      asked_at: '2026-12-21T09:00:00.000Z',
+      resolution: 'RECONCILIATION',
+      resolved_at: '2026-12-21T09:01:00.000Z',
+      reconciliation_item_id: itemId(1),
+      provider_read: null,
+      provider_answer: { status: 'DECLINED', amount: null, needs_confirmation: false },
+    },
+  });
+  ps.keptHold = { release_refusal: 'HOLD_NOT_KEPT', charge_refusal: 'HOLD_NOT_KEPT' };
+  ps.requestRead = 'SUCCEEDED';
+  await open(page, ps);
+  const check = `release-check-${operationId(1)}`;
+  const confirm = `release-charge-confirm-${operationId(1)}`;
+  await expect(panel(page, confirm)).toHaveCount(0);
+  await review(page, check);
+  await press(page, check);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const statement = await review(page, confirm);
+  await expect(statement).toContainText('It does not give the money back');
+  await press(page, confirm);
+  await expect(page.getByTestId('done')).toContainText('The charge is recorded');
+  await expect(page.getByTestId('charged')).toContainText('$300.00');
+  await expect(panel(page, 'payment-refund')).toBeVisible();
+  expect(ps.violations).toEqual([]);
+});
+
+test('a reported charge that was false: one person asks, and another one confirms', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, {
+      state: 'AUTH_FAILED',
+      reported_charge: { operation_id: operationId(1), read_by_user_id: null },
+      intents: [
+        stubIntent(1, {
+          command: 'AuthorizePayment',
+          resolution: 'APPLIED',
+          resolved_at: '2026-12-21T09:01:00.000Z',
+          provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
+        }),
+      ],
+      reconciliation_items: [stubItem(1, { kind: 'PROVIDER_FACT_REFUSED' })],
+    }),
+  ];
+  ps.requestRead = 'DECLINED';
+  await open(page, ps);
+  const check = `reported-check-${operationId(1)}`;
+  const confirm = `reported-confirm-${operationId(1)}`;
+  await review(page, check);
+  await press(page, check);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId(`reported-second-person-${operationId(1)}`)).toContainText(
+    'Another staff member must confirm that',
+  );
+  await expect(panel(page, confirm)).toHaveCount(0);
+  await axe(page);
+  // a colleague had asked instead
+  ps.payment(1).reported_charge = {
+    operation_id: operationId(1),
+    read_by_user_id: OTHER_STAFF_ID,
+  };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await review(page, confirm);
+  await press(page, confirm);
+  await expect(page.getByTestId('done')).toContainText('The report is set aside');
+  await expect(page.locator('[data-action^="reported-"]')).toHaveCount(0);
+  expect(posts(ps).at(-1)).toEqual([
+    `${BASE}/reconcile`,
+    {
+      expected_version: 3,
+      operation_id: operationId(1),
+      action: 'CONFIRM',
+      reason: REASON,
+      provider_read_id: ps.payment(1).intents[0]?.provider_read?.id,
+    },
+  ]);
+  expect(ps.violations).toEqual([]);
+});

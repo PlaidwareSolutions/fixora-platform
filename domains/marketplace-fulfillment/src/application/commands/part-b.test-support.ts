@@ -434,6 +434,22 @@ export function createWorld(env: {
   };
   const offersOf = (id: string) => inTx((tx) => jobOfferRepository.listOffersForRequest(tx, id));
 
+  /**
+   * G-FUL-007-1: the technician sets out on the visit's own day. The visit moves four whole weeks back in
+   * the store, so the clock of the fixture (offers, windows, ages) stays where it is.
+   */
+  async function visitDayHasCome(appointmentId: string): Promise<void> {
+    await env.db().transaction((tx) =>
+      tx.query(
+        `UPDATE fulfillment.appointments
+            SET window_starts_at = window_starts_at - interval '28 days',
+                window_ends_at = window_ends_at - interval '28 days'
+          WHERE id = $1`,
+        [appointmentId],
+      ),
+    );
+  }
+
   return {
     inTx,
     build,
@@ -459,6 +475,7 @@ export function createWorld(env: {
     suspended,
     parties,
     companyOf,
+    visitDayHasCome,
     setNow: (date: Date) => {
       clockNow = date;
     },

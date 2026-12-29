@@ -48,7 +48,10 @@ import {
   requestAuthorization,
   requestAuthorizationRelease,
   withdrawUnsentRelease,
+  confirmReportedCharge,
   requestCapture,
+  requestKeptHoldCharge,
+  withdrawKeptHoldCharge,
   retryDeclinedCapture,
   resolveDispute,
   retryDeclinedRefund,
@@ -111,7 +114,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 13 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+  test('the Payment arrows are parsed as drawn: 15 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
     expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
@@ -128,6 +131,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'VOID_PENDING>VOIDED',
         'VOID_PENDING>AUTHORIZED',
         'VOID_PENDING>CAPTURE_PENDING',
+        // FIX-COM-005 box 4: a charge the provider reported, and a decided charge taken back
+        'VOID_PENDING>CAPTURED',
+        'CAPTURE_PENDING>AUTHORIZED',
       ].sort(),
     );
     expect(PAYMENT_EDGES).not.toContain('REFUNDED>DISPUTED');
@@ -303,6 +309,16 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
     }),
+  confirmReportedCharge: (p) =>
+    confirmReportedCharge(p, {
+      askedUnder: OPERATION_ID,
+      appliedAt: APPLIED_AT,
+      authorizations: [authorization(1)],
+      captures: [],
+      fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
+      confirmer: STAFF,
+    }),
+  withdrawKeptHoldCharge: (p) => withdrawKeptHoldCharge(p, { chargeAskedBefore: false }),
   requestAuthorizationRelease: (p) =>
     requestAuthorizationRelease(p, {
       authorizations: [authorization(1)],
@@ -472,6 +488,8 @@ const PLANNED_CHILD_STATES = {
   openFurtherDispute: ['DISPUTED'],
   resolveDispute: ['DISPUTED'],
   retryDeclinedCapture: ['CAPTURE_PENDING'],
+  // FIX-COM-005 box 4: after an earlier charge that took nothing
+  requestKeptHoldCharge: ['CAPTURE_PENDING'],
   retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   withdrawUnsentRefund: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
@@ -531,6 +549,15 @@ describe('operations that move no state run only in their states', () => {
         },
         now: authorization(1).authorizedAt,
       }),
+    requestKeptHoldCharge: (p) =>
+      requestKeptHoldCharge(p, {
+        actor: STAFF,
+        authorizations: [authorization(1)],
+        limit: PRICE_1.amount,
+        amount: usd(1n),
+        standing: null,
+        now: authorization(1).authorizedAt,
+      }),
     retryDeclinedRefund: (p) =>
       retryDeclinedRefund(p, {
         actor: STAFF,
@@ -558,7 +585,9 @@ describe('operations that move no state run only in their states', () => {
   const CASES = Object.keys(RUNS)
     .flatMap((o) => PAYMENT_STATES.map((s) => [o, s] as const))
     // a captured payment has the first dispute's own arrow
-    .filter(([o, s]) => !(o === 'openFurtherDispute' && s === 'CAPTURED'));
+    .filter(([o, s]) => !(o === 'openFurtherDispute' && s === 'CAPTURED'))
+    // and the first charge of a held payment is the arrow `requestCapture`
+    .filter(([o, s]) => !(o === 'requestKeptHoldCharge' && s === 'AUTHORIZED'));
 
   test.each(CASES)('%s in %s', (operation, state) => {
     const allowed: readonly string[] = PLANNED_CHILD_STATES[operation as keyof typeof RUNS];

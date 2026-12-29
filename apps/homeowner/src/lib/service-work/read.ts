@@ -38,7 +38,13 @@ export type CurrentWorkOrder =
   | { readonly kind: 'none' }
   /** The answer could not be read whole (or a full page may have cut the newest). */
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'work'; readonly id: string; readonly outcome: WorkOutcome };
+  | {
+      readonly kind: 'work';
+      readonly id: string;
+      readonly outcome: WorkOutcome;
+      /** The request's work orders before this one, oldest first: each was ended before it was replaced. */
+      readonly earlierIds: readonly string[];
+    };
 
 /**
  * D-1: the request's current work order is the NEWEST one the server lists (oldest first). A
@@ -50,16 +56,23 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
   const list = own(raw, 'work_orders');
   if (!Array.isArray(list) || list.length >= MAX_WORK_ORDERS) return { kind: 'unreadable' };
   let newest: { id: string; state: string } | undefined;
+  const earlierIds: string[] = [];
   for (const item of list as unknown[]) {
     if (!isRecord(item)) return { kind: 'unreadable' };
     const id = own(item, 'id');
     const state = own(item, 'state');
     if (!isId(id) || typeof state !== 'string') return { kind: 'unreadable' };
     if (!sameId(own(item, 'service_request_id'), requestId)) return { kind: 'unreadable' };
+    if (newest !== undefined) earlierIds.push(newest.id);
     newest = { id, state };
   }
   if (newest === undefined) return { kind: 'none' };
-  return Object.freeze({ kind: 'work', id: newest.id, outcome: workOutcomeOf(newest.state) });
+  return Object.freeze({
+    kind: 'work',
+    id: newest.id,
+    outcome: workOutcomeOf(newest.state),
+    earlierIds: Object.freeze(earlierIds),
+  });
 }
 
 /** One immutable scope version as the screen shows it. Nothing else of the row is copied. */

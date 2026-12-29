@@ -14,6 +14,7 @@ import {
   itemKind,
   requestInWords,
 } from '../../lib/payments/labels';
+import { isHoldKept } from '../../lib/payments/kept-hold';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
@@ -49,6 +50,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
+import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
@@ -254,8 +256,9 @@ export function PaymentBody({
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
+  const kept = isHoldKept(payment);
   const offered =
-    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null, disputed]) +
+    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null, disputed, kept]) +
     calls.length +
     lost.length +
     items.length +
@@ -264,6 +267,7 @@ export function PaymentBody({
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
+    (kept && holds('capture') ? 1 : 0) +
     (holds('ask')
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
@@ -275,6 +279,7 @@ export function PaymentBody({
         <ItemList payment={payment} />
       </section>
       <Requests payment={payment} />
+      <KeptHoldDecisions payment={payment} />
       <Payouts payment={payment} />
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
@@ -287,6 +292,7 @@ export function PaymentBody({
             Some actions are not shown: your account cannot use them.
           </p>
         ) : null}
+        {kept && holds('capture') ? <KeptHold context={context} payment={payment} /> : null}
         {holds('ask')
           ? calls.map(({ intent, action }) => (
               <CallForm

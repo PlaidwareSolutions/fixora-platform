@@ -101,8 +101,8 @@ async function recordAsk(
     intent.payeeProviderReferenceId,
   );
   if (payee === undefined) throw new Error(`${NAME}: the ask names no payee reference`);
-  const write = (inner: Transaction, step: string, reason?: string) =>
-    auditPayment(runtime, inner, {
+  const write = async (inner: Transaction, step: string, reason?: string): Promise<void> => {
+    await auditPayment(runtime, inner, {
       actor,
       action: `payment.customer-reference.${step}`,
       before: payment,
@@ -110,6 +110,7 @@ async function recordAsk(
       ...(reason === undefined ? {} : { reason }),
       extra: { operation_id: operationId, reconciliation_item_id: itemId },
     });
+  };
   await write(tx, request.action.toLowerCase(), request.reason);
   const conflict = async (inner: Transaction): Promise<'CONFLICT'> => {
     await runtime.customerReferences.lockIntent(inner, operationId);
