@@ -132,6 +132,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_charges',
         'kept_hold_decisions',
         'false_charge_reviews',
+        // FIX-COM-005 box 2 (migration 0172)
+        'refund_checks',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -401,7 +403,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-5: the staff checks of a payment's disputes (0161), CONFIDENTIAL
     // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
     // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
-    expect(comments).toHaveLength(33);
+    // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
+    expect(comments).toHaveLength(34);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -463,6 +466,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'kept_hold_decisions.decided_by_user_id',
         'false_charge_reviews.read_by_user_id',
         'false_charge_reviews.confirmed_by_user_id',
+        'refund_checks.read_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -863,6 +867,17 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'ended_at',
         'created_at',
         'updated_at',
+      ],
+      refund_checks: [
+        'id',
+        'provider_read_id',
+        'payment_id',
+        'operation_id',
+        'read_by_user_id',
+        'clear',
+        'refunds_shown',
+        'started_at',
+        'created_at',
       ],
       false_charge_reviews: [
         'provider_read_id',

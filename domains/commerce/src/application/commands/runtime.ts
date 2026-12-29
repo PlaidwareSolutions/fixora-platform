@@ -113,6 +113,11 @@ export interface FollowUp {
   /** `ReconcilePayment` `READ`: an open call may be settled from a bound read (plan D-6). */
   readonly read: boolean;
   /**
+   * `ReconcilePayment` `SEND_AGAIN`: a refund that did not reach the provider may be sent. Without it a
+   * `READ` of a refund sends nothing (FIX-COM-005 box 2; G-COM-002-29).
+   */
+  readonly sendAgain?: true;
+  /**
    * `AuthorizePayment` only: the provider's method reference the call sends, carried in memory to
    * the call and never stored (no payment method is kept, FIX-COM-001 D-15; OD-W6-18 option A).
    */

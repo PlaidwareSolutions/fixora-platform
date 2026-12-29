@@ -159,13 +159,16 @@ export function checkCaptureAgain(
   );
 }
 
-/** Asks the provider what happened to one request (`READ`), or confirms its shown answer or read. */
+/**
+ * Asks the provider what happened to one request (`READ`), confirms its shown answer or read, or sends a
+ * refund again that the provider did not take (`SEND_AGAIN`): a question about a refund never sends it.
+ */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM',
+  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {

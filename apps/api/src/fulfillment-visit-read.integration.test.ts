@@ -424,8 +424,10 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       [
         'allowed_actions',
         'current_appointment_id',
+        'diagnostic_case_id',
         'id',
         'postal_code',
+        'property_id',
         'state',
         'state_changed_at',
         'trade_code',

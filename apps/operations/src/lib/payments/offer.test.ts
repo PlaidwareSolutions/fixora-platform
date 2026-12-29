@@ -16,6 +16,7 @@ import {
   type PaymentState,
   type PayoutState,
   callOffer,
+  isUnsentRefund,
   canClose,
   isAboutPayout,
   paymentOffer,
@@ -143,6 +144,23 @@ describe('an open request to the provider', () => {
     expect(callOffer('APPLIED', answer('CONFIRMED', true))).toBeUndefined();
     expect(callOffer('RECONCILIATION', answer('UNKNOWN'))).toBeUndefined();
     expect(callOffer(null, answer('NOT_ASKED'))).toBeUndefined();
+  });
+});
+
+describe('a refund that was not sent yet', () => {
+  const held = {
+    ...intent({ command: 'RefundPayment', resolution: null, reconciliation_item_id: 'item' }),
+    provider_answer: { status: 'NOT_ASKED' as const, amount: null, needs_confirmation: false },
+  };
+
+  it('can be ordered to be sent, once a person has an item about it', () => {
+    expect(isUnsentRefund(held)).toBe(true);
+    expect(isUnsentRefund({ ...held, reconciliation_item_id: null })).toBe(false);
+    expect(isUnsentRefund({ ...held, resolution: 'RECONCILIATION' })).toBe(false);
+    expect(isUnsentRefund({ ...held, command: 'CapturePayment' })).toBe(false);
+    expect(
+      isUnsentRefund({ ...held, provider_answer: { ...held.provider_answer, status: 'UNKNOWN' } }),
+    ).toBe(false);
   });
 });
 

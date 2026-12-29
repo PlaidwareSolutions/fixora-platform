@@ -85,7 +85,9 @@ interface Stub {
     status: number;
     body?: unknown;
     /** What the server holds from this answer on: a refusal is never given in a state that would accept. */
-    meanwhile?: Partial<Pick<Stub, 'requestState' | 'requestCancel' | 'current' | 'appointments'>>;
+    meanwhile?: Partial<
+      Pick<Stub, 'requestState' | 'requestCancel' | 'current' | 'appointments' | 'requestDown'>
+    >;
   }[];
   /** While set, a POST waits for it (so the pending state can be observed). */
   hold?: Promise<void>;
@@ -178,6 +180,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: stub.current,
         allowed_actions: { cancel: { reason_codes: stub.requestCancel } },
         ...(stub.closedByStaff === undefined ? {} : { closed_by_staff: stub.closedByStaff }),
@@ -1126,6 +1130,29 @@ test('the choice goes away while the person is making it: the page says so and s
   expect(stub.posted).toEqual([]);
 });
 
+test('a refused cancel while the request cannot be read again never says that the page shows how it stands', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: ['OTHER'],
+    posts: [{ status: 409, body: error('VERSION_CONFLICT'), meanwhile: { requestDown: true } }],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toContainText(
+    'Nothing was cancelled. The newest details could not be read just now.',
+  );
+  await expect(refused).not.toContainText('shows how it stands');
+  stub.requestDown = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(refused).toContainText('This page shows how it stands now.');
+});
+
 test('a refused cancel of a request that changed says who can stop the visit only when it is under way', async ({
   page,
   signInAs,
@@ -1265,6 +1292,166 @@ test('the focus is not taken once the form of the visit is done with', async ({
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(support).toBeFocused();
+});
+
+const HOME = '77777777-7777-4777-8777-777777777777';
+const PROBLEM = '88888888-8888-4888-8888-888888888888';
+
+/**
+ * The home and the problem the request names; `status` other than 200 refuses or fails both, and
+ * `problem`, when set, stands for the problem alone.
+ */
+async function nameHomeAndProblem(
+  page: Page,
+  at: { status: number; problem?: number },
+): Promise<string[]> {
+  const asked: string[] = [];
+  const serve = (path: string, data: unknown) =>
+    page.route(`${API_ORIGIN}/api/v1${path}`, (route) => {
+      asked.push(path);
+      const status = path.startsWith('/diagnostics') ? (at.problem ?? at.status) : at.status;
+      return status === 200
+        ? answer(route, 200, { data })
+        : answer(route, status, error(status === 503 ? 'INTERNAL_UNEXPECTED' : 'AUTH_FORBIDDEN'));
+    });
+  await serve(`/properties/${HOME}`, {
+    property_id: HOME,
+    household_id: OTHER_REQUEST,
+    status: 'ACTIVE',
+    version: 1,
+    address: {
+      line1: '12 Sample Street',
+      line2: null,
+      city: 'Katy',
+      region_code: 'TX',
+      postal_code: '77406',
+      country_code: 'US',
+    },
+    geography: {
+      market_id: null,
+      market_name: null,
+      service_region_id: null,
+      service_region_name: null,
+      community_id: null,
+      community_name: null,
+      time_zone: null,
+    },
+    status_changed_at: '2030-01-01T00:00:00.000Z',
+    created_at: '2030-01-01T00:00:00.000Z',
+    updated_at: '2030-01-01T00:00:00.000Z',
+  });
+  await serve(`/diagnostics/${PROBLEM}`, {
+    diagnostic_case_id: PROBLEM,
+    property_id: HOME,
+    equipment_id: null,
+    status: 'SUBMITTED',
+    version: 2,
+    created_at: '2030-01-01T00:00:00.000Z',
+    intake_answer_count: 2,
+    intake_answers: [
+      { question_key: 'more', answer: 'NOT SHOWN' },
+      { question_key: 'what', answer: 'Water under the sink <b>since Monday</b>' },
+    ],
+    media: [],
+  });
+  await serve(`/diagnostics/${PROBLEM}/intake-questions`, {
+    question_set_id: 'test-set',
+    version: 1,
+    release_status: 'NOT_FOR_RELEASE',
+    questions: [
+      {
+        question_key: 'sure',
+        section: 'safety',
+        prompt: 'S',
+        answer_type: 'yes_no',
+        required: true,
+      },
+      { question_key: 'what', section: 'intake', prompt: 'P', answer_type: 'text', required: true },
+      {
+        question_key: 'more',
+        section: 'intake',
+        prompt: 'Q',
+        answer_type: 'text',
+        required: false,
+      },
+    ],
+    outcome_notices: [],
+  });
+  return asked;
+}
+
+test('the page says what was reported and for which home, in the words of the household', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await nameHomeAndProblem(page, { status: 200 });
+  await open(page);
+  await expect(page.getByTestId('request-home')).toHaveText(
+    'Home: 12 Sample Street, Katy, TX 77406',
+  );
+  await expect(page.getByTestId('reported-words')).toHaveText(
+    'Water under the sink <b>since Monday</b>',
+  );
+  await expect(page.getByText('NOT SHOWN')).toHaveCount(0);
+  // the state is announced alone, not again when the home arrives
+  await expect(
+    page.locator('[role="status"]', { has: page.getByTestId('request-home') }),
+  ).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('what the server refuses about the home and the problem is left out; a failed read says so and can be tried again', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  const at = { status: 403 };
+  const asked = await nameHomeAndProblem(page, at);
+  await open(page);
+  await expect(page.getByTestId('appointment')).toBeVisible();
+  await expect.poll(() => asked.length).toBeGreaterThanOrEqual(3);
+  await expect(page.getByTestId('request-home')).toHaveCount(0);
+  await expect(page.getByTestId('reported')).toHaveCount(0);
+  await expect(page.getByTestId('reported-failed')).toHaveCount(0);
+
+  at.status = 503;
+  await page.reload();
+  await expect(page.getByTestId('reported-failed')).toContainText(
+    'We could not show what was reported and for which home.',
+  );
+  await expect(page.getByTestId('appointment')).toBeVisible();
+  at.status = 200;
+  await page.getByTestId('reported-failed').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('reported-words')).toContainText('Water under the sink');
+  await expect(page.getByTestId('request-home')).toBeVisible();
+  // the pressed button is gone: the focus is on what it brought
+  await expect(page.getByRole('heading', { name: 'What was reported' })).toBeFocused();
+});
+
+test('when only the problem cannot be read, the home stays and only what is missing is named', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  const at: { status: number; problem?: number } = { status: 200, problem: 503 };
+  await nameHomeAndProblem(page, at);
+  await open(page);
+  const failed = page.getByTestId('reported-failed');
+  await expect(failed).toContainText('We could not show what was reported.');
+  await expect(page.getByTestId('request-home')).toHaveText(
+    'Home: 12 Sample Street, Katy, TX 77406',
+  );
+  await checkAccessibility();
+  delete at.problem;
+  await failed.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(failed).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'What was reported' })).toBeFocused();
 });
 
 const presentStep = (page: Page) =>

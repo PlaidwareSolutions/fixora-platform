@@ -121,6 +121,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -509,6 +511,32 @@ test('H-6: a stale version (409) records nothing, says so and re-reads; a 422 (n
   await expect(page.getByTestId('completion-signoff-interim')).toHaveCount(0);
   await expect(page.getByTestId('completion-signoff-statement')).toHaveCount(0);
   await expect(page.getByTestId('completion-problem-open')).toBeVisible();
+});
+
+test('H-6: a stale version (409) while the work cannot be read again: the page never says that it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canSignOff: true,
+    canReport: true,
+    signoff: { status: 409, code: 'VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  stub.refuse = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.getByTestId('completion-signoff-send').click();
+  const notice = page.getByTestId('completion-action-notice');
+  await expect(notice).toContainText(
+    'Nothing was recorded. The work changed in the meantime, and the newest details could not be read just now.',
+  );
+  await expect(notice).not.toContainText('now shows');
+  stub.refuse = null;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(notice).toContainText('this page now shows what Fixora has on record');
 });
 
 test('H-6, H-8 offline never commits: with the browser offline nothing is sent and the page says it needs a connection; a lost send keeps its key, and the next confirm sends the same key', async ({

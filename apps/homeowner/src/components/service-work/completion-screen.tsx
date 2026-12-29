@@ -275,7 +275,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
   return (
     <>
       {stepUp && status === 'session_expired' ? <ActionStepUp /> : null}
-      <ActionNoticeView notice={closed ? { kind: 'confirm_closed' } : notice} />
+      <ActionNoticeView notice={closed ? { kind: 'confirm_closed' } : notice} stale={state.stale} />
       {failure === undefined ? null : (
         <StateView
           state={failure.state}

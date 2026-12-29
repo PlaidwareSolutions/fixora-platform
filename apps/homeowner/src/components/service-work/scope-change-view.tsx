@@ -304,7 +304,14 @@ export function noticeFor(notice: Notice, pendingId: string | null): Notice {
   return pendingId === null || pendingId === notice.changeId ? notice : undefined;
 }
 
-export function DecisionNotice({ notice }: { readonly notice: Notice }) {
+export function DecisionNotice({
+  notice,
+  stale = false,
+}: {
+  readonly notice: Notice;
+  /** The last read of the change failed: the page shows nothing newer. */
+  readonly stale?: boolean;
+}) {
   return (
     <div aria-live="polite" data-testid="change-outcome-region">
       {notice?.kind === 'recorded' ? (
@@ -313,7 +320,9 @@ export function DecisionNotice({ notice }: { readonly notice: Notice }) {
         </p>
       ) : null}
       {notice?.kind === 'conflict' ? (
-        <p data-testid="change-conflict">{DECISION_COPY.conflict}</p>
+        <p data-testid="change-conflict">
+          {stale ? DECISION_COPY.conflictNotRead : DECISION_COPY.conflict}
+        </p>
       ) : null}
       {notice?.kind === 'confirm_closed' ? (
         <p data-testid="change-confirm-closed">{DECISION_COPY.confirmClosed}</p>

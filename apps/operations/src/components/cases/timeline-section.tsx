@@ -26,8 +26,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
     >
       <h2 id="timeline-title">Timeline</h2>
       <p className="hint">
-        What other parts of the platform recorded about this case&apos;s subject, oldest first. For
-        reading only: it changes nothing and decides nothing.
+        What Fixora recorded about the record this case is about, oldest first. For reading only.
       </p>
       {state.phase === 'loading' ? <Loading>Reading the timeline.</Loading> : null}
       {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
@@ -38,7 +37,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
           )}
           {entries.length === 0 ? (
             <p className="nothing-yet" data-testid="timeline-empty">
-              Nothing is recorded about this case&apos;s subject yet.
+              Nothing is recorded about it yet.
             </p>
           ) : (
             <ol className="timeline" data-testid="timeline">
