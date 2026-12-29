@@ -241,6 +241,7 @@ export function OnboardFlow() {
         ) : null}
         <StateView
           state={failure.state}
+          change
           reference={failure.failure.correlationId}
           retryAfterMs={failure.retryAfterMs}
           alwaysRetry

@@ -15,6 +15,7 @@ import {
   type StripePayeeOnboarding,
   createStripePaymentProviders,
 } from './adapter.js';
+import { DEPLOYED_HOLD_RAISES } from './compose.js';
 import {
   type Reply,
   type SentRequest,
@@ -51,6 +52,7 @@ function ports(
   replies: Reply[],
   options: {
     readonly payouts?: 'withheld' | 'enabled';
+    readonly holdRaises?: 'withheld' | 'enabled';
     readonly payeeOnboarding?: StripePayeeOnboarding | null;
   } = {},
 ) {
@@ -60,6 +62,7 @@ function ports(
     fetch: wire.fetch,
     payeeOnboarding: options.payeeOnboarding ?? null,
     payouts: options.payouts ?? 'withheld',
+    holdRaises: options.holdRaises ?? 'enabled',
     clock: () => NOW,
   });
   return { ...built, sent: wire.sent, pending: wire.pending };
@@ -253,6 +256,28 @@ describe('authorize (SC-2 direct charge, SC-6, SC-8)', () => {
     });
   });
 
+  test('raises withheld: the hold does not ask for them, and nothing else about it changes', async () => {
+    const sentWith = async (holdRaises: 'withheld' | 'enabled') => {
+      const p = ports([ok(object('payment_intent_requires_capture'))], { holdRaises });
+      expect(await p.gateway.authorize(AUTHORIZE, CONTEXT)).toMatchObject({ status: 'SUCCEEDED' });
+      return only(p.sent);
+    };
+    const withheld = await sentWith('withheld');
+    expect(Object.keys(withheld.form).filter((key) => key.includes('options'))).toEqual([]);
+    const enabled = await sentWith('enabled');
+    expect(enabled.form).toEqual({
+      ...withheld.form,
+      'payment_method_options[card][request_incremental_authorization]': 'if_available',
+    });
+    expect(enabled.idempotencyKey).toBe(withheld.idempotencyKey);
+  });
+
+  test('a hold Stripe refuses for a feature of the account is sent once, never again without it', async () => {
+    const p = ports([error('invalid_request'), ok(object('payment_intent_requires_capture'))]);
+    expect(await failureCode(p.gateway.authorize(AUTHORIZE, CONTEXT))).toBe('PROVIDER_REJECTED');
+    expect(p.sent).toHaveLength(1);
+  });
+
   test('a composite payment method of the same account is accepted; of another account refused', async () => {
     const same = ports([ok(object('payment_intent_requires_capture'))]);
     await same.gateway.authorize(
@@ -326,6 +351,45 @@ describe('authorize (SC-2 direct charge, SC-6, SC-8)', () => {
   });
 });
 
+describe('two statuses of a hold that Stripe names and Fixora has no rule for', () => {
+  const HOLD = `${ACCOUNT}/pi_Fx0000000001`;
+  const RAISE = { operationId: OP, authorizationReference: HOLD, amount: USD(15_000n) };
+  const CHARGE = { ...RAISE, amount: USD(12_550n), platformFee: USD(1_255n) };
+
+  describe.each(['requires_reauthorization', 'expired'])('%s', (status) => {
+    const answered = () => ports([ok(object('payment_intent_requires_capture', { status }))]);
+
+    test.each<[string, (p: ReturnType<typeof ports>) => Promise<unknown>]>([
+      ['a hold', (p) => p.gateway.authorize(AUTHORIZE, CONTEXT)],
+      ['a raise', (p) => p.gateway.adjustAuthorization(RAISE, CONTEXT)],
+      ['a charge', (p) => p.gateway.capture(CHARGE, CONTEXT)],
+      [
+        'a release',
+        (p) => p.gateway.releaseAuthorization({ ...RAISE, amount: USD(12_550n) }, CONTEXT),
+      ],
+      [
+        'a read of the hold',
+        (p) =>
+          p.gateway.getPaymentStatus(
+            { subject: 'AUTHORIZATION', providerReference: HOLD },
+            CONTEXT,
+          ),
+      ],
+    ])('answered to %s: unclear, never held, charged, freed or declined', async (_, ask) => {
+      expect(await failureCode(ask(answered()))).toBe('PROVIDER_INVALID_RESPONSE');
+    });
+
+    test.each(['CAPTURE', 'AUTHORIZATION_RELEASE'] as const)(
+      'read for a %s: proves nothing, also not that the hold still stands',
+      async (subject) => {
+        expect(
+          await answered().gateway.getPaymentStatus({ subject, providerReference: HOLD }, CONTEXT),
+        ).toEqual({ found: false });
+      },
+    );
+  });
+});
+
 describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () => {
   test('increments to the new total under the raise key; the answer is the new total held', async () => {
     const p = ports([ok(object('payment_intent_incremented'), DATE)]);
@@ -355,6 +419,28 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       amount: USD(15_000n),
       occurredAt: new Date(Date.parse(DATE)),
     });
+  });
+
+  test('withheld: refused before any send, with a hold that stays as it is', async () => {
+    const p = ports([ok(object('payment_intent_incremented'))], { holdRaises: 'withheld' });
+    expect(
+      await failureCode(
+        p.gateway.adjustAuthorization(
+          {
+            operationId: OP,
+            authorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+            amount: USD(15_000n),
+          },
+          CONTEXT,
+        ),
+      ),
+    ).toBe('PROVIDER_REJECTED');
+    expect(p.sent).toHaveLength(0);
+  });
+
+  test('every deployable withholds it, and a mode nobody knows composes nothing', () => {
+    expect(DEPLOYED_HOLD_RAISES).toBe('withheld');
+    expect(() => ports([], { holdRaises: 'on' as 'enabled' })).toThrow(TypeError);
   });
 
   test('a declined raise is a DECLINED answer', async () => {

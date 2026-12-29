@@ -100,6 +100,20 @@ export interface RefusalCopy {
   readonly body: string;
 }
 
+/** The refusals that leave open whether a command was carried out; a read has no such question. */
+const OPEN_FOR_A_COMMAND: ReadonlySet<string> = new Set(['unavailable', 'timeout', 'unconfirmed']);
+
+/** What a refusal says when nothing was being changed: the page, a lookup or a preview was read. */
+export function readRefusalCopy(id: string, copy: RefusalCopy): RefusalCopy {
+  if (!OPEN_FOR_A_COMMAND.has(id) || copy.body !== BASE_REFUSAL_COPY[id as BaseRefusalId].body) {
+    return copy;
+  }
+  return {
+    ...copy,
+    body: 'This could not be shown. Try again in a moment. If it keeps happening, contact your administrator with the reference below.',
+  };
+}
+
 /** Plain functional text for the base refusals. */
 export const BASE_REFUSAL_COPY: Readonly<Record<BaseRefusalId, RefusalCopy>> = Object.freeze({
   second_factor: {

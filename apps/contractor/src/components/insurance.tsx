@@ -218,14 +218,14 @@ export function RecordInsuranceForm({
 function sendInsurance(
   api: ReturnType<typeof useServices>['api'],
   contractorId: string,
-  form: InsuranceForm,
+  body: ReturnType<typeof toInsuranceRecord>,
   intent: Intent,
 ): Promise<ApiResult<SupplyCredentialResponse>> {
   return api.call('recordInsurance', {
     params: { contractorId },
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
-    body: toInsuranceRecord(form),
+    body,
   });
 }
 
@@ -261,9 +261,12 @@ function RenewInsurance({
           focusRenewButton(record.id);
         }}
         onSubmit={(form) => {
+          const body = toInsuranceRecord(form);
           onSending(true);
           void command
-            .submit((intent) => sendInsurance(api, contractorId, form, intent))
+            .submit({ contractorId, body }, (intent) =>
+              sendInsurance(api, contractorId, body, intent),
+            )
             .then((outcome) => {
               onSending(false);
               if (!outcome.ok) return;
@@ -382,9 +385,12 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             failed?.state === 'validation' ? 'Check what you entered and try again.' : undefined
           }
           onSubmit={(form) => {
+            const body = toInsuranceRecord(form);
             setSaved(undefined);
             void command
-              .submit((intent) => sendInsurance(api, contractorId, form, intent))
+              .submit({ contractorId, body }, (intent) =>
+                sendInsurance(api, contractorId, body, intent),
+              )
               .then((outcome) => {
                 if (!outcome.ok) return;
                 reporter.report({

@@ -143,7 +143,7 @@ describe('resolveView (D-3, D-4)', () => {
 });
 
 describe('navigation (D-8)', () => {
-  it('lists only entries that name the role, and the dashboard is for both partner roles', () => {
+  it('lists only entries that name the role; the dashboard and support are for both partner roles', () => {
     expect(navFor('contractor_admin').map((e) => e.href)).toEqual([
       '/dashboard',
       '/jobs',
@@ -155,8 +155,9 @@ describe('navigation (D-8)', () => {
       '/service-zones',
       '/credentials',
       '/insurance',
+      '/support',
     ]);
-    expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
+    expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard', '/support']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);
   });
 

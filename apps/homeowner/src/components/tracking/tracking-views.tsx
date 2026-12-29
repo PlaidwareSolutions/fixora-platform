@@ -16,6 +16,7 @@ import {
 import { CANCEL_CLOSED, CANCEL_FREE, CANCEL_VISIT_ONLY } from '../../lib/tracking/cancel-words';
 import type { TechnicianRow } from '../../lib/tracking/technician';
 import { useStepFocus, windowLabel } from '../booking/booking-views';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the tracking flow (FIX-HO-009 D2 to D6). The words written here are plain chrome:
@@ -215,12 +216,12 @@ export function AppointmentPanelView({
       )}
       {stale ? (
         <p className="notice stale" data-testid="appointment-stale">
-          {isUnderway(model.outcome)
-            ? "We don't have a recent update on this visit. What is shown is the last we received."
-            : 'This may be out of date.'}{' '}
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <span id="appointment-stale-text">
+            {isUnderway(model.outcome)
+              ? "We don't have a recent update on this visit. What is shown is the last we received."
+              : 'This may be out of date.'}
+          </span>{' '}
+          <TryAgain onRetry={onRetry} about="appointment-stale-text" />
         </p>
       ) : null}
       {mode === 'view' ? (

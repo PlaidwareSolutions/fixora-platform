@@ -2,7 +2,7 @@ import type { ApiResult, Intent } from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
-import { submitCommand } from './commands';
+import { type LastSubmission, repeatOf, submitCommand } from './commands';
 import { scriptedProvider } from './test-services';
 
 const C = '22222222-2222-4222-8222-222222222222';
@@ -174,5 +174,96 @@ describe('submitCommand is bound to the person it was started for (G-CMD-RETRY-P
     expect(keys).toHaveLength(3);
     expect(new Set(keys).size).toBe(1);
     expect(outcome).toMatchObject({ ok: false, state: 'unavailable' });
+  });
+});
+
+describe('one key per submission, for every form (`repeatOf`)', () => {
+  /** A server that keeps keys as the real one does, before it looks at anything else. */
+  function keyed() {
+    const kept = new Map<string, string>();
+    const keys: string[] = [];
+    let lose = 0;
+    return {
+      keys,
+      loseNext: () => {
+        lose += 1;
+      },
+      send: (intent: Intent, body: string): Promise<ApiResult<string>> => {
+        keys.push(intent.idempotencyKey);
+        const known = kept.get(intent.idempotencyKey);
+        if (known !== undefined && known !== body) {
+          return Promise.resolve(failure(409, 'IDEMPOTENCY_KEY_REUSED'));
+        }
+        kept.set(intent.idempotencyKey, body);
+        if (lose > 0) {
+          lose -= 1;
+          return Promise.resolve(failure(500, 'INTERNAL_UNEXPECTED'));
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          data: body,
+          replayed: known !== undefined,
+          correlationId: C,
+        });
+      },
+    };
+  }
+
+  /** The presses of one mounted form, as `useCommand` runs them (the hook without React). */
+  async function form(server: ReturnType<typeof keyed>) {
+    const session = await signedIn();
+    let last: LastSubmission | undefined;
+    return async (what: object) => {
+      const sent = JSON.stringify(what);
+      const outcome = await submitCommand({
+        session,
+        send: (intent) => server.send(intent, sent),
+        ...repeatOf(last, sent),
+        sleep: noSleep,
+      });
+      last = { sent, outcome };
+      return outcome;
+    };
+  }
+
+  it('sends the very same thing again with its key: it is carried out once', async () => {
+    const server = keyed();
+    const press = await form(server);
+    server.loseNext();
+    expect(await press({ name: 'A' })).toMatchObject({ ok: false, unclear: true });
+    expect(await press({ name: 'A' })).toMatchObject({ ok: true, replayed: true });
+    expect(new Set(server.keys).size).toBe(1);
+  });
+
+  it('sends anything else with a new key: another body, version or address', async () => {
+    const server = keyed();
+    const press = await form(server);
+    server.loseNext();
+    await press({ id: 1, body: { version: 4, name: 'A' } });
+    server.loseNext();
+    expect(await press({ id: 1, body: { version: 4, name: 'B' } })).toMatchObject({ ok: false });
+    server.loseNext();
+    expect(await press({ id: 1, body: { version: 5, name: 'B' } })).toMatchObject({ ok: false });
+    expect(await press({ id: 2, body: { version: 5, name: 'B' } })).toMatchObject({
+      ok: true,
+      replayed: false,
+    });
+    expect(new Set(server.keys).size).toBe(4);
+  });
+
+  it('keeps no key after a success or an aborted run', () => {
+    const intent = { idempotencyKey: C, correlationId: C };
+    expect(
+      repeatOf({ sent: 'a', outcome: { ok: true, data: 1, replayed: false, intent } }, 'a'),
+    ).toEqual({});
+    const aborted = {
+      ok: false,
+      state: 'aborted',
+      failure: { kind: 'aborted', correlationId: C },
+      intent,
+    } as const;
+    expect(repeatOf({ sent: 'a', outcome: aborted }, 'a')).toEqual({});
+    expect(repeatOf(undefined, 'a')).toEqual({});
   });
 });
