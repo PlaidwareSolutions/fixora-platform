@@ -611,3 +611,10 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **It decides nothing.** `AssignTechnician` checks the chosen technician again and waives nothing.
 - **Section 11, a synchronous dependency added.** Supply `ListEligibleTechnicians` through `AreaTechniciansPort` (declared in the manifest's `ports:`; composed by `fixora-api` only, on the decision pool). When it cannot be read, or the caller's own records cannot, the answer is the retryable `FULFILLMENT_PORT_UNAVAILABLE`, never an empty list.
 - **Audit.** Every page writes one row, `service_request.list_technicians`: the reader, the request, the number of rows, the cursor and the technician ids. It is answered only after that row is committed.
+
+## Amendment 2026-12-29: independence in manual dispatch (G-FUL-002-2)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. The text above is unchanged; no command, state, event, error code, permission or migration is added.**
+
+- **Section 7.** `AssignTechnician` applies the company part of the independence rule of `EndVisitUnderWay` (G-FUL-002-1) to the chosen technician. The refusal is `FULFILLMENT_ACTOR_NOT_PERMITTED`; a fact that cannot be read is the retryable `FULFILLMENT_PORT_UNAVAILABLE`.
+- **Section 8.** `ListTechniciansForRequest` answers such a technician `NO` with `POLICY`, and `UNKNOWN` when the fact cannot be read.
