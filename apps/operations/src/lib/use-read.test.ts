@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CaseRefusal, CaseRefusalEffect } from './cases/refusals';
 import { dropUnlessRetry } from './exceptions/use-exception-data';
-import { type Loaded, afterFailure } from './use-read';
+import { type Loaded, afterFailure, newestAnswer } from './use-read';
 
 /**
  * What a failed read leaves of an earlier answer (FIX-OPSW-006 D-3; for a confidential list
@@ -51,5 +51,47 @@ describe('a failed read', () => {
       phase: 'failed',
       refusal: refusal('keep'),
     });
+  });
+});
+
+describe('a late answer', () => {
+  /** Answers given by hand, in any order. */
+  function asked() {
+    const answers = newestAnswer();
+    const used: string[] = [];
+    const ask = () => {
+      const { promise, resolve } = Promise.withResolvers<string>();
+      answers.take(promise, (value) => used.push(value));
+      return async (value: string) => {
+        resolve(value);
+        await promise;
+      };
+    };
+    return { answers, used, ask };
+  }
+
+  it('is not used after a newer question was asked, whichever answers first', async () => {
+    const { used, ask } = asked();
+    const first = ask();
+    const second = ask();
+    await second('refused');
+    await first('the words');
+    expect(used).toEqual(['refused']);
+
+    const third = ask();
+    const fourth = ask();
+    await third('the words');
+    await fourth('newest');
+    expect(used).toEqual(['refused', 'newest']);
+  });
+
+  it('is not used once it was superseded, also before the next question', async () => {
+    const { answers, used, ask } = asked();
+    const answer = ask();
+    answers.supersede();
+    await answer('the words');
+    expect(used).toEqual([]);
+    await ask()('newest');
+    expect(used).toEqual(['newest']);
   });
 });

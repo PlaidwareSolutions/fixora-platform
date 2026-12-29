@@ -6,6 +6,7 @@ import type {
   OrganizationInvitationResponse,
   TechnicianResponse,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -50,10 +51,9 @@ export function CreatePanel({
   return (
     <div className="card narrow">
       <h2>A link you share yourself</h2>
-      <p>Fixora does not email the link.</p>
+      <p>Fixora does not email the link. You copy it and send it yourself.</p>
       <p className="caution" data-testid="do-not-send-yet">
-        Technician sign-in is not open in the live environments yet, so do not send this link to
-        anyone yet.
+        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
       </p>
       <p className="actions">
         <button type="button" disabled={working} onClick={onCreate}>
@@ -88,8 +88,7 @@ export function LinkPanel({
     >
       <h2 id="link-heading">Your one-time invitation link</h2>
       <p className="caution" role="alert" data-testid="acceptance-unavailable">
-        Technician sign-in is not open in the live environments yet, so do not send this link to
-        anyone yet.
+        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
       </p>
       <p role="note">
         This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
@@ -178,7 +177,7 @@ function FailureView({
       />
       {failure.step === 'invite' ? (
         <p className="help">
-          The technician slot is already created; trying again does not create another.
+          The technician is already on your list. Trying again does not create another.
         </p>
       ) : null}
     </>
@@ -310,7 +309,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
         title="Invite a technician"
-        lead="This adds a technician to your company and gives you a one-time link."
+        lead="This adds a technician to your company and gives you a link for them to join."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
         <CreatePanel working={view.kind === 'working'} onCreate={() => void start()} />
@@ -344,8 +343,11 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         <section className="empty" role="status" data-testid="invitation-done">
           <span className="icon-chip" data-icon="check" aria-hidden="true" />
           <h2>Invitation created</h2>
-          <p>The link is no longer shown. The technician appears on the roster as invited.</p>
+          <p>The link is no longer shown. The technician is on your list as Invited.</p>
           <p className="actions">
+            <Link href={ROUTES.technicians} className="button">
+              See your technicians
+            </Link>
             <button
               type="button"
               className="secondary"

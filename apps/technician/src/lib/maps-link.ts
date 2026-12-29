@@ -5,7 +5,8 @@
  * `query` parameter, so no character of it can end the parameter, add one or change the host.
  */
 const MAPS_SEARCH = 'https://www.google.com/maps/search/?api=1&query=';
-const MAX_ADDRESS = 300;
+/** The longest address the contract allows (`TechnicianCustomerDisclosure.address`). */
+export const MAX_ADDRESS = 640;
 
 /** Also encodes the characters `encodeURIComponent` leaves alone. */
 const strictEncode = (text: string): string =>

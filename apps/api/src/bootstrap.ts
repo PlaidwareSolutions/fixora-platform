@@ -91,6 +91,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
+import { composeCustomerDisclosure } from './composition/customer-disclosure.js';
 import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
@@ -565,6 +566,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall
       // clock). API-only wiring, not a port of the shared spread
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+      // OD-W4-09 (open with counsel): the address of a job for its assigned technician, on the decision
+      // pool. Without the switch the port does not exist, so no address is read. API-only wiring
+      ...composeCustomerDisclosure(
+        settings.technicianCustomerDisclosure,
+        homeOnDecisionPool.queries,
+      ),
       // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
       jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
       // G-FUL-002-1, Q7a: a sample rule for an unreached homeowner acts outside production only
