@@ -366,10 +366,13 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     await enter(page, ps);
     const id = 'activate-60000000-0000-4000-8000-000000000050';
     await expect(page.getByTestId(`${id}-blocked`)).toContainText('never back-dated');
+    // nothing typed can help here, so the panel never asks for it, before or after the reason
+    await expect(page.getByTestId(`${id}-incomplete`)).toHaveCount(0);
     await page.locator(`#${id}-reason-input`).fill('Go');
     await expect(
       panel(page, id).getByRole('button', { name: 'Review and confirm' }),
     ).toBeDisabled();
+    await expect(page.getByTestId(`${id}-incomplete`)).toHaveCount(0);
 
     // another person moved v1 on: the refusal reads the versions again
     const reads = ps.requestsTo(/^GET .*\/versions$/).length;
