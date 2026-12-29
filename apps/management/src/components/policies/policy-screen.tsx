@@ -9,6 +9,7 @@ import {
   GEOGRAPHY_READ_PERMISSION,
   POLICY_PREVIEW_PERMISSION,
   POLICY_VERSION_CREATE_PERMISSION,
+  TRADE_MANAGE_PERMISSION,
   holds,
 } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -19,7 +20,7 @@ import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { plainName, plainParts, plainSetting } from '../../lib/plain';
-import { scopeText } from '../../lib/policies/scope';
+import { storedScopeText } from '../../lib/policies/scope';
 import { seedFromVersion } from '../../lib/policies/seed';
 import {
   type VersionSummary,
@@ -31,6 +32,7 @@ import { valueText } from '../../lib/policies/values';
 import { instantText } from '../../lib/policies/window';
 import { openPanelKey } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
+import { readTrades } from '../../lib/trades/trades-api';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
 import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
@@ -56,10 +58,48 @@ const STATE: Readonly<Record<string, string>> = Object.freeze({
   RETIRED: 'Retired',
 });
 
-/** Markets and regions for the scope choice and for naming stored scopes; a read only. */
-function useScopeOptions(canRead: boolean, attempt: number): ScopeOptions {
+type PlaceOptions = Omit<ScopeOptions, 'trades' | 'trades_state'>;
+type TradeOptions = Pick<ScopeOptions, 'names' | 'trades' | 'trades_state'>;
+
+/** Active trades to choose from, and every trade's name (a stored version may name a retired one). */
+function useTradeOptions(canRead: boolean, attempt: number): TradeOptions {
   const deps = useCommandDeps();
-  const [options, setOptions] = useState<ScopeOptions>({
+  const [options, setOptions] = useState<TradeOptions>({
+    trades: undefined,
+    names: new Map(),
+    trades_state: 'reading',
+  });
+  useEffect(() => {
+    if (!canRead || deps === undefined) return;
+    let live = true;
+    void readTrades(deps).then((result) => {
+      if (!live) return;
+      if (!result.ok) {
+        setOptions((now) => (now.trades === undefined ? { ...now, trades_state: 'failed' } : now));
+        return;
+      }
+      const all = result.data.trades.map((trade) => ({
+        id: trade.id,
+        label: plainName(trade.trade_code),
+        active: trade.retired_at === null,
+      }));
+      setOptions({
+        trades: all.filter((trade) => trade.active),
+        names: new Map(all.map((trade) => [trade.id, trade.label])),
+        trades_state: 'ready',
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [canRead, deps, attempt]);
+  return canRead ? options : { ...options, trades_state: 'not_permitted' };
+}
+
+/** Markets and regions for the scope choice and for naming stored scopes; a read only. */
+function usePlaceOptions(canRead: boolean, attempt: number): PlaceOptions {
+  const deps = useCommandDeps();
+  const [options, setOptions] = useState<PlaceOptions>({
     markets: undefined,
     regions: undefined,
     names: new Map(),
@@ -198,7 +238,7 @@ function VersionRow({
       <div className="row-text">
         <span className="row-title">{version.policy_version}</span>
         <span className="row-note">
-          {scopeText(version.scope.geography, names)}, from{' '}
+          {storedScopeText(version.scope, names)}, from{' '}
           {instantText(version.effective_from, 'activation')} to{' '}
           {instantText(version.effective_to, 'no end')}
         </span>
@@ -307,9 +347,23 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const [outcome, setOutcome] = useState<Outcome<PolicyRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<PolicyRefusal | undefined>(undefined);
   const [marketsAttempt, setMarketsAttempt] = useState(0);
-  const options = useScopeOptions(
+  const [tradesAttempt, setTradesAttempt] = useState(0);
+  const places = usePlaceOptions(
     holds(shell.permissions, GEOGRAPHY_READ_PERMISSION),
     marketsAttempt,
+  );
+  // C-10: the trades are read only for a policy that takes them, or one that holds a version for one
+  const takesTrades =
+    state.phase === 'ready' &&
+    (state.data.policy?.trade_scopes === true ||
+      state.data.versions.versions.some((version) => version.scope.trade !== undefined));
+  const trades = useTradeOptions(
+    takesTrades && holds(shell.permissions, TRADE_MANAGE_PERMISSION),
+    tradesAttempt,
+  );
+  const options = useMemo<ScopeOptions>(
+    () => ({ ...places, ...trades, names: new Map([...places.names, ...trades.names]) }),
+    [places, trades],
   );
 
   useEffect(() => {
@@ -369,6 +423,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           const offered = {
             markets: new Set((options.markets ?? []).map((market) => market.id)),
             regions: new Set((options.regions ?? []).map((region) => region.id)),
+            trades: new Set((options.trades ?? []).map((trade) => trade.id)),
           };
           seedVersionDraft(
             drafts,
@@ -396,6 +451,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           what: 'the versions',
           onClick: () => {
             if (options.markets_state === 'failed') setMarketsAttempt((n) => n + 1);
+            if (options.trades_state === 'failed') setTradesAttempt((n) => n + 1);
             refresh();
           },
           disabled: reading,
@@ -491,6 +547,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
                     policyName={policyName}
                     parameters={parameters}
                     options={options}
+                    tradeScopes={state.data.policy?.trade_scopes === true}
                   />
                 ) : null}
                 {previews ? <PreviewPanel context={context} policyName={policyName} /> : null}

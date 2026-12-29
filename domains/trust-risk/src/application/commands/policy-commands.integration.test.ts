@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
@@ -24,6 +26,7 @@ import {
   newPolicyName,
 } from '../../infrastructure/repositories/risk.test-support.js';
 import {
+  JOB_CONTEXT_SCHEMA,
   REASON,
   STATE_SCOPE,
   capturingAudit,
@@ -35,6 +38,8 @@ import {
   auditReads,
 } from './application.integration.test-support.js';
 import type { PolicyVersionDto } from './command-support.js';
+import { createTrustRiskPolicySource } from '../queries/policy-source.js';
+import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { EFFECTIVE_WINDOW_CLOSED } from './retire-policy-version.js';
 import { type Operations, observed, operations } from './operations.test-support.js';
 
@@ -469,14 +474,14 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
   });
 
   describe('AC-09: invalid scopes and stale expected versions write nothing', () => {
-    test('a trade-scoped or malformed version is POLICY_SCOPE_INVALID before any write', async () => {
+    test('a version for one trade of a policy that takes none, or a malformed one, is POLICY_SCOPE_INVALID before any write', async () => {
       const { policies, declared } = declaredJobPolicies();
       const [policy] = policies;
       if (policy === undefined) throw new Error('no fixture policy');
       const ops = operations(observed(), { declared });
       const actor = newUser();
       for (const scope of [
-        { geography: { country: 'US' }, trade: 'roofing' },
+        { geography: { country: 'US' }, trade: randomUUID() },
         { geography: { state: 'US-TX' } },
       ]) {
         const error = await appRejection(
@@ -495,6 +500,43 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
         await db().transaction((tx) => policyDefinitionRepository.findByName(tx, policy.name)),
       ).toBeUndefined();
       expect(await auditRowsOf(db(), actor.id)).toEqual([]);
+    });
+
+    test('C-10: a declared policy takes versions for one trade; the trade wins at the same place, and PE-7 holds', async () => {
+      const {
+        policies: [policy],
+      } = declaredJobPolicies();
+      if (policy === undefined) throw new Error('no fixture policy');
+      const declared = createDeclaredPolicies([
+        { definition: policy, contextSchema: JOB_CONTEXT_SCHEMA, tradeScopes: true },
+      ]);
+      const ops = operations(observed(), { declared });
+      const source = createTrustRiskPolicySource({ ...observed(), declared }).forDatabase(db());
+      const [trade, other] = [randomUUID(), randomUUID()];
+      const winner = async (forTrade?: string, geography: object = STATE_SCOPE.geography) =>
+        (
+          await source.activeVersion(
+            policy.name,
+            { geography, ...(forTrade === undefined ? {} : { trade: forTrade }) } as never,
+            new Date(),
+          )
+        )?.version;
+      await walk(db(), ops, policy, { values: { limit: 3 } });
+      expect(await winner(trade)).toBe('v1');
+      await walk(db(), ops, policy, { scope: { ...STATE_SCOPE, trade }, values: { limit: 4 } });
+      expect(await winner(trade)).toBe('v2');
+      // another trade, or a job whose trade nobody named, keeps the version for every trade
+      expect(await winner(other)).toBe('v1');
+      expect(await winner()).toBe('v1');
+      // a second version of the same trade and place closes the first and nothing else
+      await walk(db(), ops, policy, { scope: { ...STATE_SCOPE, trade }, values: { limit: 5 } });
+      expect([await winner(trade), await winner(other)]).toEqual(['v3', 'v1']);
+      // a version for the whole country and another trade has no rule against the state's version
+      const crossed = await appRejection(
+        walk(db(), ops, policy, { scope: { geography: { country: 'US' }, trade: other } }),
+      );
+      expect(crossed.code).toBe('POLICY_SCOPE_CONFLICT');
+      expect(await winner(other)).toBe('v1');
     });
 
     test('a stale expected version on validate, approve, activate and retire is VERSION_CONFLICT', async () => {

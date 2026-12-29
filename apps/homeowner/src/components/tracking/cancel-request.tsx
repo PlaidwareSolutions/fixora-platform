@@ -9,13 +9,16 @@ import {
   cancelRefusalOf,
   useRequestCancel,
 } from '../../lib/tracking/use-request-cancel';
+import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
 import { useStepFocus } from '../booking/booking-views';
 import { CancelForm } from './tracking-views';
 
 /**
- * Cancelling a whole request while no technician is assigned (G-FUL-002-1 step 1b): also after a person
- * at Fixora ended a visit, so that nobody waits for a job they no longer want. Offered only with the
- * reasons the server lists for this person now; an empty list shows nothing.
+ * Cancelling a whole request until the technician is on the way (G-FUL-002-1 step 1b): while it waits,
+ * with a technician assigned, and with a visit planned, where it is the wider choice beside "Cancel this
+ * appointment". Offered only with the reasons the server lists for this person now; an empty list offers
+ * nothing. A refusal stays until the person leaves it, whatever the request read again shows: it may have
+ * moved on, which is why it was refused. Nothing here says what happens to a hold on a card.
  */
 const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> = Object.freeze({
   under_way: {
@@ -32,7 +35,16 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
   },
 });
 
+export type Ends = 'request' | 'assignment' | 'visit';
+const LATER = 'If you need help later, you can send a new request.';
+const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
+  request: `This closes the whole request, and no technician will come. ${LATER}`,
+  assignment: `This closes the whole request. Your technician is taken off the job, and nobody will come. ${CANCEL_FREE} ${LATER}`,
+  visit: `This closes the whole request. The planned visit is cancelled, your technician is taken off the job, and nobody will come. ${CANCEL_FREE} ${LATER}`,
+});
+
 export function CancelRequestView({
+  ends,
   reasons,
   open,
   sending,
@@ -42,6 +54,8 @@ export function CancelRequestView({
   onSend,
   onBack,
 }: {
+  /** What ends with it, as the server's last read shows: the person is told before they confirm. */
+  readonly ends: Ends;
   readonly reasons: readonly string[];
   readonly open: boolean;
   readonly sending: boolean;
@@ -83,9 +97,9 @@ export function CancelRequestView({
         <CancelForm
           words={{
             legend: 'Why are you cancelling this request?',
-            terms:
-              'This closes the whole request, and no technician will come. If you need help later, you can send a new request.',
+            terms: TERMS[ends],
             keep: 'Keep the request',
+            send: 'Cancel the whole request',
           }}
           reasons={reasons}
           sending={sending}
@@ -114,40 +128,50 @@ export function CancelRequestView({
 
 export function CancelRequest({
   requestId,
+  ends,
   reasons,
-  onAnswered,
+  onSent,
+  onLeft,
   onReadAgain,
 }: {
   readonly requestId: string;
+  readonly ends: Ends;
   readonly reasons: readonly string[];
-  /** The server answered: the request, read again, says what came of it. */
-  readonly onAnswered: () => void;
+  /** The send is over, whatever came of it: the request, read again, says what holds now. */
+  readonly onSent: () => void;
+  /** The person left a refusal and nothing is offered any more: this section goes, the page takes the focus. */
+  readonly onLeft: () => void;
   readonly onReadAgain: () => void;
 }) {
   const { state, cancel, reset } = useRequestCancel(requestId);
   const [open, setOpen] = useState(false);
   const failure = state.phase === 'failed' ? state.outcome.failure : undefined;
+  // the choice went away while the person was making it: said, not taken from under them
+  const gone = open && state.phase === 'idle' && reasons.length === 0;
+  const refusal = failure === undefined ? (gone ? 'changed' : undefined) : cancelRefusalOf(failure);
   return (
     <CancelRequestView
+      ends={ends}
       reasons={reasons}
       open={open}
       sending={state.phase === 'sending'}
-      refusal={failure === undefined ? undefined : cancelRefusalOf(failure)}
+      refusal={refusal}
       reference={failure?.correlationId}
       onOpen={setOpen}
       onSend={(code) => {
         void cancel(code).then((result) => {
           if (result === undefined) return;
-          if (result === 'answered') {
-            setOpen(false);
-            onAnswered();
-          }
+          if (result === 'answered') setOpen(false);
+          onSent();
           onReadAgain();
         });
       }}
       onBack={() => {
         // after a refusal the choice is over; without a clear answer the same choice can be sent again
-        if (failure !== undefined && cancelRefusalOf(failure) !== 'unclear') setOpen(false);
+        if (refusal !== 'unclear') {
+          setOpen(false);
+          if (reasons.length === 0) onLeft();
+        }
         reset();
         onReadAgain();
       }}

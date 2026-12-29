@@ -354,7 +354,7 @@ export function RequestOutcomeView({
   stale,
   onRetry,
   notice,
-  focused = false,
+  focusStep = 'read',
 }: {
   readonly outcome: Outcome;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
@@ -362,11 +362,11 @@ export function RequestOutcomeView({
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
-  /** The person's own action led here: the heading takes the focus, because their button is gone. */
-  readonly focused?: boolean;
+  /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
+  readonly focusStep?: string;
 }) {
   const copy = TITLES[outcome];
-  const heading = useStepFocus(focused ? 'focused' : 'read');
+  const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
       <h1 id="request-heading" ref={heading} tabIndex={-1}>

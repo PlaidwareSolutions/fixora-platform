@@ -61,6 +61,8 @@ export interface ScopeResponse {
     readonly market?: string;
     readonly service_region?: string;
   };
+  /** The one trade the version is for; absent: every trade. */
+  readonly trade?: string;
 }
 
 export interface PolicyVersionDetailResponse extends PolicyVersionResponse {
@@ -81,6 +83,7 @@ export interface PolicyListResponse {
     readonly registered: boolean;
     readonly active_versions: readonly string[];
     readonly parameters: Readonly<Record<string, string>> | null;
+    readonly trade_scopes: boolean;
   }[];
 }
 
@@ -185,6 +188,7 @@ function scopeResponse(scope: PolicyScope): ScopeResponse {
       ...(market === undefined ? {} : { market }),
       ...(serviceRegion === undefined ? {} : { service_region: serviceRegion }),
     }),
+    ...(scope.trade === undefined ? {} : { trade: scope.trade }),
   });
 }
 
@@ -214,6 +218,7 @@ export function policyListResponse(result: ListPoliciesResult): PolicyListRespon
           registered: policy.registered,
           active_versions: policy.activeVersions,
           parameters: policy.parameters,
+          trade_scopes: policy.tradeScopes,
         }),
       ),
     ),

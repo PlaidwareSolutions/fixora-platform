@@ -76,8 +76,8 @@ In rows 3 to 6 you press a button with an empty field. **Did you hear the messag
 | 2 | Support `/support` | open "Support"; find out how to reach someone; go back | | | |
 | 3 | Create an account `/sign-up` | from the sign-in page open "Create an account with a password", if it is offered. Press "Email me a code" with the field empty: you should hear "Enter your email address." Do **not** create a second account | | | |
 | 4 | Forgotten password `/forgot-password` | from the sign-in page open "Forgot your password?", if it is offered. Press the button with the field empty once, then ask for a reset for the test account | | | |
-| 5 | New password `/reset-password` | open the link in that email; choose a new password for the test account | | | |
-| 6 | Sign in `/sign-in` | press the button with the field empty once; type a wrong code once and listen for what is said; then sign in | | | |
+| 5 | New password `/reset-password` | open the link in that email; press the button with the field empty once; then choose a new password for the test account | | | |
+| 6 | Sign in `/sign-in` | the new password signed you in, so sign out first: "Account", then "Sign out". Press the button with the field empty once; type a wrong code once and listen for what is said; then sign in | | | |
 | 7 | Terms `/onboarding/terms` | only a new account sees this: listen to the terms and accept them. Otherwise write Not reached | | | |
 | 8 | Household `/onboarding/household` | only a new account sees this: create the household. Otherwise write Not reached | | | |
 
