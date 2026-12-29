@@ -11,9 +11,10 @@ import { type PressOutcome, runPress } from './press';
 /**
  * Runs the named steps of an onboarding action, each with its own `Idempotency-Key` kept across
  * retries of an unchanged payload (see `intent-book.ts`). Renewal and conflict handling are those of
- * `submitCommand`.
+ * `submitCommand`; a `refetch` that answers a promise keeps the step pending until it is settled, and
+ * `rereading` names the step meanwhile, so that the form can say why it waits.
  */
-export function useCommandBook(refetch?: () => void) {
+export function useCommandBook(refetch?: () => unknown) {
   const { session } = useServices();
   const book = useRef(createIntentBook());
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
@@ -25,6 +26,7 @@ export function useCommandBook(refetch?: () => void) {
     reload.current = refetch;
   });
   const [pending, setPending] = useState<string | undefined>(undefined);
+  const [rereading, setRereading] = useState<string | undefined>(undefined);
   const run = useCallback(
     async <T>(
       step: string,
@@ -36,12 +38,16 @@ export function useCommandBook(refetch?: () => void) {
         submitCommand({
           session: owner,
           ...options,
-          refetch: () => {
-            reload.current?.();
+          refetch: async () => {
+            const read = reload.current?.();
+            if (!(read instanceof Promise)) return;
+            setRereading(step);
+            await read;
           },
         }),
       );
       setPending(undefined);
+      setRereading(undefined);
       return outcome;
     },
     [owner],
@@ -50,5 +56,5 @@ export function useCommandBook(refetch?: () => void) {
   const forget = useCallback((...steps: readonly string[]): void => {
     for (const step of steps) book.current.forget(step);
   }, []);
-  return { pending, run, forget };
+  return { pending, rereading, run, forget };
 }

@@ -133,7 +133,7 @@ function builtOn(at: string): string {
       }).format(day) + ' UTC';
 }
 
-/** The build identity on the support page (section 11): what support asks for. */
+/** The build identity on the support page (section 11). Only support needs more than the version, so the rest is folded away. */
 export function AppInfoView({
   version,
   buildId,
@@ -151,13 +151,18 @@ export function AppInfoView({
       <dl>
         <dt>Version</dt>
         <dd>{version}</dd>
-        <dt>Build</dt>
-        <dd>{buildId}</dd>
-        <dt>Built</dt>
-        <dd>{builtOn(deployedAt)}</dd>
-        <dt>Service connection</dt>
-        <dd>{apiContractRange}</dd>
       </dl>
+      <details className="more">
+        <summary>Details for support</summary>
+        <dl>
+          <dt>Build</dt>
+          <dd>{buildId}</dd>
+          <dt>Built</dt>
+          <dd>{builtOn(deployedAt)}</dd>
+          <dt>Service connection</dt>
+          <dd>{apiContractRange}</dd>
+        </dl>
+      </details>
     </section>
   );
 }
