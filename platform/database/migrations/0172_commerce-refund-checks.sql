@@ -3,8 +3,8 @@
 --
 -- What the payment provider showed when a staff member asked about a refund that did not go through: that
 -- request itself, and every refund of its payment. A new refund of the payment is sent only after such a
--- check was clear, and another person must have asked for it. Append only: a later check never changes an
--- earlier one. Only SQL valid on PostgreSQL 16 and 18.
+-- check was clear; when the outcome was ever in doubt, another person than the one who checked asks for it.
+-- Append only: a later check never changes an earlier one. Only SQL valid on PostgreSQL 16 and 18.
 --
 -- Retention: deferred like every commerce record (OD-W6-14); the schema refuses DELETE and TRUNCATE.
 

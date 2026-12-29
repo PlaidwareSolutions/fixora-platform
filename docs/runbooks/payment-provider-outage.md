@@ -76,16 +76,21 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 | --- | --- | --- |
 | Card form | The homeowner tries again | The homeowner tries again. If their customer record at the provider is unclear, the answer is `COMMERCE_PAYMENT_ENTRY_HELD`: tell the commerce lead |
 | Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`) |
-| Higher hold, charge, refund | `READ` sends the same request again under the same number. If the provider refused it for good, `READ` sends nothing: a charge can be tried again (`retryDeclinedCapture`), a refund or higher hold asked for again. A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. `READ` does not send an unclear request again |
+| Higher hold, charge, refund | `READ` sends a higher hold or a charge again under the same number. It never sends a refund: that is `SEND_AGAIN`, and not by whoever closed an item about a dispute of the payment. If the provider refused it for good, `READ` sends nothing: a charge can be tried again (`retryDeclinedCapture`), a higher hold asked for again, and a refund too once it was checked (below). A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. `READ` does not send an unclear request again |
 | Payout | A second staff member may send the same payout again within 23 hours of the first request (`repeatPayoutRelease`). See `payment-dispute-item.md` | `reconcilePayout`, `READ`, then `CONFIRM`. Never pay the contractor another way |
 
-5. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
+5. **A further refund** (`refundPayment`, `retryDeclinedRefund`) waits until every earlier one that was sent and is not recorded as paid was
+   checked (`EARLIER_REFUND_NOT_CHECKED`): press "Check with the provider" at that refund. It goes through when the
+   provider shows that nothing was paid. If the outcome was ever unclear, another person than the one who checked
+   asks for it (`SECOND_PERSON_NEEDED`). If the check finds a refund that Fixora does not know, an item opens:
+   the homeowner may already have the money. Do not refund; tell the commerce lead.
+6. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
    the provider and tell the commerce lead. Two cases to know:
    - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the
      provider shows it as paid.
    - **The provider never got the request** (for example an error page answered in its place). Fixora cannot
      close this item yet (G-COM-002-16), and the homeowner cannot enter another card for that job.
-6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
+7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
 **An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the

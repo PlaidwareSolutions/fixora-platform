@@ -53,6 +53,7 @@ interface Job {
   payoutId: string;
 }
 interface Intent {
+  readonly command: string;
   readonly operation_id: string;
   readonly resolution: string | null;
   readonly provider_read: { readonly id: string; readonly found: string } | null;
@@ -563,14 +564,61 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
   const refundTo = (job: Job, who: Person) =>
     byStaff(job, 'refundPayment', '/refunds', { amount: usd(REFUND) }, who);
 
+  const refusedFor = (response: CallResult) => {
+    expect(response.status).toBe(409);
+    const { error } = response.body as { error: { details: { precondition?: string } } };
+    return error.details.precondition;
+  };
+  const lastIntent = async (job: Job): Promise<Intent> => {
+    const refunds = (await view(job)).intents.filter((one) => one.command === 'RefundPayment');
+    return only(refunds);
+  };
+  /** A person asks the provider about the one refund, and Fixora keeps what the list of refunds showed. */
+  async function checkRefund(job: Job, who: Person): Promise<boolean> {
+    const { operation_id: operationId } = await lastIntent(job);
+    const checks = () =>
+      sql<{ clear: boolean }>(
+        'SELECT clear FROM commerce.refund_checks WHERE operation_id = $1 ORDER BY created_at DESC',
+        [operationId],
+      );
+    const before = (await checks()).length;
+    ok(
+      await byStaff(
+        job,
+        'reconcilePayment',
+        '/reconcile',
+        { operation_id: operationId, action: 'READ' },
+        who,
+      ),
+      202,
+    );
+    await expect
+      .poll(async () => (await checks()).length, { timeout: 15_000 })
+      .toBeGreaterThan(before);
+    return (await checks())[0]?.clear === true;
+  }
+  const retryRefund = async (job: Job, who: Person) => {
+    const { refunds } = (await view(job)) as unknown as { refunds: { id: string }[] };
+    const path = `/refunds/${only(refunds).id}/retry`;
+    return byStaff(job, 'retryDeclinedRefund', path, {}, who);
+  };
+  /** Long enough for a request that should not go out to go out. */
+  const nothingMore = () => new Promise((resolve) => setTimeout(resolve, 2_000));
+
   test('17. the provider refuses a refund and pays it all the same: the homeowner gets the money once', async () => {
     const job = await chargedJob();
     const moves = provider.moved.length;
     provider.nextRefund = 'refused-but-paid';
     ok(await refundTo(job, staff), 202);
     await waitsFor(job, ['PROVIDER_NOT_APPLIED']);
-    await refundTo(job, secondStaff);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect((await refundTo(job, secondStaff)).status).toBe(409);
+    // the provider lists a paid refund that names no request: a doubt, which no staff member can press away
+    expect(await checkRefund(job, secondStaff)).toBe(false);
+    expect(await openItems(job)).toContain('PROVIDER_ANSWER_CONFLICT');
+    for (const who of [staff, secondStaff]) {
+      expect((await refundTo(job, who)).status).toBe(409);
+    }
+    await nothingMore();
     expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
   }, 120_000);
 
@@ -581,15 +629,28 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
     ok(await refundTo(job, staff), 202);
     await waitsFor(job, ['PROVIDER_DECLINED']);
     provider.payDeclinedRefunds();
-    const { refunds } = (await view(job)) as unknown as { refunds: { id: string }[] };
-    await byStaff(
-      job,
-      'retryDeclinedRefund',
-      `/refunds/${only(refunds).id}/retry`,
-      {},
-      secondStaff,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(refusedFor(await retryRefund(job, secondStaff))).toBe('EARLIER_REFUND_NOT_CHECKED');
+    expect(await checkRefund(job, secondStaff)).toBe(false);
+    for (const who of [staff, secondStaff]) {
+      expect((await retryRefund(job, who)).status).toBe(409);
+    }
+    await nothingMore();
+    expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
+  }, 120_000);
+
+  test('19. the provider declines a refund for good: a new one goes out once, and only after the first was checked', async () => {
+    const job = await chargedJob();
+    const moves = provider.moved.length;
+    provider.nextRefund = 'declined';
+    ok(await refundTo(job, staff), 202);
+    await waitsFor(job, ['PROVIDER_DECLINED']);
+    expect(refusedFor(await retryRefund(job, staff))).toBe('EARLIER_REFUND_NOT_CHECKED');
+    await nothingMore();
+    expect(movedSince(moves)).toEqual([]);
+    expect(await checkRefund(job, staff)).toBe(true);
+    ok(await retryRefund(job, staff), 202);
+    await inState(job, 'PARTIALLY_REFUNDED');
+    await nothingMore();
     expect(movedSince(moves)).toEqual([['REFUND', REFUND]]);
   }, 120_000);
 });
