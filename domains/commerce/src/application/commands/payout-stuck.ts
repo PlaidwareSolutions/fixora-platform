@@ -42,12 +42,12 @@ async function namedByOwnAnswers(tx: Transaction, operationId: string): Promise<
   );
 }
 
-type Reports = Awaited<ReturnType<PayoutRuntime['providerEvents']['payoutReportsOfCall']>>;
+export type Reports = Awaited<ReturnType<PayoutRuntime['providerEvents']['payoutReportsOfCall']>>;
 
 const undeclinedOf = (reports: Reports): number => reports.filter((one) => !one.declined).length;
 
 /** The payouts the call itself names, and every report about the request. */
-async function reportsOf(
+export async function reportsOf(
   runtime: Pick<PayoutRuntime, 'providerEvents'>,
   tx: Transaction,
   release: Pick<PayoutReleaseIntent, 'operationId' | 'provider'>,
@@ -96,6 +96,16 @@ export async function stuckBasis(
   const answered = call?.ownAnswer ?? null;
   if (call === undefined || answered === null) return undefined;
   if ((await listOwnAnswers(tx, operationId)).length < call.attempts) return undefined;
+  return namedPayoutsOf(runtime, tx, release);
+}
+
+/** Every payout named for the request, unless one may exist that nobody named (`stuckBasis`). */
+export async function namedPayoutsOf(
+  runtime: Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>,
+  tx: Transaction,
+  release: PayoutReleaseIntent,
+): Promise<PayoutReadBasis | undefined> {
+  const { operationId } = release;
   const { reconciliation } = runtime;
   const mismatch = 'PROVIDER_CALL_MISMATCH';
   if ((await reconciliation.findOpenItemOfOperation(tx, operationId, mismatch)) !== undefined) {
@@ -151,8 +161,11 @@ export async function stuckReadStep(
   return readStands(read, basis) ? 'CONFIRM_FOUND' : 'ASK_PROVIDER';
 }
 
-type FailureRuntime = Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>;
-type EarlierRelease = Pick<PayoutReleaseIntent, 'operationId' | 'provider' | 'resolution'>;
+type FailureRuntime = Pick<PayoutRuntime, 'reconciliation' | 'providerEvents' | 'payoutReviews'>;
+type EarlierRelease = Pick<
+  PayoutReleaseIntent,
+  'operationId' | 'payoutId' | 'provider' | 'resolution'
+>;
 
 /**
  * The stored fact that a person confirmed the failure of a stuck request: a kept read found every
@@ -160,13 +173,17 @@ type EarlierRelease = Pick<PayoutReleaseIntent, 'operationId' | 'provider' | 're
  * answer of the call names a payout that the read did not ask about.
  * While the payout is stuck an item is always open, so a finding that nobody confirmed never counts.
  * A later report that says something else ends the fact for good, also once its item is closed.
+ *
+ * A read of a request whose reports contradict each other counts only once another person confirmed it,
+ * also when the request itself was applied (G-COM-005-19).
  */
 export async function payoutFailureConfirmed(
   runtime: FailureRuntime,
   tx: Transaction,
   release: EarlierRelease,
+  itemsAside = false,
 ): Promise<boolean> {
-  return (await failureFound(runtime, tx, release)) === 'STANDS';
+  return (await failureFound(runtime, tx, release, itemsAside)) === 'STANDS';
 }
 
 /**
@@ -177,22 +194,33 @@ export async function payoutFailureInDoubt(
   runtime: FailureRuntime,
   tx: Transaction,
   release: EarlierRelease,
+  itemsAside = false,
 ): Promise<boolean> {
-  return (await failureFound(runtime, tx, release)) === 'IN_DOUBT';
+  return (await failureFound(runtime, tx, release, itemsAside)) === 'IN_DOUBT';
 }
 
-/** `undefined`: no read of this stuck request found that it failed. */
+/** `undefined`: no read of this request that counts found that it failed. */
 async function failureFound(
   runtime: FailureRuntime,
   tx: Transaction,
   release: EarlierRelease,
+  itemsAside: boolean,
 ): Promise<'STANDS' | 'IN_DOUBT' | undefined> {
-  if (release.resolution !== 'RECONCILIATION') return undefined;
-  const read = await latestPayoutFailureRead(tx, release.operationId);
+  const reviews = await runtime.payoutReviews.listReads(tx, release.payoutId);
+  const unconfirmed = reviews.filter((one) => !one.confirmed).map((one) => one.providerReadId);
+  const read = await latestPayoutFailureRead(tx, release.operationId, unconfirmed);
   if (read === undefined) return undefined;
+  if (
+    release.resolution !== 'RECONCILIATION' &&
+    !reviews.some((one) => one.confirmed && one.providerReadId === read.id)
+  ) {
+    return undefined;
+  }
   if (read.contradicted) return 'IN_DOUBT';
   const { basis } = read;
-  if ((await openItemOfRelease(runtime, tx, release.operationId)) !== undefined) return 'IN_DOUBT';
+  if (!itemsAside && (await openItemOfRelease(runtime, tx, release.operationId)) !== undefined) {
+    return 'IN_DOUBT';
+  }
   const { own, reports } = await reportsOf(runtime, tx, release);
   if (undeclinedOf(reports) !== basis.undeclined) return 'IN_DOUBT';
   // an own answer that landed since may name a payout the read did not ask about

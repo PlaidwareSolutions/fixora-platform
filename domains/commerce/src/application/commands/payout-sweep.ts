@@ -7,6 +7,7 @@ import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import type { AdvanceOutcome } from './advance.js';
 import { advancePayoutRelease, openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { showUndecidedRequest } from './payout-outcome.js';
 import { openSilenceItem } from './payout-silence.js';
 import { showStuckPayout } from './payout-stuck.js';
 import { requireDatabase } from './runtime.js';
@@ -40,7 +41,8 @@ export const SILENT_PAYOUT_SETTINGS = Object.freeze({
  * a person, once (`PROVIDER_OUTCOME_UNKNOWN`). It asks the provider nothing: only a person may
  * (ADR-0019 PC-5, amendment 2026-12-24).
  *
- * G-COM-005-9: a payout stuck in `RELEASE_PENDING` that no open item shows gets one again.
+ * G-COM-005-9: a payout stuck in `RELEASE_PENDING` that no open item shows gets one again. G-COM-005-19:
+ * so does a request that was sent again and whose outcome is undecided.
  *
  * The outcome keys carry the prefix `payout_`; the summary holds counts only.
  */
@@ -138,6 +140,11 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
   await show(
     (tx) => runtime.releaseIntents.listUnshownStuckReleases(tx, { limit }),
     showStuckPayout,
+  );
+  // G-COM-005-19: nor may these be asked for again until the provider's record settles them
+  await show(
+    (tx) => runtime.releaseIntents.listUnshownRepeats(tx, { limit }),
+    showUndecidedRequest,
   );
   await show(
     (tx) =>

@@ -418,7 +418,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Closable on purpose,** as every refund's alert. No refund can be recorded on a disputed payment, so it stays `REQUESTED`. The payment itself reads `DISPUTED` |
 | A refund that was tried twice, could not be reached, or was tried before an earlier one was reported paid | G-COM-002-29 | **Closable on purpose,** for the same reason. The amount keeps counting, so never too much goes back. RA "tried twice, and every item closed: the amount is stuck, with nothing open" |
 | A tried refund of a partly refunded payment that is then disputed | G-COM-002-29 | Yes (`INTENT_OPEN`). Only the open item of the dispute holds the send back: D "a real dispute of a partly refunded payment: the waiting refund cannot be ended, only the open item of the dispute holds it back" |
-| A payout in one of the other orders of G-COM-005-19: reported paid and then failed, "made" dated after "failed", a report without our number, an attempt without its answer | G-COM-005-19, G-COM-005-26 | Yes: the payout reads `FAILED` or `RELEASED` and is refused |
+| A payout in one of the other orders of G-COM-005-19: reported paid and then failed, "made" dated after "failed", a report without our number, an attempt without its answer | G-COM-005-19, G-COM-005-26 | **Built 2026-12-29:** two people settle it on the provider's own record (last part of this file). Where nothing can be read it stays blocked, with an open item (`PAYOUT_STUCK`) |
 | A dispute the homeowner won: who bears the loss | G-COM-005-6, the owner with counsel | The payout stays refused. The payment reads `DISPUTED` |
 | A payout after a refund the provider could not be reached for, that is unclear, or that was sent more than once | G-COM-005-28, G-COM-002-29 | The payout stays refused (`REFUND_RECORDED`), and its reasons say so |
 | A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`) |
@@ -1281,3 +1281,25 @@ Tests: RC = `refund-checks.integration.test.ts`.
 - After an incident the provider may still make something later (ADR-0021, amendment of 2026-12-29). Fixora sees it only once it is reported.
 
 Tests: NT = `not-taken.test.ts` and `not-taken.integration.test.ts`; in the browser `never-arrived.spec.ts`.
+
+# Box 4: a payout whose reports contradict each other (G-COM-005-19, G-COM-005-26; 2026-12-29)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction, 2026-12-29** (`docs/01-business/founder-decisions/owner-decision-2026-12-29-payout-outcome-by-two-people.md`); the owner confirms it before live keys. The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. One new table and migration (`commerce.payout_outcome_reviews`), no new event, permission or route.
+
+| # | Rule | Held by | Proven in `payouts.integration`, "two people settle a payout whose reports contradict each other" |
+| --- | --- | --- | --- |
+| PO-1 | One person reads, another one confirms exactly that read, once | The command, and the table's own checks | "found failed by one person and confirmed by another", "found paid ...", "two people who confirm at the same moment", "the kept check cannot be changed" |
+| PO-2 | Neither pays for the job or belongs to the paid company | The command | "a member of the paid company and the payer neither read nor confirm" |
+| PO-3 | The read confirmed is the newest of any request of the payout, and nothing was reported since | The command, with every request of the payout locked | "a report since the read, or a newer read, refuses the confirmation"; "an earlier request that a retry replaced" |
+| PO-4 | "Paid" only with exactly the asked amount, exactly one paid payout, and no other request that may have paid | The command | "the provider shows it ...: nothing can be confirmed"; "the first payout is reported paid meanwhile" |
+| PO-5 | After "failed" nothing is sent by itself; whoever confirmed does not start the retry | The rules of a retry | "found failed by one person ..." |
+| PO-6 | An undecided request always has an open item that nobody can close away | `ResolveReconciliationItem`; `ReconcilePayments` | the same, and "the sweep opens one item, once" |
+| PO-7 | A retry that was too busy may go out again under its own number, by a second person | `RepeatPayoutRelease` | "an ordinary failure, then the retry finds the provider too busy" |
+| PO-8 | `FAILED -> PAID` only as two people found it, with the reference found paid; every other change of a recorded reference is refused | The payout's own guard in the database | "the database lets a failed payout take another reference only as two people found it" |
+| PO-9 | Both requests and what became of them stay readable (`outcome`) | The staff view | "the payout takes its reference, both requests stay readable" |
+| PO-10 | Two requests that may both have paid: nothing is recorded, or an item opens again | The command; `ReconcilePayments` | "both requests are shown paid"; "the later request is reported paid after the correction" |
+| PO-11 | After the correction no retry goes out, also one already asked for | The requests' locks | "the correction and a retry at the same time"; "a retry is already asked" |
+
+**Why the guard of migration 0144 changed.** It lets only a retry clear the payout's recorded reference, so a payout keeps the reference of its last request. When an earlier request is the one that paid, the correction would have recorded the failed request's reference as the paid one, or been refused. The new guard therefore lets `FAILED -> PAID` take another reference, and at the same time demands two people's confirmed check for every such move. The Commerce tables hold that the check names a request of this payout and the reference found paid. **What the database does not hold:** that this payout used the reference in an earlier request. The code holds that: a read asks only about the payouts named for its request and keeps only one of those as paid (test "a read never keeps a payout that was not named for the request"). The guard relies on the confirmed check. The provider call records are platform tables, and no Commerce trigger reads those.
+
+**Read as written, this does not tick box 4.** Still without a command: a request sent more often than payouts are named for it, a payout nobody named, a released one that holds the reference of another one, one of another amount, and two that were paid. Each stays blocked with an open item. The first two may be settled by a complete list of the account's payouts at the provider; that is the next step. The last two need a rule of the owner for the difference.

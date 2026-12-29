@@ -108,6 +108,8 @@ describe('FIX-COM-004 D-3: the record table', () => {
       ['failPayoutRelease', PAYOUT_FAILED],
       ['confirmPayoutPaid', PAYOUT_PAID],
       ['failReleasedPayout', PAYOUT_FAILED],
+      ['failPaidPayout', PAYOUT_FAILED],
+      ['confirmFailedPayoutPaid', PAYOUT_PAID],
     ]);
     expect(EVENT_OF_RECORD['Payment:confirmAuthorization']).toEqual({
       by: BY_FACT,
