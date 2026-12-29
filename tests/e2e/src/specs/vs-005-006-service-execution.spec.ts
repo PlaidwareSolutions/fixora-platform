@@ -352,7 +352,7 @@ test.describe
       'fulfillment.technician_arrived',
     ]);
     await drainOutbox(); // the TECHNICIAN_ARRIVED consumer has run before the next read
-    await homeownerSees('The scope of work is not confirmed yet');
+    await homeownerSees('Your technician has not confirmed the work yet');
     await expect(home.page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
   });
 
@@ -448,7 +448,7 @@ test.describe
 
     // FIX-HO-014 D-2: the household reads findings only once the work is completed
     expect((await api(owner, 'GET', `/work-orders/${workOrderId}/findings`)).status).toBe(403);
-    await homeownerSees('The scope of work is not confirmed yet');
+    await homeownerSees('Your technician has not confirmed the work yet');
   });
 
   test('3. VS-005: the Technician confirms the scope with its fixture price (G-VS-005-1) and starts the work on the screen; the Homeowner sees the confirmed version without any price, then the work in progress', async () => {
@@ -475,7 +475,7 @@ test.describe
     expect(scope.current?.price?.total).toEqual({ amount_minor: 12550, currency: 'USD' });
     v1 = scope.current?.id ?? '';
 
-    await homeownerSees('The scope of work is confirmed');
+    await homeownerSees('Your technician confirmed the work');
     await expect(home.page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
     await home.page.goto(`${WEB_ORIGIN}/service/${requestId}/scope`);
     await expect(home.page.getByTestId('scope-current-number')).toHaveText('Version 1');

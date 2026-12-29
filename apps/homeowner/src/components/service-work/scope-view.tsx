@@ -20,9 +20,9 @@ import { WorkStatusCard } from './work-status';
  */
 
 const LABEL: Readonly<Record<VersionLabel, string>> = Object.freeze({
-  current: 'Current scope',
+  current: 'Current version',
   proposed: 'Proposed change, not approved',
-  other: 'Not the current scope',
+  other: 'Not the current version',
 });
 
 const recorded = new Intl.DateTimeFormat('en-US', {
@@ -147,10 +147,10 @@ export function ScopeInactive({ requestId }: { readonly requestId: string }) {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="scope-inactive-heading">No scope of work to show</h2>
+      <h2 id="scope-inactive-heading">Nothing to show now</h2>
       <p>
-        The scope of work is shown here while a technician is assigned to your request. Your request
-        page shows where things stand.
+        The work is shown here while a technician is assigned to your request. Your request page
+        shows where things stand.
       </p>
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
@@ -169,9 +169,9 @@ export function ScopeNoWorkOrder() {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="scope-no-work-order-heading">No scope of work yet</h2>
+      <h2 id="scope-no-work-order-heading">Nothing to show yet</h2>
       <p data-testid="scope-none">Your technician has not confirmed the work for this visit yet.</p>
-      <p>Your technician confirms it before any work starts.</p>
+      <p>Your technician confirms the work before it starts.</p>
     </section>
   );
 }
@@ -179,7 +179,7 @@ export function ScopeNoWorkOrder() {
 export function ScopeUnreadable({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <section data-testid="scope-unreadable" aria-labelledby="scope-unreadable-heading">
-      <h2 id="scope-unreadable-heading">We could not show this scope of work</h2>
+      <h2 id="scope-unreadable-heading">We could not show this work</h2>
       <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
         <button className="secondary" type="button" onClick={onRetry}>
