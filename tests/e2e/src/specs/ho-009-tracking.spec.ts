@@ -63,6 +63,8 @@ interface Posted {
 }
 interface Stub {
   requestState: string;
+  /** The server says that Fixora closed the request. */
+  closedByStaff?: { reason_code: string | null };
   /** The reasons the server lists for cancelling the whole request (G-FUL-002-1 step 1b). */
   requestCancel: readonly string[];
   /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
@@ -168,6 +170,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         version: 1,
         current_appointment_id: stub.current,
         allowed_actions: { cancel: { reason_codes: stub.requestCancel } },
+        ...(stub.closedByStaff === undefined ? {} : { closed_by_staff: stub.closedByStaff }),
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
@@ -283,6 +286,29 @@ for (const [state, outcome, title] of STATES) {
     await expect(page.getByTestId('appointment')).toHaveCount(0);
   });
 }
+
+test('a request Fixora closed says so and why, and offers nothing more to do', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'CANCELLED',
+    current: null,
+    closedByStaff: { reason_code: 'HOMEOWNER_NOT_REACHED' },
+  });
+  await open(page);
+  await expect(page.getByTestId('request-title')).toHaveText('Fixora closed this request');
+  await expect(page.getByTestId('request-text')).toContainText(
+    'We tried to reach you and could not',
+  );
+  await checkAccessibility();
+  stub.closedByStaff = { reason_code: null };
+  await page.reload();
+  await expect(page.getByTestId('request-text')).toContainText('A person at Fixora closed it.');
+  await expect(page.getByTestId('request-text')).not.toContainText('reach you');
+});
 
 test('an assigned request says no visit time is set, links to the calendar, and shows the time once the server has one', async ({
   page,

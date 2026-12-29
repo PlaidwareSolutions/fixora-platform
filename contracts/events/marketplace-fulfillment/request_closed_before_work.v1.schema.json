@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:request_closed_before_work:v1",
+  "title": "fixora.marketplace_fulfillment.request_closed_before_work payload, version 1",
+  "description": "Staff closed the request before any work started (CloseServiceRequestBeforeWork; G-FUL-002-1, Q7a): the homeowner could not be reached after recorded tries, or asked staff to close it. Identifiers, closed codes and one instant only: never an address, a name, a phone number, how the homeowner was contacted, an amount or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service_request_id", "state", "reason_code", "closed_at"],
+  "properties": {
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["CANCELLED"]
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": ["HOMEOWNER_NOT_REACHED", "HOMEOWNER_ASKED"]
+    },
+    "closed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

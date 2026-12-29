@@ -23,7 +23,11 @@ export interface RequestView {
    * (G-FUL-002-1 step 1b). Empty when it lists none, or nothing readable: then nothing is offered.
    */
   readonly cancelReasons: readonly string[];
+  /** A person at Fixora closed the request: the server's reason, or `null` when it tells none that is known. */
+  readonly closedByFixora: ClosedByFixora | undefined;
 }
+
+export type ClosedByFixora = 'HOMEOWNER_NOT_REACHED' | 'HOMEOWNER_ASKED' | null;
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = Object.freeze({
   CREATED: 'matching',
@@ -61,6 +65,12 @@ function readCancelReasons(raw: unknown): readonly string[] {
   return Array.isArray(codes) ? codes.filter((code) => typeof code === 'string') : [];
 }
 
+function readClosedByFixora(raw: unknown): ClosedByFixora | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { reason_code: reason } = raw as Record<string, unknown>;
+  return reason === 'HOMEOWNER_NOT_REACHED' || reason === 'HOMEOWNER_ASKED' ? reason : null;
+}
+
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
@@ -78,5 +88,8 @@ export function readRequest(raw: unknown): RequestView | undefined {
     cancelReasons: Object.hasOwn(record, 'allowed_actions')
       ? readCancelReasons(record.allowed_actions)
       : [],
+    closedByFixora: Object.hasOwn(record, 'closed_by_staff')
+      ? readClosedByFixora(record.closed_by_staff)
+      : undefined,
   });
 }
