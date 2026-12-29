@@ -94,9 +94,12 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-/** The arrow the amendment of 2026-12-28 adds: a payment whose hold ended before the charge (G-COM-005-14). */
-const HOLD_ENDED = 'CAPTURE_PENDING>AUTH_FAILED';
-const isHoldEnded = (edge: string): boolean => edge === HOLD_ENDED;
+/**
+ * The arrows the amendments of 2026-12-28 and 2026-12-29 add: a payment whose hold ended before the charge
+ * (G-COM-005-14), also before one was asked for (G-COM-002-16).
+ */
+const HOLD_ENDED = ['AUTHORIZED>AUTH_FAILED', 'CAPTURE_PENDING>AUTH_FAILED'];
+const isHoldEnded = (edge: string): boolean => HOLD_ENDED.includes(edge);
 const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
 const PAYOUT_EDGES = [
@@ -165,9 +168,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the one of a hold that ended (G-COM-005-14)', () => {
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the two of a hold that ended (G-COM-005-14, G-COM-002-16)', () => {
     expect(amendmentEdges().sort()).toEqual([
-      HOLD_ENDED,
+      ...HOLD_ENDED,
       'FAILED>RELEASE_PENDING',
       'RELEASED>FAILED',
     ]);

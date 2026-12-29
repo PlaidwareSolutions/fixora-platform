@@ -7,6 +7,7 @@ import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
   DISPUTE_CLOSE_EFFECT,
+  OWED_REFUND_ITEM,
   beforeClosing,
   itemKind,
 } from '../../lib/payments/labels';
@@ -28,7 +29,7 @@ import {
 } from '../../lib/payments/payment-api';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { readInWords } from '../../lib/payments/read-offer';
-import { alreadyListed } from '../../lib/payments/refund-offer';
+import { alreadyListed, isOwedRefundItem } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -269,8 +270,13 @@ export function CloseItemForm({
   const settled = useExceptionReport();
   const aboutPayout = isAboutPayout(payment, item);
   const lost = isLostCustomerRecord(item);
-  const text = lost ? CUSTOMER_ITEM : itemKind(item.kind, aboutPayout);
-  const before = lost ? text.before : beforeClosing(item, aboutPayout);
+  const special = lost
+    ? CUSTOMER_ITEM
+    : isOwedRefundItem(payment, item)
+      ? OWED_REFUND_ITEM
+      : undefined;
+  const text = special ?? itemKind(item.kind, aboutPayout);
+  const before = special?.before ?? beforeClosing(item, aboutPayout);
   return (
     <PaymentCommand
       context={context}

@@ -50,13 +50,16 @@ export async function neverTaken(tx: Transaction, operationId: string): Promise<
  * - a report or a status read after the answer was lost: no. What the request did is still unknown,
  *   and at the chosen provider a declined read means that the hold was cancelled;
  * - its own answer to a request that was sent more than once: no. An earlier send failed as
- *   unavailable and may have reached the provider, and the last answer says nothing about it.
+ *   unavailable and may have reached the provider, and the last answer says nothing about it;
+ * - none at all, but two people confirmed that the provider's record shows that it never arrived: proof.
  */
 export async function tookNothing(
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<'DECLINED' | 'REJECTED' | null> {
   if (intent.resolution !== 'RECONCILIATION') return null;
+  // two people saw at the provider that it never arrived (G-COM-002-16)
+  if (intent.notTakenAt !== null) return 'REJECTED';
   const standing = await readPaymentCallStanding(tx, intent.operationId);
   if (standing?.attempts !== 1) return null;
   if (standing.ownAnswer === 'DECLINED') return 'DECLINED';
