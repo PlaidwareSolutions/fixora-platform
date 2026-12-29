@@ -56,7 +56,7 @@ function OpenIncidentForm({
       data-section="open-incident"
     >
       <h2 id="open-incident-title">Open an incident</h2>
-      {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+      {notice === undefined ? null : <ClaimNotice refusal={notice} reads="unsaid" />}
       {opened === undefined ? null : (
         <p className="way-on" data-testid="opened-incident">
           <Link href={`/ops/incidents/${encodeURIComponent(opened)}`}>
@@ -186,10 +186,12 @@ export function IncidentList() {
         <Empty icon="siren">Paste a work order reference to see its incidents.</Empty>
       )}
       {shown && state.phase === 'loading' ? <Loading>Reading the incidents.</Loading> : null}
-      {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {shown && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {shown && state.phase === 'ready' ? (
         <section aria-labelledby="incident-list-title" data-section="incident-list">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="incident-list-title">Incidents of work order {shortRef(workOrderId)}</h2>
           {state.data.incidents.length === 0 ? (
             <Empty icon="siren" testId="incident-list-empty">

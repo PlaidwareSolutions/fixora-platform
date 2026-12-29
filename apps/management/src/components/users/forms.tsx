@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   RevealedContactDetailsResponse,
   RoleChangeRequestResponse,
@@ -64,8 +65,14 @@ export const REQUEST_REPORTS: ActionReportNames = Object.freeze({
 
 export type UserFormContext = CommonFormContext<UserRefusal>;
 
-export function UserOutcomeView({ outcome }: { readonly outcome: Outcome<UserRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={userRefusalCopy} />;
+export function UserOutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome<UserRefusal>;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={userRefusalCopy} />;
 }
 
 function ReasonField({

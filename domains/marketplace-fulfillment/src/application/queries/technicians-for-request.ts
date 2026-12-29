@@ -18,6 +18,7 @@ import {
   requestInvalid,
   technicianIdsOf,
 } from '../commands/runtime.js';
+import { independenceOfTechnician } from '../commands/staff-independence.js';
 import type { AreaTechnician } from '../ports/area-technicians.js';
 
 /**
@@ -46,7 +47,10 @@ export interface TechnicianForRequestDto {
   readonly technician_id: string;
   readonly company_name: string;
   readonly eligible_now: EligibleNow;
-  /** Why not, for `NO` only. A tie to the household reads as `POLICY`, as a technician is told it. */
+  /**
+   * Why not, for `NO` only. A tie to the household reads as `POLICY`, as a technician is told it, and so
+   * does the reader's own tie to the technician's company (G-FUL-002-2).
+   */
   readonly reason_codes: readonly EligibilityBlock[];
 }
 
@@ -110,13 +114,27 @@ const NOT_KNOWN: Standing = Object.freeze({
   reason_codes: Object.freeze([]),
 });
 
+const NOT_FOR_THIS_READER: Standing = Object.freeze({
+  eligible_now: 'NO',
+  reason_codes: Object.freeze(['POLICY'] as const),
+});
+
 /** The answer of the one eligibility assembly, now; whatever could not be read is `UNKNOWN`. */
 async function eligibleNow(
   runtime: FulfillmentRuntime,
   request: ServiceRequest,
+  userId: string,
   technicianId: string,
 ): Promise<Standing> {
   try {
+    // `AssignTechnician` refuses this reader for a technician of their own company
+    const company = await independenceOfTechnician(
+      { parties: runtime.jobParties, logger: runtime.logger },
+      userId,
+      technicianId,
+    );
+    if (company === 'TIED') return NOT_FOR_THIS_READER;
+    if (company === 'NOT_KNOWN') return NOT_KNOWN;
     const assessment = await runtime.pool?.assessOne(
       { ...poolRequestOf(request), rejectUnavailable: true },
       technicianId,
@@ -142,6 +160,7 @@ async function eligibleNow(
 async function rowsOf(
   runtime: FulfillmentRuntime,
   request: ServiceRequest,
+  userId: string,
   page: readonly AreaTechnician[],
 ): Promise<readonly TechnicianForRequestDto[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,7 +176,7 @@ async function rowsOf(
     for (const { technicianId, companyName } of page) {
       const standing = time.up
         ? NOT_KNOWN
-        : await Promise.race([eligibleNow(runtime, request, technicianId), timeUp]);
+        : await Promise.race([eligibleNow(runtime, request, userId, technicianId), timeUp]);
       rows.push(
         Object.freeze({ technician_id: technicianId, company_name: companyName, ...standing }),
       );
@@ -190,7 +209,7 @@ export async function listTechniciansForRequest(
       : technicians.findIndex((one) => one.technicianId === input.after) + 1;
   if (input.after !== undefined && start === 0) throw requestInvalid(['after']);
   const page = technicians.slice(start, start + TECHNICIAN_PAGE);
-  const rows = await rowsOf(runtime, request, page);
+  const rows = await rowsOf(runtime, request, userId, page);
   // shown only once it is on record, and only while the request still waits for a person
   await read(async (tx) => {
     await waitingRequest(runtime, tx, requestId);

@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { FORBIDDEN, NOT_OWN } from './wording-scan.test-support';
-import { INTERIM_LABEL, RECORD_WORDS, RECORD_WORDS_NOT_READ } from './words';
+import { withNewest } from '../property-dashboard/read-since';
+import { INTERIM_LABEL, RECORD_WORDS } from './words';
 
-const all = [...Object.values(RECORD_WORDS), ...Object.values(RECORD_WORDS_NOT_READ)];
+const all = [
+  ...Object.values(RECORD_WORDS),
+  ...(['landed', 'running', 'failed'] as const).map((since) =>
+    withNewest(RECORD_WORDS.unreadableAnswer, since),
+  ),
+];
 
 describe('FIX-HO-016 D-3: the approved wording list', () => {
   it('carries the founder round 16 interim label exactly', () => {

@@ -323,6 +323,35 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       otherwise: 'TypeError',
     },
     {
+      // G-FUL-002-2: a member of the technician's company, with or without a technician row, is not independent
+      command: 'assignTechnician (a technician of the same company)',
+      make: async () => {
+        const ctx = await manual();
+        const company = world.companyOf(ctx.offeredTech.technicianId);
+        world.parties.companyOf.set(ctx.otherTech.technicianId, company);
+        world.parties.companiesOf.set(ctx.requester, [company]);
+        return ctx;
+      },
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            assigneeTechnicianId: ctx.offeredTech.technicianId,
+          }),
+        ),
+      expect: {
+        requester: NOT_PERMITTED,
+        otherHomeowner: 'ok',
+        otherTech: NOT_PERMITTED,
+        noRowUser: 'ok',
+        staff: 'ok',
+        offeredTech: NOT_PERMITTED,
+      },
+      otherwise: 'TypeError',
+    },
+    {
       // FIX-FUL-008 (GAP-2): any user may be the audited script's actor at the command layer; the
       // route's staff key, factors and recent sign-in are the HTTP matrix's
       command: 'takeOverServiceRequest',

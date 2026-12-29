@@ -7,6 +7,7 @@ import { statusLabel } from '../../lib/onboarding-property/status';
 import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /** The out-of-area outcome (FIX-HO-002 D6): the waitlist offer with its own consent, or save the address. */
 export function OutOfAreaView({
@@ -161,9 +162,7 @@ export function CreatedView({
       {access === 'pending' ? (
         <section role="status" data-testid="access-pending">
           <p>Your home is saved. We are still finishing setting up access.</p>
-          <button className="secondary" type="button" onClick={onRecheck}>
-            Check again
-          </button>
+          <TryAgain inRegion onRetry={onRecheck} label="Check again" />
         </section>
       ) : null}
       {children}

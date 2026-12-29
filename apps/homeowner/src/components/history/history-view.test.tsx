@@ -132,7 +132,7 @@ describe('FIX-HO-015 D-14: the list', () => {
     const html = renderToStaticMarkup(<HistoryUnreadable onRetry={noop} />);
     expect(html).toContain('role="alert"');
     expect(html).toContain(HISTORY_WORDS.unreadable);
-    expect(html).toContain(HISTORY_WORDS.tryAgain);
+    expect(html).toContain('Try again');
   });
 
   it('AC-3: no price, estimate, payment or photo text in what is rendered', () => {

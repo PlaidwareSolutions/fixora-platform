@@ -7,6 +7,7 @@ import { OutcomeView } from './partners-screen';
 const said = (refusal: Partial<EcosystemRefusal>): string =>
   renderToStaticMarkup(
     <OutcomeView
+      reads={{ failed: false, running: false }}
       outcome={{
         kind: 'refused',
         refusal: { id: 'write_conflict', effect: 'refetch', reference: 'ref-1', ...refusal },

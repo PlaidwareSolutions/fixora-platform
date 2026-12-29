@@ -7,6 +7,7 @@ import type { CompletedWorkView, FindingView, PartView } from '../../lib/service
 import { ROUTES } from '../../lib/routes';
 import type { WorkOutcome } from '../../lib/service-work/work-status';
 import { WorkStatusCard } from './work-status';
+import { TryAgain } from '../try-again';
 
 /**
  * The completion page's views (FIX-HO-014 Part 1, D-5). The technician's record is labelled as such
@@ -225,10 +226,7 @@ export function CompletionUnreadable({ onRetry }: { readonly onRetry: () => void
       <h2 id="completion-unreadable-heading">We could not show the completed work</h2>
       <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>
   );
