@@ -13,7 +13,7 @@ export type ProviderRead = NonNullable<PaymentIntent['provider_read']>;
 /**
  * `release`: the hold of an ended job that the provider refused to free, or answered with a charge
  * (G-COM-004-1). `reported`: a charge that only a report tells of, after the payment had ended or of the kept hold
- * of an ended job. It may be false.
+ * of an ended job. It may be false. The same while a payment waits, once a read showed something that needs two people.
  */
 export type ReadSubject = 'charge' | 'hold' | 'release' | 'reported';
 
@@ -52,14 +52,14 @@ const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
-  if (stateOf(payment) === 'VOID_PENDING') {
+  if (stateOf(payment) === 'VOID_PENDING' && payment.reported_charge === null) {
     const request = requestsOf(payment).find((i) => i.command === 'ReleaseAuthorization');
     // open, it is asked about or sent again (`callOffer`)
     return !request?.resolution || !wasSent(request) ? undefined : { subject: 'release', request };
   }
   if (payment.reported_charge !== null) {
     const { operation_id: asked } = payment.reported_charge;
-    const request = payment.intents.find((i) => i.operation_id === asked);
+    const request = requestsOf(payment).find((i) => i.operation_id === asked);
     return request === undefined ? undefined : { subject: 'reported', request };
   }
   if (payment.state === 'CAPTURE_PENDING') {

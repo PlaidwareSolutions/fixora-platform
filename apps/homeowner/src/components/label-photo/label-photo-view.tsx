@@ -52,6 +52,11 @@ const PROBLEMS: Readonly<
     body: 'Please wait before you try another one, or type the numbers.',
     again: false,
   },
+  day_full: {
+    title: 'No more photos today',
+    body: 'Please type the numbers. You can use a photo again tomorrow.',
+    again: false,
+  },
   failed: {
     title: 'The photo could not be read this time',
     body: 'Try again, or type the numbers.',
@@ -276,7 +281,7 @@ export function LabelPhotoView({
             {again && phase.picture !== undefined
               ? button('Try again', actions.onAgain, true)
               : null}
-            {phase.problem === 'too_many' ? null : another}
+            {phase.problem === 'too_many' || phase.problem === 'day_full' ? null : another}
             {type}
           </p>
         </>

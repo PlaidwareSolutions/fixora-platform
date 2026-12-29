@@ -1163,7 +1163,7 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **A lost answer** goes the existing way: unknown, `READ`, `CONFIRM`. It is never sent a second time.
 - **The fee** is taken from the amount really charged, at the recorded policy version. The payout of such a charge stays refused, because the work was not completed (invariant 5); how the company is paid for it is open (register).
 
-**2. The provider answered a release with "the hold was charged".** Staff ask the provider (`ReconcilePayment`, `READ`). When that read shows exactly the held amount as charged under the hold, `CONFIRM` of it records the charge: `VOID_PENDING -> CAPTURED`. Fixora never asked for this charge, so it records no fee and no company share, and no payout follows from it. Then the ordinary refund applies. Another amount, or a report that disagrees, is refused (`REPORT_DISAGREES`).
+**2. The provider answered a release with "the hold was charged".** Staff ask the provider (`ReconcilePayment`, `READ`). When that read shows exactly the held amount as charged under the hold, `CONFIRM` of it records the charge: `VOID_PENDING -> CAPTURED`. Fixora never asked for this charge, so it records no fee and no company share, and no payout follows from it. Then the ordinary refund applies. Another amount, or something that contradicts the read, needs a second person (point 4b).
 
 **3. A release that was asked for and never done, while the work was completed.** The way back of the amendment of 2026-12-25 now also covers a request that the provider itself answered with "not done" every time, and one it refused: a person's `READ` finds the work completed and takes the request back. The completed work is then charged at the agreed price. Never when any answer is missing or a report is about the request.
 
@@ -1177,6 +1177,17 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **A report since the read began** that says something else refuses the confirmation (`REPORT_DISAGREES`): the provider is read once more.
 - **A dispute stays.** The charge it is about is recorded, and the regular check then joins the dispute to it, or a person gets it.
 - The homeowner is told the charge and that nobody at Fixora decided it, and the company sees `CHARGED` with that amount.
+
+**4b. Any other payment that waits, when what the provider shows does not fit what it said before, or what Fixora asked for** (same decision). The same two people and the same rules as in 4a. One person's `READ` keeps the case; the confirmation of that read by one person alone is refused from then on (`SECOND_PERSON_NEEDED`).
+
+- **The hold is gone, although something said that it was charged:** a charge that waits ends without a charge, a hold that was to be freed is recorded as freed, a hold of another amount than asked ends.
+- **A hold that Fixora asked to free was charged,** with the held amount against an earlier report, or with less than the hold: recorded as it is, no fee, no payout.
+- **A charge that staff decided for an unfinished job was made with another amount,** up to the hold: recorded as it is, no fee, no payout.
+- **A charge was made exactly as asked, although an answer or a report names another amount:** recorded the ordinary way, with the fee that was asked.
+- **A release whose answer was lost and that is found done, although something said that the hold was charged:** its request is closed with a person, and the hold itself is read. One person never settles it.
+- **Never:** after a dispute, when the provider shows no charge (only a charge can be disputed); more than the hold; when a report or an answer names **another hold** as charged, because a read of this one says nothing about it; when the provider shows nothing at all; when the provider's fee is not known (`FEES_DIFFER`, G-COM-005-21).
+- **Not decided by anybody, so it stays blocked with an open item (G-COM-005-16):** a charge of another amount than asked for work that goes on or was completed, and a charge of a hold that Fixora had not recorded or had ended. It would also settle what the company is paid.
+- Every combination is listed in `docs/implementation/FIX-COM-005-plan.md`, "Every payment that waits".
 
 **5. A charge that was held back and never sent, for work that was completed after all.** The job was taken back while the technician's completion was still being saved, so the charge was closed unsent (`WORK_ORDER_NOT_CHARGEABLE`). `RetryDeclinedCapture` now also follows such a charge: it took nothing and never will. Everything else that command checks stays, also that the work reads completed or the company still has the job.
 

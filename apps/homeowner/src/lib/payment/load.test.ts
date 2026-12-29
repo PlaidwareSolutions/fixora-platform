@@ -9,6 +9,7 @@ import {
   paymentBody,
   scopeBody,
   statusBody,
+  type PaymentOptions,
 } from './fixtures.test-support';
 import { loadServicePayment } from './load';
 
@@ -211,9 +212,7 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
       const seen = await load(byWork('CANCELLED', two, { [WO]: charged }).api);
       expect(seen.kind).toBe('ended');
       if (seen.kind !== 'ended') return;
-      expect(seen.charges.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([
-        [PAY, 'WORK'],
-      ]);
+      expect(seen.past.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([[PAY, 'WORK']]);
     });
 
     it('the hold of the ended job was to be freed and was charged all the same: the page tells it', async () => {
@@ -225,15 +224,13 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
       const seen = await load(byWork('CANCELLED', two, { [WO]: paymentBody(undecided) }).api);
       expect(seen.kind).toBe('ended');
       if (seen.kind !== 'ended') return;
-      expect(seen.charges.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([
-        [PAY, null],
-      ]);
+      expect(seen.past.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([[PAY, null]]);
     });
 
     it('a decided charge that a person checks is told too, on a request nobody is on and beside a new payment', async () => {
       const checked = paymentBody({ state: 'CAPTURE_PENDING', requests: ['RESOLVED'] });
       const ended = await load(byWork('CANCELLED', two, { [WO]: checked }).api);
-      expect(ended.kind === 'ended' ? ended.charges.map((c) => c.id) : ended.kind).toEqual([PAY]);
+      expect(ended.kind === 'ended' ? ended.past.map((c) => c.id) : ended.kind).toEqual([PAY]);
       const next = paymentBody({ id: PAY_2, workOrderId: WO_2, state: 'AUTHORIZED', holds: [100] });
       const beside = await load(byWork('SCHEDULED', two, { [WO]: checked, [WO_2]: next }).api);
       expect(beside.kind === 'payment' ? beside.earlier.map((c) => c.id) : beside.kind).toEqual([
@@ -254,12 +251,46 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
       expect(seen.earlier.map((c) => c.id)).toEqual([PAY]);
     });
 
-    it('an ended job without such a charge shows none, and an uncharged payment is not read', async () => {
-      const held = byWork('CANCELLED', list, { [WO]: paymentBody({ state: 'AUTH_FAILED' }) });
-      expect((await load(held.api)).kind).toBe('inactive');
-      expect(held.calls).not.toContain('getPayment');
-      const usual = paymentBody({ state: 'CAPTURED', capture: 18550 });
-      expect((await load(byWork('CANCELLED', list, { [WO]: usual }).api)).kind).toBe('inactive');
+    it('a card that was used is told in every outcome that can be recorded, of an ended and of an earlier job', async () => {
+      const holds = [18550];
+      const outcomes: Record<string, PaymentOptions> = {
+        'waits for the provider': { state: 'CAPTURE_PENDING', holds, requests: ['WAITING'] },
+        'a person checks it': { state: 'CAPTURE_PENDING', holds, requests: ['RESOLVED'] },
+        'charged as usual': { state: 'CAPTURED', holds, capture: 18550 },
+        'refunded in part': { state: 'PARTIALLY_REFUNDED', holds, capture: 18550 },
+        'given back': { state: 'REFUNDED', holds, capture: 18550 },
+        disputed: { state: 'DISPUTED', holds, capture: 18550 },
+        'still held': { state: 'AUTHORIZED', holds },
+        'being freed': { state: 'AUTHORIZED', holds, release: 'PENDING' },
+        freed: { state: 'CREATED', release: 'RELEASED' },
+        'ended without a charge': { state: 'AUTH_FAILED', holds },
+        'an unclear hold': { state: 'AUTHORIZATION_PENDING', requests: ['RESOLVED'] },
+      };
+      const next = paymentBody({ id: PAY_2, workOrderId: WO_2, state: 'AUTHORIZED', holds: [100] });
+      for (const [name, body] of Object.entries(outcomes)) {
+        const past = paymentBody(body);
+        const ended = await load(byWork('CANCELLED', two, { [WO]: past }).api);
+        expect(ended.kind === 'ended' ? ended.past.map((c) => c.id) : ended.kind, name).toEqual([
+          PAY,
+        ]);
+        const beside = await load(byWork('SCHEDULED', two, { [WO]: past, [WO_2]: next }).api);
+        expect(
+          beside.kind === 'payment' ? beside.earlier.map((c) => c.id) : beside.kind,
+          name,
+        ).toEqual([PAY]);
+      }
+    });
+
+    it('a card that was never held is not told: refused at once, still being asked, or never entered', async () => {
+      const never: readonly PaymentOptions[] = [
+        { state: 'AUTH_FAILED' },
+        { state: 'CREATED' },
+        { state: 'AUTHORIZATION_PENDING', requests: ['WAITING'] },
+      ];
+      for (const body of never) {
+        const { api } = byWork('CANCELLED', list, { [WO]: paymentBody(body) });
+        expect((await load(api)).kind, body.state).toBe('inactive');
+      }
     });
 
     it('a refusal tells nothing; a read that failed is never "no payment to show"', async () => {

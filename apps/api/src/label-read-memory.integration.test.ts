@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { LABEL_READ_BUCKET } from './routes/diagnosis.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
-import { createScriptedLabelReader } from './test-support/label-reader.js';
+import { ROOM_FOR_THE_DAY, createScriptedLabelReader } from './test-support/label-reader.js';
 import { LABEL_RUNS_AS, activateLabelRollout } from './test-support/label-rollout.js';
 
 /**
@@ -82,6 +82,7 @@ describe('FIX-DIAG-013: the memory a label read holds', () => {
         maxReadsAtOnce: READS,
         callCostCeilingMicroUsd: 1,
         monthlySpendLimitMicroUsd: 1000,
+        ...ROOM_FOR_THE_DAY,
         runsAs: LABEL_RUNS_AS,
       },
     });

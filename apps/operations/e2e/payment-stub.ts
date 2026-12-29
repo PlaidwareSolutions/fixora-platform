@@ -294,6 +294,8 @@ export class PaymentStub {
   requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** What the provider shows of a hold that was reported as charged; `null` for nothing clear. */
   reportedShows: 'GONE' | 'HELD' | 'CHARGED' | null = 'GONE';
+  /** What the read of a refused release shows when it needs a second person (`REPORTED_AMOUNT` if charged). */
+  releaseShows: 'GONE' | 'CHARGED' | null = null;
   /** The tries to charge carried different fees: the server lets nobody record the charge. */
   feesDiffer = false;
   /** The hold of another amount was reported as charged. */
@@ -1097,8 +1099,28 @@ export class PaymentStub {
       };
       this.waitingReads.push(() => {
         payment.hold_release_request = { ...release, provider_read };
+        if (this.releaseShows === null) return;
+        payment.reported_charge = {
+          operation_id: release.operation_id,
+          read_by_user_id: ME_ID,
+          shown: this.releaseShows,
+          charged_amount: this.releaseShows === 'CHARGED' ? { ...REPORTED_AMOUNT } : null,
+        };
       });
       return this.waiting({ payment });
+    }
+    const byTwo = payment.reported_charge;
+    if (byTwo?.read_by_user_id === ME_ID) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'SECOND_PERSON_NEEDED' });
+    }
+    payment.reported_charge = null;
+    if (byTwo?.shown === 'CHARGED') {
+      payment.version += 1;
+      payment.state = 'CAPTURED';
+      payment.hold_release = null;
+      payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
+      this.closeItems(payment, release.reconciliation_item_id);
+      return ok({ payment, result: 'APPLIED' });
     }
     if (release.provider_read?.found === 'SUCCEEDED') {
       payment.version += 1;

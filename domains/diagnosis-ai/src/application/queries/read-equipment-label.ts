@@ -6,6 +6,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import {
   DIAGNOSIS_LABEL_CHECK_UNAVAILABLE,
+  DIAGNOSIS_LABEL_DAY_LIMIT_REACHED,
   DIAGNOSIS_LABEL_PHOTO_REFUSED,
   DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED,
   DIAGNOSIS_LABEL_READING_NOT_AVAILABLE,
@@ -14,6 +15,7 @@ import {
 } from '../../domain/errors/diagnosis-errors.js';
 import {
   type NewLabelReadCall,
+  dayBoundsAt,
   isWholeAmount,
   monthBoundsAt,
 } from '../../domain/value-objects/ai-cost.js';
@@ -31,7 +33,9 @@ import { requireEnvironment } from '../commands/ai-rollout-commands.js';
 import type {
   LabelAccessPort,
   LabelCallAccount,
+  LabelCallPermission,
   LabelCallUsage,
+  LabelDayAllowance,
   LabelPurpose,
   LabelSubject,
 } from '../ports/label-reader.js';
@@ -87,6 +91,12 @@ export interface LabelReadingComposition extends LabelReading {
   readonly callCostCeilingMicroUsd: number;
   /** The month's limit for label reading (OD-W12-08, the owner's value): a read past it is refused. */
   readonly monthlySpendLimitMicroUsd: number;
+  /** The same for one UTC day, so one bad day cannot use up the month (D-41). */
+  readonly dailySpendLimitMicroUsd: number;
+  /** How many reads the whole environment may start in one UTC day. */
+  readonly dailyReadLimit: number;
+  /** How many of them one person and one home may have. */
+  readonly dayAllowance: LabelDayAllowance;
   /** How many reads one process runs at once: each holds its photo in memory (D-9). */
   readonly maxReadsAtOnce: number;
 }
@@ -102,6 +112,8 @@ export interface ReadEquipmentLabelInput {
   readonly relation: {
     mayRead(): Promise<boolean>;
     consentingUser(): Promise<string | undefined>;
+    /** The home the label is in: its reads of the day are counted. `undefined` refuses. */
+    property(): Promise<string | undefined>;
   };
 }
 
@@ -144,11 +156,14 @@ function callOf(
   let started: (Versions & { readonly id: string }) | undefined;
   let usage: LabelCallUsage | undefined;
 
-  /** The versions to run as, when they are what the reader runs and the month has room for a call. */
-  async function permitted(tx: Transaction, now: Date): Promise<Versions | undefined> {
+  /** The versions to run as, when they are what the reader runs and the day and month have room. */
+  async function permitted(
+    tx: Transaction,
+    now: Date,
+  ): Promise<Versions | Exclude<LabelCallPermission, 'ALLOWED'>> {
     const environment = requireEnvironment(runtime, 'ExtractEquipmentIdentity');
     const active = await runtime.rollouts.getActive(tx, environment, 'LABEL_READING');
-    if (active === undefined) return undefined;
+    if (active === undefined) return 'NOT_AVAILABLE';
     const model = await runtime.versions.getModelVersion(tx, active.modelVersionId);
     const prompt = await runtime.versions.getPromptVersion(tx, active.promptVersionId);
     const { runsAs } = composition;
@@ -157,23 +172,34 @@ function callOf(
       model.modelKey !== runsAs.modelKey ||
       prompt?.contentChecksum !== runsAs.promptChecksum
     ) {
-      return undefined;
+      return 'NOT_AVAILABLE';
     }
-    const spent = await runtime.providerCalls.totals(tx, monthBoundsAt(now));
-    const room = composition.monthlySpendLimitMicroUsd - spent.labelReadingCostMicroUsd;
-    return room < composition.callCostCeilingMicroUsd ? undefined : active;
+    const hasRoom = (limit: number, spent: number): boolean =>
+      limit - spent >= composition.callCostCeilingMicroUsd;
+    const month = await runtime.providerCalls.totals(tx, monthBoundsAt(now));
+    if (!hasRoom(composition.monthlySpendLimitMicroUsd, month.labelReadingCostMicroUsd)) {
+      return 'NOT_AVAILABLE';
+    }
+    const day = await runtime.providerCalls.totals(tx, dayBoundsAt(now));
+    return day.labelReads < composition.dailyReadLimit &&
+      hasRoom(composition.dailySpendLimitMicroUsd, day.labelReadingCostMicroUsd)
+      ? active
+      : 'LIMIT_DAY';
   }
 
   return {
     available: () =>
-      database.transaction(async (tx) => (await permitted(tx, runtime.clock())) !== undefined),
+      database.transaction(async (tx) => {
+        const permission = await permitted(tx, runtime.clock());
+        return typeof permission === 'string' ? permission : 'ALLOWED';
+      }),
     begin: () =>
       database.transaction(async (tx) => {
-        // two reads that start together must not both take the last of the month's money
+        // two reads that start together must not both take the last of the day or the month
         await runtime.providerCalls.lockLabelSpend(tx);
         const now = runtime.clock();
         const versions = await permitted(tx, now);
-        if (versions === undefined) return false;
+        if (typeof versions === 'string') return versions;
         started = {
           id: runtime.newId(),
           modelVersionId: versions.modelVersionId,
@@ -185,7 +211,7 @@ function callOf(
           costCeilingMicroUsd: composition.callCostCeilingMicroUsd,
           startedAt: now,
         });
-        return true;
+        return 'ALLOWED';
       }),
     used: (reported) => {
       usage = reported;
@@ -232,7 +258,15 @@ function dependenciesOf(
     reading:
       composition === undefined || call === undefined
         ? undefined
-        : { ...composition, account: call },
+        : {
+            ...composition,
+            account: call,
+            async takeOfDay() {
+              const propertyId = await input.relation.property();
+              if (propertyId === undefined) throw new Error('the home of the label is not known');
+              return composition.dayAllowance.take({ userId: input.actor.userId, propertyId });
+            },
+          },
     workOrderReads: composition?.syntheticWorkOrderReads === true ? 'SYNTHETIC_ONLY' : 'REFUSED',
     checkTimeoutMs: LABEL_CHECK_TIMEOUT_MS,
   };
@@ -257,6 +291,9 @@ const REFUSALS: Readonly<Record<LabelRefusal, () => AppError>> = Object.freeze({
   CONSENT_REQUIRED: () => new AppError(DIAGNOSIS_MEDIA_CONSENT_REQUIRED),
   CHECK_UNAVAILABLE: () => new AppError(DIAGNOSIS_LABEL_CHECK_UNAVAILABLE),
   NOT_AVAILABLE: () => new AppError(DIAGNOSIS_LABEL_READING_NOT_AVAILABLE),
+  LIMIT_PERSON: () => new AppError(DIAGNOSIS_LABEL_DAY_LIMIT_REACHED),
+  LIMIT_HOME: () => new AppError(DIAGNOSIS_LABEL_DAY_LIMIT_REACHED),
+  LIMIT_DAY: () => new AppError(DIAGNOSIS_LABEL_DAY_LIMIT_REACHED),
 });
 
 /** The outcome word of the metrics and the audit row: closed, never a value read. */

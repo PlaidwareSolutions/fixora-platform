@@ -770,8 +770,8 @@ export interface ConfirmCaptureInput {
 
 export type ConfirmReportedChargeInput = Omit<ConfirmCaptureInput, 'decidedAmount'> & {
   /**
-   * What the request of the hold asked for, when the charge was read by that request: a kept hold that only a
-   * report called charged. Any amount up to the hold is then recorded as it is.
+   * What the request asked for by which two people read and confirmed the charge: the hold itself, or its
+   * release. Any amount up to the hold is then recorded as it is. Without it, exactly the hold.
    */
   readonly heldAsk?: Money;
 };
@@ -791,6 +791,7 @@ export const confirmCapture = (payment: Payment, input: ConfirmCaptureInput): Ca
  * FIX-COM-005 box 4: the provider answered the release of a hold with "it was charged", and a person confirms
  * its own record, which shows exactly the held amount as charged. Fixora never asked for that charge, so it
  * records the money and no fee: nobody knows which one was taken, and none is invented. It can be refunded.
+ * Another amount, or one that something contradicts, needs two people (`heldAsk`).
  * From `AUTHORIZED` or `CAPTURE_PENDING` nobody asked to free the hold: the caller proves that a job ended with
  * it, that a report said it was charged, and that two people read and confirmed that (`heldAsk`).
  */
@@ -800,10 +801,8 @@ export function confirmReportedCharge(
 ): CaptureConfirmation {
   const operation = 'confirmReportedCharge';
   assertThat(input.confirmer !== undefined, operation, 'confirmer', 'a person');
-  // VOID_PENDING: the charge was read by the release, whose ask is the whole hold
   const kept = payment.state === 'AUTHORIZED' || payment.state === 'CAPTURE_PENDING';
   assertThat(!kept || input.heldAsk !== undefined, operation, 'heldAsk', 'the ask of the hold');
-  assertThat(kept || input.heldAsk === undefined, operation, 'heldAsk', 'for a kept hold only');
   return captureConfirmed(payment, input, 'confirmReportedCharge');
 }
 
