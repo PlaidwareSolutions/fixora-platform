@@ -53,6 +53,7 @@ export function Command<T, R extends Refusal<string>>({
   title,
   statement,
   valid,
+  blockedBy,
   level,
   send,
   done,
@@ -71,6 +72,8 @@ export function Command<T, R extends Refusal<string>>({
   readonly title: string;
   readonly statement: ReactNode;
   readonly valid: boolean;
+  /** Why the action cannot be done at all, whatever is typed; the caller shows it. */
+  readonly blockedBy?: string | undefined;
   readonly level?: 2 | 3 | 4 | 5 | undefined;
   readonly send: () => Promise<CommandResult<T, R>>;
   /** The server's answer on screen; runs once, then the screen is read again. */
@@ -90,6 +93,7 @@ export function Command<T, R extends Refusal<string>>({
       reason={reason}
       power={isPowerAction(operation)}
       valid={valid}
+      blockedBy={blockedBy}
       level={level}
       blocked={context.blocked}
       action={action}

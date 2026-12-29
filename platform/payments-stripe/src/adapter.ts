@@ -92,6 +92,8 @@ import {
  * - `onboardPayee` and `createOnboardingAddress` until the connected-account configuration is decided (`payeeOnboarding`), which
  *   carries the negative-balance liability and merchant-of-record questions (P2-O4);
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
+ * - `adjustAuthorization`, and the option that asks for it on a first hold, unless `holdRaises: 'enabled'`
+ *   (G-HO-013-H5-2).
  * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
  */
 
@@ -127,6 +129,12 @@ export interface StripePaymentProviderOptions {
   readonly payeeOnboarding: StripePayeeOnboarding | null;
   /** `withheld` (every deployable until G-COM-002-8) refuses payouts before any send. */
   readonly payouts: 'withheld' | 'enabled';
+  /**
+   * Whether the account has Stripe's incremental authorization. `withheld`: a first hold does not ask for
+   * it, because Stripe refuses the whole hold on an account without it, also when it is asked for
+   * `if_available`; and a raise is refused before any send.
+   */
+  readonly holdRaises: 'withheld' | 'enabled';
   /** Fallback for an answer that carries no time of its own (a decline); the real clock otherwise. */
   readonly clock?: () => Date;
 }
@@ -423,10 +431,17 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   if (payoutMode !== 'withheld' && payoutMode !== 'enabled') {
     throw new TypeError("createStripePaymentProviders: options.payouts is 'withheld' or 'enabled'");
   }
+  const raiseMode: unknown = options.holdRaises;
+  if (raiseMode !== 'withheld' && raiseMode !== 'enabled') {
+    throw new TypeError(
+      "createStripePaymentProviders: options.holdRaises is 'withheld' or 'enabled'",
+    );
+  }
   const stripe: StripeClient = createStripeClient(options.secretKey, options.fetch);
   const clock = options.clock ?? (() => new Date());
   const onboarding = options.payeeOnboarding;
   const payoutsEnabled = options.payouts === 'enabled';
+  const raisesEnabled = options.holdRaises === 'enabled';
 
   type Meaning = ReturnType<typeof meaningOf>;
   /** What one request gave: the object Stripe answered, or the answer `onError` made of its error. */
@@ -645,11 +660,15 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
               capture_method: 'manual',
               confirm: true,
               off_session: true,
-              // OD-W6-03: the hold may rise on approved extra work; whether Stripe offers it on
-              // Fixora's pricing is a vendor confirmation (P2-O4); test mode only until then
-              payment_method_options: {
-                card: { request_incremental_authorization: 'if_available' },
-              },
+              // OD-W6-03: the hold may rise on approved extra work. Asked for only on an account
+              // that has it: elsewhere Stripe refuses the hold itself (sandbox run of 2026-12-29)
+              ...(raisesEnabled
+                ? {
+                    payment_method_options: {
+                      card: { request_incremental_authorization: 'if_available' as const },
+                    },
+                  }
+                : {}),
               metadata: metadataOf(input.operationId),
             },
             {
@@ -668,6 +687,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       context: ProviderCallContext,
     ): Promise<MoneyCallAnswer> {
       const operation = 'adjustAuthorization';
+      if (!raisesEnabled) throw failure('PROVIDER_REJECTED', operation);
       const key = keyFor(operation, input.operationId);
       const hold = parseComposite(input.authorizationReference, PAYMENT_INTENT);
       const amount = toStripeAmount(input.amount);
