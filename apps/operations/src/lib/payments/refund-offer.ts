@@ -1,6 +1,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
+import { isNotTaken } from './not-taken';
 import type { PaymentIntent } from './offer';
 
 /**
@@ -38,7 +39,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   const { status } = request.provider_answer;
   const waiting = refund.failed_at === undefined;
   const read = request.provider_read;
-  const notPaid = status === 'DECLINED' || status === 'NOT_APPLIED';
+  const notPaid = isNotTaken(request) || status === 'DECLINED' || status === 'NOT_APPLIED';
   const paid = read?.found === 'SUCCEEDED' ? read : undefined;
   // a refund that was given up can still turn out to be paid, so it can still be checked
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';

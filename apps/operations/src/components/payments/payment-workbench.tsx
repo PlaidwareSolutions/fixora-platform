@@ -5,6 +5,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
+import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
@@ -182,6 +184,9 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {isNotTaken(intent)
+                ? ' Two staff members saw at the provider that it never arrived.'
+                : ''}
             </li>
           ))}
         </ul>
@@ -240,6 +245,11 @@ export function PaymentBody({
   const calls = requestsOf(payment).flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
+  });
+  // a request that may never have arrived: two people can end it (G-COM-002-16)
+  const unarrived = payment.intents.flatMap((intent) => {
+    const notTaken = notTakenOf(intent);
+    return notTaken === null ? [] : [{ intent, notTaken }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
   const disputed = payment.state === 'DISPUTED';
@@ -301,6 +311,17 @@ export function PaymentBody({
                 payment={payment}
                 intent={intent}
                 action={action}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? unarrived.map(({ intent, notTaken }) => (
+              <NotTakenActions
+                key={`not-taken:${intent.operation_id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                intent={intent}
+                notTaken={notTaken}
               />
             ))
           : null}

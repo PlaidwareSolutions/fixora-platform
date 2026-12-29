@@ -162,13 +162,14 @@ export function checkCaptureAgain(
 /**
  * Asks the provider what happened to one request (`READ`), confirms its shown answer or read, or sends a
  * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
+ * `CONFIRM_NOT_TAKEN` ends a request that never arrived, by naming the read that a colleague asked for.
  */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN',
+  action: 'READ' | 'CONFIRM' | 'SEND_AGAIN' | 'CONFIRM_NOT_TAKEN',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {

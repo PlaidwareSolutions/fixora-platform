@@ -538,7 +538,12 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about a reported charge that may be false, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did neither. ${NOTHING}`,
+        `You asked the provider about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+      ),
+      TOO_EARLY: entry(
+        'refetch',
+        'The request may still reach the provider',
+        `Nobody can end it yet, because it could still move money. The page says from when it cannot arrive any more. Ask the provider again after that. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
