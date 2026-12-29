@@ -151,6 +151,8 @@ export type FeedbackResult =
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the answers. */
   | { readonly kind: 'invalid' }
+  /** No question was answered: nothing was sent (the page's own check). */
+  | { readonly kind: 'empty' }
   /** No connection: either nothing was sent, or the answer was lost; never shown as sent. */
   | { readonly kind: 'offline' }
   | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
@@ -226,6 +228,7 @@ export const FEEDBACK_WORDS = Object.freeze({
   conflict:
     'Nothing new was recorded. This page now shows what Fixora holds. Check it, then try again.',
   refused: 'You do not have access to do this. Nothing was recorded.',
+  empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',
   offline:
     'This needs a connection, and Fixora has not confirmed it. Connect, then send again; it is never recorded twice.',

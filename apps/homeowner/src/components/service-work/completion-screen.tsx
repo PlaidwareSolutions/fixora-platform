@@ -69,6 +69,10 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
   // the action waiting for its confirmation, bound to the version the read stated when it opened
   const [confirming, setConfirming] = useState<CompletionAction | undefined>(undefined);
   const [formOpen, setFormOpen] = useState(false);
+  // the work order whose sign-off Fixora holds: from the answer to it, or because the server asks this
+  // person for feedback, which it does only once their sign-off is recorded (by them, or by staff on
+  // their instruction)
+  const [signed, setSigned] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<StatementProblem | undefined>(undefined);
   // after an answer that re-reads, no new attempt opens until a read newer than the send has
@@ -172,8 +176,10 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
       return;
     }
     // FIX-HO-020: the sign-off funnel event, only after the server recorded it (never the statement)
-    if (result.kind === 'recorded' && result.action === 'signoff')
+    if (result.kind === 'recorded' && result.action === 'signoff') {
       funnel('service_signed_off', result.correlationId);
+      setSigned(data.workOrderId);
+    }
     setNotice({ kind: 'result', result });
     if (!keepsAttempt(result)) {
       setConfirming(undefined);
@@ -199,6 +205,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
       <>
         <SignoffSection
           offered={signoffOffered}
+          signed={data.kind === 'completed' && signed === data.workOrderId}
           confirming={open?.kind === 'signoff'}
           busy={busy || rereading || commands.pending !== undefined}
           onChoose={() => {
@@ -254,8 +261,13 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
         {/* FIX-HO-014 Part 4 (P4-9): the private feedback, below the two controls */}
-        {data.kind === 'completed' ? (
-          <FeedbackSection workOrderId={data.workOrderId} pageRevision={revision} />
+        {/* the server makes a feedback request only after a sign-off: while one is offered there is none */}
+        {data.kind === 'completed' && !view.actions.canSignOff ? (
+          <FeedbackSection
+            workOrderId={data.workOrderId}
+            pageRevision={revision}
+            onAsked={setSigned}
+          />
         ) : null}
       </>
     );
