@@ -73,7 +73,7 @@ position, a postal code and an id are never logged; the repositories log nothing
 | OD-W4-05 location          | table and `expires_at` exist, one named retention class with no duration, nothing writes it         |
 | OD-W4-06 ETA source        | opaque `source_code`, nothing writes it                                                             |
 | OD-W4-08 price             | no fee, price, payment or estimate column                                                           |
-| OD-W4-09 address           | area-level fields only (ZIP, service region); the address stays in Home Intelligence                |
+| OD-W4-09 address           | stored: ZIP and service region only; the address stays in Home Intelligence, told behind a switch   |
 | OD-W4-10 cancellation      | no reason or consequence column                                                                     |
 | OD-FUL-007-01 replacement  | the homeowner's `reschedule.windows` is always empty: no replacement time is offered                |
 | OD-W4-12 trades, urgency   | opaque `trade_code`; no urgency column                                                              |

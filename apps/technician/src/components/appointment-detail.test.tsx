@@ -215,6 +215,17 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     expect(out).toContain('rel="noopener noreferrer"');
     expect(out).toContain('Fixora does not read or send your location');
   });
+  it('an address that is unavailable now is said, and the time and the buttons stay (OD-W4-09)', () => {
+    const allowed = ['MARK_EN_ROUTE'] as const;
+    const out = html(ready(appt({ allowed: [...allowed], disclosureUnavailable: true })));
+    expect(out).toContain('The address cannot be shown now. Try again.');
+    expect(out).not.toContain('No address or contact is shown here.');
+    expect(out).toContain('data-testid="en-route"');
+    expect(out).toContain('Arrival window');
+    const usual = html(ready(appt({ allowed: [...allowed] })));
+    expect(usual).toContain('No address or contact is shown here.');
+    expect(usual).not.toContain('cannot be shown now');
+  });
   it('FIX-TECH-016 Part 2: a progress tap refused offline says nothing was sent or kept, keeps the buttons, and is announced', () => {
     for (const [action, words] of [
       ['en_route', 'This device is offline, so you were not marked on your way'],

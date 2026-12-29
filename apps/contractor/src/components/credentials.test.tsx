@@ -19,7 +19,7 @@ describe('the credential views (FIX-CON-005)', () => {
   it('shows a submitted credential as submitted, with no approval and no decision control', () => {
     const markup = renderToStaticMarkup(<CredentialRows credentials={[base]} />);
     expect(markup).toContain('data-status="SUBMITTED"');
-    expect(markup).toContain('Submitted');
+    expect(markup).toContain('Waiting for review');
     expect(markup).toContain('expires Feb 3, 2031');
     expect(markup).not.toMatch(/Verified|approve/i);
     expect(markup).not.toContain('<button');
@@ -31,7 +31,7 @@ describe('the credential views (FIX-CON-005)', () => {
         credentials={[{ ...base, status: 'REJECTED', decision_reason_code: 'DOCUMENT_UNREADABLE' }]}
       />,
     );
-    expect(markup).toContain('Rejected');
+    expect(markup).toContain('Not accepted');
     expect(markup).toContain('data-testid="rejection-code"');
     expect(markup).toContain('data-code="DOCUMENT_UNREADABLE">Reason: Document unreadable</span>');
   });

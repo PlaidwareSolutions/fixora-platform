@@ -177,7 +177,9 @@ function AppointmentCard({
       )}
       {d === null ? (
         <p className="notice" data-testid="disclosure-note">
-          No address or contact is shown here.
+          {appointment.disclosureUnavailable === true
+            ? 'The address cannot be shown now. Try again.'
+            : 'No address or contact is shown here.'}
         </p>
       ) : null}
       {zone.local ? null : (

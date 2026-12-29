@@ -188,6 +188,12 @@ ports:
     provider: customer-identity
     operation: GetOrganizationMemberships
     kind: query
+  # OD-W4-09: the address of a job for its assigned technician, composed by fixora-api only where the
+  # switch is on (never in Production)
+  - port: ServiceAddress
+    provider: home-intelligence
+    operation: GetServiceAddressForTechnician
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:
