@@ -42,6 +42,31 @@ export function useOpen(
 
 const openKey = (path: string | null, id: string): string => `open:${path ?? ''}:${id}`;
 
+/** A screen that shows one open panel at a time says which, instead of each panel for itself. */
+export interface OnePanel {
+  /** The id of the open panel; empty: none. */
+  readonly open: string;
+  readonly choose: (id: string) => void;
+}
+
+/** `useOpen` of a command panel, or its place in the screen's `one`. */
+export function usePanelOpen(
+  id: string,
+  one: OnePanel | undefined,
+): Pick<ReturnType<typeof useOpen>, 'open' | 'onToggle'> {
+  const own = useOpen(`panel:${id}`);
+  if (one === undefined) return own;
+  return {
+    open: one.open === id,
+    onToggle: (event) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.currentTarget.open) one.choose(id);
+      // closed because another one opened: that one stays chosen
+      else if (one.open === id) one.choose('');
+    },
+  };
+}
+
 /** The key of a command panel's open state on one page: writing 'yes' opens it when it next mounts. */
 export const openPanelKey = (path: string | null, id: string): string =>
   openKey(path, `panel:${id}`);

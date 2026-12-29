@@ -14,6 +14,7 @@ import {
   inputVersion,
   policyLifecycle,
   policyVersionDto,
+  refuseWrongValues,
   repositoryOptions,
   versionAudit,
 } from './command-support.js';
@@ -44,7 +45,7 @@ export function createApprovePolicyVersion(
   deps: PolicyCommandDeps,
 ): TrustRiskOperation<ApprovePolicyVersionInput, PolicyVersionDto> {
   const runtime = commandRuntime(deps, NAME);
-  declaredOf(deps, NAME);
+  const declared = declaredOf(deps, NAME);
   const lifecycle = policyLifecycle(
     deps,
     runtime,
@@ -81,6 +82,7 @@ export function createApprovePolicyVersion(
           approverIsSoleHolder: fields.approverIsSoleHolder,
         });
         context.policy_name = record.policyName;
+        refuseWrongValues(declared, version);
         await runtime.audit(
           tx,
           versionAudit(

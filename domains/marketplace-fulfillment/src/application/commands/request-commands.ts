@@ -24,10 +24,11 @@ import {
   cancelRequest,
   startMatching as startMatchingRule,
 } from '../../domain/state-machines/service-request-operations.js';
-import { isCode, isDate, isRecord, isZip } from '../../domain/value-objects/checks.js';
+import { isCode, isDate, isRecord, isUuid, isZip } from '../../domain/value-objects/checks.js';
 import { STAFF_DISPATCH_ESCALATION_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_OPEN_REQUEST_EXISTS,
   FULFILLMENT_POLICY_UNAVAILABLE,
   FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_TRADE_NOT_BOOKABLE,
@@ -97,7 +98,15 @@ export interface CreateServiceRequestInput {
   readonly postalCode?: string | null;
   /** The PE-3 geography path the route read from Home Intelligence (S4). */
   readonly scope: unknown;
+  /**
+   * The open requests of this case the person has been shown and still asks for another one. An own
+   * open request that is not named here refuses the booking; an id that is not one changes nothing.
+   */
+  readonly knownRequestIds?: readonly string[];
 }
+
+/** The most requests a booking can name; an engineering bound of the input, not a limit of bookings. */
+export const MAX_KNOWN_REQUESTS = 50;
 
 export interface ServiceRequestResult {
   readonly request: ServiceRequestDto;
@@ -157,6 +166,10 @@ export async function createServiceRequest(
       fields.push('windows');
     }
     if (!isRecord(input.scope)) fields.push('scope');
+    const known: unknown = input.knownRequestIds ?? [];
+    if (!Array.isArray(known) || known.length > MAX_KNOWN_REQUESTS || !known.every(isUuid)) {
+      fields.push('knownRequestIds');
+    }
     if (fields.length > 0) throw requestInvalid(fields);
     // F5: caller-shaped input is checked structurally HERE, never left to the policy source to reject
     // (a context the schema refuses would surface as a retryable 503)
@@ -244,6 +257,19 @@ export async function createServiceRequest(
     if (blocks.decision.outcome !== 'allow') {
       throw new AppError(FULFILLMENT_WINDOWS_INVALID, {
         details: { reason: blocks.decision.reasonCodes[0] ?? 'VALUES_INVALID' },
+      });
+    }
+
+    // A lost answer followed by other times is a new request to the server. One result may be booked
+    // more than once (founder round 20, D-9), but only by a person who knows of the open ones. The
+    // lock makes two bookings of the case follow each other, so the later one sees the earlier.
+    await runtime.requests.lockCaseBookings(tx, input.diagnosis.caseId);
+    const unnamed = (
+      await runtime.requests.listOpenRequestIdsForCase(tx, input.diagnosis.caseId, actor.userId)
+    ).filter((open) => !(known as readonly string[]).includes(open));
+    if (unnamed.length > 0) {
+      throw new AppError(FULFILLMENT_OPEN_REQUEST_EXISTS, {
+        details: { open_request_ids: unnamed },
       });
     }
 
