@@ -216,6 +216,11 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
     expect(noticeWords(undefined)).toBe('');
     expect(noticeWords({ kind: 'read', id: N1 })).toMatch(/recorded this notice as read/);
     expect(noticeWords({ kind: 'conflict' })).toMatch(/nothing was recorded/);
+    for (const kind of ['conflict', 'unreadable_answer'] as const) {
+      expect(noticeWords({ kind })).toContain('now shows');
+      expect(noticeWords({ kind }, true)).toMatch(/could not be read just now/);
+      expect(noticeWords({ kind }, true)).not.toContain('now shows');
+    }
   });
 });
 

@@ -150,6 +150,9 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
         <DecisionNotice notice={{ kind: 'recorded', answer: 'reject', changeId: pending.id }} />,
       ),
       renderToStaticMarkup(<DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} />),
+      renderToStaticMarkup(
+        <DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} stale />,
+      ),
       renderToStaticMarkup(<DecisionStepUp />),
     ]) {
       expect(MONEY.test(ownWords(html)), html).toBe(false);

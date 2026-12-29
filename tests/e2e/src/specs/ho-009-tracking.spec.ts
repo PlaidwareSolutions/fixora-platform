@@ -85,7 +85,9 @@ interface Stub {
     status: number;
     body?: unknown;
     /** What the server holds from this answer on: a refusal is never given in a state that would accept. */
-    meanwhile?: Partial<Pick<Stub, 'requestState' | 'requestCancel' | 'current' | 'appointments'>>;
+    meanwhile?: Partial<
+      Pick<Stub, 'requestState' | 'requestCancel' | 'current' | 'appointments' | 'requestDown'>
+    >;
   }[];
   /** While set, a POST waits for it (so the pending state can be observed). */
   hold?: Promise<void>;
@@ -1124,6 +1126,29 @@ test('the choice goes away while the person is making it: the page says so and s
   await expect(refused.getByRole('link', { name: 'Contact support' })).toBeVisible();
   await expect(page.getByTestId('cancel-send')).toHaveCount(0);
   expect(stub.posted).toEqual([]);
+});
+
+test('a refused cancel while the request cannot be read again never says that the page shows how it stands', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: ['OTHER'],
+    posts: [{ status: 409, body: error('VERSION_CONFLICT'), meanwhile: { requestDown: true } }],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toContainText(
+    'Nothing was cancelled. The newest details could not be read just now.',
+  );
+  await expect(refused).not.toContainText('shows how it stands');
+  stub.requestDown = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(refused).toContainText('This page shows how it stands now.');
 });
 
 test('a refused cancel of a request that changed says who can stop the visit only when it is under way', async ({
