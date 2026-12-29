@@ -534,6 +534,69 @@ test('while a save is on its way nothing is offered to be dropped, and an answer
   await expect(picker).toBeFocused();
 });
 
+test('areas changed after a save without a clear answer: the page says both, and the newest areas end it', async ({
+  page,
+}) => {
+  const world = newWorld();
+  world.refuseSave = { status: 500, body: refusal('INTERNAL_UNEXPECTED') };
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  const picker = page.getByLabel('Show service areas for');
+  const question = page.getByTestId('leave-unsaved');
+  const save = page.getByRole('button', { name: 'Save service areas' });
+  await addArea(page, '55501');
+  await save.click();
+  await expect(
+    page.getByText('We could not confirm whether your changes were saved.'),
+  ).toBeVisible();
+  await addArea(page, '55502');
+  await expect(
+    page.getByText(
+      'We could not confirm your last save. What you changed after it is not saved yet.',
+    ),
+  ).toBeVisible();
+  await picker.selectOption({ value: TECH });
+  await expect(question).toContainText(
+    'We could not confirm your last save. What you changed after it is not saved and will be lost.',
+  );
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect(page.getByTestId('zone-row')).toHaveCount(2);
+  // back to what was loaded: that may undo the last save, so it can be saved and is asked about too
+  await page.getByRole('button', { name: 'Remove Fixture region ZIP 55501' }).click();
+  await page.getByRole('button', { name: 'Remove Fixture region ZIP 55502' }).click();
+  await expect(save).toBeEnabled();
+  // the first save was carried out after all: the next one meets it, and the newest areas are shown
+  world.company = [{ trade_id: null, service_region_id: REGION, postal_code: '55501' }];
+  world.version += 1;
+  await save.click();
+  await expect(page.locator('[data-state="conflict"]')).toBeVisible();
+  await expect(page.getByTestId('zone-row')).toHaveCount(1);
+  await expect(page.locator('main')).not.toContainText('We could not confirm');
+  await picker.selectOption({ value: TECH });
+  await expect(question).toHaveCount(0);
+  await expect(picker).toHaveValue(TECH);
+});
+
+test('on a phone, another page pressed while a save is on its way: the answer is on the screen', async ({
+  page,
+}) => {
+  const world = newWorld();
+  await mockServer(page, world, 'contractor_admin');
+  await page.route(`${API_ORIGIN}/api/v1/contractors/${ORG}/service-zones`, async (route) => {
+    if (route.request().method() === 'GET') await route.fallback();
+  });
+  await signIn(page);
+  await openZones(page);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await addArea(page, '55501');
+  await page.getByRole('button', { name: 'Save service areas' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Support', exact: true }).click();
+  await expect(page.getByTestId('leave-wait')).toBeInViewport({ ratio: 0.9 });
+  await expect(page).toHaveURL(/\/service-zones$/);
+});
+
 test('another page of the menu asks first while areas are not saved', async ({ page }) => {
   const world = newWorld();
   await mockServer(page, world, 'contractor_admin');
