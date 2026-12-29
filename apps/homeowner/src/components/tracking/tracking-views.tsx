@@ -159,6 +159,7 @@ export function AppointmentPanelView({
   onCancel,
   onRetry,
   focusOnMount = false,
+  yields = false,
 }: {
   readonly model: Model;
   readonly stale: boolean;
@@ -172,11 +173,13 @@ export function AppointmentPanelView({
   readonly onRetry: () => void;
   /** True when the panel comes back from a refusal: the heading takes focus on that mount. */
   readonly focusOnMount?: boolean;
+  /** The person opened the form for the whole request: it has the focus. */
+  readonly yields?: boolean;
 }) {
   const copy = APPOINTMENT_COPY[model.outcome];
   // a poll can move the visit out of a state that can be changed: never strand the person in a form that is gone
   const mode = canChange(model.outcome) ? requestedMode : 'view';
-  const heading = useStepFocus(mode, focusOnMount);
+  const heading = useStepFocus(mode, focusOnMount, yields);
   const hasReschedule = canChange(model.outcome) && model.allowance.reschedule.length > 0;
   const hasCancel = canChange(model.outcome) && model.allowance.cancel.length > 0;
   return (

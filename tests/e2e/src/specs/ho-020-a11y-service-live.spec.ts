@@ -459,7 +459,7 @@ test.describe
     await inServerTelemetry(signed.correlationId, 'recordCustomerSignoffAsHomeowner', 200);
     // the page after the sign-off (the decision recorded, nothing more offered)
     await checked(page, async () => {
-      await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+      await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
     });
     nothingPersonal(reports, [
       FINDING,
