@@ -23,8 +23,9 @@ export function useExceptionList<T>(
   after: string | undefined,
   enabled: boolean,
   reportName: string,
+  route: string = EXCEPTIONS_ROUTE,
 ): CaseRead<T> {
   const deps = useCaseDeps();
   const read = useCallback((d: CaseDeps) => reader(d, after), [reader, after]);
-  return useRead(deps, enabled ? read : undefined, { name: reportName, route: EXCEPTIONS_ROUTE });
+  return useRead(deps, enabled ? read : undefined, { name: reportName, route });
 }

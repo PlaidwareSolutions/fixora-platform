@@ -3,6 +3,7 @@ import type {
   EndedAssignmentWorkOrderListResponse,
   JobFailureListResponse,
   NeedsPersonRecordListResponse,
+  OpenCustomerConcernListResponse,
   RefusedCompletionListResponse,
   UnconfirmedRejectionPathListResponse,
 } from '@fixora/api-client';
@@ -76,6 +77,18 @@ export const readEndedAssignments = (
     deps,
     (correlationId) =>
       deps.api.call('listEndedAssignmentWorkOrders', { query: query(after), correlationId }),
+    listRefusalOf,
+  );
+
+/** Service Execution: what customers reported about completed work not yet closed (FIX-HO-014). */
+export const readReportedProblems = (
+  deps: CaseDeps,
+  after: string | undefined,
+): Promise<CaseResult<OpenCustomerConcernListResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('listOpenCustomerConcerns', { query: query(after), correlationId }),
     listRefusalOf,
   );
 

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
@@ -82,6 +82,7 @@ export function ClaimCommand<T>({
   readBack = false,
   children,
   reports = CLAIM_REPORTS,
+  onHeld,
 }: {
   readonly context: Pick<ClaimContext, 'onDone' | 'onNotice' | 'onBlock' | 'onRefetch'>;
   readonly id: string;
@@ -97,8 +98,14 @@ export function ClaimCommand<T>({
   readonly children?: ReactNode;
   /** The section 15 names reported; the claim names unless a complaint or incident screen says. */
   readonly reports?: ActionReportNames;
+  /** Told while the action is being confirmed or sent: the page then leaves its fields alone. */
+  readonly onHeld?: (held: boolean) => void;
 }) {
   const action = useAction<ClaimRefusal>(reports);
+  const held = action.confirming || action.busy;
+  useEffect(() => {
+    onHeld?.(held);
+  }, [held, onHeld]);
   const onRefusal = useClaimRefusalHandler(context);
   return (
     <ActionPanel

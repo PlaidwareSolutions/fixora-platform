@@ -416,3 +416,38 @@ Each rule was broken once in the source, the named tests run, and the change rev
 - **Branch** `req/FIX-HO-014-part4` from `origin/main` at `a61a47c1`. Numbers after merging `main` (H-11): migrations `0119_engagement-review-answers.sql` and `0120_identity-review-permissions.sql`, system-actor registry version 38 (`engagement.customer-signed-off`).
 - **Validation**: lint, typecheck and unit tests of every touched package; Engagement integration (15 files, 220 tests); API integration `engagement-matrix` (8 routes x 12 kinds), `engagement-routes`, `authorization-matrix`, `home-permissions`, `supply-matrix`, `ops-review-chain`; worker integration (19 files, on a private Redis); Customer & Identity integration (permission pins updated); `contracts:validate` against the branch base; architecture tests; `node --test scripts/**` (one unrelated Railway spend failure). The Playwright spec typechecks; no browser is installed here, so it did not run.
 - **This pull request completes FIX-HO-014.** Its four acceptance criteria were met by Parts 1 to 3 and hand-offs H-6 and H-8, and Part 4 is the last part the plan lists. What stays open is not an acceptance criterion: H-10 (a staff read of the answers, round 19 A) is a hand-off to a staff requirement, and OD-W7-13 is counsel's wording (the chrome text of the feedback section, like the sign-off statement, is marked not for release until it arrives). The lead sets the Status and ledger row in the pull request.
+
+## 13. The staff list on a screen (operations client): plan and record (2026-12-28)
+
+**Why.** The completion page tells a homeowner that a person at Fixora reads what they send (H-8), and Part 3 built the staff read for that person (`listOpenCustomerConcerns`), but no staff screen called it. This part shows it. No server, contract, permission or migration changes.
+
+| # | Question | Taken | Not taken |
+| --- | --- | --- | --- |
+| S-1 | Where | `/ops/complaints`, above the lookup by work order: the page for "what a customer said went wrong with a job", the only page that can answer it with a complaint | A page of its own; `/ops/exceptions`, whose lists hold no personal data |
+| S-2 | Who | A holder of the page's key and of `work-order.staff-read`. Anyone else is told that their account cannot read it, and nothing is asked of the server | Hiding the section, which would read as "no problems" |
+| S-3 | The words | In full, as plain text with the customer's line breaks (OD-HO-014-01, founder round 31: full text, each read audited, as built) | A mask with a reveal: the founder chose otherwise |
+| S-4 | A refused read | What was shown leaves the screen at once. A lost connection or an unavailable service keeps it, marked, as on every list | Keeping a person's words after access ended |
+| S-5 | Opening a complaint | "Open a complaint" fills only the work order reference, clears what was chosen for another job, shows the complaints the job already has and moves the focus to the form. It is off while the form is being confirmed or sent, so the job cannot change under a confirmation | Copying the words into the complaint (a complaint takes no text); opening it in one press |
+| S-6 | When does an entry go | When the job is closed, and only then (G-HO-014-1 points 1 and 2). The page says so, and says that opening a complaint does not take it off | A "handled" mark, which no source names |
+| S-7 | A count on the home | None: the home reads no audited list (FIX-OPSW-011 D-12). The home's entry for the page names the problems | Counting by reading the statements |
+| S-8 | Wording | "Customers", the word of every Operations screen; the application's source scan admits no role name | |
+
+**Found on the way.** On a page that also shows a queue's count, a person without the queue's key could never press Refresh: a count that is never asked for reported itself as being read. Corrected in `useWaitingQueue`.
+
+**Limits.** Nothing alerts staff to a new statement: it is seen when someone opens the page or refreshes it. Each time the page is opened, comes back into view or is refreshed, one audited read is recorded. Only `platform_admin` holds both keys in the seed today.
+
+**Tests.** Unit: `reported-problems.test.tsx`, `exceptions-api.test.ts` (path, cursor, GET, no key), `seed.contract.test.ts` (the key in the contract), `source-scan.test.ts` and the forwarded list. Browser: `complaints.spec.ts` (4 new), and the baseline of the page with its read refused.
+
+**Break by hand** (each broken once in the source, the named tests run, the change taken back):
+
+| # | Rule broken | Caught by |
+| --- | --- | --- |
+| SL-1 | A refused read keeps the words on the screen | browser "what customers reported leaves the screen ..." |
+| SL-2 | What was chosen for another job stays in the form | browser "a complaint from a reported problem ..." |
+| SL-3 | Another problem may change the job under a confirmation | the same |
+| SL-4 | The list for everyone who reads complaints | unit "mounts the list only for a holder of its key ..."; browser "each key on its own ..." |
+| SL-5 | A count never asked for holds Refresh | browser "what customers reported leaves ..." and "a complaint from ..." |
+| SL-6 | The complaints the job already has are not shown | browser "a complaint from a reported problem ..." |
+| SL-7 | The cursor is not sent | unit "customer-concerns: the first page has no cursor ..."; browser "... paged by the server's cursor" |
+| SL-8 | A missing second factor is not asked for | browser "what customers reported leaves the screen ..." |
+| SL-9 | The focus stays on the list | browser "a complaint from a reported problem ..." |

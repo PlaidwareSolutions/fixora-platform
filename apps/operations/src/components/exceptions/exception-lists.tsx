@@ -17,7 +17,6 @@ import {
   holdsAny,
 } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
-import type { CaseRead } from '../../lib/cases/use-case-data';
 import {
   readEndedAssignments,
   readJobFailures,
@@ -25,19 +24,15 @@ import {
   readRefusedCompletions,
   readUnconfirmedPaths,
 } from '../../lib/exceptions/exceptions-api';
-import {
-  EXCEPTIONS_ROUTE,
-  type ListReader,
-  useExceptionList,
-} from '../../lib/exceptions/use-exception-data';
+import { EXCEPTIONS_ROUTE } from '../../lib/exceptions/use-exception-data';
 import { useShell } from '../../lib/shell-context';
 import { useRefreshTriggers } from '../../lib/use-read';
-import { CaseNotice } from '../cases/case-notice';
 import { OfflineNotice } from '../offline-notice';
 import { readableCode } from '../../lib/words';
-import { Cell, Coded, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Coded, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { shortRef } from '../review/labels';
+import { ListSection, type ListStatus } from './list-section';
 
 /**
  * The service-exception lists (FIX-OPSW-011 Part 2, D-9 to D-12; OD-W5-02 option B): the records the
@@ -85,147 +80,6 @@ const orNone = (value: string | null, none = 'None'): ReactNode =>
 const stateOf = (state: string | null): ReactNode =>
   state === null ? 'None' : <span className="chip">{readableCode(state)}</span>;
 const ref = (id: string | null): ReactNode => (id === null ? 'None' : <code>{shortRef(id)}</code>);
-
-/** What a list tells the page: a read in flight, and a refusal that needs the second factor. */
-export interface ListStatus {
-  readonly busy: boolean;
-  readonly secondFactor?: { readonly reference: string };
-}
-
-interface ListProps<T> {
-  readonly id: string;
-  readonly reader: ListReader<T>;
-  readonly reportName: string;
-  readonly refreshTick: number;
-  readonly count: (data: T) => number;
-  readonly children: (data: T) => ReactNode;
-  readonly onStatus: (id: string, status: ListStatus) => void;
-}
-
-/**
- * One page of one list: its own read from its cursor (review M-1: keyed by the cursor, so a new page
- * starts loading with nothing of the previous page shown or offered), its refusal, and the table.
- */
-function ListPage<T extends { readonly next_after: string | null }>({
-  id,
-  reader,
-  reportName,
-  refreshTick,
-  count,
-  children,
-  onStatus,
-  after,
-  first,
-  onNext,
-  onFirst,
-}: ListProps<T> & {
-  readonly after: string | undefined;
-  readonly first: boolean;
-  readonly onNext: (cursor: string) => void;
-  readonly onFirst: () => void;
-}) {
-  const read: CaseRead<T> = useExceptionList(reader, after, true, reportName);
-  const { state, refresh, busy } = read;
-  const [shownTick] = useState(refreshTick);
-  useEffect(() => {
-    // the page's Refresh; a page mounted after a Refresh has already read once
-    if (refreshTick > shownTick) refresh();
-  }, [refreshTick, shownTick, refresh]);
-
-  const refusal =
-    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor = refusal?.effect === 'second_factor' ? refusal.reference : undefined;
-  useEffect(() => {
-    onStatus(id, {
-      busy,
-      ...(secondFactor === undefined ? {} : { secondFactor: { reference: secondFactor } }),
-    });
-  }, [id, busy, secondFactor, onStatus]);
-
-  // the second factor is asked once, by the page (review L-2)
-  const notice =
-    refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
-  if (state.phase === 'loading') return <Loading>Reading the list.</Loading>;
-  if (state.phase === 'failed') {
-    return (
-      <>
-        {notice}
-        {first ? null : (
-          <p>
-            <button type="button" className="secondary" onClick={onFirst}>
-              First page
-            </button>
-          </p>
-        )}
-      </>
-    );
-  }
-  const next = state.data.next_after;
-  return (
-    <>
-      {notice}
-      {count(state.data) === 0 ? (
-        <p className="nothing" data-testid={`${id}-empty`}>
-          {first ? 'Nothing is waiting on this list.' : 'This page is empty.'}
-        </p>
-      ) : (
-        children(state.data)
-      )}
-      {first && next === null ? null : (
-        <div className="actions">
-          {first ? null : (
-            <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
-              First page
-            </button>
-          )}
-          {next === null ? null : (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                onNext(next);
-              }}
-            >
-              Next page
-            </button>
-          )}
-        </div>
-      )}
-    </>
-  );
-}
-
-/** One list: its title and the cursors of the pages before the one shown (none: the first page). */
-function ListSection<T extends { readonly next_after: string | null }>({
-  title,
-  about,
-  ...props
-}: ListProps<T> & { readonly title: string; readonly about: string }) {
-  const [cursors, setCursors] = useState<readonly string[]>([]);
-  const after = cursors.at(-1);
-  const { id } = props;
-  return (
-    <section className="card check-list" aria-labelledby={`${id}-title`} data-list={id}>
-      <div className="check-list-head">
-        <h2 id={`${id}-title`}>{title}</h2>
-        <p className="help">{about}</p>
-      </div>
-      <ListPage
-        key={after ?? 'first'}
-        {...props}
-        after={after}
-        first={cursors.length === 0}
-        onNext={(cursor) => {
-          setCursors((previous) => (previous.at(-1) === after ? [...previous, cursor] : previous));
-        }}
-        onFirst={() => {
-          setCursors([]);
-        }}
-      />
-    </section>
-  );
-}
 
 export function NeedsPersonTable({ data }: { readonly data: NeedsPersonRecordListResponse }) {
   return (

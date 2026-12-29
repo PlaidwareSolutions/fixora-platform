@@ -192,6 +192,7 @@ describe('source scans', () => {
       'listEndedAssignmentWorkOrders',
       'listJobFailures',
       'listNeedsPersonRecords',
+      'listOpenCustomerConcerns',
       'listRefusedCompletions',
       'listUnconfirmedRejectionPaths',
     ].map((operation) => `lib/exceptions/exceptions-api.ts:${operation}`);
