@@ -9,6 +9,7 @@ import type { Refusal } from '../../lib/booking/refusal';
 import { ROUTES } from '../../lib/routes';
 import { tradeName } from '../../lib/services/words';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the request flow (FIX-HO-008 D4 to D7). The words written here are plain chrome:
@@ -318,7 +319,7 @@ export function NoOfferView({ caseId }: { readonly caseId: string }) {
       <span aria-hidden="true" className="icon-chip" data-icon="calendar" />
       <h1 id="booking-heading">Requests are not available for this result</h1>
       <p>This result cannot be turned into a request.</p>
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.diagnoseResult(caseId)}>Back to your result</Link> ·{' '}
         <Link href={ROUTES.home}>Back to home</Link>
       </p>
@@ -442,19 +443,14 @@ export function RequestOutcomeView({
         ) : null}
         {stale ? (
           <p className="notice stale" data-testid="request-stale">
-            This may be out of date.{' '}
-            <button className="secondary" type="button" onClick={onRetry}>
-              Try again
-            </button>
+            This may be out of date. <TryAgain onRetry={onRetry} />
           </p>
         ) : null}
       </div>
       {notice === undefined || notice === null ? null : <p>{notice}</p>}
       {outcome === 'neutral' ? (
         <p>
-          <button className="secondary" type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <TryAgain onRetry={onRetry} />
         </p>
       ) : null}
     </section>

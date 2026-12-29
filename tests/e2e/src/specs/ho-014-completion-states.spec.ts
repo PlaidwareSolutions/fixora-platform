@@ -845,3 +845,31 @@ test('text at 200% on the smallest phone: the completed work, signing off and re
   await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
   expect(await largeTextProblems(page)).toEqual([]);
 });
+
+test('on a phone a sign-off that did not go through says so beside its button', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  const send = page.getByTestId('completion-signoff-send');
+  await context.setOffline(true);
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
+  await expect(send).toBeFocused();
+  await context.setOffline(false);
+  stub.signoff = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await send.click();
+  await expect(page.locator('[data-state="unavailable"]')).toBeInViewport({ timeout: 15_000 });
+  // recorded: the confirm state is gone, and the page's top says so
+  stub.signoff = { status: 200 };
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
+});

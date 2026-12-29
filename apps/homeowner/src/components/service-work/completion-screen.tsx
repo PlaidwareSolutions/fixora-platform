@@ -200,6 +200,24 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
     setStepUp(false);
   };
 
+  // beside the open confirm state, whose button keeps the focus; at the top once it closed
+  const answer = (
+    <>
+      {stepUp && status === 'session_expired' ? <ActionStepUp /> : null}
+      <ActionNoticeView
+        notice={closed ? { kind: 'confirm_closed' } : notice}
+        reads={{ failed: state.stale || data.kind === 'unreadable', running: reading }}
+      />
+      {failure === undefined ? null : (
+        <StateView
+          state={failure.state}
+          change
+          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
+        />
+      )}
+    </>
+  );
+
   const controls =
     view === undefined ? null : (
       <>
@@ -207,6 +225,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
           offered={signoffOffered}
           signed={data.kind === 'completed' && signed === data.workOrderId}
           confirming={open?.kind === 'signoff'}
+          answer={open?.kind === 'signoff' ? answer : undefined}
           busy={busy || rereading || commands.pending !== undefined}
           onChoose={() => {
             clearAnswer();
@@ -226,6 +245,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
           stage={open?.kind === 'concern' ? 'confirm' : formOpen ? 'form' : 'closed'}
           draft={draft}
           problem={problem}
+          answer={open?.kind === 'concern' ? answer : undefined}
           busy={busy || rereading || commands.pending !== undefined}
           onOpen={() => {
             clearAnswer();
@@ -274,17 +294,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
 
   return (
     <>
-      {stepUp && status === 'session_expired' ? <ActionStepUp /> : null}
-      <ActionNoticeView
-        notice={closed ? { kind: 'confirm_closed' } : notice}
-        reads={{ failed: state.stale || data.kind === 'unreadable', running: reading }}
-      />
-      {failure === undefined ? null : (
-        <StateView
-          state={failure.state}
-          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
-        />
-      )}
+      {open === undefined ? answer : null}
       {data.kind === 'inactive' ? <CompletionInactive requestId={requestId} /> : null}
       {data.kind === 'none' ? <CompletionNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <CompletionUnreadable onRetry={retry} /> : null}

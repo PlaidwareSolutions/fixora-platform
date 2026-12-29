@@ -392,7 +392,9 @@ test('review minor-1: each confirmed answer sends its own path; a refused send i
   const stub = await install(page, { decision: { status: 403, code: 'AUTH_FORBIDDEN' } });
   await openChange(page);
   await answerWith(page, 'reject');
-  await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You cannot make this change' })).toBeVisible();
+  // the answer is a screen above the button: the focus goes to it
+  await expect(page.getByTestId('change-answer')).toBeFocused();
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
   // the Decline answer sent the reject path, once
   expect(stub.sent.map((p) => p.path)).toEqual([
@@ -613,4 +615,17 @@ test('neither answer is put forward: the two controls look the same and have the
   await page.getByTestId('change-approve').click();
   await expect(page.getByTestId('change-confirm')).toBeVisible();
   expect.soft(await largeTextProblems(page), 'the confirm step').toEqual([]);
+});
+
+test('on a phone the answer to a change is said on the screen, not above it', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  await install(page);
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-outcome')).toBeInViewport();
+  await expect(page.getByTestId('change-answer')).toBeFocused();
 });

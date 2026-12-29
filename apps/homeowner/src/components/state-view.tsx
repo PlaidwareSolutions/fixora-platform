@@ -4,6 +4,7 @@ import type { ClientState } from '@fixora/api-client';
 import Link from 'next/link';
 
 import { ROUTES } from '../lib/routes';
+import { TryAgain } from './try-again';
 
 /**
  * The shared state view (FIX-HO-001 D9; Client Standard sections 21 and 22): one rendering per
@@ -44,7 +45,10 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'This changed in the meantime',
     body: 'Someone changed this while you were working, so your change was not saved. Review the latest version and try again.',
   },
-  key_reused: { title: 'Something went wrong', body: 'Please reload the page and try again.' },
+  key_reused: {
+    title: 'Check before you try again',
+    body: 'An earlier try may already have gone through. Open another page, come back, and check what is shown here.',
+  },
   in_progress: { title: 'Still working', body: 'Your earlier request is still being processed.' },
   rate_limited: { title: 'Too many attempts', body: 'Please wait a moment and try again.' },
   unavailable: { title: 'Fixora is temporarily unavailable', body: 'Try again in a moment.' },
@@ -61,6 +65,12 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'Something went wrong',
     body: 'Try again. If it keeps happening, contact support.',
   },
+};
+
+/** A change that is not allowed: the page itself is open, so it does not say that it cannot be. */
+const CHANGE_NOT_ALLOWED = {
+  title: 'You cannot make this change',
+  body: 'Your account does not have access to do this.',
 };
 
 /** The same, when there is a reference to name. */
@@ -99,6 +109,7 @@ export function StateView({
   alwaysRetry = false,
   retryAfterMs,
   pageHeading,
+  change = false,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -113,8 +124,10 @@ export function StateView({
    * an `h2` under it.
    */
   readonly pageHeading?: string;
+  /** It answers a change the person sent, not the opening of a page. */
+  readonly change?: boolean;
 }) {
-  const copy = COPY[state];
+  const copy = change && state === 'forbidden' ? CHANGE_NOT_ALLOWED : COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   const view = (
     <section
@@ -135,9 +148,7 @@ export function StateView({
         </p>
       ) : null}
       {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>
+        <TryAgain inRegion onRetry={onRetry} />
       ) : null}
       {state !== 'loading' && reference !== undefined ? (
         <p>

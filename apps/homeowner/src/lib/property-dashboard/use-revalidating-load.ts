@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
+import type { ReadStarted } from './read-started';
 import {
   type DataEvent,
   type DataState,
@@ -33,7 +34,8 @@ export function useRevalidatingLoad<T>(
   key: string,
 ): {
   readonly state: DataState<T>;
-  readonly retry: () => void;
+  /** Reads again. `answered` settles once that read, or a newer one in its place, has ended. */
+  readonly retry: () => ReadStarted;
   /** A read is in flight. */
   readonly reading: boolean;
   /** Counts successful loads: a child that holds its own fetched data is keyed by it. */
@@ -54,6 +56,8 @@ export function useRevalidatingLoad<T>(
     [key],
   );
   const [attempt, setAttempt] = useState(0);
+  const latest = useRef(0);
+  const waiting = useRef<{ readonly attempt: number; readonly settle: () => void }[]>([]);
   const turn = `${key}#${String(attempt)}`;
   const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loader = useRef(load);
@@ -62,8 +66,30 @@ export function useRevalidatingLoad<T>(
   });
   const expiredLoad = useRef(false);
   const run = useCallback(() => {
-    setAttempt((value) => value + 1);
+    latest.current += 1;
+    setAttempt(latest.current);
   }, []);
+  /** Settles the waits for this read or an earlier one; an older read says nothing about a newer. */
+  const settled = useCallback((upTo: number) => {
+    const done = waiting.current.filter((wait) => wait.attempt <= upTo);
+    waiting.current = waiting.current.filter((wait) => wait.attempt > upTo);
+    for (const wait of done) wait.settle();
+  }, []);
+  const retry = useCallback((): ReadStarted => {
+    run();
+    return {
+      answered: new Promise((settle) => {
+        waiting.current.push({ attempt: latest.current, settle });
+      }),
+    };
+  }, [run]);
+  // nobody waits for a page that is gone
+  useEffect(
+    () => () => {
+      settled(Infinity);
+    },
+    [settled],
+  );
 
   useEffect(
     () =>
@@ -102,6 +128,7 @@ export function useRevalidatingLoad<T>(
       .then((answer) => {
         if (controller.signal.aborted) return;
         setAnswered(turn);
+        settled(attempt);
         if (answer === 'pending') {
           dispatch({ type: 'pending' });
           return;
@@ -124,7 +151,7 @@ export function useRevalidatingLoad<T>(
     return () => {
       controller.abort();
     };
-  }, [turn, session, reporter, dispatch]);
+  }, [turn, attempt, session, reporter, dispatch, settled]);
 
   const fail = useCallback(
     (failureState: ClientState, failure: ApiFailure) => {
@@ -132,5 +159,5 @@ export function useRevalidatingLoad<T>(
     },
     [dispatch],
   );
-  return { state, retry: run, reading: answered !== turn, revision: view.loads, fail };
+  return { state, retry, reading: answered !== turn, revision: view.loads, fail };
 }

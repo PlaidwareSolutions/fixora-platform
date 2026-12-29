@@ -375,3 +375,36 @@ test('review n2: a refused record read for Open is renewed once through the sess
   await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQ}$`));
   expect(reads).toBe(2);
 });
+
+test('a list that may be out of date can be read again from its note', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  stub.list = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('inbox-stale');
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note.getByTestId('try-again-said')).toHaveText(
+    'Nothing new yet. Try again in a moment.',
+  );
+  stub.list = undefined;
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+});
+
+test('a list that never came: a press of Try again is answered on the page', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { list: { status: 503, code: 'DATABASE_UNAVAILABLE' } });
+  await openInbox(page);
+  const state = page.locator('[data-state="unavailable"]');
+  await state.getByRole('button', { name: 'Try again' }).click();
+  await expect(state).toContainText('Nothing new yet. Try again in a moment.');
+});

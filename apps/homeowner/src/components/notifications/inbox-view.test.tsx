@@ -30,6 +30,7 @@ const items = (...raw: Record<string, unknown>[]): readonly InboxItem[] => {
 };
 const props = (over: Partial<InboxListProps> = {}): InboxListProps => ({
   items: [],
+  onReadAgain: noop,
   hasOlder: false,
   olderShown: false,
   stale: false,
@@ -209,7 +210,9 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
         })}
       />,
     );
-    expect(html.indexOf('You do not have access')).toBeGreaterThan(html.indexOf(`data-id="${N2}"`));
+    expect(html.indexOf('You cannot make this change')).toBeGreaterThan(
+      html.indexOf(`data-id="${N2}"`),
+    );
   });
 
   it('the outcome words come from the server answer kinds only', () => {

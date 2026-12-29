@@ -11,6 +11,7 @@ import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/chan
 import { WorkStatusCard } from './work-status';
 import { useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /**
  * The change page's views (FIX-HO-012 D-3, D-4, D-7). The change is shown as the two versions in
@@ -382,10 +383,7 @@ export function ChangeUnreadable({ onRetry }: { readonly onRetry: () => void }) 
       <h2 id="change-unreadable-heading">We could not show this change</h2>
       <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>
   );

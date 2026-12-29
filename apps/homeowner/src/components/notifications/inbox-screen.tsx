@@ -278,6 +278,7 @@ function InboxScreen() {
         onOlder={() => {
           void showOlder();
         }}
+        onReadAgain={retry}
         onCheckNew={() => {
           focus.current = { kind: 'heading' };
           retry();
