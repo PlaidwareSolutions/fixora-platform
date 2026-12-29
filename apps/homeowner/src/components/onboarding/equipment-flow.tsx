@@ -18,7 +18,7 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
 import { LabelPhoto } from '../label-photo/label-photo';
-import { ArchivedHome } from '../property-edit/edit-gate';
+import { ArchivedHome, ReadingAgain } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
 import {
   EquipmentStepView,
@@ -333,8 +333,18 @@ export function EquipmentFlow() {
         restarted.current = true;
         startAnother();
       }}
-      systemNotice={notice(systemNotice, () => void addSystem())}
-      equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
+      systemNotice={
+        <>
+          <ReadingAgain on={commands.rereading === 'system'} />
+          {notice(systemNotice, () => void addSystem())}
+        </>
+      }
+      equipmentNotice={
+        <>
+          <ReadingAgain on={commands.rereading !== undefined && commands.rereading !== 'system'} />
+          {notice(equipmentNotice, () => void addEquipment())}
+        </>
+      }
       labelPhoto={
         <LabelPhoto
           key={round}

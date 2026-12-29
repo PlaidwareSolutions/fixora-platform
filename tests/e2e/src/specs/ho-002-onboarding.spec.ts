@@ -453,9 +453,15 @@ for (const [name, change] of [
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await expect(button).toBeDisabled();
     expect(reads.sent).toEqual([2]);
+    // the button is off: the page says why, once
+    const why = page.getByText('Your home changed in the meantime. Reading it again.');
+    await expect(why).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ has: why })).toBeVisible();
+    await checkAccessibility();
 
     reads.release();
     await expect(page.locator('section.state[data-state="conflict"]')).toBeVisible();
+    await expect(why).toHaveCount(0);
     await expect(at.list).toContainText('Plumbing');
     await expect(button).toBeFocused();
     await checkAccessibility();

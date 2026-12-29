@@ -26,7 +26,7 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { ROUTES } from '../../lib/routes';
 import { StateView } from '../state-view';
 import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
-import { EditGate } from './edit-gate';
+import { EditGate, ReadingAgain } from './edit-gate';
 
 const HEADING = 'Correct model and serial number';
 const LABEL: Readonly<Record<IdentifierType, string>> = {
@@ -172,6 +172,7 @@ function EquipmentEdit({
             Nothing has changed yet.
           </p>
         ) : null}
+        <ReadingAgain on={commands.rereading !== undefined} />
         <ChangedMeanwhile draft={draft} labels={LABEL} />
         {partly === undefined ? null : (
           <p role="status" className="notice" data-testid="partly-saved">

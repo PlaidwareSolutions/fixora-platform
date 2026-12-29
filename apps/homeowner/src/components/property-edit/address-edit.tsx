@@ -23,7 +23,7 @@ import { ROUTES } from '../../lib/routes';
 import { ADDRESS_LABELS, AddressFormView } from '../onboarding/address-form';
 import { StateView } from '../state-view';
 import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
-import { EditGate } from './edit-gate';
+import { EditGate, ReadingAgain } from './edit-gate';
 import { OpenVisitNotice } from './open-visit-notice';
 
 const HEADING = 'Change the address';
@@ -154,6 +154,7 @@ function AddressEdit({
             Nothing has changed yet.
           </p>
         ) : null}
+        <ReadingAgain on={commands.rereading !== undefined} />
         <ChangedMeanwhile draft={draft} labels={ADDRESS_LABELS} />
         {failure === undefined || (changed && failure.state === 'conflict') ? null : (
           <>

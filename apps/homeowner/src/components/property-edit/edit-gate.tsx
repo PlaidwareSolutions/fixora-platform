@@ -3,7 +3,7 @@
 import { type ClientState, type PropertyTwinResponse, isUuid } from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type ReactNode, Suspense, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useState } from 'react';
 
 import {
   type AccessState,
@@ -39,6 +39,13 @@ function Gated({
   const raw = useSearchParams().get('property');
   const { access, recheck, reread } = usePropertyAccess(isUuid(raw) ? raw : undefined);
   const [kept, setKept] = useState<PropertyTwinResponse | undefined>(undefined);
+  // a read that a refused change asked for is said by the form itself, beside its button
+  const [byForm, setByForm] = useState(false);
+  const readForForm = useCallback(async (): Promise<void> => {
+    setByForm(true);
+    await reread();
+    setByForm(false);
+  }, [reread]);
   const refused = access.phase === 'error' && REFUSED.has(access.state);
   const latest = access.phase === 'ready' ? access.twin : refused ? undefined : kept;
   if (latest !== kept) setKept(latest);
@@ -75,8 +82,12 @@ function Gated({
   }
   return (
     <>
-      <NotReadAgain phase={access.phase} expired={isExpired(access)} onRetry={recheck} />
-      {children(twin, reread)}
+      <NotReadAgain
+        phase={byForm && access.phase === 'loading' ? 'ready' : access.phase}
+        expired={isExpired(access)}
+        onRetry={recheck}
+      />
+      {children(twin, readForForm)}
     </>
   );
 }
@@ -116,6 +127,19 @@ function NotReadAgain({
           Try again
         </button>
       </p>
+    </div>
+  );
+}
+
+/**
+ * Beside the button of a change that was refused because the home changed elsewhere, while the home is
+ * read again: the button is off until then, and this says why. The region is always there, so that its
+ * words are announced; the refusal itself follows with the answer.
+ */
+export function ReadingAgain({ on }: { readonly on: boolean }) {
+  return (
+    <div role="status" data-testid="changed-reading">
+      {on ? <p className="notice">Your home changed in the meantime. Reading it again.</p> : null}
     </div>
   );
 }
