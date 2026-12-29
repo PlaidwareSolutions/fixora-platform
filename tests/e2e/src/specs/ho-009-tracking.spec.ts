@@ -690,6 +690,54 @@ test('a send that is still running is not called refused and keeps its choice an
   expect(stub.applied).toHaveLength(1);
 });
 
+test('no access after a lost answer: the page never says that nothing was changed, and keeps the key', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const lost = { status: 500, body: error('INTERNAL_UNEXPECTED') };
+  const noAccess = { status: 403, body: error('AUTH_FORBIDDEN') };
+  const stub = await install(page, {
+    requestCancel: ['NO_LONGER_NEEDED'],
+    posts: [lost, noAccess, { status: 200 }],
+  });
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  const send = async () => {
+    await page.getByTestId('reschedule-window').nth(1).check();
+    await page.getByTestId('reschedule-send').click();
+  };
+  await send();
+  await page.locator('[data-state="unexpected"]').getByRole('button').first().click();
+  await send();
+  const said = page.locator('[data-state="key_reused"]');
+  await expect(said).toContainText('An earlier try may already have gone through.');
+  await expect(page.getByTestId('action-refused')).toHaveCount(0);
+  await expect(page.getByText(/Nothing was changed|You cannot make this change/)).toHaveCount(0);
+  await said.getByRole('button').first().click();
+  await send();
+  await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
+  expect(stub.posted).toHaveLength(3);
+  expect(new Set(stub.posted.map((one) => one.key)).size).toBe(1);
+
+  // the whole request, cancelled the same way
+  stub.posted.splice(0);
+  stub.posts = [lost, noAccess, { status: 200 }];
+  await page.getByTestId('cancel-request-open').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  for (const sends of [1, 2]) {
+    await page.getByLabel('I no longer need this').check();
+    await page.getByTestId('cancel-send').click();
+    await expect(refused).toHaveAttribute('data-kind', 'unclear');
+    expect(stub.posted).toHaveLength(sends);
+    await refused.getByRole('button', { name: 'Try again' }).click();
+  }
+  await page.getByLabel('I no longer need this').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  expect(new Set(stub.posted.map((one) => one.key)).size).toBe(1);
+});
+
 test('a stored answer to a cancel never stands above another visit', async ({ page, signInAs }) => {
   await signInAs('homeowner');
   let release: () => void = () => undefined;

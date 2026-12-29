@@ -525,6 +525,14 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 
 **Onboarding command built 2026-12-02 by FIX-COM-002 Part 11 (on its branch; plan P11-D1 to P11-D8).** `StartPayeeOnboarding` (`POST /api/v1/manage/payees/{organizationId}/onboarding`, permission `payee.onboard`, staff, two factors, a recent sign-in, a reason) creates the company's account at the provider once and records its reference; the hosted address is answered once and never stored. Proven against the scripted provider only: the Stripe adapter still withholds `onboardPayee` until the connected-account configuration is decided. **Still open from the remedy:** the `getPayeeStatus` read at evaluation.
 
+**Account settings, 2026-12-29 (owner item, with P2-O4; ADR-0021, amendment "a company's account is created through Accounts v2").** Stripe no longer accepts the old call that opened a company's account; the adapter uses the new one. It stays switched off. Stripe **refuses** the setting where Fixora carries a company's negative balance.
+
+- **Question.** Which settings does a company's account get? Stripe takes them once, when the account is created.
+- **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
+- **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
+- **Before it is switched on.** The manual payout schedule must be set on each new account: Stripe's default pays out every day by itself. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
+- **Placeholder until decided (fails closed).** No company account is opened.
+
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)
 
 Not a founder decision. (a) The payments port's `onboardPayee` creates the account and answers one hosted address; no operation issues another for a company that already has its account, so a lapsed address, or a company that did not finish, has no path in the product (a person uses the provider's own dashboard). **Remedy:** a port operation for a new onboarding address, bound to the recorded payee reference, and a staff route for it. (b) An onboarding call whose outcome is unclear leaves the ask open and every later request refused (`COMMERCE_PAYEE_ONBOARDING_HELD`); no reconciliation item is opened and no staff command closes it (as G-COM-002-9 for the payer's customer reference). **Remedy:** a bound status read of the account by its operation id, or a staff close with a reason. **Precondition:** both before real payouts. Owner: the lead.
@@ -1411,6 +1419,8 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 **Built 2026-12-24 (its own pull request; test money only):** the remedy above, for a charge the hold shows as made. A staff member asks for the provider's record of the hold, and one staff member confirms it by name (ADR-0019 PC-5, third amendment; ADR-0021 SC-7). It covers all four cases when the money was taken. **Still open before live keys:** the sandbox proof (G-COM-005-11), and a hold shown as cancelled (G-COM-005-14).
 
 **Changed 2026-12-25 (FIX-COM-005 box 4).** Case (c) is solved for test money: a charge that the provider rejected at its only send may be tried again by staff. Cases (a) and (d) stay, and the last item about them can no longer be closed (`REQUEST_STUCK`).
+
+**Changed 2026-12-29 (FIX-COM-005 box 4).** Case (d) is solved for test money when the provider shows the hold still on the card and not charged: one staff member asks, another one confirms it, and the charge can be tried again by a person who did not confirm it (amendment of that day in `docs/04-domains/07-commerce.md`). Still needed before live keys: the sandbox proof (G-COM-005-11).
 
 ### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
 

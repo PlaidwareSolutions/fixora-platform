@@ -6,6 +6,7 @@ import type {
   ContractorCredentialsResponse,
   SupplyCredentialResponse,
 } from '@fixora/api-client';
+import { mayBeCarriedOut } from '@fixora/api-client';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -234,6 +235,7 @@ function RenewInsurance({
   record,
   contractorId,
   onSending,
+  onUnclear,
   onRenewed,
   onCancel,
 }: {
@@ -241,6 +243,8 @@ function RenewInsurance({
   readonly contractorId: string;
   /** True while the answer is awaited: no other row opens then. */
   readonly onSending: (sending: boolean) => void;
+  /** The answer leaves open whether it was added: the list is read again. */
+  readonly onUnclear: () => void;
   readonly onRenewed: () => void;
   readonly onCancel: () => void;
 }) {
@@ -249,7 +253,7 @@ function RenewInsurance({
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
-      <CommandFailure failed={failed} />
+      <CommandFailure failed={failed} adds />
       <RecordInsuranceForm
         renewalCode={record.credential_code}
         pending={command.pending}
@@ -269,6 +273,7 @@ function RenewInsurance({
             )
             .then((outcome) => {
               onSending(false);
+              if (mayBeCarriedOut(outcome)) onUnclear();
               if (!outcome.ok) return;
               reporter.report({
                 kind: 'funnel',
@@ -369,6 +374,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             setRenewing(undefined);
           }}
           onSending={setSending}
+          onUnclear={retry}
           onRenewed={() => {
             setRenewing(undefined);
             save(renewing.credential_code);
@@ -377,7 +383,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
       )}
       {/* the record form keeps what was typed while a renewal is open */}
       <div hidden={renewing !== undefined}>
-        <CommandFailure failed={failed} />
+        <CommandFailure failed={failed} adds />
         <RecordInsuranceForm
           key={formKey}
           pending={command.pending}
@@ -392,6 +398,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
                 sendInsurance(api, contractorId, body, intent),
               )
               .then((outcome) => {
+                if (mayBeCarriedOut(outcome)) retry();
                 if (!outcome.ok) return;
                 reporter.report({
                   kind: 'funnel',
