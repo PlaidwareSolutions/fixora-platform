@@ -2729,7 +2729,7 @@ export type HomeownerAppointmentAllowance = {
   };
 };
 
-/** An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position. */
+/** An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. The customer only in customer_disclosure, on getTechnicianAppointment; no position. */
 export type TechnicianAppointmentResponse = {
   readonly id: string;
   readonly service_request_id: string;
@@ -2739,12 +2739,21 @@ export type TechnicianAppointmentResponse = {
   readonly version: number;
   readonly allowed_actions: TechnicianAppointmentActions;
   readonly time_zone?: string | null;
+  readonly customer_disclosure?: TechnicianCustomerDisclosure;
+  readonly customer_disclosure_status?: "UNAVAILABLE";
+};
+
+/** What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values. */
+export type TechnicianCustomerDisclosure = {
+  readonly address: string;
+  readonly contact_name?: string;
+  readonly contact_phone?: string;
 };
 
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. This list reads no time zone, so in the 25 hours before a visit MARK_EN_ROUTE can be listed although its day has not come; getTechnicianAppointment does not list it then, and the command refuses it. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };

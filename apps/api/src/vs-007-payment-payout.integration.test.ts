@@ -51,6 +51,7 @@ import { LEAKING_VALUES, keptKeyShapes } from './test-support/kept-secrets.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-007 Part 1 (plan `docs/implementation/FIX-VS-007-plan.md`): the server-side proof of the
@@ -568,6 +569,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    // the journey's own `sql` only reads
+    await visitDayHasCome((text, values) => world.sql(text, values), appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],

@@ -31,6 +31,7 @@ import {
   seedContractorAdmin,
   setFulfillmentConsumers,
   test,
+  visitDayHasCome,
 } from '../harness/index.js';
 
 /**
@@ -686,6 +687,21 @@ test.describe
 
     // phase 8: arrived before en route is refused; then on the way and arrived from the buttons
     const page = technician.page;
+    // G-FUL-007-1: days before the visit "on the way" is not offered, and a press made anyway is refused
+    await expect(page.getByTestId('appointment-actions')).toBeVisible();
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
+    const daysBefore = await api(
+      technician.person,
+      'POST',
+      `/technician/appointments/${appointmentId}/en-route`,
+      {},
+    );
+    expect([daysBefore.status, daysBefore.body.error?.code]).toEqual([
+      409,
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+    ]);
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
     await expect(page.getByTestId('arrived')).toHaveCount(0);
     const early = await api(
@@ -890,6 +906,8 @@ test.describe
     await acceptOnScreen(technician, offer, 'T');
     const appointmentId = await setVisitTime(technician, t, 'T');
     const page = technician.page;
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
 
     // the suspension, a real staff decision; the worker's consumers flag the visit

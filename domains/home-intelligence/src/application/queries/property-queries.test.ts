@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
-import { type QueryRuntime, listEquipmentForTechnician } from './property-queries.js';
+import {
+  type QueryRuntime,
+  getServiceAddressForTechnician,
+  listEquipmentForTechnician,
+} from './property-queries.js';
 
 /**
  * FIX-SVC-008 D-11, G-SVC-008-1 decided 2026-11-29 (founder round 31, option A): the technician's
@@ -15,7 +19,7 @@ const FURNACE = '3c4d5e6f-7081-4a92-a3b4-000000009201';
 const COIL = '3c4d5e6f-7081-4a92-a3b4-000000009202';
 const AT = new Date('2026-11-29T12:00:00.000Z');
 
-function runtimeOf(status: string): QueryRuntime {
+function runtimeOf(status: string, address: unknown = { line1: 'ADDRESS-NEEDLE' }): QueryRuntime {
   const item = (id: string, categoryKey: string) => ({
     id,
     propertyId: PROPERTY,
@@ -26,7 +30,7 @@ function runtimeOf(status: string): QueryRuntime {
   });
   const aggregate = {
     property: { id: PROPERTY, status },
-    address: { line1: 'ADDRESS-NEEDLE' },
+    address,
     systems: [{ id: SYSTEM, propertyId: PROPERTY, categoryKey: 'heating_cooling' }],
     equipment: [item(FURNACE, 'furnace'), item(COIL, 'heat_pump')],
     identifiers: [
@@ -76,5 +80,35 @@ describe('FIX-SVC-008 D-11: ListEquipmentForTechnician (G-SVC-008-1 option A)', 
     await expect(listEquipmentForTechnician(runtimeOf('ARCHIVED'), PROPERTY)).rejects.toMatchObject(
       { code: 'HOME_PROPERTY_NOT_FOUND' },
     );
+  });
+});
+
+describe('OD-W4-09: GetServiceAddressForTechnician', () => {
+  const US = {
+    line1: '1 Example Street',
+    line2: null,
+    city: 'Sampletown',
+    regionCode: 'TX',
+    postalCode: '77001',
+    countryCode: 'US',
+  };
+
+  test('the address as one line and nothing else of the home; the country only outside the United States', async () => {
+    const lineOf = (address: unknown) =>
+      getServiceAddressForTechnician(runtimeOf('ACTIVE', address), PROPERTY);
+    expect(await lineOf(US)).toEqual({ address: '1 Example Street, Sampletown, TX 77001' });
+    expect(await lineOf({ ...US, line2: 'Unit 2' })).toEqual({
+      address: '1 Example Street, Unit 2, Sampletown, TX 77001',
+    });
+    expect(
+      await lineOf({ ...US, regionCode: 'ON', postalCode: 'K1A 0B1', countryCode: 'CA' }),
+    ).toEqual({ address: '1 Example Street, Sampletown, ON K1A 0B1, CA' });
+    expect(await lineOf(null)).toEqual({ address: null });
+  });
+
+  test('an archived property is HOME_PROPERTY_NOT_FOUND', async () => {
+    await expect(
+      getServiceAddressForTechnician(runtimeOf('ARCHIVED', US), PROPERTY),
+    ).rejects.toMatchObject({ code: 'HOME_PROPERTY_NOT_FOUND' });
   });
 });

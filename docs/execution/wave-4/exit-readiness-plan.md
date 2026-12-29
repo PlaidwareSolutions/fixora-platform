@@ -130,7 +130,7 @@ Each gap: what the person sees, the evidence on `ba444a0e`, and why the earlier 
 **G-10. GAP-1 and GAP-2 decided, not built (R-8).** Pins at `vs-004-book-match-dispatch.integration.test.ts:1647,1664`; rule from founder round 17. FIX-SVC-003 D-5 records that the decided takeover dead-ends in Service Execution until OD-SVC-003-01 is answered.
 
 **G-11. Not blocking the exit, but the cofounder will notice (record, no build).**
-- The technician never sees the customer's address or contact: OD-W4-09 is open and the server correctly sends no `customer_disclosure` (FIX-TECH-004 H2). A real visit cannot happen without it.
+- The technician never sees the customer's address or contact: OD-W4-09 is open and the server correctly sends no `customer_disclosure` (FIX-TECH-004 H2). A real visit cannot happen without it. *(2026-12-28: recommendation A is built and off, see the note on OD-W4-09.)*
 - Every technician time is shown in UTC with a label (FIX-TECH-004 H1); no market time zone exists on technician responses.
 - No booking wording (OD-W4-08): `notice` is null, the screen says nothing about commitment.
 - The Operations review queue exists but is not usable by staff (its rule R-1); the reviewer leg stays on the staff script (OD-W2-05), which matches OD-W4-01.
@@ -370,7 +370,7 @@ The technician currently sees no address, name or phone. Fine for synthetic test
 
 | Item | What happens to it |
 | --- | --- |
-| The technician never sees the customer's address, name or phone (OD-W4-09 open; the server correctly sends no `customer_disclosure`) | Registered: goes to counsel with the next package (round 20, D-11). Not an exit blocker on synthetic data; a real visit needs it before invited users |
+| The technician never sees the customer's address, name or phone (OD-W4-09 open; the server correctly sends no `customer_disclosure`) | Registered: goes to counsel with the next package (round 20, D-11). Not an exit blocker on synthetic data; a real visit needs it before invited users. 2026-12-28: the address is built and off (recommendation A, on made-up homes only) |
 | Technician times are shown in UTC only (FIX-TECH-004 H1) | Assigned to FIX-TECH-020 if small: it may show the request's local time beside UTC when the FIX-FUL-007 reads carry the zone; otherwise H1 stays registered (written into FIX-TECH-020's Open Decisions) |
 | The homeowner cannot get back to a request (no request list) | Owned by FIX-FUL-006: the booking offer lists the case's existing requests and the result page links them. No separate request list is built; a full "my requests" list is not in Wave 4 |
 | One result can be booked any number of times | Decided as D-9 (lead-adopted): no per-result limit; the homeowner sees the existing requests (FIX-FUL-006) |

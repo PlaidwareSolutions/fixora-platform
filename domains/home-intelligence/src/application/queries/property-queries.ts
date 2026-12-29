@@ -25,6 +25,7 @@ import type {
   ProvenanceHistoryResponse,
   TechnicianEquipmentListResponse,
   TechnicianPropertyContextResponse,
+  TechnicianServiceAddressResponse,
 } from './dto.js';
 import {
   factOf,
@@ -220,6 +221,31 @@ export async function listEquipmentForTechnician(
     systems: Object.freeze(
       aggregate.systems.map((system) => Object.freeze({ category_key: system.categoryKey })),
     ),
+  });
+}
+
+/**
+ * `GetServiceAddressForTechnician` (OD-W4-09, recommendation A; specification section 8 by amendment):
+ * the address of the home as one line and nothing else. The caller has proved the assignment; an
+ * unknown or archived property answers `HOME_PROPERTY_NOT_FOUND`, as the other technician reads do. The
+ * country is named only outside the United States.
+ */
+export async function getServiceAddressForTechnician(
+  runtime: QueryRuntime,
+  propertyId: string,
+): Promise<TechnicianServiceAddressResponse> {
+  const { aggregate } = await loaded(runtime, propertyId);
+  if (aggregate.property.status === 'ARCHIVED') throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  const at = aggregate.address;
+  if (at === null) return Object.freeze({ address: null });
+  return Object.freeze({
+    address: [
+      at.line1,
+      ...(at.line2 === null ? [] : [at.line2]),
+      at.city,
+      `${at.regionCode} ${at.postalCode}`,
+      ...(at.countryCode === 'US' ? [] : [at.countryCode]),
+    ].join(', '),
   });
 }
 
