@@ -95,6 +95,7 @@ const PAID = {
     found: 'SUCCEEDED' as const,
     read_at: '2026-12-21T09:30:00.000Z',
   },
+  refund_shown: { amount: usd(5000), needs_second_person: false, read_by_user_id: PERSON_ID },
 };
 const actions = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
@@ -125,6 +126,28 @@ describe('the buttons on the page', () => {
     expect(markup).toMatch(
       /data-testid="refund-found-[^"]+">Asked [^<]*2026[^<]* with exactly \$50\.00\./,
     );
+  });
+
+  it('another amount than asked: not for whoever asked the provider, and a colleague confirms that amount', () => {
+    const other = (reader: string) =>
+      page(
+        closed('DECLINED', {
+          ...PAID,
+          refund_shown: {
+            amount: usd(3000),
+            needs_second_person: true,
+            read_by_user_id: reader,
+          },
+        }),
+      );
+    const check = `refund-check-${REFUND_ID}`;
+    const mine = other(PERSON_ID);
+    expect(actions(mine)).toEqual([check]);
+    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*with \$30\.00 and not the \$50\.00/);
+    const theirs = other(READ_ID);
+    expect(actions(theirs)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
+    expect(theirs).toContain('Confirm that the refund was paid: $30.00');
+    expect(theirs).not.toContain('refund-second-person');
   });
 
   it('once asked again, the older read is named as older and is not confirmed', () => {
