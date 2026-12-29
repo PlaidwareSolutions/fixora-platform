@@ -14,6 +14,8 @@ import {
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { readOpenJobFailures } from '@fixora/platform-outbox';
+import { registerPaymentProviders } from '@fixora/platform-payments';
+import { createStripePaymentProviders } from '@fixora/platform-payments-stripe';
 import {
   createScriptedPaymentProvider,
   fail,
@@ -112,6 +114,80 @@ describe('a failed read of the payment provider by the API', () => {
       );
       expect(await open()).toEqual([]);
       expect(exporter.records).toHaveLength(2);
+    },
+  );
+
+  /**
+   * As Stripe answers in its test mode (seen 2026-12-29): a wrong key and an account that the key may not use are
+   * refused without a request id, so the port calls them unclear. The real adapter, with the network replaced.
+   */
+  const STRIPES = { type: 'invalid_request_error', message: `about ${REFERENCE}` };
+  const overAdapter = (status: number, body: unknown) => {
+    const { exporter, sink } = setup();
+    const answers: Response[] = [];
+    const { gateway, payouts } = createStripePaymentProviders({
+      secretKey: 'rk_test_needle0',
+      fetch: () =>
+        Promise.resolve(
+          answers.shift() ??
+            new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }),
+        ),
+      payeeOnboarding: null,
+      payouts: 'withheld',
+      holdRaises: 'withheld',
+    });
+    const providers = watchProviderReads(registerPaymentProviders({ gateway, payouts }), {
+      database: a().database,
+      logger: createLogger({ identity, sink }),
+      telemetry: createTelemetry({ identity, exporter }),
+    });
+    const read = () =>
+      providers.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: 'acct_needle1/pi_needle2' },
+        context,
+      );
+    return { answers, exporter, sink, read };
+  };
+
+  test.each([
+    ['a wrong or withdrawn key', 401, { error: STRIPES }],
+    ['an account the key may not use', 403, { error: { ...STRIPES, code: 'account_invalid' } }],
+  ])(
+    '%s: the real adapter calls it unclear, and it opens the record',
+    async (_name, status, body) => {
+      const { answers, exporter, sink, read } = overAdapter(status, body);
+      await expect(inContext(read)).rejects.toMatchObject({ code: 'PROVIDER_OUTCOME_UNKNOWN' });
+      const records = await open();
+      expect(records).toEqual([expect.objectContaining({ last_error_code: 'PROVIDER_REJECTED' })]);
+      expect(exporter.records.map((r) => ('labels' in r ? r.labels : null))).toEqual([
+        { operation: 'getPaymentStatus', error_code: 'PROVIDER_REJECTED' },
+      ]);
+      expect(JSON.stringify([records, exporter.records, sink])).not.toContain('needle');
+      // the key works again: the provider answers, here that it has no such payment
+      answers.push(
+        new Response(JSON.stringify({ error: { ...STRIPES, code: 'resource_missing' } }), {
+          status: 404,
+          headers: { 'request-id': 'req_Fx0000000001' },
+        }),
+      );
+      expect(await inContext(read)).toEqual({ found: false });
+      expect(await open()).toEqual([]);
+    },
+  );
+
+  test.each([
+    ['the provider is down', 500, { error: { type: 'api_error', message: 'x' } }],
+    ['something in between refuses, in words of its own', 403, { error: { type: 'forbidden' } }],
+    ['something in between refuses with a page', 401, '<html>blocked</html>'],
+  ])(
+    '%s: the real adapter calls it unclear, and it opens no record',
+    async (_name, status, body) => {
+      const { exporter, read } = overAdapter(status, body);
+      await expect(inContext(read)).rejects.toMatchObject({ code: 'PROVIDER_OUTCOME_UNKNOWN' });
+      expect(exporter.records).toMatchObject([
+        { labels: { error_code: 'PROVIDER_OUTCOME_UNKNOWN' } },
+      ]);
+      expect(await open()).toEqual([]);
     },
   );
 

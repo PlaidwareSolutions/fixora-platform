@@ -7,8 +7,8 @@ import { type CommerceRuntime, requestInvalid, requireDatabase } from '../comman
  * `GetReconciliationStatus` (Commerce section 8; FIX-OPSW-008 S-1): the open reconciliation items,
  * oldest first, so a person can find what waits. An item names a payment, a payout, both or neither
  * (G-COM-004-9). An item that a report of the provider opened names the provider's record and the
- * reported amount, so a person can find it there: this staff list is the only answer that holds a
- * provider reference. Never the provider's event, nor who resolved an item. The route authorised
+ * reported amount, so a person can find it there: this staff list is the only answer that names a record at
+ * the provider; the card entry names the company's account. Never the provider's event, nor who resolved an item. The route authorised
  * `payment.staff-read`.
  */
 

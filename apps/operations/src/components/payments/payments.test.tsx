@@ -615,7 +615,13 @@ describe('the lists and the notice', () => {
     expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
       'Look up at the provider: <code>plain</code>. It names no amount.',
     );
-    expect(shown({ reference: null, amount: null, occurred_at: at })).toContain('names no record');
+    const nameless = shown({ reference: null, amount: null, occurred_at: at });
+    expect(nameless).toContain('names no record');
+    expect(nameless).toContain('Search at the provider by the time.');
+    expect(shown({ reference: null, amount: usd(1250), occurred_at: at })).toContain(
+      'Search at the provider by the amount and the time.',
+    );
+    expect(full).not.toContain('Search at the provider');
     // no report, or an API that does not send the field yet
     for (const none of [null, undefined]) expect(shown(none)).not.toContain('at the provider');
   });

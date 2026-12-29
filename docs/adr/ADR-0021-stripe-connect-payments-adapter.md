@@ -284,6 +284,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
 - **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
+- **Note, 2026-12-29 (G-COM-002-5, test money): a wrong key.** Stripe refuses a wrong key (`401`) and an account the key may not use (`403`) without a request id (seen in the sandbox), so by this rule both stay `PROVIDER_OUTCOME_UNKNOWN`. The adapter marks such a failure when the error has one of Stripe's types (v2: a code). The mark holds nothing of the answer and changes no outcome; only the API's watch of its reads uses it, to show staff a refusal that waiting does not mend.
 
 ## Amendment 2026-12-25 (engineering lead under delegated authority; in force when the pull request that adds it has its independent approval; test money): what is done outside Fixora, on Stripe's dashboard or by Stripe (SC-6; FIX-COM-004 box 11)
 

@@ -111,6 +111,9 @@ export function ProviderRecord({ item }: { readonly item: OpenItem }) {
       )}
       . {amount === null ? 'It names no amount.' : `Reported amount: ${amountText(amount)}.`}{' '}
       Reported for {when(at)}.
+      {reference === null
+        ? ` Search at the provider by ${amount === null ? 'the time' : 'the amount and the time'}.`
+        : ''}
     </span>
   );
 }

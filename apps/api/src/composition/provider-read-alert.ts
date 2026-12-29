@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { isAccessRefused } from '@fixora/platform-adapters';
 import type { Database } from '@fixora/platform-database';
 import {
   type Logger,
@@ -27,7 +28,11 @@ import { isAppError } from '@fixora/platform-errors';
  *   `PROVIDER_INVALID_RESPONSE` (an answer Fixora cannot read) open the record at once: no threshold is
  *   chosen (OD-W11-22 sets none). The two codes of an outage are counted only; the worker's check
  *   raises a lasting one.
- * - The next read the provider answers closes it.
+ * - A wrong key, and an account the key may not use, reach the caller as `PROVIDER_OUTCOME_UNKNOWN`: Stripe refuses
+ *   them without its request id, so for a money call nothing proves that it did not act (ADR-0021 SC-8). The
+ *   adapter marks them (`accessRefusedFailure`), and they count here as the refusal they are.
+ * - The next read the provider answers closes it. An answered read waits for that one small update of the
+ *   database, also when no record is open, inside the time the caller allows for the whole read.
  * - Neither the counter, the log line nor the record holds a reference, a payment, an account, a person
  *   or anything of the key: the labels are the port's method names and the four codes.
  * - The record is written in a transaction of its own and never changes what the read answers.
@@ -48,6 +53,7 @@ const OUTAGE: ReadonlySet<string> = new Set(['PROVIDER_UNAVAILABLE', 'PROVIDER_O
 
 /** One of the four codes; anything else counts as an unknown outcome, as the payments package has it. */
 function codeOf(error: unknown): string {
+  if (isAccessRefused(error)) return 'PROVIDER_REJECTED';
   const code = isAppError(error) ? error.code : '';
   return LASTING.has(code) || OUTAGE.has(code) ? code : 'PROVIDER_OUTCOME_UNKNOWN';
 }
