@@ -120,6 +120,8 @@ export interface RefundView {
   readonly completed: boolean;
   readonly requestedAt: string;
   readonly completedAt: string | null;
+  /** It did not go through, and no later refund covers it. `OWED`: Fixora still has to give it back. */
+  readonly notPaid: 'OWED' | 'CLOSED' | null;
 }
 
 export interface PaymentView {
@@ -189,6 +191,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
     const status = own(item, 'status');
     const requestedAt = own(item, 'requested_at');
     const completedAt = own(item, 'completed_at');
+    const notPaid = own(item, 'not_paid');
     if (amount === undefined || !isInstant(requestedAt)) return bad;
     if (status !== 'REQUESTED' && status !== 'COMPLETED') return bad;
     if (completedAt !== null && !isInstant(completedAt)) return bad;
@@ -198,6 +201,8 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
         completed: status === 'COMPLETED',
         requestedAt,
         completedAt: completedAt,
+        // absent: paid, on its way, or an API older than this page
+        notPaid: notPaid === 'OWED' || notPaid === 'CLOSED' ? notPaid : null,
       }),
     );
   }

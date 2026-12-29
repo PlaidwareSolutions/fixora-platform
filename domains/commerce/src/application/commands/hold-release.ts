@@ -106,6 +106,7 @@ export async function chargeTookNothing(
   intent: ProviderCallIntent,
 ): Promise<boolean> {
   if (intent.resolution !== 'RECONCILIATION') return false;
+  if (intent.notTakenAt !== null) return true;
   const call = await readPaymentCallStanding(tx, intent.operationId);
   return call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
 }

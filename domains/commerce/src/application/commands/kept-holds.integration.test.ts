@@ -14,6 +14,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import { readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   scriptedFailure,
@@ -288,7 +289,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
   const reconcile = async (
     paymentId: string,
     operationId: string,
-    action: 'READ' | 'CONFIRM',
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM',
     actor = STAFF,
     providerReadId?: string,
   ) => {
@@ -305,8 +306,13 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       }),
     );
   };
-  const look = async (paymentId: string, operationId: string, actor = STAFF) =>
-    app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ', actor)), {
+  const look = async (
+    paymentId: string,
+    operationId: string,
+    actor = STAFF,
+    action: 'READ' | 'SEND_AGAIN' = 'READ',
+  ) =>
+    app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, action, actor)), {
       resolverUserId: actor,
     });
   const latestRead = async (operationId: string) =>
@@ -1043,7 +1049,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await statuses(of.paymentId)).toEqual(['CHARGE:DECIDED']);
       world.failScope = false;
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(1_000n)));
-      await app.providerCalls.advance({ ...asked, read: true });
+      await app.providerCalls.advance({ ...asked, read: true, sendAgain: true });
       expect(await stateOf(of.paymentId)).toBe('CAPTURED');
     });
 
@@ -1075,6 +1081,45 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await stateOf(of.paymentId)).toBe('CAPTURED');
       expect(fake.scripts.capture.callCount).toBe(1);
       expect(await fees(of.paymentId)).toEqual([{ basis: '1000', fee: '100' }]);
+      expect(await itemsOf(of.paymentId)).toEqual([]);
+    });
+
+    test('G-COM-002-16: a decided charge that never arrived: two people end it, and it is asked for once more', async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const asked = followUpOf(await confirm(of));
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      await app.providerCalls.advance(asked);
+      await inTx((tx) => ageTestPaymentCall(tx, asked.operationId, 23 * 3_600 + 1));
+      const none = succeed({ found: false as const });
+      const stands = succeed({ found: false as const, holdStands: true as const });
+      fake.scripts.getPaymentStatus.script(none, none, stands);
+      await look(of.paymentId, asked.operationId);
+      const read = (await view(of.paymentId)).intents.find(
+        (i) => i.operation_id === asked.operationId,
+      )?.not_taken?.read;
+      expect(read).toMatchObject({ nothing_taken: true });
+      await inTx(async (tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          operationId: asked.operationId,
+          action: 'CONFIRM_NOT_TAKEN',
+          reason: 'looked at the provider',
+          expectedVersion: (await view(of.paymentId)).version,
+          providerReadId: read?.id,
+        }),
+      );
+      expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+      // the decision is made again by two people, and whoever ended the first charge is neither of them
+      await propose(of, 900n);
+      expect(await appRejection(confirm(of))).toMatchObject({
+        details: { precondition: 'SECOND_PERSON_NEEDED' },
+      });
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(900n)));
+      await app.providerCalls.advance(followUpOf(await confirm(of, randomUUID())));
+      expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      expect(await fees(of.paymentId)).toEqual([{ basis: '900', fee: '90' }]);
       expect(await itemsOf(of.paymentId)).toEqual([]);
     });
 
@@ -1759,7 +1804,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       if (operationId === undefined) throw new Error('no release');
       for (let n = 1; n < times; n += 1) {
         fake.scripts.releaseAuthorization.script(scriptedFailure(failure, 'releaseAuthorization'));
-        await look(of.paymentId, operationId);
+        await look(of.paymentId, operationId, STAFF, 'SEND_AGAIN');
       }
       expect(fake.scripts.releaseAuthorization.callCount - earlier).toBe(times);
       expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
