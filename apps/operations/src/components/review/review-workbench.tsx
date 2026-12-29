@@ -1,7 +1,8 @@
 'use client';
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
@@ -46,6 +47,28 @@ const WHY_RESULT_NOT_OFFERED = {
     'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (Fixora refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
+/**
+ * The case left the review while a person looked at it: said once for the page, in place of its parts,
+ * with the way on. The button that found it out is gone, so the way on takes a focus that was lost.
+ */
+function LeftReview({ refusal }: { readonly refusal: Refusal }) {
+  const wayOn = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      wayOn.current?.focus();
+  }, []);
+  return (
+    <>
+      <ReviewNotice refusal={refusal} />
+      <p>
+        <Link ref={wayOn} href="/ops/ai-review" data-testid="left-review-way-on">
+          Back to the queue
+        </Link>
+      </p>
+    </>
+  );
+}
+
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { state, refresh, busy, offline } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
@@ -54,7 +77,20 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
+  const [left, setLeft] = useState<Refusal | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
+  const blockedByCode = code.onBlock;
+  const onBlock = useCallback(
+    (refusal: Refusal) => {
+      if (refusal.id !== 'not_under_review') {
+        blockedByCode(refusal);
+        return;
+      }
+      setLeft(refusal);
+      refresh();
+    },
+    [blockedByCode, refresh],
+  );
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });
@@ -87,13 +123,18 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         lead="Look at the evidence, then decide what happens to the case."
         back={{ href: '/ops/ai-review', label: 'Back to the queue' }}
         state={
-          entry === undefined ? undefined : entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'
+          entry === undefined || left !== undefined
+            ? undefined
+            : entry.status === 'REQUESTED'
+              ? 'Waiting'
+              : 'In progress'
         }
       >
         <RefreshButton
           busy={busy}
           onRefresh={() => {
             shell.retryAccess?.();
+            setLeft(undefined);
             refresh();
           }}
         />
@@ -109,12 +150,13 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReviewNotice refusal={state.stale} />
       ) : null}
-      {state.phase === 'ready' && entry === undefined ? (
+      {left !== undefined ? <LeftReview refusal={left} /> : null}
+      {state.phase === 'ready' && entry === undefined && left === undefined ? (
         <Empty icon="search" testId="not-in-queue" announced>
           This review is not in the queue: it may be closed, or it does not exist.
         </Empty>
       ) : null}
-      {entry !== undefined && deps !== undefined ? (
+      {entry !== undefined && deps !== undefined && left === undefined ? (
         <ShellContext.Provider
           value={{
             ...shell,
@@ -131,7 +173,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
               refresh();
             }}
             onRefetch={refresh}
-            onBlock={code.onBlock}
+            onBlock={onBlock}
             onNotice={setNotice}
             notice={notice}
             deps={deps}

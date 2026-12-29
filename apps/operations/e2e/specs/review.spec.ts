@@ -258,15 +258,64 @@ test('AC-04 (FIX-OPSW-015): a video and an audio element play from the storage o
   noViolations(rs);
 });
 
-test('evidence refused once the case is no longer under review', async ({ page }) => {
+test('a case that leaves the review while a person looks at it: said once for the page, with the way on; axe', async ({
+  page,
+}) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  // the answers to the safety questions are still being read when the case leaves
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/safety-answers', async (route) => {
+    if (route.request().method() === 'GET') await held;
+    await route.fallback();
+  });
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  const second = page.waitForResponse(
+    (r) => r.url().endsWith('/safety-answers') && r.request().method() === 'GET',
+  );
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const said = page.locator('main [data-refusal="not_under_review"]');
+  await expect(said).toHaveCount(1);
+  await expect(said).toHaveAttribute('role', 'alert');
+  release();
+  await second;
+  await expect(said).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  // the parts of the page are gone without a word of their own, and nothing can be decided any more
+  await expect(page.locator('main [data-section]')).toHaveCount(0);
+  await expect(page.locator('main [data-action]')).toHaveCount(0);
+  await expect(page.getByTestId('not-in-queue')).toHaveCount(0);
+  await axe(page);
+  const wayOn = page.getByTestId('left-review-way-on');
+  await expect(wayOn).toBeFocused();
+  await wayOn.press('Enter');
+  await expect(page.getByTestId('queue-empty')).toBeVisible();
+});
+
+test('Refresh after the case left the review reads the queue again, and shows the review when it is back', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const held = review(1, { hold_reasons: HELD_PERSON });
+  rs.reviews = [held];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
   rs.reviews = [];
   await page.getByRole('button', { name: 'Show evidence' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'no longer under review' })).toBeVisible();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('not-in-queue')).toBeVisible();
+  await expect(page.locator('main [data-refusal]')).toHaveCount(0);
+  rs.reviews = [held];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'conclude')).toBeVisible();
 });
 
 test('a written result for a case held for a person: the exact request, then the review leaves the queue', async ({

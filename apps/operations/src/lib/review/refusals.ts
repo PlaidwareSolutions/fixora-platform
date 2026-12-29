@@ -322,7 +322,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_under_review: {
     title: 'This case is no longer under review',
-    body: 'Evidence can only be read while the case waits for or is under review.',
+    body: 'The case has moved on, so its evidence and answers can no longer be read here. Choose another case in the queue.',
   },
   not_found: {
     title: 'That review or case was not found',
