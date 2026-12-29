@@ -8,6 +8,7 @@ import {
 } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
+import { isAppError } from '@fixora/platform-errors';
 import { runWithContext } from '@fixora/platform-observability';
 import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
@@ -1059,6 +1060,47 @@ describe('a second refund of a payment', () => {
       await app.providerCalls.advance(followUpOf(await send()), { resolverUserId: STAFF }),
     ).toMatchObject({ kind: 'APPLIED' });
     expect(sent()).toBe(2);
+  });
+
+  test('another refund kept before any one read of this one: refused as a conflict, never by a fault', async () => {
+    const refusedWith: string[] = [];
+    for (let before = 1; ; before += 1) {
+      const paymentId = await captured();
+      const { version } = await paymentOf(paymentId);
+      const seen = { reads: 0, writes: false, landed: false };
+      const [outcome] = await Promise.allSettled([
+        inTx((tx) => {
+          const watched: Transaction = {
+            query: async (sql, params) => {
+              // from its first write on, this one holds the payment and nothing can land any more
+              seen.writes ||= !/^\s*SELECT/i.test(sql);
+              seen.reads += 1;
+              if (!seen.writes && seen.reads === before) {
+                seen.landed = true;
+                await askRefund(paymentId, OTHER_STAFF);
+              }
+              return tx.query(sql, params);
+            },
+          };
+          return app.commands.refundPayment(watched, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: version,
+            amount: { amount_minor: 5_000, currency: 'USD' },
+            reason: 'part of the work was not done',
+          });
+        }),
+      ]);
+      expect((await paymentOf(paymentId)).refunds).toHaveLength(1);
+      if (!seen.landed) break;
+      if (outcome.status !== 'rejected') throw new Error('both refunds were kept');
+      const { reason } = outcome as { reason: unknown };
+      refusedWith.push(isAppError(reason) ? reason.code : String(reason));
+    }
+    expect(refusedWith.length).toBeGreaterThan(5);
+    expect(new Set(refusedWith)).toEqual(
+      new Set(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']),
+    );
   });
 
   test('a check is kept as it was made', async () => {
