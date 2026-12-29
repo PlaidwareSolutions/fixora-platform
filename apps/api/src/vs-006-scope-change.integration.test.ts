@@ -462,6 +462,9 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
     v1Task: string;
   }
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /**
    * Book, match, offer, accept, schedule, en route, arrive (FIX-VS-004), then the work order the
    * worker's consumer created: accept, confirm the scope with its price, start, one task under V1.
@@ -481,10 +484,12 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
       ['generateMatchCandidates', 'generate-candidates'],
