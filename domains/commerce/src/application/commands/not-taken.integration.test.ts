@@ -855,6 +855,41 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
       return of;
     };
 
+    test('a later refund that took nothing either does not count as covering it', async () => {
+      const of = await endRefund();
+      // a smaller one, whose answer is lost as well, and which two people end
+      later();
+      const { version } = await paymentOf(of.id);
+      const ask = followUpOf(
+        await inTx((tx) =>
+          app.commands.refundPayment(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.id,
+            expectedVersion: version,
+            amount: { amount_minor: Number(REFUNDED - 1_000n), currency: 'USD' },
+            reason: 'a part of it first',
+          }),
+        ),
+      );
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance(ask);
+      const second = { ...of, ask };
+      await age(second, WINDOW + 1);
+      await look(second);
+      await confirm(second);
+      const owed = async () =>
+        (await itemsOf(of.id)).filter((i) => i === 'PROVIDER_NOT_APPLIED:OPEN').length;
+      expect(await owed()).toBe(2);
+      // together the two later ones would reach the first one's amount, but only this one gives money back
+      await refundOf(of, 1_000n);
+      expect(await owed()).toBe(2);
+      expect(await asPayer(of)).toMatchObject([
+        { not_paid: 'OWED', amount: { amount_minor: Number(REFUNDED) } },
+        { not_paid: 'OWED' },
+        { status: 'COMPLETED' },
+      ]);
+    });
+
     test('the homeowner reads that it did not go through, until a later refund covers it', async () => {
       const of = await endRefund();
       expect(await asPayer(of)).toMatchObject([

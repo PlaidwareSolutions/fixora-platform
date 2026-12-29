@@ -134,6 +134,12 @@ function Refunds({
       {refunds.map((refund, index) => (
         <li key={index} data-testid="payment-refund">
           {formatAmount(refund.amount)} {refundWords(refund, state === 'DISPUTED')}
+          {/* nothing here says what comes next, so the way to ask stands beside it */}
+          {!refund.completed && refund.notPaid === 'CLOSED' ? (
+            <>
+              . <Support inText />
+            </>
+          ) : null}
         </li>
       ))}
     </ul>

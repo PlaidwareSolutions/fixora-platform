@@ -2,7 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
 import { isNotTaken } from './not-taken';
-import type { PaymentIntent } from './offer';
+import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
 
 /**
  * What a refund that did not go through offers (FIX-OPSW-008, the refund buttons). Only the server
@@ -75,6 +75,13 @@ export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund)
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
+
+/** The item that says that a refund of this payment is still owed. A request about a payout has a text of its own. */
+export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
+  item.status === 'OPEN' &&
+  item.kind === 'PROVIDER_NOT_APPLIED' &&
+  !isAboutPayout(payment, item) &&
+  payment.refunds.some((refund) => refund.not_paid === 'OWED');
 
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
 export function refundInWords(refund: Refund, at: (instant: string) => string): string {

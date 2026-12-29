@@ -33,7 +33,7 @@ export const isNotTaken = (intent: Partial<Pick<PaymentIntent, 'not_taken_at'>>)
 /** What confirming lets happen next, in plain words. */
 const NEXT: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze({
   AuthorizePayment:
-    'This payment ends without a hold or a charge, and the customer can enter a card again.',
+    'This payment ends without a hold or a charge. If the job goes on, the customer can enter a card again.',
   AdjustAuthorization:
     'The hold stays as it is, and the customer can agree to the higher hold again.',
   CapturePayment: 'The hold stays on the card, and a staff member can charge it again.',
@@ -51,7 +51,7 @@ const PROOF: Readonly<Record<PaymentIntent['command'], string>> = Object.freeze(
 const HOLD_GONE = Object.freeze({
   proof:
     'the hold is gone from the card and was never charged, so nothing is held or charged by the request',
-  next: 'This payment ends without a charge, and the customer can enter a card again.',
+  next: 'This payment ends without a charge. If the job goes on, the customer can enter a card again.',
 });
 
 const RAISED_AT_PROVIDER =
