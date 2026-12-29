@@ -91,6 +91,8 @@ export interface UnfinishedJobRow {
   /** The exact decimal text of what the homeowner is charged; undefined when nothing is, or it is checked. */
   readonly amount: string | undefined;
   readonly currency: string | undefined;
+  /** What the homeowner has back of the charge, with its currency; undefined when nothing. */
+  readonly givenBack: string | undefined;
   readonly decidedAt: string;
   readonly decidedText: string;
 }
@@ -115,12 +117,20 @@ function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefi
     }
     const none = outcome === 'NOTHING_CHARGED' || outcome === 'BEING_CHECKED';
     if (none !== (amount === undefined)) return undefined;
+    // absent: an API older than this app
+    const back = item.given_back ?? null;
+    const backText = amountText(back);
+    if ((backText === undefined) !== (back === null)) return undefined;
     rows.push(
       Object.freeze({
         workOrderId,
         outcome: outcome as UnfinishedOutcome,
         amount,
         currency: amount === undefined ? undefined : (item.amount as { currency: string }).currency,
+        givenBack:
+          backText === undefined
+            ? undefined
+            : `${backText} ${(back as { currency: string }).currency}`,
         decidedAt: item.decided_at as string,
         decidedText,
       }),

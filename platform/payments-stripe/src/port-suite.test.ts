@@ -72,6 +72,8 @@ const disputeList = (count: number): Reply =>
       id: `dp_Fx000000000${String(n + 1)}`,
       object: 'dispute',
       status,
+      amount: 700,
+      currency: 'usd',
     })),
   });
 

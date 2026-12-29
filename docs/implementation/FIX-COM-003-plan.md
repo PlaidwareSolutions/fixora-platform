@@ -54,6 +54,7 @@ The code tables are `domains/commerce/src/domain/state-machines/transitions.ts`;
 | `AUTHORIZED` | `requestCapture` | `CAPTURE_PENDING` | `CapturePayment`, `ConfirmKeptHoldCharge` | OD-W6-03 option D: a person presses charge, never a job; OD-COM-001-01 placeholder (exactly the held approved price); D-8 |
 | `CAPTURE_PENDING` | `confirmCapture` | `CAPTURED` | `RecordProviderEvent`, `CapturePayment`, `ReconcilePayment` | A confirmed provider fact (invariant 6); one capture per payment (D-8) |
 | `CAPTURE_PENDING` | `endUnchargedPayment` | `AUTH_FAILED` | `ReconcilePayment`, `ResolveReconciliationItem` | Added 2026-12-28 (G-COM-005-14, recommended option, test money): the hold ended before it was charged. A person confirms a read that shows it gone, or no charge was ever sent and the hold is older than the provider keeps one. No `PAYMENT_AUTHORIZATION_FAILED` |
+| `AUTHORIZED` | `endUnchargedPayment` | `AUTH_FAILED` | `ReconcilePayment`, `ResolveReconciliationItem` | Added 2026-12-29 (G-COM-002-16, recommended option, test money): the same before a charge was asked for. Only when two people end a raise whose hold is gone and was never charged (`CONFIRM_NOT_TAKEN`) |
 | `CAPTURED` | `completeRefund` | `PARTIALLY_REFUNDED` | `RecordProviderEvent`, `RefundPayment`, `ReconcilePayment` | A confirmed provider fact on a requested refund leaving part of the capture unrefunded (D-9) |
 | `PARTIALLY_REFUNDED` | `completeRefund` | `REFUNDED` | `RecordProviderEvent`, `RefundPayment`, `ReconcilePayment` | A confirmed provider fact on the refund that brings the refunded total to the captured amount (D-9) |
 | `CAPTURED` | `openDispute` | `DISPUTED` | `RecordProviderEvent`, `OpenDispute`, `ReconcilePayment` | The provider's dispute, recorded from a provider fact (D-10) |
@@ -85,8 +86,10 @@ Operations that write a child record without moving the payment (no row; each re
 | `RELEASE_PENDING` | `confirmPayoutRelease` | `RELEASED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
 | `RELEASE_PENDING` | `failPayoutRelease` | `FAILED` | `RecordPayoutStatus`, `ReleasePayout`, `ReconcilePayment` | A declined provider fact |
 | `RELEASED` | `confirmPayoutPaid` | `PAID` | `RecordPayoutStatus`, `ReconcilePayment` | A confirmed provider fact (invariant 6) |
-| `RELEASED` | `failReleasedPayout` | `FAILED` | `RecordPayoutStatus` | Added 2026-12-02 (owner decision, OD-COM-003-03; FIX-COM-002 Part 10): the provider reports that a released payout failed |
+| `RELEASED` | `failReleasedPayout` | `FAILED` | `RecordPayoutStatus`, `ReconcilePayment` | Added 2026-12-02 (owner decision, OD-COM-003-03; FIX-COM-002 Part 10): the provider reports that a released payout failed. `ReconcilePayment`: a person confirms it from the provider's own record (G-COM-002-10) |
 | `FAILED` | `retryPayoutRelease` | `RELEASE_PENDING` | `RetryFailedPayout` | Added 2026-12-02 (same decision): a person asks again, never a job; eligibility re-evaluated as at release |
+| `PAID` | `failPaidPayout` | `FAILED` | `ReconcilePayment` | Added 2026-12-29 (FIX-COM-005 box 4, G-COM-005-26): the provider's own record, read by one staff member and confirmed by another, shows that a payout recorded as paid failed. No report does it |
+| `FAILED` | `confirmFailedPayoutPaid` | `PAID` | `ReconcilePayment` | Added 2026-12-29 (same step, G-COM-005-19): the same record shows that a payout recorded as failed was paid with exactly the asked amount. The payout then takes the reference of the request that paid, also when that is an earlier one; the database allows it only with the confirmed check (migration `commerce-payout-outcome-reviews`) |
 
 Initial `NOT_ELIGIBLE`. Terminal: `PAID`. Amended 2026-12-02: `FAILED` is no longer terminal (the two rows above). Earlier text, superseded: "Terminal: `PAID`, `FAILED` (the specification gives `FAILED` no exit; `RetryFailedPayout` has no edge to run, OD-COM-003-03)."
 

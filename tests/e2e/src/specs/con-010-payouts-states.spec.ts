@@ -136,12 +136,14 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
       work_order_id: id(1, '6'),
       outcome: 'CHARGED',
       amount: { amount_minor: 4_050, currency: 'USD' },
+      given_back: { amount_minor: 1_250, currency: 'USD' },
       decided_at: '2026-11-30T10:00:00.000Z',
     },
     {
       work_order_id: id(2, '6'),
       outcome: 'NOTHING_CHARGED',
       amount: null,
+      given_back: null,
       decided_at: '2026-11-29T10:00:00.000Z',
     },
   ];
@@ -153,6 +155,7 @@ test('FIX-COM-005 box 4: the company sees what was decided about an unfinished j
   const listed = page.getByTestId('unfinished-job');
   await expect(listed).toHaveCount(2);
   await expect(listed.first()).toContainText('The homeowner was charged: 40.50 USD');
+  await expect(listed.first()).toContainText('Given back to the homeowner: 12.50 USD');
   await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
   await expect(page.getByTestId('payouts-empty')).toBeVisible();
   await expect(page.getByTestId('payouts-export')).toHaveCount(0);

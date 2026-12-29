@@ -97,6 +97,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   unfinished_work_charge: null,
   charge_difference: null,
   charge_in_doubt: false,
+  dispute_return: null,
   kept_hold_decisions: [],
   reported_charge: null,
   intents: [],
@@ -129,6 +130,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
 
 export const stubItem = (n: number, overrides: Partial<StubItem> = {}): StubItem => ({
   about: 'PAYMENT',
+  about_dispute: false,
   id: itemId(n),
   kind: 'DISPUTE_NOT_RECORDED',
   status: 'OPEN',
@@ -152,6 +154,8 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
   provider_read: null,
+  not_taken: null,
+  not_taken_at: null,
   ...overrides,
 });
 
@@ -164,6 +168,8 @@ export const stubRelease = (n: number, overrides: Partial<StubRelease> = {}): St
   resolved_at: null,
   reconciliation_item_id: null,
   provider_read: null,
+  outcome_step: null,
+  outcome: null,
   provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
   ...overrides,
 });
@@ -288,6 +294,8 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
+  bankGaveBack: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -308,6 +316,8 @@ export class PaymentStub {
   refundReportedPaid = false;
   /** Nobody checked the earlier refund with the provider yet: no new one goes out. */
   refundNotChecked = false;
+  /** Something reported a request that the provider's records had not shown (G-COM-002-16). */
+  arrivedAfterAll = false;
   /** What the next question about the whole list of refunds finds. */
   refundListMatches = true;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
@@ -325,6 +335,8 @@ export class PaymentStub {
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
+  /** Another request of the payout may have paid too. */
+  otherRequestUndecided = false;
   /** The server refuses to charge again, for this precondition. */
   captureRetryRefused: string | undefined;
   /** What the provider shows for a charge whose amount differed, when it is read again. */
@@ -483,7 +495,9 @@ export class PaymentStub {
       const allowed = FIELDS[name] ?? [];
       const sent = Object.keys(fields).sort();
       const extra = sent.filter((f) => !allowed.includes(f));
-      const confirmsRead = name.endsWith('-reconcile') && fields.action === 'CONFIRM';
+      const confirmsRead =
+        name.endsWith('-reconcile') &&
+        (fields.action === 'CONFIRM' || fields.action === 'CONFIRM_NOT_TAKEN');
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -698,7 +712,7 @@ export class PaymentStub {
       return this.waiting({ payment });
     }
     if (name === 'dispute-check') {
-      if (payment.state !== 'DISPUTED') {
+      if (payment.state !== 'DISPUTED' && payment.dispute_return?.undecided !== true) {
         return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOT_DISPUTED' });
       }
       const answer = ok({ payment: { ...payment } }, 202);
@@ -709,6 +723,9 @@ export class PaymentStub {
           allows_payout: this.disputesShown === 'ALL_WON',
           checked_at: `2026-12-22T1${String(this.counter % 10)}:00:00.000Z`,
         };
+        if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
+          payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
+        }
       }
       return answer;
     }
@@ -828,16 +845,21 @@ export class PaymentStub {
         payment.state = 'CAPTURED';
         payment.capture = { id: uuid(9800), amount: { ...REPORTED_AMOUNT }, captured_at: AT };
         payment.charge_difference = this.recordedAs(intent.amount);
+        payment.dispute_return = { undecided: false, amount: usd(0) };
       }
       return ok({ payment, result: 'APPLIED' });
     }
+    if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'SEND_AGAIN') {
       const { status } = intent.provider_answer;
-      if (refund === undefined || (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')) {
+      if (
+        intent.command === 'AuthorizePayment' ||
+        (status !== 'NOT_APPLIED' && status !== 'NOT_ASKED')
+      ) {
         return refused('NOTHING_TO_SEND');
       }
       if (this.refundNotChecked) {
@@ -1101,6 +1123,30 @@ export class PaymentStub {
   }
 
   /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
+  /** A request that never arrived: ended by another person than the one who asked (G-COM-002-16). */
+  private endUnarrived(
+    payment: StubPayment,
+    intent: StubIntent,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    const read = intent.not_taken?.read ?? null;
+    if (read?.nothing_taken !== true) return refused('NOTHING_TO_CONFIRM');
+    if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    if (read.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    if (this.arrivedAfterAll) return refused('REPORT_DISAGREES');
+    payment.intents = payment.intents.map((i) =>
+      i === intent
+        ? { ...i, resolution: 'RECONCILIATION', resolved_at: AT, not_taken: null, not_taken_at: AT }
+        : i,
+    );
+    payment.version += 1;
+    if (intent.command === 'AuthorizePayment' || read.hold_gone) payment.state = 'AUTH_FAILED';
+    this.closeItems(payment, intent.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
   private reconcileClosedRefund(
     payment: StubPayment,
     refund: StubPayment['refunds'][number],
@@ -1340,13 +1386,25 @@ export class PaymentStub {
       this.advance(id);
       return answer;
     }
+    const undecided = payout.release_requests.find(
+      (one) => one.operation_id === fields.operation_id && one.outcome_step !== null,
+    );
+    if (undecided !== undefined) return this.settleUndecided(payout, undecided, fields);
     if (latest === undefined || latest.operation_id !== fields.operation_id) {
       return err(404, 'COMMERCE_INTENT_NOT_FOUND');
     }
     if (fields.action === 'READ') {
       payout.release_requests = [
         ...payout.release_requests.slice(0, -1),
-        { ...latest, provider_read: { id: uuid(9900), found: this.readFinds, read_at: AT } },
+        {
+          ...latest,
+          provider_read: {
+            id: uuid(9900),
+            found: this.readFinds,
+            read_at: AT,
+            read_by_user_id: null,
+          },
+        },
       ];
       if (payout.stuck_step !== null) {
         payout.stuck_step = this.readFinds === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND';
@@ -1364,6 +1422,40 @@ export class PaymentStub {
     payout.state = latest.provider_read?.found === 'FAILED' ? 'FAILED' : 'PAID';
     payout.version += 1;
     payout.stuck_step = null;
+    return ok({ payout, result: 'APPLIED' });
+  }
+
+  /** Two people settle a request whose reports contradict each other (G-COM-005-19). */
+  private settleUndecided(
+    payout: StubPayout,
+    request: StubRelease,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const change = (to: Partial<StubRelease>) => {
+      payout.release_requests = payout.release_requests.map((one) =>
+        one.operation_id === request.operation_id ? { ...one, ...to } : one,
+      );
+    };
+    const refused = (reason: string): ApiAnswer =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (fields.action === 'READ') {
+      const found = this.readFinds;
+      change({
+        provider_read: { id: uuid(9901), found, read_at: AT, read_by_user_id: ME_ID },
+        outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
+      });
+      return this.waiting({ payout });
+    }
+    const read = request.provider_read;
+    if (read === null || fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    if (read.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    if (this.otherRequestUndecided) return refused('OTHER_REQUEST_UNDECIDED');
+    change({ outcome_step: null, outcome: read.found === 'PAID' ? 'PAID' : 'NOT_PAID' });
+    if (read.found === 'PAID') payout.state = 'PAID';
+    else if (request.operation_id === payout.release_requests.at(-1)?.operation_id) {
+      payout.state = 'FAILED';
+    }
+    payout.version += 1;
     return ok({ payout, result: 'APPLIED' });
   }
 }

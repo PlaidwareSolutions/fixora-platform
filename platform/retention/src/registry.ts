@@ -739,6 +739,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What the payment provider showed when a staff member asked for every dispute of a payment: the staff member's internal id, a closed code and instants (append only).",
   ),
+  // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+  commerceRecord(
+    'commerce-dispute-check-return',
+    'commerce.dispute_check_returns',
+    'CONFIDENTIAL',
+    'What the bank gave back in all, as the payment provider showed it when a staff member asked for every dispute of a payment (append only).',
+  ),
   // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(
@@ -805,6 +812,24 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.refund_checks',
     'CONFIDENTIAL',
     'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-read',
+    'commerce.not_taken_reads',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked whether a request with an unknown outcome ever arrived: who asked, when, and yes or no. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-confirmation',
+    'commerce.not_taken_confirmations',
+    'CONFIDENTIAL',
+    'The second staff member who confirmed that a request never arrived at the payment provider, by which read, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payout-outcome-review',
+    'commerce.payout_outcome_reviews',
+    'CONFIDENTIAL',
+    'Which staff member read at the provider what became of a payout whose reports contradict each other, what it showed, and who confirmed it: ids, codes and instants only (no row deleted).',
   ),
   Object.freeze({
     id: 'commerce-aggregate-operation',

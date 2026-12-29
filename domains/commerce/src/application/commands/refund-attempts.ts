@@ -9,7 +9,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
-import { returnedOf } from './given-back.js';
+import { isDisputeUndecided, returnedOf } from './given-back.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -72,13 +72,20 @@ export async function readRefundStanding(
   }
   let declineProven = true;
   /** The items that only say what is proven: the refund paid nothing. */
-  const settled = new Set<string | null>();
+  const settled = new Set<string>();
   // a replaced refund that is not failed any more was reopened because something said it was paid
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
     const proven = await tookNothing(tx, intent);
     if (proven === null) declineProven = false;
-    if (proven === 'REJECTED') settled.add(intent.reconciliationItemId);
+    if (proven === 'REJECTED') {
+      for (const item of await runtime.reconciliation.listItemsOfOperation(
+        tx,
+        intent.operationId,
+      )) {
+        settled.add(item.id);
+      }
+    }
     if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
@@ -164,15 +171,18 @@ export async function refundsFitTheCharge(
  * Whether the provider reported a dispute that this payment does not show as `DISPUTED`, and that
  * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
  * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
+ * Of a recorded charge (G-COM-005-16), closing the item of one that was refused is not enough: only a check at
+ * the provider says what the bank gave back.
  */
 export async function isDisputeOnlyReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds'>,
   tx: Transaction,
-  payment: Pick<Payment, 'id' | 'state'>,
+  payment: Payment,
 ): Promise<boolean> {
   return (
     payment.state !== 'DISPUTED' &&
-    (await runtime.providerEvents.hasReportedDispute(tx, payment.id))
+    ((await runtime.providerEvents.hasReportedDispute(tx, payment.id)) ||
+      (await isDisputeUndecided(runtime, tx, payment)))
   );
 }
 

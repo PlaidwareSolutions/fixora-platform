@@ -1005,8 +1005,24 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-      // FIX-COM-005 box 4: and it says that this very hold is still on the card
-    ).toEqual({ found: false, holdStands: true });
+      // FIX-COM-005 box 4: and it says that this very hold is still on the card, and how much it keeps
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
+  });
+
+  test('a hold that was raised says what it keeps now (G-COM-002-16)', async () => {
+    const p = ports([
+      ok({
+        ...object('payment_intent_requires_capture'),
+        amount_capturable: 15_500,
+        metadata: { fixora_adjustment_operation_id: OP },
+      }),
+    ]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n) });
   });
 
   test('a refund read by its reference names that refund', async () => {
@@ -1061,6 +1077,59 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       query: { query: `metadata['fixora_operation_id']:'${OP}'`, limit: '2' },
     });
     expect(answer).toMatchObject({ found: true, subject: 'AUTHORIZATION', status: 'SUCCEEDED' });
+  });
+
+  test('a hold with its customer: the whole list of that customer since the claim, never a search', async () => {
+    const notBefore = new Date('2026-12-01T12:00:00.000Z');
+    const query = {
+      subject: 'AUTHORIZATION' as const,
+      operationId: OP,
+      accountReference: ACCOUNT,
+      customerReference: `${ACCOUNT}/cus_Fx0000000001`,
+      notBefore,
+    };
+    const mine = object('payment_intent_requires_capture', {
+      metadata: { fixora_operation_id: OP },
+    });
+    const other = object('payment_intent_requires_capture', {
+      id: 'pi_Fx0000000099',
+      metadata: {},
+    });
+    const list = (data: unknown[], has_more = false) => ok({ object: 'list', data, has_more });
+    const p = ports([list([other], true), list([mine]), list([other]), list([mine], true)]);
+    expect(await p.gateway.getPaymentStatus(query, CONTEXT)).toMatchObject({
+      found: true,
+      status: 'SUCCEEDED',
+    });
+    expect(p.sent.map((one) => one.path)).toEqual(['/v1/payment_intents', '/v1/payment_intents']);
+    expect(p.sent[0]).toMatchObject({
+      account: ACCOUNT,
+      query: {
+        customer: 'cus_Fx0000000001',
+        limit: '100',
+        'created[gte]': String(Math.floor(notBefore.getTime() / 1000) - 300),
+      },
+    });
+    expect(p.sent[1]?.query).toMatchObject({ starting_after: 'pi_Fx0000000099' });
+    // read to its end, and no hold carries the id: nothing was taken
+    expect(await p.gateway.getPaymentStatus(query, CONTEXT)).toEqual({
+      found: false,
+      nothingTaken: true,
+    });
+    // a list half read is never "nothing"
+    const half = ports([list([other], true), error('server_error')]);
+    expect(await failureCode(half.gateway.getPaymentStatus(query, CONTEXT))).not.toBe('');
+    const wrong = ports([]);
+    for (const bad of [
+      { ...query, customerReference: 'acct_Fx0000000002/cus_Fx0000000001' },
+      { ...query, customerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      { ...query, notBefore: undefined },
+    ]) {
+      expect(await failureCode(wrong.gateway.getPaymentStatus(bad as never, CONTEXT))).toBe(
+        'PROVIDER_REJECTED',
+      );
+    }
+    expect(wrong.sent).toHaveLength(0);
   });
 
   test('an operation id that is not a uuid never reaches a search', async () => {
@@ -1128,6 +1197,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     expect(_unused).toBeDefined();
     expect(await p.gateway.getPaymentStatus(withoutPayment, CONTEXT)).toEqual({
       found: false,
+      nothingTaken: true,
     });
     expect(p.sent[1]?.query).toEqual({ limit: '100', 'created[gte]': since });
   });
@@ -1285,7 +1355,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       ]);
 
       const none = ports([page([refund('re_Fx0000000001')], true), page([], false)]);
-      expect(await askRefund(none)).toEqual({ found: false });
+      expect(await askRefund(none)).toEqual({ found: false, nothingTaken: true });
       expect(none.sent).toHaveLength(2);
 
       for (const seen of [{}, MINE]) {
@@ -1560,12 +1630,15 @@ describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24
     id: `dp_Fx${String(n).padStart(10, '0')}`,
     object: 'dispute',
     status,
+    amount: 700 + n,
+    currency: 'usd',
   });
   const page = (hasMore: unknown, ...data: unknown[]) =>
     ok({ object: 'list', data, has_more: hasMore });
   const item = (n: number, standing = 'WON') => ({
     providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
     standing,
+    amount: money(BigInt(700 + n), 'USD'),
   });
   const read = (replies: Reply[], query = QUERY) => {
     const p = ports(replies);

@@ -23,6 +23,7 @@ import {
   differenceWords,
   pastStanding,
   statusCopy,
+  undecidedObject,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
@@ -115,16 +116,36 @@ export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
-function Refunds({ refunds }: { readonly refunds: readonly RefundView[] }) {
+/** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
+function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.completed && refund.completedAt !== null) {
+    return `refunded, ${when(refund.completedAt)}`;
+  }
+  if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
+  return disputed || refund.notPaid === 'CLOSED'
+    ? 'refund did not go through'
+    : 'refund did not go through. Fixora still owes you this money.';
+}
+
+function Refunds({
+  payment: { refunds, state, bankReturn },
+}: {
+  readonly payment: Pick<PaymentView, 'refunds' | 'state' | 'bankReturn'>;
+}) {
   if (refunds.length === 0) return null;
+  // the bank gave money back, or may have: what is still owed is said beside the charge
+  const byBank = bankReturn !== null && (bankReturn.undecided || bankReturn.amount !== null);
   return (
     <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
       {refunds.map((refund, index) => (
         <li key={index} data-testid="payment-refund">
-          {formatAmount(refund.amount)}{' '}
-          {refund.completed && refund.completedAt !== null
-            ? `refunded, ${when(refund.completedAt)}`
-            : 'refund asked; waiting for the card provider'}
+          {formatAmount(refund.amount)} {refundWords(refund, byBank || state === 'DISPUTED')}
+          {/* nothing here says what comes next, so the way to ask stands beside it */}
+          {!refund.completed && refund.notPaid === 'CLOSED' ? (
+            <>
+              . <Support inText />
+            </>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -168,17 +189,23 @@ export function UnfinishedChargeSection({
           <dt>{decided ? UNFINISHED_COPY.decided : UNFINISHED_COPY.undecidedAt}</dt>
           <dd>{when(charge.decidedAt)}</dd>
         </div>
+        {payment.bankReturn?.amount ? (
+          <div>
+            <dt>{UNFINISHED_COPY.byBank}</dt>
+            <dd data-testid="payment-bank-return">{formatAmount(payment.bankReturn.amount)}</dd>
+          </div>
+        ) : null}
       </dl>
       {standalone ? (
         <>
           <p aria-live="polite" data-testid="payment-unfinished-state">
             {STATUS_COPY[key].title}.
           </p>
-          <Refunds refunds={payment.refunds} />
+          <Refunds payment={payment} />
         </>
       ) : null}
       <p data-testid="payment-unfinished-object">
-        {decided ? UNFINISHED_COPY.object : UNFINISHED_COPY.undecidedObject} <Support inText />
+        {decided ? UNFINISHED_COPY.object : undecidedObject(payment)} <Support inText />
       </p>
     </section>
   );
@@ -231,7 +258,7 @@ export function ChargeDifferenceSection({
       {standalone ? (
         <>
           <p data-testid="payment-difference-state">{STATUS_COPY[copyKey(payment)].title}.</p>
-          <Refunds refunds={payment.refunds} />
+          <Refunds payment={payment} />
         </>
       ) : null}
       <p>
@@ -276,7 +303,7 @@ export function PastPaymentSection({ payment }: { readonly payment: PaymentView 
         </dl>
       )}
       <Charged payment={payment} />
-      <Refunds refunds={payment.refunds} />
+      <Refunds payment={payment} />
       <p>
         <Support />
       </p>
@@ -352,7 +379,7 @@ export function StatusSection({
         </dl>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
-      {payment === null ? null : <Refunds refunds={payment.refunds} />}
+      {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
         <p>

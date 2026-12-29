@@ -150,7 +150,7 @@ export function uploadProblemOf(code: string): UploadProblem | undefined {
 
 export const UPLOAD_PROBLEM_COPY: Readonly<Record<UploadProblem, string>> = Object.freeze({
   not_available:
-    'Document upload is not available yet. Your credential is recorded; you can add its document later.',
+    'Document upload is not available yet. The details are recorded; you can add the document later.',
   file_not_accepted: 'That file cannot be accepted. Choose a different file.',
   slots_full: 'This credential already has the most documents it can hold.',
   not_stored: 'The document did not arrive intact. Choose the file and try again.',

@@ -63,7 +63,8 @@ import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit
 /**
  * The Part A queries (FIX-FUL-002 plan section 4): purpose-built DTOs, never rows. Authorization is
  * the route's (ADR-0011 S5): each query here assumes the caller was already permitted for the
- * resource. No query returns an address, a name, a contact, a requester or a diagnostic case id:
+ * resource. No query returns an address, a name, a contact or a requester, and only the household's own
+ * `getServiceRequest` names the home and the diagnostic case:
  * technician-facing fields are area level only until OD-W4-09 is decided.
  */
 
@@ -152,6 +153,8 @@ export interface MatchCandidateDto {
   readonly eligibility_result: string;
   readonly rank: number | null;
   readonly withdrawn: boolean;
+  /** The technician's latest assignment to this request was ended by a staff takeover. */
+  readonly assignment_ended_by_takeover: boolean;
 }
 
 /** Staff only: who was admitted and in what order. Never shown to a homeowner or a technician. */
@@ -165,6 +168,7 @@ export async function getMatchCandidates(
     throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   }
   const candidates = await runtime.candidates.listCandidates(tx, id);
+  const takenOff = await runtime.assignments.listTechniciansTakenOff(tx, id);
   return Object.freeze(
     candidates.map((c) =>
       Object.freeze({
@@ -173,6 +177,7 @@ export async function getMatchCandidates(
         eligibility_result: c.eligibilityResult,
         rank: c.rank,
         withdrawn: c.withdrawnAt !== null,
+        assignment_ended_by_takeover: takenOff.has(c.technicianId),
       }),
     ),
   );

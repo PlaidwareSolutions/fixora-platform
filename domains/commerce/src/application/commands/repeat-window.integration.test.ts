@@ -252,13 +252,10 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
       const of = await notTaken(operation);
       await age(of, WINDOW - 60);
       fake.scripts[operation].script(answer('SUCCEEDED', of.hold, of.amount));
-      if (operation === 'refund') {
-        // a question about a refund never sends it (FIX-COM-005 box 2)
-        await look(of);
-        expect(fake.scripts.refund.callCount).toBe(1);
-      }
-      const order = operation === 'refund' ? 'SEND_AGAIN' : 'READ';
-      expect(await look(of, STAFF, order)).toMatchObject({ kind: 'APPLIED' });
+      // a question never sends it (FIX-COM-005 box 2)
+      await look(of);
+      expect(fake.scripts[operation].callCount).toBe(1);
+      expect(await look(of, STAFF, 'SEND_AGAIN')).toMatchObject({ kind: 'APPLIED' });
       const sent = fake.sentInputs(operation).slice(-2) as { readonly operationId: string }[];
       expect(sent.map((s) => s.operationId)).toEqual([of.ask.operationId, of.ask.operationId]);
       expect(await itemsOf(of.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
@@ -299,7 +296,7 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
     test('a second try inside the time does not start it again', async () => {
       const of = await notTaken(operation);
       fake.scripts[operation].script(scriptedFailure(PROVIDER_UNAVAILABLE, operation));
-      await look(of, STAFF, operation === 'refund' ? 'SEND_AGAIN' : 'READ');
+      await look(of, STAFF, 'SEND_AGAIN');
       const before = fake.scripts[operation].callCount;
       expect(before).toBe(2);
       await age(of, WINDOW + 1);
@@ -432,7 +429,7 @@ describe('G-COM-005-25: a request the provider did not take goes out again for 2
       ])('%s: it is not sent again', async (_news, news) => {
         const of = await notTaken(operation);
         await report(news(of));
-        await look(of);
+        await look(of, STAFF, 'SEND_AGAIN');
         expect(fake.scripts[operation].callCount).toBe(1);
         expect(await paymentOf(of.id)).not.toMatchObject({ state: 'CAPTURED' });
         expect((await itemsOf(of.id)).some((item) => item.endsWith(':OPEN'))).toBe(true);

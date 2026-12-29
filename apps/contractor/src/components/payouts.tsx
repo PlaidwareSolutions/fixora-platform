@@ -184,6 +184,9 @@ export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
                 {UNFINISHED_JOB_WORDS[job.outcome]}
                 {job.amount === undefined ? '' : `: ${job.amount} ${job.currency ?? ''}`}
               </span>
+              {job.givenBack === undefined ? null : (
+                <span data-testid="given-back">Given back to the homeowner: {job.givenBack}</span>
+              )}
               <span>
                 Decided <time dateTime={job.decidedAt}>{job.decidedText}</time>
               </span>

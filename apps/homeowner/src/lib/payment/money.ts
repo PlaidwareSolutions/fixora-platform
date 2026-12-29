@@ -151,3 +151,10 @@ export function formatAmount(amount: Money): string {
     maximumFractionDigits: fraction,
   }).format(decimal as Intl.StringNumericLiteral);
 }
+
+/** Whether nothing, a part or all of a charge is back with the person: compared, and never shown as a total. */
+export function howMuchBack(charged: Money, given: readonly Money[]): 'nothing' | 'part' | 'all' {
+  const back = sum(charged.currency, given);
+  if (!isPositive(back)) return 'nothing';
+  return compare(back, charged) < 0 ? 'part' : 'all';
+}

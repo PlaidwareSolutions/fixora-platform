@@ -2047,10 +2047,18 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         fake.scripts.getPayoutStatus.script(shows('DECLINED', 'po_a', ASKED));
         await read();
         const basis = { references: ['po_a'], reports: 2, undeclined: 1 };
-        expect(await failure(operationId)).toEqual({ basis, contradicted: false });
+        expect(await failure(operationId)).toEqual({
+          id: expect.any(String) as string,
+          basis,
+          contradicted: false,
+        });
         fake.scripts.getPayoutStatus.script(late);
         expect(await read()).toMatchObject({ shownNotFailed: contradicted });
-        expect(await failure(operationId)).toEqual({ basis, contradicted });
+        expect(await failure(operationId)).toEqual({
+          id: expect.any(String) as string,
+          basis,
+          contradicted,
+        });
       }
       await expect(failure('nope')).rejects.toThrow(TypeError);
     });

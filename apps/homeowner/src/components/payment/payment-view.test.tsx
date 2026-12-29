@@ -161,6 +161,42 @@ describe('FIX-COM-005 box 4: the charge for work that was not completed', () => 
     expect(html).not.toContain('payment-unfinished-for');
   });
 
+  it('G-COM-005-16: once the bank gave it back, or while nobody can tell, no refund is promised', () => {
+    const shown = (o: Partial<Parameters<typeof view>[0]>) =>
+      renderToStaticMarkup(
+        <UnfinishedChargeSection
+          payment={view({
+            state: 'CAPTURED',
+            capture: 18550,
+            unfinished: { minor: 18550, for: null },
+            ...o,
+          })}
+        />,
+      );
+    const promise = 'can refund a part of the charge or all of it';
+    for (const bankReturn of [undefined, 0]) {
+      const none = shown(bankReturn === undefined ? {} : { bankReturn });
+      expect(none).toContain(promise);
+      expect(none).not.toContain('payment-bank-return');
+    }
+    const undecided = shown({ bankReturn: 'undecided' });
+    expect(undecided).toContain('the outcome is not clear yet');
+    const part = shown({ bankReturn: 700 });
+    expect(part).toContain('Given back by your bank');
+    expect(part).toContain('$7.00');
+    expect(part).toContain('can refund the rest or a part of it');
+    const refunds = [{ minor: 17850, completed: true }];
+    for (const all of [shown({ bankReturn: 18550 }), shown({ bankReturn: 700, refunds })]) {
+      expect(all).toContain('You have all of this charge back.');
+      expect(all).not.toContain('can refund');
+    }
+    // a refund that is only asked for is not back yet
+    expect(shown({ bankReturn: 700, refunds: [{ minor: 17850, completed: false }] })).toContain(
+      'You have a part of this charge back.',
+    );
+    for (const html of [undecided, part]) expect(html).not.toContain(promise);
+  });
+
   it('is not there for any other payment', () => {
     const other = view({ state: 'CAPTURED', capture: 4050 });
     expect(renderToStaticMarkup(<UnfinishedChargeSection payment={other} standalone />)).toBe('');
@@ -322,6 +358,44 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
     expect(html).toContain('data-testid="payment-capture-amount">$185.50');
     expect(html).toContain('$50.00 refunded');
     expect(html).toContain('$10.00 refund asked; waiting for the card provider');
+  });
+
+  it('a refund that did not go through is not shown as one that is on its way (G-COM-002-16)', () => {
+    const shown = (
+      state: 'CAPTURED' | 'DISPUTED',
+      notPaid: 'OWED' | 'CLOSED' = 'OWED',
+      bankReturn?: number | 'undecided',
+    ) =>
+      renderToStaticMarkup(
+        <StatusSection
+          payment={view({
+            state,
+            holds: [18550],
+            capture: 18550,
+            refunds: [{ minor: 6000, completed: false, notPaid }],
+            ...(bankReturn === undefined ? {} : { bankReturn }),
+          })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    const html = shown('CAPTURED');
+    expect(html).toContain('$60.00 refund did not go through. Fixora still owes you this money.');
+    expect(html).not.toContain('waiting for the card provider');
+    // the bank decides a dispute, and staff can close a refund: nothing is promised then
+    // the same once the bank gave money of a recorded charge back, or may have (G-COM-005-16)
+    for (const other of [
+      shown('DISPUTED'),
+      shown('CAPTURED', 'CLOSED'),
+      shown('CAPTURED', 'OWED', 'undecided'),
+      shown('CAPTURED', 'OWED', 6000),
+    ]) {
+      expect(other).toContain('$60.00 refund did not go through');
+      expect(other).not.toContain('still owes');
+    }
+    // nobody promises anything any more, so the homeowner reads whom to ask, also while the charge stands
+    expect(shown('CAPTURED', 'CLOSED')).toContain('data-testid="payment-support"');
+    expect(html).not.toContain('data-testid="payment-support"');
   });
 
   it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {

@@ -1,9 +1,10 @@
 'use client';
 
-import type {
-  OrganizationMembersResponse,
-  OrganizationMembershipsResponse,
-  RemovedOrganizationMemberResponse,
+import {
+  type OrganizationMembersResponse,
+  type OrganizationMembershipsResponse,
+  type RemovedOrganizationMemberResponse,
+  mayBeCarriedOut,
 } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
@@ -125,7 +126,8 @@ function Row({
   readonly organizationId: string;
   readonly member: Member;
   readonly identity: Identity;
-  readonly reload: () => void;
+  /** `removed`: the server confirmed the removal. */
+  readonly reload: (removed: boolean) => void;
 }) {
   const { api, reporter } = useServices();
   const command = useCommand<RemovedOrganizationMemberResponse>();
@@ -139,7 +141,9 @@ function Row({
         ? 'The last administrator cannot be removed. Add another administrator first.'
         : removalRefusal(failed.failure) === 'already_gone'
           ? 'This member is no longer in the company.'
-          : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
+          : mayBeCarriedOut(failed)
+            ? `We could not confirm whether this member was removed. Go back to team and roles to check, or remove them again. Support reference ${failed.failure.correlationId}.`
+            : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
   return (
     <MemberRow
       member={member}
@@ -172,7 +176,7 @@ function Row({
             }
             // the list is what the server says now after a removal or when the member is already
             // gone; any other refusal keeps the row, so its message stays beside it
-            if (reloadsAfter(outcome)) reload();
+            if (reloadsAfter(outcome)) reload(outcome.ok);
           });
       }}
     />
@@ -190,14 +194,23 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
     (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
     'members-me',
   );
+  // the last removal was confirmed: said above the list, also while the list cannot be read
+  const [removed, setRemoved] = useState<string | undefined>(undefined);
   if (members.result.phase === 'loading') return <StateView state="loading" />;
   if (members.result.phase === 'error') {
     return (
-      <StateView
-        state={members.result.state}
-        reference={members.result.failure.correlationId}
-        onRetry={members.retry}
-      />
+      <>
+        {removed === undefined ? null : (
+          <p className="done" role="status" data-testid="member-removed">
+            Member {removed} was removed. The list could not be read again just now.
+          </p>
+        )}
+        <StateView
+          state={members.result.state}
+          reference={members.result.failure.correlationId}
+          onRetry={members.retry}
+        />
+      </>
     );
   }
   const self = me.result.phase === 'success' ? me.result.data.user_id : undefined;
@@ -210,17 +223,27 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
     );
   }
   return (
-    <ul className="rows roster" aria-label="Company members">
-      {list.map((member) => (
-        <Row
-          key={member.organization_membership_id}
-          organizationId={organizationId}
-          member={member}
-          identity={identityOf(member.user_id, self)}
-          reload={members.retry}
-        />
-      ))}
-    </ul>
+    <>
+      {removed === undefined ? null : (
+        <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="member-removed">
+          Member {removed} was removed.
+        </p>
+      )}
+      <ul className="rows roster" aria-label="Company members">
+        {list.map((member) => (
+          <Row
+            key={member.organization_membership_id}
+            organizationId={organizationId}
+            member={member}
+            identity={identityOf(member.user_id, self)}
+            reload={(confirmed) => {
+              setRemoved(confirmed ? memberRef(member.user_id) : undefined);
+              members.retry();
+            }}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
