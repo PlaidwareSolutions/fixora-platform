@@ -142,6 +142,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // G-COM-002-7: what the provider said about a company's account
         'payee_status_readings',
         'payee_status_items',
+        // G-COM-006-3: the provider's events nobody could read
+        'unreadable_provider_events',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -415,7 +417,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
     // G-COM-002-7: the answers about a company's account, and the company of an item about one (0175), CONFIDENTIAL
-    expect(comments).toHaveLength(39);
+    // G-COM-006-3: the provider's events nobody could read (0176), CONFIDENTIAL
+    expect(comments).toHaveLength(40);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -925,6 +928,14 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'payee_organization_id',
         'provider',
+        'created_at',
+      ],
+      unreadable_provider_events: [
+        'provider',
+        'provider_event_id',
+        'event_type',
+        'provider_account_reference',
+        'reconciliation_item_id',
         'created_at',
       ],
       payout_outcome_reviews: [

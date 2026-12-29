@@ -1913,6 +1913,43 @@ export interface PayeeStatusRepository {
   payeeOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
 }
 
+/** An authentic provider event Fixora could not read, by its labels only (G-COM-006-3). */
+export interface UnreadableEvent {
+  readonly provider: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly accountReference: string;
+}
+
+/** G-COM-006-3: the unreadable events a person was told of, and the one open item that lists them. */
+export interface UnreadableEventRepository {
+  /** Orders whoever tells a person about a provider's unreadable events, until the transaction ends. */
+  lockUnreadableEvents(tx: Transaction, provider: string): Promise<void>;
+  /** Whether the event was told of, the open item if there is one, and how many events it lists. */
+  placeOfUnreadableEvent(
+    tx: Transaction,
+    event: Pick<UnreadableEvent, 'provider' | 'eventId' | 'eventType'>,
+  ): Promise<{
+    readonly known: boolean;
+    readonly openItemId: string | undefined;
+    readonly listed: number;
+    readonly listedOfType: number;
+  }>;
+  /** Moves the version of an item that is still open; `false` when it is not. */
+  touchOpenItem(tx: Transaction, reconciliationItemId: string): Promise<boolean>;
+  recordUnreadableEvent(
+    tx: Transaction,
+    event: UnreadableEvent & { readonly reconciliationItemId: string },
+  ): Promise<void>;
+  /** The events these items list, oldest first. */
+  listUnreadableEvents(
+    tx: Transaction,
+    reconciliationItemIds: readonly string[],
+  ): Promise<
+    readonly (Omit<UnreadableEvent, 'provider'> & { readonly reconciliationItemId: string })[]
+  >;
+}
+
 /**
  * What a person's `ReleasePayout` asked the payout provider for (P3-D7; ADR-0019 PC-1, PC-4),
  * recorded before the call under the operation id the provider receives. What was asked is fixed;

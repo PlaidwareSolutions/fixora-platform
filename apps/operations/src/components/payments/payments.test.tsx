@@ -598,6 +598,11 @@ describe('the lists and the notice', () => {
     payment_id: PAYMENT_ID as string | null,
     payout_id: PAYOUT_ID as string | null,
     payee_organization_id: null,
+    unreadable_events: [] as {
+      event_id: string;
+      event_type: string;
+      provider_account: string;
+    }[],
   };
 
   it('links each item to its payment and payout, and says when it has neither', () => {
@@ -642,6 +647,25 @@ describe('the lists and the notice', () => {
     expect(form('UNMATCHED_REFUND')).toContain('Reason (required)');
     expect(form('UNMATCHED_REFUND')).not.toContain('does not stop a payout');
     expect(form('UNMATCHED_DISPUTE')).toContain('does not stop a payout');
+  });
+
+  it('reports nobody could read are listed by number, type and account, and closed here', () => {
+    const item = {
+      ...unmatched,
+      kind: 'UNREADABLE_PROVIDER_EVENT',
+      unreadable_events: [
+        { event_id: 'evt_1', event_type: 'charge.dispute.created', provider_account: 'acct_1' },
+      ],
+    };
+    expect(table(item, true)).toContain('Close it below');
+    const form = (one: typeof item) =>
+      show((context) => <CloseUnmatchedForm context={context} item={one} />);
+    for (const text of ['evt_1', 'charge.dispute.created', 'acct_1', 'does not stop a payout']) {
+      expect(form(item)).toContain(text);
+    }
+    // an API older than this screen does not send the field
+    const older = { ...item, unreadable_events: undefined } as unknown as typeof item;
+    expect(form(older)).not.toContain('evt_1');
   });
 
   it('a refused payout lists each condition in words', () => {
@@ -727,6 +751,7 @@ describe('a lost customer record or company account (section 4c)', () => {
     payment_id: null,
     payout_id: null,
     payee_organization_id: COMPANY_ID,
+    unreadable_events: [],
   });
   const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
     show((context) => (

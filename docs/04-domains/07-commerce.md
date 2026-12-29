@@ -1277,3 +1277,14 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
+
+# Amendment 2026-12-29: a provider event that cannot be read reaches a person (G-COM-006-3; sections 7, 9, 15 and 16)
+
+Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "an event that cannot be read reaches a person". In force for test money. The text above is unchanged.
+
+- **Section 7: `ProcessProviderWebhook`** also takes an event that the adapter proved authentic and cannot read. It keeps the event's id, type and account, and opens one item of the new kind `UNREADABLE_PROVIDER_EVENT` for the provider, or adds the event to the open one. No payment, refund, dispute or payout is read or changed.
+- **Bounds.** An event id is told of once and ever. One item lists at most 10 events of one type and 50 in all. What is over the bound is answered and logged by its id and type only; the provider's own list has it.
+- **Closing.** `ResolveUnmatchedReconciliationItem`, with a reason. The item's version moves with every event added, so it cannot be closed on a list that lacks one. The next new event opens a new item.
+- **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the kind, with a null `payment_id`. It is published when an item opens, not for each event, and names no event.
+- **Section 15.** Nothing new: the closing is audited as before.
+- **Section 16.** `commerce.unreadable_provider_events`. Rows are never changed or deleted.

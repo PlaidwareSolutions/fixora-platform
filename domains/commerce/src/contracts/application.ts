@@ -68,6 +68,10 @@ import {
   preparePaymentEntryCommand,
 } from '../application/commands/payment-entry.js';
 import {
+  type UnreadableEventOutcome,
+  recordUnreadableEvent,
+} from '../application/commands/unreadable-events.js';
+import {
   type FirstHoldQuestion,
   type PayoutQuestion,
   type ReportedPayee,
@@ -133,6 +137,7 @@ import {
   type SavedAnswersRuntime,
   compareSavedAnswersSweep,
 } from '../application/commands/saved-answers.js';
+import type { UnreadableEvent } from '../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
 import {
   type CheckPaymentDisputesInput,
@@ -302,6 +307,7 @@ import {
   payeeReferenceRepository,
   payoutReleaseIntentRepository,
 } from '../infrastructure/repositories/payout-release-repository.js';
+import { unreadableEventRepository } from '../infrastructure/repositories/unreadable-event-repository.js';
 import { payeeStatusRepository } from '../infrastructure/repositories/payee-status-repository.js';
 import { payoutOutcomeReviewRepository } from '../infrastructure/repositories/payout-outcome-repository.js';
 import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
@@ -837,6 +843,11 @@ export interface CommerceApplication {
         transaction: Transaction,
         delivery: PaymentWebhookFact,
       ) => Promise<ProviderWebhookOutcome['kind']>;
+      /** G-COM-006-3: an authentic event the adapter cannot read; it tells a person and moves nothing. */
+      readonly recordUnreadable: (
+        transaction: Transaction,
+        event: UnreadableEvent,
+      ) => Promise<UnreadableEventOutcome>;
     };
   };
 }
@@ -852,6 +863,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
     payeeStatuses: payeeStatusRepository,
+    unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
     database: deps.database,
     providers: deps.providers,
@@ -1106,6 +1118,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
           );
           return recorded.kind;
         },
+        recordUnreadable: (transaction: Transaction, event: UnreadableEvent) =>
+          recordUnreadableEvent(runtime, transaction, event),
       }),
     }),
   });

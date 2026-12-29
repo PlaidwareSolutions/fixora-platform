@@ -143,7 +143,7 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 
 **Note, 2026-12-24 (G-COM-005-8, test money).** A `charge.dispute.updated` whose status is `won`, `lost` or `warning_closed` is read as the matching closing stage (`CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`). Any other status stays `UPDATED`. Which events follow a win, in what order and with what status, is not yet checked in the Stripe sandbox. That run must come before live keys.
 
-The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content (*since 2026-12-29 a person is told: see the amendment "an event that cannot be read reaches a person"*).
 
 **Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
 
@@ -400,6 +400,20 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **`account.updated` (SC-6)** is mapped as a reason to ask, never as a statement. Only the account's id is taken from it, and Commerce asks Stripe after the receipt is stored. A lost event costs time only, because Commerce asks again before anything depends on the answer.
 - **Seen in the sandbox:** Stripe sends `account.updated` for an account created through Accounts v2. **Not proven:** that it reaches Fixora's endpoint at the pinned webhook version, because no endpoint exists yet. The endpoint must be subscribed to it.
 - **Limits.** Between the answer and the hold a few moments pass, and a stored answer can be up to 15 minutes old. Stripe then declines the hold itself. Nobody is warned before a homeowner is stopped (register, G-COM-002-7).
+
+## Amendment 2026-12-29: an event that cannot be read reaches a person (changes SC-6; G-COM-006-3)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. Nothing is switched on.
+
+**Example.** Stripe starts to use a refund status that Fixora does not know. Before, each such event was refused, Stripe repeated it for days, and nobody at Fixora heard of it. Now Fixora takes the event, changes nothing, and tells a person which event to look up at Stripe.
+
+- **Which events.** Only an event that passed every check of SC-5 and SC-10: the signature, its time, test mode, the pinned version, an event id and a connected account. It is unreadable when its type is not mapped, or when its object cannot be read exactly (an unknown status, a malformed id, the key of another operation).
+- **Still refused, with nothing stored:** everything else, as before. Also an unreadable event whose id or type has a form that may not be stored.
+- **What is kept.** The event's id, its type and its account. Never its content, an amount or anything about a person.
+- **What follows.** The answer is 2xx, so Stripe stops repeating it and does not switch the endpoint off. Commerce opens one item for staff, or adds the event to the open one. **No money moves and no state changes**, and nothing is concluded from the event.
+- **Bounds.** Each event id is told of once. An item lists at most 10 events of one type and 50 in all, so a flood fills neither the staff list nor the table, and many of one type do not hide another. The rest is only logged, by id and type; Stripe's own list has them all.
+- **After a fix.** The receipt of an unreadable event is not the receipt of the event itself. Once the code can read it, a resend from Stripe's Dashboard is taken like any other report (`docs/runbooks/payment-webhook-resend.md`).
+- **Limits.** Until a person has looked, Fixora does not know what the event said. An unreadable dispute stops no payout; the text of the item says so. An event of another API version is still refused, because that is a wrong setting of the endpoint, not an event.
 
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 

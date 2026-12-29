@@ -68,10 +68,16 @@ export type {
 } from './ports.js';
 export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
+  UNREADABLE_EVENT_ID_PATTERN,
+  UNREADABLE_EVENT_TYPE_PATTERN,
+  type UnreadablePaymentEvent,
   acknowledgedOnlyPayload,
   acknowledgedOnlyReason,
   payeeChangedPayload,
   payeeChangedReference,
+  unreadableEventOf,
+  unreadableEventPayload,
+  unreadableReceiptId,
 } from './acknowledged.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
 export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';

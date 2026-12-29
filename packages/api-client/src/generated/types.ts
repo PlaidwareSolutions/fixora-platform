@@ -3654,6 +3654,11 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly unreadable_events: ReadonlyArray<{
+      readonly event_id: string;
+      readonly event_type: string;
+      readonly provider_account: string;
+    }>;
   }>;
   readonly truncated: boolean;
 };

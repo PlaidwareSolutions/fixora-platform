@@ -178,6 +178,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
   ),
   PAYEE_NOT_READY: kind('A company’s account at the provider stopped a payment', LOOKED),
+  // G-COM-006-3; this wording waits for approval
+  UNREADABLE_PROVIDER_EVENT: kind(
+    'The provider sent reports that Fixora could not read',
+    'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. At most 10 reports of one type are listed; the provider’s own list has them all. Close the item when somebody has dealt with every one of them. If Fixora can read such reports later, the provider can send them again.',
+  ),
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',

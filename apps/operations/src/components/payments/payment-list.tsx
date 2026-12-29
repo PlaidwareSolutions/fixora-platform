@@ -17,7 +17,7 @@ import {
   isLostCompanyAccount,
 } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
-import { ACTION_KEY, isUnmatched } from '../../lib/payments/offer';
+import { ACTION_KEY, isUnmatched, unreadableOf } from '../../lib/payments/offer';
 import {
   closeUnmatchedItem,
   isUuid,
@@ -141,6 +141,22 @@ export function ItemTable({
   );
 }
 
+/** The reports nobody could read, so that a person can find them at the provider (G-COM-006-3). */
+function UnreadableReports({ item }: { readonly item: OpenItem }) {
+  const reports = unreadableOf(item);
+  if (reports.length === 0) return null;
+  return (
+    <ul className="plain-rows" aria-label="Reports to look up at the provider">
+      {reports.map((report) => (
+        <li key={report.event_id}>
+          <code>{report.event_id}</code>, type <code>{report.event_type}</code>, account{' '}
+          <code>{report.provider_account}</code>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function CloseUnmatchedForm({
   context,
   item,
@@ -173,6 +189,7 @@ export function CloseUnmatchedForm({
         {before} Write in the reason what you looked at and what you found.
         {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
       </p>
+      <UnreadableReports item={item} />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -452,8 +469,8 @@ export function PaymentList() {
               >
                 <h2 id="unmatched-title">Reports that match no payment</h2>
                 <p>
-                  The provider reported money that Fixora cannot tie to a payment. Look it up at the
-                  provider first.
+                  The provider reported something that Fixora cannot tie to a payment, or cannot
+                  read. Look it up at the provider first.
                 </p>
                 {unmatched.map((item) => (
                   <UnmatchedItem

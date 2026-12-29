@@ -62,6 +62,7 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'commerce.not_taken_reads': out(OPEN),
   'commerce.not_taken_confirmations': out(OPEN),
   'commerce.refunds': out(OPEN),
+  'commerce.unreadable_provider_events': out(OPEN),
   'commerce.work_order_service_facts': out(OPEN),
 
   // the cases and a list of the files; not the answers, the transcripts or the estimates

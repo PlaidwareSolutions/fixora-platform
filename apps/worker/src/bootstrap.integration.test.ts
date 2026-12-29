@@ -597,6 +597,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // G-COM-002-7: what the provider said about a company's account
         'commerce-payee-status-reading',
         'commerce-payee-status-item',
+        // G-COM-006-3: the provider's events nobody could read
+        'commerce-unreadable-provider-event',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',

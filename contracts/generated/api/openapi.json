@@ -2148,7 +2148,7 @@
       "post": {
         "operationId": "resolveUnmatchedReconciliationItem",
         "summary": "Resolve the reconciliation item of an unmatched provider report (staff)",
-        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
+        "description": "ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems) or of events that could not be read (UNREADABLE_PROVIDER_EVENT, whose version moves with every event added), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2767,7 +2767,7 @@
       "get": {
         "operationId": "listReconciliationItems",
         "summary": "List the open reconciliation items (staff)",
-        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No provider reference and no person. Permission payment.staff-read.",
+        "description": "GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No person, and no provider reference but the events of an item about events that could not be read (G-COM-006-3). Permission payment.staff-read.",
         "security": [
           {
             "bearerAuth": []
@@ -62588,7 +62588,8 @@
                 "version",
                 "payment_id",
                 "payout_id",
-                "payee_organization_id"
+                "payee_organization_id",
+                "unreadable_events"
               ],
               "additionalProperties": false,
               "properties": {
@@ -62638,6 +62639,35 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "unreadable_events": {
+                  "description": "Only for kind UNREADABLE_PROVIDER_EVENT, else empty (G-COM-006-3): the events of the payment provider that Fixora could not read, by their id, type and account there, oldest first. At most 10 of one type are listed. Never their content.",
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "event_id",
+                      "event_type",
+                      "provider_account"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "event_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,200}$"
+                      },
+                      "event_type": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_.]{0,99}$"
+                      },
+                      "provider_account": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      }
+                    }
+                  }
                 }
               }
             }

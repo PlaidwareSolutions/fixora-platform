@@ -401,6 +401,7 @@ export class PaymentStub {
         payment_id,
         payout_id,
         payee_organization_id: this.lost.get(item.id)?.companyId ?? null,
+        unreadable_events: [],
       });
       return ok({
         items: [

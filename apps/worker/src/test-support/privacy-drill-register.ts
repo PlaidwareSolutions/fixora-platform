@@ -188,6 +188,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     confirmed_by_user_id: STAFF,
   }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
+  'commerce.unreadable_provider_events': none(
+    'which event of the payment provider could not be read, and at which company account',
+  ),
   'commerce.work_order_service_facts': linked(PAYMENT, COMMERCE),
 
   // Diagnosis & AI: answers, transcripts and notes go; the case is given to an anonymous id

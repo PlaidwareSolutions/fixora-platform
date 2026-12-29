@@ -1,4 +1,9 @@
-import type { ProviderAnswer, StaffPaymentResponse, StaffPayoutResponse } from '@fixora/api-client';
+import type {
+  ProviderAnswer,
+  ReconciliationItemListResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
 
 /**
  * What the payment and payout screens offer (FIX-OPSW-008 D-4): a presentation copy of Commerce's
@@ -180,16 +185,28 @@ export function waitsForAsker(payout: StaffPayoutResponse): boolean {
   );
 }
 
+const UNREADABLE_REPORTS = 'UNREADABLE_PROVIDER_EVENT';
+
 /**
  * A provider's report that matches no payment (G-COM-004-9): closed on the list itself, by a command of
- * its own. The server refuses any other kind of item there.
+ * its own. So are reports that Fixora could not read (G-COM-006-3). The server refuses any other kind of
+ * item there.
  */
 export const isUnmatched = (item: {
   readonly kind: string;
   readonly payment_id: string | null;
   readonly payout_id: string | null;
 }): boolean =>
-  item.payment_id === null && item.payout_id === null && item.kind.startsWith('UNMATCHED_');
+  item.payment_id === null &&
+  item.payout_id === null &&
+  (item.kind.startsWith('UNMATCHED_') || item.kind === UNREADABLE_REPORTS);
+
+type ListedItem = ReconciliationItemListResponse['items'][number];
+
+/** The reports of such an item; an API older than this screen leaves the field out. */
+export const unreadableOf = (
+  item: Partial<Pick<ListedItem, 'unreadable_events'>>,
+): ListedItem['unreadable_events'] => item.unreadable_events ?? [];
 
 /** What the server says an item is about; an API older than this screen leaves the field out. */
 export const subjectOf = (

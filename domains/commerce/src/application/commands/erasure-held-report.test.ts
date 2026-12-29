@@ -74,6 +74,7 @@ const COMMERCE_TABLES = [
   ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
   ['commerce.payee_status_readings', 'commerce-payee-status-reading'],
   ['commerce.payee_status_items', 'commerce-payee-status-item'],
+  ['commerce.unreadable_provider_events', 'commerce-unreadable-provider-event'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

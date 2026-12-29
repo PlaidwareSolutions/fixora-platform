@@ -4,8 +4,12 @@ import { AppError } from '@fixora/platform-errors';
 import {
   type PaymentDisputeStage,
   type PaymentFactSubject,
+  UNREADABLE_EVENT_ID_PATTERN,
+  UNREADABLE_EVENT_TYPE_PATTERN,
   acknowledgedOnlyPayload,
   payeeChangedPayload,
+  unreadableEventPayload,
+  unreadableReceiptId,
 } from '@fixora/platform-payments';
 import {
   type VerifiedWebhook,
@@ -47,9 +51,10 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  *
  * - `livemode: true` is refused in every environment (SC-10, OD-W6-09);
  * - the event must be of the pinned API version, from a connected account (`account`), with an id;
- * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads; any
- *   other type, or a mapped type whose object cannot be read exactly, is `WEBHOOK_PAYLOAD_INVALID`.
- *   The type appears in the event, never the content.
+ * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads. Any
+ *   other type, or a mapped type whose object cannot be read exactly, is `unreadableEventPayload`: its
+ *   id, its type and its account go to a person, never its content (G-COM-006-3). An id or a type that
+ *   may not be stored is `WEBHOOK_PAYLOAD_INVALID`, like everything the points above refuse.
  * - Three exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
  *   whose refund is still pending, `payout.created` with no Fixora key (Stripe's own payout
  *   schedule), and a hold that Stripe itself ended (G-COM-006-1). Their payload is
@@ -188,11 +193,29 @@ function closedStage(status: unknown): PaymentDisputeStage {
   return 'CLOSED_OTHER';
 }
 
-/** SC-6: the event's payload in the shape `readPaymentWebhook` reads, or a refusal. */
 /** An event acknowledged and not applied (G-COM-006-3): its reason only; or a changed account, its id only. */
 type Acknowledged =
   ReturnType<typeof acknowledgedOnlyPayload> | ReturnType<typeof payeeChangedPayload>;
 
+/**
+ * G-COM-006-3: an authentic event this code has no exact reading of. Only labels cross, and only in a shape
+ * that may be stored; its receipt is its own, so the event can be sent again once the code can read it.
+ */
+function unreadable(eventId: string, eventType: string, account: string): VerifiedWebhook {
+  if (
+    !UNREADABLE_EVENT_ID_PATTERN.test(eventId) ||
+    !UNREADABLE_EVENT_TYPE_PATTERN.test(eventType)
+  ) {
+    throw invalid();
+  }
+  return {
+    eventId: unreadableReceiptId(eventId),
+    eventType,
+    payload: { ...unreadableEventPayload({ eventId, accountReference: account }) },
+  };
+}
+
+/** SC-6: the event's payload in the shape `readPaymentWebhook` reads; it throws when it cannot be read. */
 function normalise(event: Record<string, unknown>, account: string): Normalised | Acknowledged {
   const type = event.type;
   const data = event.data;
@@ -431,8 +454,14 @@ export function createStripeWebhookVerifier(
       ) {
         throw invalid();
       }
-      const payload = normalise(event, event.account);
-      return Promise.resolve({ eventId: event.id, eventType: event.type, payload: { ...payload } });
+      const { id: eventId, type: eventType, account } = event;
+      let payload: Normalised | Acknowledged;
+      try {
+        payload = normalise(event, account);
+      } catch {
+        return Promise.resolve(unreadable(eventId, eventType, account));
+      }
+      return Promise.resolve({ eventId, eventType, payload: { ...payload } });
     } catch (error) {
       return Promise.reject(error instanceof AppError ? error : invalid());
     }

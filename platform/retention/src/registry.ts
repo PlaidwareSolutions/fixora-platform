@@ -836,6 +836,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'Which payee company an item about its account status concerns: ids, the provider key and an instant only (no row deleted).',
   ),
+  commerceRecord(
+    'commerce-unreadable-provider-event',
+    'commerce.unreadable_provider_events',
+    'CONFIDENTIAL',
+    'An authentic payment provider event Fixora could not read: its id, type and account and the item that tells a person, never its content (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
