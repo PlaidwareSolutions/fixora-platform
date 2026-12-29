@@ -254,6 +254,12 @@ describe('the page carries the report content and navigation', () => {
     const shown = statusWave(model);
     assert.equal(gate.wave, board.wave);
     assert.equal(shown.wave, board.wave, 'the status view describes the wave the ledger covers');
+    // the committed report may name blocked requirements or none; the page says which
+    const { blocked } = model.claims;
+    const blockedText =
+      blocked.length === 0
+        ? 'Nothing is blocked.'
+        : `${blocked.length} ${blocked.length === 1 ? 'requirement' : 'requirements'} blocked.`;
     if (completed) {
       // A completed wave whose successor has no ledger yet: the status view describes it and its
       // gate, and names the next step without claiming the next wave starts by itself.
@@ -266,7 +272,7 @@ describe('the page carries the report content and navigation', () => {
       assert.ok(model.claims.next || !/[<>&]/.test(nextText));
       assert.ok(
         status.includes(
-          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> complete, ${shown.done} of ${shown.total} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${nextText}. Nothing is blocked.`,
+          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> complete, ${shown.done} of ${shown.total} requirements merged, ${gate.total} of ${gate.total} exit criteria met. Next: ${nextText}. ${blockedText}`,
         ),
       );
       assert.ok(!status.includes(`<strong>Wave ${shown.wave + 1}`));
@@ -296,7 +302,7 @@ describe('the page carries the report content and navigation', () => {
         : '';
       assert.ok(
         status.includes(
-          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> ${shown.done} of ${shown.total} requirements merged, ${gate.met} of ${gate.total} exit criteria met${plus}. ${next}Nothing is blocked.`,
+          `<strong>Wave ${shown.wave}, ${shown.scope}:</strong> ${shown.done} of ${shown.total} requirements merged, ${gate.met} of ${gate.total} exit criteria met${plus}. ${next}${blockedText}`,
         ),
       );
       assert.ok(!status.includes('complete,'));
@@ -335,10 +341,15 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(html.slice(nowSlot.end).startsWith('\n</div>\n<ol class="wave-strip"'));
     assert.ok(nowSlot.end <= html.indexOf(`id="${LIVE_ID}"`));
     assert.ok(!html.includes('status-live-now'), 'the build never writes the tile itself');
-    assert.ok(
-      !status.includes('<p class="tile-label">Blocked</p>'),
-      'no tile when nothing is blocked',
+    const blockedTile = status.split('<p class="tile-label">Blocked</p>').slice(1);
+    assert.equal(
+      blockedTile.length,
+      blocked.length === 0 ? 0 : 1,
+      'a tile only when something is blocked',
     );
+    for (const id of blocked) {
+      assert.ok(blockedTile[0].includes(`<code class="req">${id}</code>`), `the tile names ${id}`);
+    }
   });
 
   test('the report identity sits at the bottom, in About this report', () => {
@@ -391,7 +402,15 @@ describe('the page carries the report content and navigation', () => {
       'Whole plan',
     ]);
     assert.ok(!labels.includes('Delivery timeline'), 'the timeline is in the live row');
-    assert.deepEqual(labels.slice(-2), ['Founder decisions', 'Hosting spend'], labels.join(' | '));
+    assert.deepEqual(
+      labels.slice(4),
+      [
+        'Founder decisions',
+        'Hosting spend',
+        ...(model.claims.blocked.length === 0 ? [] : ['Blocked']),
+      ],
+      labels.join(' | '),
+    );
     // Owner request of 2026-11-02: the wave, exit gate and whole plan share one tile, and next up
     // and the founder decisions another; each section keeps its own label.
     const combined = [
