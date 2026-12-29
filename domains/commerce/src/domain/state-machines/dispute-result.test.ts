@@ -107,6 +107,35 @@ describe('returnedByDisputes', () => {
     expect(returned([ended('LOST')], reports, { ...check, knownReports: 2 })).toBeNull();
   });
 
+  describe('the latest check decides, also against reports that agree with each other', () => {
+    const check = (more: Partial<DisputeCheck>): DisputeCheck => ({
+      finding: 'OPEN',
+      startedAt: at(10),
+      knownReports: 2,
+      returned: null,
+      ...more,
+    });
+    const won = [opened, report('CLOSED_WON', 5)];
+    const lost = [opened, report('CLOSED_LOST', 5)];
+
+    test.each(['UNKNOWN_DISPUTE', 'OPEN', 'MISSING_DISPUTE', 'NOT_READ'] as const)(
+      'the check found %s: nobody knows, whatever the reports say',
+      (finding) => {
+        expect(returned([ended('WON')], won, check({ finding }))).toBeNull();
+        expect(returned([ended('LOST')], lost, check({ finding }))).toBeNull();
+      },
+    );
+
+    test.each(['OPENED', 'UPDATED', 'FUNDS_REINSTATED', 'CLOSED_WON'] as const)(
+      'the check found a loss, then %s was reported: nobody knows again',
+      (stage) => {
+        const shown = check({ finding: 'LOST', returned: usd(4_000n) });
+        expect(returned([ended('WON')], won, shown)).toEqual(usd(4_000n));
+        expect(returned([ended('WON')], [...won, report(stage, 11)], shown)).toBeNull();
+      },
+    );
+  });
+
   test('a payment that is not disputed has nothing back from a dispute', () => {
     expect(returnedByDisputes(payment('CAPTURED'), [], [], null)).toEqual(usd(0n));
   });

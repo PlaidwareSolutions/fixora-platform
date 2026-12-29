@@ -399,6 +399,26 @@ describe('a charge that only a report tells of', () => {
       }
     });
 
+    it.each([
+      ['UNKNOWN_DISPUTE', 'The provider showed a dispute that was never reported'],
+      ['OPEN', 'At least one dispute is still open'],
+      ['MISSING_DISPUTE', 'is not on the provider’s list'],
+      ['NOT_READ', 'could not be read'],
+    ] as const)(
+      'the latest check found %s: the page says that nobody knows, and offers the check, not the refund',
+      (finding, words) => {
+        const of = ended(true, 0, {
+          state: 'DISPUTED',
+          dispute_check: { finding, allows_payout: false, checked_at: '2026-12-22T11:00:00.000Z' },
+        });
+        const html = page(of);
+        expect(html).toContain('data-testid="bank-return">Not known yet');
+        expect(html).toContain(words);
+        expect(offered(of)).not.toContain(REFUND);
+        expect(offered(of)).toContain(CHECK);
+      },
+    );
+
     it('says what the bank gave back, or that nobody knows it yet', () => {
       expect(page(ended(false, 0))).toContain('data-testid="bank-return">Nothing');
       expect(page(ended(false, 700))).toContain('data-testid="bank-return">$7.00');

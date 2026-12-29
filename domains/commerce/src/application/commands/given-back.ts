@@ -38,7 +38,10 @@ export async function disputeReturnOf(
   );
 }
 
-/** What the homeowner has back for certain: only a refund that the provider confirmed, and never a guess. */
+/**
+ * What the homeowner has back for certain: only a refund that the provider confirmed, and never a guess. At most
+ * what was charged, whatever the bank gave back.
+ */
 export async function certainlyBack(
   runtime: Records,
   tx: Transaction,
@@ -46,10 +49,12 @@ export async function certainlyBack(
 ): Promise<Money> {
   const returned = await disputeReturnOf(runtime, tx, payment);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
-  return sum(payment.currency, [
+  const back = sum(payment.currency, [
     ...(returned === null ? [] : [returned]),
     ...refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount),
   ]);
+  const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
+  return compare(back, captured) > 0 ? captured : back;
 }
 
 /** Whether the homeowner certainly has the whole charge back. The caller holds the payment's lock to act on it. */

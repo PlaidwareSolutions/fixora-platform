@@ -1656,6 +1656,11 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
             homeowner: { undecided: false, amount: wire(usd(700n)) },
             company: [{ ...row, given_back: wire(usd(1_000n)) }],
           });
+          // the bank gave back more than was charged: the company never reads more than its amount
+          await check(of, [[tell.reference, 'LOST', usd(of.job.price.amountMinor + 500n)]]);
+          expect((await seen()).company).toMatchObject([
+            { ...row, given_back: wire(of.job.price) },
+          ]);
         });
 
         test('a check that does not say how each dispute ended settles nothing', async () => {
@@ -1702,6 +1707,72 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           }
           await refund(of, rest, 'PAID', OTHER_STAFF);
           await chargeNext(of, next, reference);
+        });
+
+        describe('the reports agree, and the provider shows something else', () => {
+          /** The dispute was recorded, `stage` ended it, and its items are closed. */
+          async function agreed(stage: 'CLOSED_WON' | 'CLOSED_LOST') {
+            const made = await besideAnother();
+            const tell = disputeOf(made.of);
+            await tell('OPENED');
+            await tell(stage);
+            await closeAll(made.of);
+            expect((await differenceOf(made.of))?.dispute_undecided).toBe(false);
+            return { ...made, tell };
+          }
+          const undecided = async (of: Waiting, next: string) => {
+            expect(await paymentOf(of.id)).toMatchObject({
+              dispute_return: { undecided: true, amount: { amount_minor: 0 } },
+              charge_difference: { dispute_undecided: true },
+            });
+            for (const amount of [usd(1n), of.job.price]) {
+              expect((await refundRefusal(of, amount, OTHER_STAFF)).code).toBe(NOT_NOW);
+            }
+            expect(await chargeRefused(next)).toBe('CHARGE_REPORTED');
+          };
+
+          test.each([
+            ['CLOSED_WON', 'UNKNOWN_DISPUTE'],
+            ['CLOSED_WON', 'OPEN'],
+            ['CLOSED_WON', 'MISSING_DISPUTE'],
+            ['CLOSED_WON', 'NOT_READ'],
+            ['CLOSED_LOST', 'OPEN'],
+          ] as const)(
+            'reported %s, checked %s: nothing is refunded and the newer payment is not charged',
+            async (stage, finding) => {
+              const { of, next, tell } = await agreed(stage);
+              const own = (standing: Standing) => [tell.reference, standing, of.job.price] as const;
+              const list = {
+                UNKNOWN_DISPUTE: [own('WON'), ['dp_other', 'LOST', of.job.price]] as const,
+                OPEN: [own('OPEN')],
+                MISSING_DISPUTE: [],
+                NOT_READ: null,
+              }[finding];
+              expect(await check(of, list)).toBe(finding);
+              await undecided(of, next);
+            },
+          );
+
+          test('a check that shows a loss, then a late report: nobody knows until the next check', async () => {
+            const { of, next, tell } = await agreed('CLOSED_WON');
+            await check(of, [[tell.reference, 'LOST', of.job.price]]);
+            expect(await differenceOf(of)).toMatchObject({
+              dispute_undecided: false,
+              owed_back: { amount_minor: 0 },
+            });
+            await tell('CLOSED_WON', 5);
+            await closeAll(of);
+            await undecided(of, next);
+          });
+
+          test('whoever only asked for a check does not ask for the refund, also when every report was recorded', async () => {
+            const { of, tell } = await agreed('CLOSED_WON');
+            await check(of, [[tell.reference, 'WON', of.job.price]]);
+            expect((await refundRefusal(of, usd(1n), CHECKER)).precondition).toBe(
+              'SECOND_PERSON_NEEDED',
+            );
+            await refund(of, of.job.price, 'PAID', OTHER_STAFF);
+          });
         });
 
         test('no dispute was reported, or the payment is an ordinary one: there is nothing to ask', async () => {

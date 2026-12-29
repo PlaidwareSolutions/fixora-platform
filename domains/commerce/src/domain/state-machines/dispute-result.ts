@@ -127,19 +127,19 @@ function endedAs(
 }
 
 /**
- * What a staff check says that the bank gave back, or `undefined` when it does not settle it. One that shows
+ * What a staff check says that the bank gave back, or `null` when it does not settle it. One that shows
  * every dispute won stands as it does for a payout. One that shows a loss stands until any report comes after it.
  */
 function returnedByCheck(
   payment: Payment,
   check: DisputeCheck,
   reports: readonly DisputeReport[],
-): Money | undefined {
+): Money | null {
   if (checkStands(check, reports)) return zero(payment.currency);
   const allSeen =
     reports.length === check.knownReports &&
     reports.every((r) => receivedBefore(r, check.startedAt));
-  return allSeen && check.returned !== null ? check.returned : undefined;
+  return allSeen ? check.returned : null;
 }
 
 /**
@@ -148,7 +148,8 @@ function returnedByCheck(
  * stands; `OTHER` that an inquiry ended without a chargeback. `null` while nobody can tell: one is open, a person
  * still has an item about one, two reports contradict each other, or a report was never recorded as a dispute,
  * whatever the payment's state and also when its item was closed. A staff check at the provider settles the last
- * two: the provider's own list says how each ended and for how much.
+ * two: the provider's own list says how each ended and for how much. Once there is a check, only the latest one
+ * decides, as for a payout (`disputeStands`).
  */
 export function returnedByDisputes(
   payment: Payment,
@@ -157,8 +158,8 @@ export function returnedByDisputes(
   check: DisputeCheck | null,
 ): Money | null {
   if (reports.some((r) => r.itemOpen)) return null;
-  const settled = check === null ? undefined : returnedByCheck(payment, check, reports);
-  if (settled !== undefined) return settled;
+  // once staff checked, the latest check decides, also when it leaves open what the reports alone would answer
+  if (check !== null) return returnedByCheck(payment, check, reports);
   if (reports.some((r) => !r.recorded)) return null;
   const lost: Money[] = [];
   for (const dispute of disputes) {
