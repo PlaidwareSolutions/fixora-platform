@@ -6,8 +6,8 @@ describe('codeWords: no raw code on a screen', () => {
   it.each([
     ['GENERAL_LIABILITY', 'General liability insurance'],
     ['WORKERS_COMP', "Workers' compensation insurance"],
-    ['PLUMBING_LICENCE', 'Plumbing licence'],
-    ['HVAC_LICENSE', 'HVAC licence'],
+    ['PLUMBING_LICENCE', 'Plumbing license'],
+    ['HVAC_LICENSE', 'HVAC license'],
     ['HVAC', 'HVAC'],
     ['DOCUMENT_UNREADABLE', 'Document unreadable'],
     ['A_CODE_NOBODY_KNOWS_2', 'A code nobody knows 2'],

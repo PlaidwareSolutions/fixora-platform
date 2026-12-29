@@ -38,7 +38,7 @@ const settled: ToDoFacts = {
   zones: [{ trade_id: null, service_region_id: 'r1', postal_code: null }],
 };
 const keys = (facts: ToDoFacts): string[] => toDosOf(facts).map((item) => item.key);
-const licences = (...statuses: Credential['status'][]): ToDoFacts => ({
+const licenses = (...statuses: Credential['status'][]): ToDoFacts => ({
   ...settled,
   credentials: [
     insurance,
@@ -76,11 +76,11 @@ describe('the to-do list of the dashboard', () => {
 
   it('names a credential that was not accepted, expired or expires soon, by the word of the server', () => {
     for (const status of ['REJECTED', 'EXPIRED', 'EXPIRING'] as const) {
-      const [item, ...rest] = toDosOf(licences(status));
+      const [item, ...rest] = toDosOf(licenses(status));
       expect(rest).toEqual([]);
-      expect(item).toMatchObject({ title: 'Fixture licence', href: '/credentials' });
+      expect(item).toMatchObject({ title: 'Fixture license', href: '/credentials' });
     }
-    expect(toDosOf(licences('EXPIRING'))[0]?.note).toContain('Feb 3, 2031');
+    expect(toDosOf(licenses('EXPIRING'))[0]?.note).toContain('Feb 3, 2031');
     expect(
       toDosOf({ ...settled, credentials: [credential(), { ...insurance, status: 'EXPIRED' }] })[0],
     ).toMatchObject({ href: '/insurance' });
@@ -93,9 +93,9 @@ describe('the to-do list of the dashboard', () => {
 
   it('stops asking once a newer record of the same credential was sent, and asks once for two old ones', () => {
     for (const status of ['SUBMITTED', 'VERIFYING', 'VERIFIED'] as const) {
-      expect(keys(licences('EXPIRED', status))).toEqual([]);
+      expect(keys(licenses('EXPIRED', status))).toEqual([]);
     }
-    expect(keys(licences('EXPIRED', 'REJECTED'))).toHaveLength(1);
+    expect(keys(licenses('EXPIRED', 'REJECTED'))).toHaveLength(1);
     // another credential does not take its place
     const other = credential({ id: 'x', credential_code: 'FIXTURE_OTHER' });
     expect(
@@ -104,10 +104,10 @@ describe('the to-do list of the dashboard', () => {
   });
 
   it('names the newest record when two of the same credential need the company', () => {
-    const [item, ...rest] = toDosOf(licences('EXPIRED', 'REJECTED'));
+    const [item, ...rest] = toDosOf(licenses('EXPIRED', 'REJECTED'));
     expect(rest).toEqual([]);
     expect(item?.note).toContain('did not accept it');
-    expect(toDosOf(licences('REJECTED', 'EXPIRED'))[0]?.note).toContain('It has expired');
+    expect(toDosOf(licenses('REJECTED', 'EXPIRED'))[0]?.note).toContain('It has expired');
   });
 
   it('points at the technicians only where the company can do something', () => {
