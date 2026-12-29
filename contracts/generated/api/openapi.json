@@ -28749,7 +28749,7 @@
       "get": {
         "operationId": "getTechnicianAppointment",
         "summary": "My appointment",
-        "description": "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. The address of the job in customer_disclosure, only where that is switched on (OD-W4-09; never in Production today); no position. Permission technician.appointment.read.",
+        "description": "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. The address of the job in customer_disclosure, only where that is switched on (OD-W4-09; never in Production today); when it cannot be told now, customer_disclosure_status says so and the rest of the visit is answered as usual; no position. Permission technician.appointment.read.",
         "security": [
           {
             "bearerAuth": []
@@ -57191,11 +57191,18 @@
           },
           "customer_disclosure": {
             "$ref": "#/components/schemas/TechnicianCustomerDisclosure"
+          },
+          "customer_disclosure_status": {
+            "description": "On getTechnicianAppointment only, and only for a caller who may be told: the address could not be read, or its record could not be written, so it is not told now. Asking again may help. Never together with customer_disclosure.",
+            "type": "string",
+            "enum": [
+              "UNAVAILABLE"
+            ]
           }
         }
       },
       "TechnicianCustomerDisclosure": {
-        "description": "What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is not completed; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values.",
+        "description": "What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values.",
         "type": "object",
         "required": [
           "address"

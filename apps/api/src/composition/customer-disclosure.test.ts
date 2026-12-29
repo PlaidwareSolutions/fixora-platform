@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, test } from 'vitest';
 
 import { composeCustomerDisclosure, createServiceAddressAdapter } from './customer-disclosure.js';
@@ -19,6 +21,15 @@ describe('OD-W4-09: the address port over Home Intelligence', () => {
     expect(composeCustomerDisclosure(false, source)).toEqual({});
     expect(Object.keys(composeCustomerDisclosure(true, source))).toEqual(['serviceAddresses']);
     expect(source.asked).toEqual([]);
+  });
+
+  test('the bootstrap composes it once, with the setting and nothing in its place', () => {
+    const bootstrap = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
+    const calls = [...bootstrap.matchAll(/composeCustomerDisclosure\(\s*([^,]*?)\s*,/g)];
+    expect(calls.map((call) => call[1])).toEqual(['settings.technicianCustomerDisclosure']);
+    // the port has no other way in, and nothing else in the bootstrap touches the setting
+    expect(bootstrap.match(/technicianCustomerDisclosure/g)).toHaveLength(1);
+    expect(bootstrap).not.toMatch(/serviceAddresses|createServiceAddressAdapter/);
   });
 
   test('it answers the line, or null for a home without one', async () => {

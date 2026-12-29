@@ -36,11 +36,18 @@ const WORK_OF_STATE: Readonly<Record<WorkOrderState, VisitWorkState>> = Object.f
 /** An engineering bound on the input, as of the counts read; a longer list is refused, never cut. */
 const MAX_REQUESTS = 1000;
 
+/** `cancelled` stands beside the word, because no word tells whether a cancelled job had started. */
+export interface VisitWorkEntry {
+  readonly assignmentId: string;
+  readonly work: VisitWorkState;
+  readonly cancelled: boolean;
+}
+
 export interface ServiceExecutionVisitWork {
   /** One entry for each work order of these requests. An assignment without an entry has none. */
   readonly workOfRequests: (
     serviceRequestIds: readonly string[],
-  ) => Promise<readonly { readonly assignmentId: string; readonly work: VisitWorkState }[]>;
+  ) => Promise<readonly VisitWorkEntry[]>;
 }
 
 export function createServiceExecutionVisitWork(options: {
@@ -86,6 +93,7 @@ export function createServiceExecutionVisitWork(options: {
               row.state === 'CANCELLED' && row.stop_confirmed
                 ? ('STOP_CONFIRMED' as const)
                 : (work ?? ('NOT_KNOWN' as const)),
+            cancelled: row.state === 'CANCELLED',
           });
         }),
       );

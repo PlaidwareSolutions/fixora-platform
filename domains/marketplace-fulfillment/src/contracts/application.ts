@@ -22,6 +22,7 @@ import type { ServiceAddressPort } from '../application/ports/service-address.js
 import {
   type CustomerDisclosureDto,
   type CustomerDisclosureInput,
+  type CustomerDisclosureUnavailable,
   discloseCustomer,
 } from '../application/queries/customer-disclosure.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
@@ -556,7 +557,7 @@ export interface FulfillmentApplication {
      */
     readonly discloseCustomer: (
       input: CustomerDisclosureInput,
-    ) => Promise<CustomerDisclosureDto | undefined>;
+    ) => Promise<CustomerDisclosureDto | CustomerDisclosureUnavailable | undefined>;
     /** FIX-FUL-007 D-8: `scope` names the organizations the caller is authorised in, per technician row. */
     readonly listMyAppointments: (
       userId: string,

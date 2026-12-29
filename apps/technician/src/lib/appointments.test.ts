@@ -150,6 +150,24 @@ describe('address and contact only when the response carries them (OD-W4-09 fail
     });
     expect(d).toBeNull();
   });
+  it('takes the longest address the contract allows, and nothing longer', () => {
+    const of = (length: number) =>
+      disclosureOf({ customer_disclosure: { address: 'x'.repeat(length) } })?.address?.length;
+    expect([of(301), of(640), of(641)]).toEqual([301, 640, undefined]);
+  });
+  it('says that the address is unavailable only on the one word of the server, and an address wins', () => {
+    const of = (more: Record<string, unknown>) => toView(row(more)).disclosureUnavailable;
+    expect(of({ customer_disclosure_status: 'UNAVAILABLE' })).toBe(true);
+    for (const word of [undefined, null, true, 'unavailable', 'OTHER']) {
+      expect(of({ customer_disclosure_status: word }), String(word)).toBeUndefined();
+    }
+    expect(
+      of({
+        customer_disclosure: { address: '12 Elm St' },
+        customer_disclosure_status: 'UNAVAILABLE',
+      }),
+    ).toBeUndefined();
+  });
   it('a value is read as an own property only (no prototype reads)', () => {
     const inherited = Object.create({ address: 'inherited' }) as Record<string, unknown>;
     expect(disclosureOf({ customer_disclosure: inherited })).toBeNull();

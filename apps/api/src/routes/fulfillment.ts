@@ -1011,7 +1011,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           permitted,
           proved.technicianId,
         );
-        // OD-W4-09: absent unless the switch is on and every rule holds; the reason is never said
+        // OD-W4-09: absent unless the switch is on and every rule holds; the reason is never said. The
+        // visit does not depend on it: an address that cannot be told now is stated beside the visit
         const disclosure = await queries.discloseCustomer({
           userId,
           appointmentId,
@@ -1021,7 +1022,9 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         return ok(
           disclosure === undefined
             ? appointment
-            : { ...appointment, customer_disclosure: disclosure },
+            : 'status' in disclosure
+              ? { ...appointment, customer_disclosure_status: disclosure.status }
+              : { ...appointment, customer_disclosure: disclosure },
         );
       },
     }),

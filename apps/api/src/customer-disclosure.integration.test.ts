@@ -197,10 +197,55 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
        VALUES ($1, $2, $3, $4)`,
       [j.requestId, j.assignmentId, technicianId, state],
     );
-  const saysNothing = (got: CallResult) => {
+  const setWork = (j: Job, state: string) =>
+    sql('UPDATE service.work_orders SET state = $2 WHERE assignment_id = $1', [
+      j.assignmentId,
+      state,
+    ]);
+  /** After a rejected change the technician chose to stop, and a person confirmed it. */
+  const confirmStop = async (j: Job) => {
+    const [base, next, change] = [randomUUID(), randomUUID(), randomUUID()];
+    const order = 'SELECT id FROM service.work_orders WHERE assignment_id = $1';
+    await sql(
+      `INSERT INTO service.scope_versions (id, work_order_id, version_number, based_on_scope_version_id, work_description, authored_by_technician_id)
+       VALUES ($2, (${order}), 1, NULL, 'one', $4), ($3, (${order}), 2, $2, 'two', $4)`,
+      [j.assignmentId, base, next, technicianId],
+    );
+    await sql(
+      `INSERT INTO service.scope_changes (id, work_order_id, base_scope_version_id, proposed_scope_version_id, requested_by_technician_id, requested_at)
+       VALUES ($2, (${order}), $3, $4, $5, now())`,
+      [j.assignmentId, change, base, next, technicianId],
+    );
+    await sql(
+      `INSERT INTO service.rejection_path_choices
+         (work_order_id, scope_change_id, choice, chosen_by_technician_id, chosen_at, confirmed_by_user_id, confirmed_at)
+       VALUES ((${order}), $2, 'CANCEL', $3, now(), $4, now())`,
+      [j.assignmentId, change, technicianId, world.reviewer.userId],
+    );
+  };
+  const noAddress = (got: CallResult) => {
     const text = JSON.stringify(got.body);
     for (const part of PARTS) expect(text).not.toContain(part);
-    expect(text).not.toContain('customer_disclosure');
+    expect(got.data).not.toHaveProperty('customer_disclosure');
+  };
+  const saysNothing = (got: CallResult) => {
+    noAddress(got);
+    expect(JSON.stringify(got.body)).not.toContain('customer_disclosure');
+  };
+  /** The whole visit with its actions, the stated marker, and no address. */
+  const saysUnavailable = async (label: string, j: Job, got: CallResult) => {
+    expect([label, got.status, got.data.customer_disclosure_status]).toEqual([
+      label,
+      200,
+      'UNAVAILABLE',
+    ]);
+    noAddress(got);
+    fault = 'none';
+    const usual = { ...(await visit(j)).data };
+    expect(usual.customer_disclosure).toEqual({ address: LINE });
+    delete usual.customer_disclosure;
+    expect(usual.allowed_actions).toContain('MARK_EN_ROUTE');
+    expect(got.data).toEqual({ ...usual, customer_disclosure_status: 'UNAVAILABLE' });
   };
   /** The visit is readable, tells nothing of the customer, and nothing was recorded as told. */
   const nothingTold = async (j: Job) => {
@@ -214,6 +259,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
   const isTold = async (j: Job) => {
     const got = await visit(j);
     expect([got.status, got.data.customer_disclosure]).toEqual([200, { address: LINE }]);
+    expect(got.data).not.toHaveProperty('customer_disclosure_status');
   };
 
   test('the assignee is told the address and nothing else, in every state of a live visit, until the work is completed', async () => {
@@ -298,6 +344,28 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
     expect(addressReads).toBe(0);
   });
 
+  test('it ends when a job is stopped for good, although the visit is still live: the stop was confirmed, or the work order was cancelled before or after the work started', async () => {
+    const stopped = await job({ state: 'ARRIVED' });
+    await workOrder(stopped, 'IN_PROGRESS');
+    await isTold(stopped);
+    await confirmStop(stopped);
+    await setWork(stopped, 'CUSTOMER_REJECTED');
+    await isTold(stopped);
+    await setWork(stopped, 'CANCELLED');
+    addressReads = 0;
+    await nothingTold(stopped);
+    // the start of the work is known here, whatever word the cancelled work order is given for it
+    for (const before of ['ACCEPTED', 'IN_PROGRESS']) {
+      const j = await job({ state: 'ARRIVED' });
+      await workOrder(j, before);
+      await isTold(j);
+      await setWork(j, 'CANCELLED');
+      addressReads = 0;
+      await nothingTold(j);
+      expect([before, addressReads]).toEqual([before, 0]);
+    }
+  });
+
   test('a technician who is not active is told nothing and still reads the visit', async () => {
     const j = await job();
     await isTold(j);
@@ -333,17 +401,38 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
     }
   });
 
-  test('a source that cannot be read is the retryable error, never "nothing to tell"', async () => {
+  test('a source that cannot be read leaves the visit whole and says that the address is unavailable, never "nothing to tell"', async () => {
+    for (const source of ['address', 'work'] as const) {
+      const j = await job();
+      fault = source;
+      const got = await visit(j);
+      expect(await rows(j)).toHaveLength(0);
+      await saysUnavailable(source, j, got);
+    }
+  });
+
+  test('the marker is only for the active technician of the live assignment: the others learn nothing from a source that is down', async () => {
     const j = await job();
     for (const source of ['address', 'work'] as const) {
       fault = source;
-      const got = await visit(j);
-      expect([source, got.status, got.code]).toEqual([source, 503, 'FULFILLMENT_PORT_UNAVAILABLE']);
-      saysNothing(got);
+      for (const who of [colleague, companyB.tech, companyA.admin, 'nobody'] as const) {
+        const got = await visit(j, who);
+        expect([401, 403]).toContain(got.status);
+        saysNothing(got);
+      }
+      await sql("UPDATE supply.technicians SET status = 'SUSPENDED' WHERE id = $1", [technicianId]);
+      try {
+        await nothingTold(j);
+      } finally {
+        await sql("UPDATE supply.technicians SET status = 'ACTIVE' WHERE id = $1", [technicianId]);
+      }
+      await nothingTold(await job({ state: 'CANCELLED' }));
     }
-    expect(await rows(j)).toHaveLength(0);
-    fault = 'none';
-    await isTold(j);
+    // a job that is over is known to be over: no marker, although the address could not be read
+    fault = 'address';
+    const over = await job({ state: 'ARRIVED' });
+    await workOrder(over, 'COMPLETED');
+    await nothingTold(over);
   });
 
   test('an archived home has no address to tell', async () => {
@@ -375,7 +464,7 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
         },
       });
     }
-    // the row is refused, or written and not committed: the answer is an error, without the address
+    // the row is refused, or written and not committed: the visit without the address, and the marker
     const refuse = () => {
       throw new AppError(DATABASE_UNAVAILABLE);
     };
@@ -400,16 +489,19 @@ describe('OD-W4-09: the address of a job for its assigned technician', () => {
         arm();
         return Promise.resolve();
       };
+      let got: CallResult;
       try {
-        const got = await visit(j);
-        expect([label, got.status, got.code]).toEqual([label, 503, 'DATABASE_UNAVAILABLE']);
-        saysNothing(got);
+        got = await visit(j);
       } finally {
         a().faults.onStatement(undefined);
         a().faults.beforeCommit(undefined);
       }
+      const told = (await rows(j)).length;
+      await saysUnavailable(label, j, got);
+      // the refused answer left no row; the usual one after it left its own
+      expect([label, (await rows(j)).length]).toEqual([label, told + 1]);
     }
-    expect(await rows(j)).toHaveLength(2);
+    expect(await rows(j)).toHaveLength(4);
   });
 
   test('the value is in no log, audit row, event or stored answer, and the answer is never cached', async () => {

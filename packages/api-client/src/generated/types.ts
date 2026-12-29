@@ -2711,9 +2711,10 @@ export type TechnicianAppointmentResponse = {
   readonly allowed_actions: TechnicianAppointmentActions;
   readonly time_zone?: string | null;
   readonly customer_disclosure?: TechnicianCustomerDisclosure;
+  readonly customer_disclosure_status?: "UNAVAILABLE";
 };
 
-/** What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is not completed; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values. */
+/** What the assigned technician is told of the customer (OD-W4-09, recommendation A; open with counsel), on getTechnicianAppointment only. Off by default and refused in Production. Present only while the assignment is live, the technician is active, the visit is not over and the work is neither completed nor cancelled; absent otherwise, and the answer does not say why. Every answer that carries it is audited without its values. */
 export type TechnicianCustomerDisclosure = {
   readonly address: string;
   readonly contact_name?: string;
