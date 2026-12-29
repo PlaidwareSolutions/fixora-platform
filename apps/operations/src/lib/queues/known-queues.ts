@@ -7,10 +7,16 @@ import { ownQueueLabel } from './filters';
  */
 const keys = new Map<string, string>();
 
-export function rememberQueues(
-  queues: readonly { readonly id: string; readonly queue_key: string }[],
-): void {
-  for (const queue of queues) keys.set(queue.id, queue.queue_key);
+interface NamedQueue {
+  readonly id: string;
+  readonly queue_key: string;
+}
+
+/** Passes over what is not there: a broken answer is the screen's to report, not this one's. */
+export function rememberQueues(queues: readonly (NamedQueue | null | undefined)[]): void {
+  for (const queue of queues) {
+    if (queue !== null && queue !== undefined) keys.set(queue.id, queue.queue_key);
+  }
 }
 
 /** The queue's name in this app's own words; nothing for a queue not read yet or a key unknown here. */

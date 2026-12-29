@@ -18,4 +18,9 @@ describe('the names of the queues this tab has read (G-OPSW-015-3)', () => {
     expect(knownQueueLabel('q-3')).toBeUndefined();
     expect(knownQueueLabel('constructor')).toBeUndefined();
   });
+
+  it('a broken answer does not stop it', () => {
+    rememberQueues([null, undefined, { id: 'q-4', queue_key: 'DISPATCH' }]);
+    expect(knownQueueLabel('q-4')).toBe('Dispatch');
+  });
 });

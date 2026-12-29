@@ -123,7 +123,8 @@ export function useQueueCases(
         ...(assignee === undefined ? {} : { assignee }),
         ...(order === undefined ? {} : { order }),
       }).then((result) => {
-        if (result.ok) rememberQueues([result.data.queue]);
+        if (result.ok)
+          rememberQueues([(result.data as Partial<OpsQueueCasePageResponse> | undefined)?.queue]);
         return result;
       }),
     [queueId, state, assignee, order],
