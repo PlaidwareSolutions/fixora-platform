@@ -173,8 +173,11 @@ export function CancelRequest({
 }) {
   const { state, cancel, reset } = useRequestCancel(requestId);
   const [open, setOpenHere] = useState(false);
+  /** The person just left a refusal: the focus stays in this section, whatever else is open. */
+  const [back, setBack] = useState(false);
   const setOpen = (next: boolean): void => {
     setOpenHere(next);
+    setBack(false);
     onForm(next);
   };
   if (yields && open && state.phase === 'idle') setOpenHere(false);
@@ -190,7 +193,7 @@ export function CancelRequest({
       sending={state.phase === 'sending'}
       refusal={refusal}
       underWay={underWay}
-      yields={yields}
+      yields={yields && !back}
       reference={failure?.correlationId}
       onOpen={setOpen}
       onSend={(code) => {
@@ -203,8 +206,12 @@ export function CancelRequest({
       }}
       onBack={() => {
         // after a refusal the choice is over; without a clear answer the same choice can be sent again
-        if (refusal !== 'unclear') {
+        if (refusal === 'unclear') {
+          // its form opens again, so one of the visit closes
+          setOpen(true);
+        } else {
           setOpen(false);
+          setBack(true);
           if (reasons.length === 0) onLeft();
         }
         reset();

@@ -750,6 +750,58 @@ test('one form at a time: opening the form of the visit closes the one of the re
   expect(stub.posted).toEqual([]);
 });
 
+test('leaving a refusal takes the focus along, also while the other form is open', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const reasons = page.getByTestId('cancel-reason');
+  const refused = page.getByTestId('cancel-request-refused');
+  const heading = page.locator('#cancel-request-heading');
+  const refusedRequest = async (status: number, code: string): Promise<void> => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await install(page, { requestCancel: ['OTHER'], posts: [{ status, body: error(code) }] });
+    await open(page);
+    await page.getByTestId('cancel-request-open').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('cancel-send').click();
+    await expect(refused).toBeVisible();
+    await page.getByTestId('cancel-open').click();
+    await expect(page.locator('#appointment-heading')).toBeFocused();
+  };
+  await test.step('a refused request: the form of the visit stays open', async () => {
+    await refusedRequest(409, 'VERSION_CONFLICT');
+    await refused.getByRole('button', { name: 'Back to your request' }).click();
+    await expect(heading).toHaveText('No longer need this?');
+    await expect(heading).toBeFocused();
+    await expect(reasons).toHaveCount(2);
+  });
+  await test.step('no clear answer: "Try again" opens the form of the request again', async () => {
+    await refusedRequest(503, 'DATABASE_UNAVAILABLE');
+    await refused.getByRole('button', { name: 'Try again' }).click();
+    await expect(heading).toBeFocused();
+    await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
+    await expect(reasons).toHaveCount(1);
+  });
+  await test.step('a refused change of the visit: the form of the request stays open', async () => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await install(page, {
+      requestCancel: ['OTHER'],
+      posts: [{ status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') }],
+    });
+    await open(page);
+    await page.getByTestId('cancel-open').click();
+    await reasons.first().check();
+    await page.getByTestId('cancel-send').click();
+    await expect(page.getByTestId('action-refused')).toBeVisible();
+    await page.getByTestId('cancel-request-open').click();
+    await expect(heading).toBeFocused();
+    await page.getByTestId('action-back').click();
+    await expect(page.locator('#appointment-heading')).toBeFocused();
+    await expect(reasons).toHaveCount(1);
+  });
+});
+
 test('a refusal is read by code, neutral, changes nothing and a repeat is a new submission', async ({
   page,
   signInAs,

@@ -76,9 +76,11 @@ export function useStepFocus(step: string, onMount = false, quiet = false) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    const focus = takesFocus(first.current, onMount);
+    const firstRun = first.current;
+    const focus = takesFocus(firstRun, onMount);
     first.current = false;
-    if (focus && !quiet) ref.current?.focus();
+    // a mount that asks for the focus comes from what the person just did here: it is never quiet
+    if (focus && (firstRun || !quiet)) ref.current?.focus();
     // the step decides, not when the other thing closes again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, onMount]);
