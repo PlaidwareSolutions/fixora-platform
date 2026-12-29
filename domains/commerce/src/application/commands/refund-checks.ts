@@ -20,7 +20,7 @@ import { refundedAmount } from '../../domain/state-machines/payment-operations.j
 import type { CommerceEventActor } from '../ports/ports.js';
 import { tookNothing } from './capture-attempts.js';
 import { paidRefundOf } from './refund-paid.js';
-import { recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
+import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -79,7 +79,7 @@ export function refundsShown(
 export async function keepRefundCheck(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId' | 'refundId'>,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
   actor: CommerceEventActor,
   read: KeptClosedCallRead | undefined,
   input: RefundCheckInput,
@@ -88,11 +88,8 @@ export async function keepRefundCheck(
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
   const paid = read?.finding === 'SUCCEEDED' || read?.showed === 'PAID_OTHERWISE';
   const latest = paid ? await latestClosedCallRead(tx, intent.operationId) : undefined;
-  const found =
-    latest?.id === read?.readId ? (paidRefundOf(latest)?.providerReference ?? null) : null;
-  // one that is recorded for another refund is compared as that one
   const own =
-    found === null || recordedForOthers(refunds, intent.refundId).includes(found) ? null : found;
+    latest?.id === read?.readId ? (paidRefundOf(latest)?.providerReference ?? null) : null;
   const shown = refundsShown(input, refunds, own);
   if (actor.type === 'user') {
     await runtime.providerEvents.recordRefundCheck(tx, {

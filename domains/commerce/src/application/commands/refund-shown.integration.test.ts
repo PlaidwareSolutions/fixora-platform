@@ -411,6 +411,14 @@ describe('a refund that the provider shows otherwise', () => {
       expect(await refundOf(of)).toMatchObject({ status: 'COMPLETED', amount: wire(5_000) });
     });
 
+    test('the provider answers about another refund than the one that was asked about: nobody confirms it', async () => {
+      const of = await plainNo('declined');
+      await look(of, usd(6_000n), [], { reference: `re_${randomUUID().slice(0, 12)}` });
+      expect(await requestOf(of)).toMatchObject({ refund_shown: null });
+      expect(await refused(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+      expect(await refundOf(of)).toMatchObject({ status: 'REQUESTED' });
+    });
+
     test('more than was charged is never recorded', async () => {
       const of = await answered(6_000, usd(12_551n));
       await look(of, usd(12_551n));

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { requestInTheWay } from './earlier-requests.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
+import { wasRefundSaidPaid } from './refund-record.js';
 
 /**
  * Two people may end a request that never arrived only while nothing at all says that it did (NT-4, NT-6). In a
@@ -231,6 +232,30 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
       ];
       said.call = { status: 'DECLINED', ownAnswer: 'DECLINED', attempts: 2 };
       said.own = [{ state: 'NOT_APPLIED' }, { state: 'DECLINED', providerReference: 're_2' }];
+    });
+
+    test('a decline of one try says nothing about another kind of request', async () => {
+      said.call = { status: 'UNKNOWN', ownAnswer: null, attempts: 2 };
+      expect(await of()).toBe('ASK');
+      expect(await notTakenStanding(runtime(), tx, request('authorize'))).toBe('NO');
+    });
+
+    test('reports under the name of the other refund are left out only once two people ended it (RS-10)', async () => {
+      const left: unknown[] = [];
+      said.call.status = 'UNKNOWN';
+      const events = (setAside: string[]) =>
+        ({
+          providerEvents: {
+            refundsSetAside: () => Promise.resolve(setAside),
+            hasReportedRefund: (_tx: unknown, { except }: { except: unknown }) => {
+              left.push(except);
+              return Promise.resolve(false);
+            },
+          },
+        }) as never;
+      await wasRefundSaidPaid(events([]), tx, OPERATION);
+      await wasRefundSaidPaid(events(['re_1']), tx, OPERATION);
+      expect(left).toEqual([[], ['re_1']]);
     });
 
     test('declined at its only try: the answer is proof already, also beside another recorded refund', async () => {
