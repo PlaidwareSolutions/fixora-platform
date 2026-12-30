@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 
 import {
   type ApiAnswer,
@@ -11,15 +11,16 @@ import {
   type Stubs,
   axe,
   expectConsoleErrors,
-  openAll,
   signInWithEmailCode,
   stub,
   test,
 } from '../fixtures';
+import { ConfigStub } from '../config-stub';
 import { ADMIN_ME, GeographyStub } from '../geography-stub';
 import { expectKeyboard, expectReasons, expectReflow } from '../page-checks';
 import { POLICY_ADMIN_ME, PoliciesStub } from '../policies-stub';
 import { SCREENS } from '../screens';
+import { TRADES_ME, TradesStub } from '../trades-stub';
 
 /**
  * Every page of Management by keyboard, in a small window, signed out, while it reads, with each of
@@ -84,6 +85,14 @@ const emptied =
     return { ...answer, body: { ...body, data } };
   };
 
+/** A page with nothing to show. A setting nobody has set is an entry with no value, not a missing one. */
+function nothing(row: Row): Handler {
+  if (row.page !== '/manage/config') return emptied(row.handler());
+  const config = new ConfigStub();
+  config.versions.length = 0;
+  return config.handler;
+}
+
 /** What each page says when its lists are empty; the audit history's is in `baseline.spec.ts`. */
 const EMPTY: Readonly<Record<string, string>> = {
   '/manage/markets': 'No market yet.',
@@ -101,15 +110,60 @@ const EMPTY: Readonly<Record<string, string>> = {
 };
 
 /** The pages whose forms mark a field that is filled in wrongly. */
-const MARKS_FIELDS: readonly string[] = [];
+const MARKS_FIELDS: readonly string[] = [
+  '/manage/markets',
+  '/manage/trades',
+  '/manage/policies/[policyName]',
+  '/manage/pricing',
+  '/manage/config',
+  '/manage/partners',
+  '/manage/flags',
+  '/manage/ai',
+  '/manage/campaigns',
+  '/manage/audit',
+];
 
 async function enter(page: Page, row: Row, handler: Handler): Promise<Stubs> {
   const stubs = await stub(page, row.me);
   stubs.handler = handler;
   await page.goto(row.path);
   await signInWithEmailCode(page);
+  // the sign-in screen has a heading too: the menu is there once the access check has admitted
+  await expect(page.getByRole('navigation').first()).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   return stubs;
+}
+
+/**
+ * Opens the first record of a list that shows one, then every closed line once, and checks the page. Some pages keep one change open at a time, so a
+ * change that closed again is opened, and the page checked, once more for each.
+ */
+async function opened(
+  page: Page,
+  check: () => Promise<void> = () => Promise.resolve(),
+): Promise<void> {
+  const open = async (): Promise<void> => {
+    const next = page.locator('main details:not([open]):not([data-seen]) > summary');
+    while ((await next.filter({ visible: true }).count()) > 0) {
+      const line = next.filter({ visible: true }).first();
+      // held as it is: once marked, the search above no longer finds it
+      const handle = await line.elementHandle();
+      await handle.evaluate((el) => {
+        el.parentElement?.setAttribute('data-seen', '');
+      });
+      await handle.click();
+    }
+  };
+  const record = page.locator('main button[aria-expanded="false"]').first();
+  if (await record.isVisible()) await record.click();
+  await open();
+  await check();
+  const closed = await page.locator('main details:not([open]) > summary').elementHandles();
+  for (const line of closed) {
+    await line.click();
+    await open();
+    await check();
+  }
 }
 
 /** Opens the page and answers the reads it makes by itself, each path once, without the admission. */
@@ -147,26 +201,30 @@ for (const row of ROWS) {
       await expect(reading(page)).toHaveCount(0);
       // as the page is opened: every line that opens something is a stop
       await expectKeyboard(page);
-      await openAll(page);
-      await expectKeyboard(page);
-      await expectReflow(page);
+      await opened(page, async () => {
+        await expectKeyboard(page);
+        await expectReflow(page);
+      });
     });
 
     test('fields filled in wrongly: each marked field gives its reason in text', async ({
       page,
     }) => {
+      test.setTimeout(60_000);
       await enter(page, row, row.handler());
       await expect(reading(page)).toHaveCount(0);
-      await openAll(page);
-      const fields = page.locator(
-        'main input:enabled:not([type]), main input[type="text"]:enabled, main textarea:enabled',
-      );
-      for (let at = 0; at < (await fields.count()); at += 1) await fields.nth(at).fill('!');
-      const marked = await expectReasons(page);
-      console.log('MARKED', row.page, marked);
+      let marked = 0;
+      await opened(page, async () => {
+        const fields = page
+          .locator('main')
+          .locator('input:enabled:not([type]), input[type="text"]:enabled, textarea:enabled')
+          .filter({ visible: true });
+        for (let at = 0; at < (await fields.count()); at += 1) await fields.nth(at).fill('!');
+        marked += await expectReasons(page);
+        await axe(page);
+        await expectReflow(page);
+      });
       if (MARKS_FIELDS.includes(row.page)) expect(marked).toBeGreaterThan(0);
-      await axe(page);
-      await expectReflow(page);
     });
 
     test('signed out: the sign-in screen, and nothing asked of the API', async ({ page }) => {
@@ -193,7 +251,7 @@ for (const row of ROWS) {
       await page.goto(row.path);
       slow = true;
       await signInWithEmailCode(page);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByRole('navigation').first()).toBeVisible();
       const reads = SCREENS.some((screen) => screen.page === row.page);
       if (reads) await expect(reading(page).first()).toBeVisible();
       await axe(page);
@@ -203,9 +261,9 @@ for (const row of ROWS) {
     const said = EMPTY[row.page];
     if (said !== undefined) {
       test('with nothing to show: it says so, and passes axe', async ({ page }) => {
-        await enter(page, row, emptied(row.handler()));
+        await enter(page, row, nothing(row));
         await expect(reading(page)).toHaveCount(0);
-        await openAll(page);
+        await opened(page);
         await expect(page.locator('main').getByText(said).first()).toBeVisible();
         await expect(page.locator('main [data-refusal]')).toHaveCount(0);
         await axe(page);
@@ -225,12 +283,15 @@ for (const row of ROWS) {
           request.method === 'GET' && request.path === path ? failure : real(request),
         );
         await expect(reading(page)).toHaveCount(0);
-        await openAll(page);
+        await opened(page);
         // the page's own read: an alert with the reference; a read beside it: a line where its
         // answer would have been, and the rest of the page stays
         const alert = page.locator('main [data-refusal]').first();
-        const line = page.locator('main .notice').filter({ hasText: /could not be read/ });
-        await expect(alert.or(line.first()).first(), `${path} refused`).toBeVisible();
+        const line = page
+          .locator('main')
+          .getByText(/could not be (read|shown)/)
+          .filter({ visible: true });
+        await expect(alert.or(line).first(), `${path} refused`).toBeVisible();
         if (await alert.isVisible())
           await expect(alert.getByTestId('support-reference')).not.toBeEmpty();
         await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
@@ -240,22 +301,57 @@ for (const row of ROWS) {
   });
 }
 
+/** Presses Tab until `target` has the focus, as a person who uses no mouse does. */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  for (let press = 0; press < 80; press += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
 test('a change by keyboard only: refused, then sent again and accepted (section 16)', async ({
   page,
 }) => {
   expectConsoleErrors(/^Failed to load resource/);
-  const real = new GeographyStub().handler;
+  const trades = new TradesStub();
   let refuse = true;
-  const stubs = await stub(page, ADMIN_ME);
+  const stubs = await stub(page, TRADES_ME);
   stubs.handler = (request) =>
-    refuse && request.method === 'POST' && request.path === '/api/v1/manage/markets'
-      ? failure
-      : real(request);
-  await page.goto('/manage/markets');
+    refuse && request.method === 'POST' ? failure : trades.handler(request);
+  await page.goto('/manage/trades');
   await signInWithEmailCode(page);
-  const panel = page.locator('[data-action="create-market"]');
+  const panel = page.locator('[data-action="create-trade"]');
+  await expect(panel).toBeVisible();
   await expect(reading(page)).toHaveCount(0);
-  console.log(await panel.innerHTML());
+
+  await tabTo(page, panel.locator('summary'));
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.getByLabel('New trade code'));
+  await page.keyboard.type('ROOFING');
+  const review = panel.getByRole('button', { name: /^Review and confirm/ });
+  const confirm = panel.getByRole('button', { name: /^Confirm: / });
+  await tabTo(page, review);
+  await page.keyboard.press('Enter');
+  // the statement takes the focus, so what will change is read before it is confirmed
+  await expect(page.getByTestId('create-trade-statement')).toBeFocused();
+  await tabTo(page, confirm);
+  await page.keyboard.press('Enter');
+  const refusal = page.locator('main [data-refusal]').first();
+  await expect(refusal).toBeVisible();
+  await expect(refusal.getByTestId('support-reference')).not.toBeEmpty();
+  // what was typed is kept, and the same keys send it again
+  await expect(page.getByLabel('New trade code')).toHaveValue('ROOFING');
+  await axe(page);
+
+  refuse = false;
+  await tabTo(page, review);
+  await page.keyboard.press('Enter');
+  await tabTo(page, confirm);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('outcome')).toContainText('The trade was created');
+  await expect(page.locator('[data-trade="ROOFING"]')).toBeVisible();
+  expect(trades.violations).toEqual([]);
 });
 
 test('a page that cannot be drawn, and an address that is no page', async ({ page }) => {
