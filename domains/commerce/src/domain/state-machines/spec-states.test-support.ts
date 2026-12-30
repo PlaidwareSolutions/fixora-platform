@@ -10,6 +10,32 @@ const read = (path: string): string =>
   readFileSync(fileURLToPath(new URL(`../../../../../${path}`, import.meta.url)), 'utf8');
 
 const SPEC = 'docs/04-domains/07-commerce.md';
+/** The specification is one document in two files: older amendments stand in the second one. */
+const AMENDMENTS_PART_1 = 'docs/04-domains/07-commerce-amendments-1.md';
+
+const isAmendment = (part: string): boolean => /^# Amendment \d{4}-\d{2}-\d{2}: /.test(part);
+const amendmentsOf = (path: string): string[] =>
+  read(path)
+    .split(/^(?=# )/m)
+    .filter(isAmendment);
+const amendments = (): string[] => [...amendmentsOf(SPEC), ...amendmentsOf(AMENDMENTS_PART_1)];
+
+const MOVED = /^In force, text unchanged, in \[[^\]]+\]\(07-commerce-amendments-1\.md#(\S+)\)\.$/m;
+const headingOf = (part: string): string => part.slice(2, part.indexOf('\n'));
+
+/** The amendments the first file only links to, and the ones the second file holds, in order. */
+export function movedAmendments(): {
+  linked: { heading: string; anchor: string }[];
+  held: string[];
+} {
+  return {
+    linked: amendmentsOf(SPEC).flatMap((part) => {
+      const anchor = MOVED.exec(part)?.[1];
+      return anchor === undefined ? [] : [{ heading: headingOf(part), anchor }];
+    }),
+    held: amendmentsOf(AMENDMENTS_PART_1).map(headingOf),
+  };
+}
 const STATE = /[A-Z][A-Z_]+/g;
 
 function section5Block(): string {
@@ -35,8 +61,7 @@ export function specificationEdges(machine: 'Payment' | 'Payout'): string[] {
  */
 export function amendmentEdges(): string[] {
   const edges = new Set<string>();
-  for (const part of read(SPEC).split(/^(?=# )/m)) {
-    if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(part)) continue;
+  for (const part of amendments()) {
     for (const match of part.matchAll(/```text\n([\s\S]*?)```/g)) {
       for (const edge of edgesOf(match[1] ?? '')) edges.add(edge);
     }
@@ -106,8 +131,7 @@ export function section7Commands(): string[] {
  */
 export function amendmentCommands(): string[] {
   const names = new Set<string>();
-  for (const part of read(SPEC).split(/^(?=# )/m)) {
-    if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(part)) continue;
+  for (const part of amendments()) {
     for (const match of part.matchAll(
       /\*\*Section 7(?:: |, Command contract\.\*\* )`([A-Za-z]+)`/g,
     ))

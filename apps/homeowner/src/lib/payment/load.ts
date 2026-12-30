@@ -21,8 +21,8 @@ import { pastStanding } from './status';
  * status (the payer, OD-W6-18 A), the current scope and, when a payment exists, the payment. A 403 on
  * the status ends the read as the server's refusal: nothing else is asked. FOUR calls per refresh
  * with no payment, FIVE with one (pinned by `load.test.ts`), and one more for each earlier payment of the same work
- * that was found charged (G-COM-005-16). THREE more, at most twice, when the payment moved between its status and
- * itself (`readOneMoment`). Nothing here decides anything.
+ * that was found charged (G-COM-005-16). THREE more, at most twice, when the payment or its request moved between its
+ * status and itself (`readOneMoment`). Nothing here decides anything.
  *
  * FIX-COM-005 box 4: a job that ended may have been charged, and then nobody is on the request or a new work
  * order took its place. The person is told all the same, and goes on being told when what Fixora records of it
@@ -159,12 +159,23 @@ interface CurrentPayment {
 const isOfTwoMoments = ({ status, payment }: CurrentPayment): boolean =>
   status.kind === 'payment' && payment !== null && payment.version !== status.version;
 
+/**
+ * A request can end without moving the payment (a new hold that was refused), and then the versions say nothing:
+ * the status and the payment's own requests must agree that something waits. With a person (`CHECKING`) either can be.
+ */
+const isRequestOutOfStep = ({ status, payment }: CurrentPayment): boolean => {
+  const standing = status.kind === 'payment' ? status.raise?.standing : undefined;
+  if (payment === null || standing === undefined || standing === 'CHECKING') return false;
+  return (standing === 'WAITING') !== payment.waiting;
+};
+
 /** How often both are read again at once. After that the page shows the last answer and reads again soon. */
 const READS_AGAIN = 2;
 
 /**
  * The status and the payment as of one moment, so an offer to hold a total never stands beside the hold of it.
- * When the payment moved in between, both are read again at once.
+ * When the payment moved in between, both are read again at once. For a request alone they are read again once: another
+ * request of the payment may be the one that waits, and then the second answer says the same.
  */
 async function readOneMoment(
   api: Caller,
@@ -174,7 +185,8 @@ async function readOneMoment(
   let shown = await readCurrent(api, workOrderId, extra);
   for (let again = 0; again < READS_AGAIN; again += 1) {
     if (shown === 'pending' || !shown.ok || shown.data === 'unreadable') return shown;
-    if (!isOfTwoMoments(shown.data)) return shown;
+    const moved = isOfTwoMoments(shown.data) || (again === 0 && isRequestOutOfStep(shown.data));
+    if (!moved) return shown;
     const next = await readCurrent(api, workOrderId, extra);
     // a read that failed takes nothing away: the one before is shown. A refusal or a sign-out stands
     if (next !== 'pending' && (next.ok ? next.data === 'unreadable' : isRetryable(next.failure))) {

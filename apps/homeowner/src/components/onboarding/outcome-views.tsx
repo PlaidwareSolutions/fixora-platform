@@ -176,9 +176,7 @@ export function CreatedView({
           </Link>
         </p>
       ) : (
-        <p>
-          <span aria-disabled="true">Add equipment details</span> and finishing wait for access.
-        </p>
+        <p>You can add equipment details, or finish, as soon as this is done.</p>
       )}
     </section>
   );
