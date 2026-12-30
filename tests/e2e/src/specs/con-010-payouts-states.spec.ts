@@ -245,7 +245,8 @@ test('AC: beside other lists the page says that the export holds the payouts onl
       { work_order_id: id(9, '6'), outcome: 'CHARGED', decided_at: '2026-11-30T10:00:00.000Z' },
     ],
   };
-  await mock(page, 'contractor_admin', (route) => answer(route, 200, { ...EVERY, ...others }));
+  const both = { data: { ...EVERY.data, ...others } };
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, both));
   await signIn(page);
   await page.goto('/payouts');
   await expect(page.getByTestId('payouts-export-note')).toHaveText(
