@@ -1359,7 +1359,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       staff: true,
       power: true,
       versioned: true,
-      errors: COMMAND_ERRORS,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
         const requestId = pathId(request, 'requestId', 'request_id');
         const body = readBody(request.body, ['expected_version', 'reason_code']);

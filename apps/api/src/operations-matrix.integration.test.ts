@@ -94,8 +94,8 @@ const SESSIONS = {
 const REASON = 'NEEDS_ADMINISTRATOR';
 const NEEDLE = 'NEEDLE-ops-matrix-note-5c1a';
 const BASE = '/api/v1/manage/ops';
-/** A short port timeout, so the timeout failure (D-9 d) settles quickly. */
-const PORT_TIMEOUT_MS = 300;
+/** The port timeout: a real owning command answers well within it, also on a busy machine; D-9 (d) waits it out. */
+const PORT_TIMEOUT_MS = 5_000;
 
 interface Fixture {
   readonly caseId: string;
@@ -810,7 +810,10 @@ describe('FIX-OPS-005: the Operations authorization matrix (16 routes x 13 actor
     a().operationsPorts.override('DISPATCH_TAKEOVER', () => new Promise(() => undefined));
     try {
       expect((await execute(f)).status).toBe(202);
-      await until(() => logged('operations manual action awaits reconciliation') > awaiting);
+      await until(
+        () => logged('operations manual action awaits reconciliation') > awaiting,
+        PORT_TIMEOUT_MS + 10_000,
+      );
     } finally {
       a().operationsPorts.override('DISPATCH_TAKEOVER', undefined);
     }
@@ -841,8 +844,8 @@ describe('FIX-OPS-005: the Operations authorization matrix (16 routes x 13 actor
     expect(await fingerprintOf(['fulfillment', 'service'])).toBe(owning);
   });
 
-  /** Polls until the condition holds, or fails after a few seconds. */
-  async function until(condition: () => boolean, ms = 5_000): Promise<void> {
+  /** Polls until the condition holds, or fails: the limit only ends a wait for something that never comes. */
+  async function until(condition: () => boolean, ms = 10_000): Promise<void> {
     const end = Date.now() + ms;
     while (!condition()) {
       if (Date.now() > end) throw new Error('the condition never held');

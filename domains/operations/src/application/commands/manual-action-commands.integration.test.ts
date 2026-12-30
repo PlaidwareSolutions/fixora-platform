@@ -497,6 +497,8 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
       targetType: 'SERVICE_REQUEST',
       targetId: action.target_id,
       actorUserId: actor.userId,
+      proposedByUserId: stored?.proposedByUserId,
+      authorizedByUserId: stored?.authorizedByUserId,
       reasonCode: 'CUSTOMER_REQUEST',
       // a kind that declares no input sends an empty one
       input: {},
