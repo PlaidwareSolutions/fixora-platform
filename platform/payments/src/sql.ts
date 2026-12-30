@@ -143,7 +143,7 @@ export const LATEST_PAYOUT_FAILURE_READ_SQL =
 /** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
 export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
 export const INSERT_CLOSED_CALL_READ_SQL =
-  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at, showed, showed_reference) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7) RETURNING read_id::text AS read_id';
+  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at, showed, showed_reference, hold_shown) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8) RETURNING read_id::text AS read_id';
 /** FIX-COM-005 box 4: what a read about a hold showed as charged, or about a refund as paid for another amount. */
 export const INSERT_CLOSED_CALL_CHARGE_SQL =
   'INSERT INTO platform.payment_closed_call_charges (read_id, provider_reference, currency, amount_minor, provider_occurred_at) VALUES ($1::uuid, $2, $3, $4::bigint, $5::timestamptz)';
@@ -151,7 +151,7 @@ export const INSERT_CLOSED_CALL_CHARGE_SQL =
 export const INSERT_CLOSED_CALL_FEE_SQL =
   'INSERT INTO platform.payment_closed_call_fees (read_id, currency, amount_minor) VALUES ($1::uuid, $2, $3::bigint)';
 export const LATEST_CLOSED_CALL_READ_SQL =
-  'SELECT r.read_id::text AS read_id, r.finding, r.provider_reference, r.provider_occurred_at, r.started_at, r.showed, c.provider_reference AS charge_reference, c.currency AS charge_currency, c.amount_minor::text AS charge_minor, c.provider_occurred_at AS charge_occurred_at, f.currency AS fee_currency, f.amount_minor::text AS fee_minor FROM platform.payment_closed_call_reads r LEFT JOIN platform.payment_closed_call_charges c ON c.read_id = r.read_id LEFT JOIN platform.payment_closed_call_fees f ON f.read_id = r.read_id WHERE r.operation_id = $1::uuid ORDER BY r.started_at DESC, r.id DESC LIMIT 1';
+  'SELECT r.read_id::text AS read_id, r.finding, r.provider_reference, r.provider_occurred_at, r.started_at, r.showed, r.hold_shown, c.provider_reference AS charge_reference, c.currency AS charge_currency, c.amount_minor::text AS charge_minor, c.provider_occurred_at AS charge_occurred_at, f.currency AS fee_currency, f.amount_minor::text AS fee_minor FROM platform.payment_closed_call_reads r LEFT JOIN platform.payment_closed_call_charges c ON c.read_id = r.read_id LEFT JOIN platform.payment_closed_call_fees f ON f.read_id = r.read_id WHERE r.operation_id = $1::uuid ORDER BY r.started_at DESC, r.id DESC LIMIT 1';
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING' AND NOT coalesce(r.provider_reference = ANY($2::text[]), false)";
 

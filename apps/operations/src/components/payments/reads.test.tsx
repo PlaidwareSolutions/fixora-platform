@@ -18,7 +18,7 @@ import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import type { PaymentContext } from './payment-forms';
 import { PaymentBody } from './payment-workbench';
-import { holdGoneWords, reportedWords } from './read-actions';
+import { holdGoneWords, pendingHoldWords, reportedWords } from './read-actions';
 
 /**
  * The check and the confirmation of a charge and of a wrong hold on the payment's page (FIX-OPSW-008).
@@ -339,5 +339,66 @@ describe('a request that the provider answered with "pending" (G-COM-002-16)', (
     const shown = page(data);
     expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `refund-not-paid-${id}`]);
     expect(textOf(shown, `refund-found-${id}`)).toContain('The customer did not get the money');
+  });
+});
+
+describe('a hold that the provider answered with "pending" (G-COM-005-44)', () => {
+  type Shown = 'MADE' | 'CANCELED' | 'UNFINISHED';
+  const waiting = (isNew: boolean, shownAs: Shown | undefined): StaffPaymentResponse =>
+    payment({
+      state: isNew ? 'AUTHORIZED' : 'AUTHORIZATION_PENDING',
+      ...(isNew ? {} : { authorizations: [] }),
+      intents: [
+        intent({
+          command: isNew ? 'AdjustAuthorization' : 'AuthorizePayment',
+          ...(isNew ? { replaces_hold: true } : {}),
+          provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+          provider_read:
+            shownAs === undefined
+              ? null
+              : {
+                  id: READ_ID,
+                  found: shownAs === 'MADE' ? 'NOTHING' : 'DECLINED',
+                  read_at: '2026-12-21T09:30:00.000Z',
+                  hold_shown: shownAs,
+                },
+        }),
+      ],
+    });
+
+  it.each([
+    [false, 'MADE', 'showed the hold on the card, with exactly $300.00', 'can be charged when'],
+    [true, 'MADE', 'showed the hold on the card, with exactly $300.00', 'free the earlier hold'],
+    [false, 'CANCELED', 'showed the hold as cancelled', 'ends this payment without a hold'],
+    [true, 'CANCELED', 'showed the hold as cancelled', 'ask for the new hold again'],
+    [false, 'UNFINISHED', 'was never completed', 'ends this payment without a hold'],
+    [true, 'UNFINISHED', 'was never completed', 'ask for the new hold again'],
+  ] as const)(
+    'new hold: %s, %s: said plainly, and one person confirms it',
+    (isNew, as, found, next) => {
+      expect(actions(page(waiting(isNew, undefined)))).toEqual([`ask-${OPERATION_ID}`]);
+      const shown = page(waiting(isNew, as));
+      expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `hold-confirm-${OPERATION_ID}`]);
+      const said = textOf(shown, `hold-found-${OPERATION_ID}`);
+      expect(said).toContain(found);
+      const [request] = waiting(isNew, as).intents;
+      if (request === undefined) throw new Error('no request');
+      expect(pendingHoldWords(request, as, '$300.00').effect).toContain(next);
+      expect(shown).not.toContain('the provider held another amount');
+      // asked again, the older answer is not confirmed any more
+      expect(actions(page(waiting(isNew, as), undefined, READ_ID))).toEqual([
+        `ask-${OPERATION_ID}`,
+      ]);
+    },
+  );
+
+  it('nothing about a refused hold claims that a card was declined or money moved', () => {
+    for (const as of ['CANCELED', 'UNFINISHED'] as const) {
+      const [request] = waiting(false, as).intents;
+      if (request === undefined) throw new Error('no request');
+      const words = pendingHoldWords(request, as, '$300.00');
+      expect(`${words.found} ${words.effect} ${words.applied}`).not.toMatch(/declined|refund/i);
+      expect(words.found).toContain('nothing was charged');
+    }
   });
 });

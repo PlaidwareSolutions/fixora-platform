@@ -888,9 +888,30 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | PE-9 | A raise whose answer was lost is confirmed in the same way. When the hold names it, nobody can end it as never made, whatever amount is shown | Until now it waited until its hold ended |
 | PE-10 | What a person confirmed from the newest read is in nobody's way, also when no report ever comes | Without that, the raised hold could not be freed, and no further refund could be asked for |
 
-**What still waits.** A refund that the provider goes on showing as pending, or never shows clearly: an owner's question, before live keys. A first hold, a new hold, a charge and a release that were answered with "pending": nobody can ask or end them yet (G-COM-005-44; the last test of the file shows it). A raise ends at the latest with its hold. The sandbox run is part of Z-63.
+**What still waits.** A refund that the provider goes on showing as pending, or never shows clearly: an owner's question, before live keys. A first hold, a new hold, a charge and a release that were answered with "pending" are the next part (G-COM-005-44). A raise ends at the latest with its hold. The sandbox run is part of Z-63.
 
 Tests: `pending-end.integration.test.ts`, `not-taken.integration.test.ts`, `read-offer.test.ts`, `refund-offer.test.ts`, `ask-words.test.ts`, `not-taken.test.ts`, `reads.test.tsx`.
+
+## A hold, a charge or a release that stays pending (2026-12-30, G-COM-005-44, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. One column is new, no action, state, event or permission.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| PH-1 | The hold itself is read, by the provider's own number from its answer, and only while nothing named another hold for the request | What became of one hold says nothing about another |
+| PH-2 | What an answer means goes by the request. A hold that stands: made for a hold, nothing for a charge or a release. A charged hold: charged for a charge, never "made" and never "freed" | A charge and a release are read by the same number. A release must never be read as a charge, or the reverse |
+| PH-3 | "Made" needs exactly the asked amount and has a value of its own, `hold_shown = MADE`. The finding stays `NOTHING` | For a read of a hold, `SUCCEEDED` means "the hold was charged". A version that does not know the column sees nothing to confirm |
+| PH-4 | A hold that was never completed counts as no hold, like a cancelled one | ADR-0021: the homeowner is not there when the hold is asked for, and Fixora hands its key to nobody (tests in the adapter, and `sources.test.ts`). So nobody can complete it later |
+| PH-5 | One person confirms exactly that read. A report, a dispute, a charge or an answer that came since refuses it | As for every read (ADR-0019 PC-5a) |
+| PH-6 | A new hold that was made is recorded, then the earlier one is freed in the ordinary way. One that was not made leaves the earlier hold as it was | One charge and one release at the end, never two |
+| PH-7 | A confirmed hold counts its days from the request, by Fixora's own clock | Counted from the confirmation, an old hold would seem chargeable for a week more |
+| PH-8 | A confirmed hold of a job that has ended is freed by the regular check | No hold is left without an owner |
+| PH-9 | A report that such a hold was made after all is never applied. It opens one item, and repeated reports share it | Somebody would have acted at the provider by hand. Staff cancel that hold there |
+| PH-10 | The question and the confirmation of a pending release also serve the release of a hold that was replaced. The payment does not move | That hold is no longer the payment's |
+
+**What still waits.** What follows when the provider goes on saying "pending" for good: the owner's question (with G-COM-002-16). The sandbox run (Z-63). **What Fixora cannot end by itself:** a hold that somebody completed at the provider by hand after "no hold" was confirmed. It opens an item, and staff cancel it on the provider's own page (PH-9). A hold whose answer was **lost** and that the provider then shows as cancelled goes on waiting in the regular check; staff can end it with two people by the look at every hold (G-COM-005-46).
+
+Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter.test.ts` ("the key of a hold never leaves the adapter"), `verifier.test.ts`, `sources.test.ts`, `read-offer.test.ts`, `ask-words.test.ts`, `reads.test.tsx`.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 

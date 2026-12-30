@@ -9,7 +9,7 @@ import {
   toWire,
   zero,
 } from '@fixora/money';
-import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payments';
+import type { ClosedCallFinding, ClosedCallRead, HoldShown } from '@fixora/platform-payments';
 
 import type {
   ChargedFor,
@@ -257,6 +257,11 @@ export interface IntentDto {
     readonly id: string;
     readonly found: ClosedCallFinding;
     readonly read_at: string;
+    /**
+     * G-COM-005-44: only of a hold that was answered with "pending", and only when the read says what became of it:
+     * made as asked, cancelled, or never completed. `found` is `NOTHING` for a hold that was made.
+     */
+    readonly hold_shown?: HoldShown;
   } | null;
   /**
    * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
@@ -855,7 +860,12 @@ function subjectOf(facts: StaffPaymentFacts, itemId: string): ReconciliationItem
 const toProviderRead = (read: ClosedCallRead | undefined): IntentDto['provider_read'] =>
   read === undefined
     ? null
-    : Object.freeze({ id: read.id, found: read.finding, read_at: iso(read.readAt) });
+    : Object.freeze({
+        id: read.id,
+        found: read.finding,
+        read_at: iso(read.readAt),
+        ...(read.holdShown === null ? {} : { hold_shown: read.holdShown }),
+      });
 
 const toReleaseRequest = (
   facts: StaffPaymentFacts,

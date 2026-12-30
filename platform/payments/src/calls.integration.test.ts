@@ -66,7 +66,7 @@ import {
 } from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
-import { LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
+import { INSERT_CLOSED_CALL_READ_SQL, LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -3195,6 +3195,172 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       ]) {
         expect(await inTable(sql), sql).toBeDefined();
       }
+    });
+
+    describe('G-COM-005-44: a hold that was answered with "pending"', () => {
+      const amount = USD(ASKED);
+      async function pendingHold(
+        fake: ScriptedPaymentProvider,
+        operation: 'authorize' | 'replaceAuthorization' = 'authorize',
+        status: 'PENDING' | 'SUCCEEDED' = 'PENDING',
+      ) {
+        const operationId = randomUUID();
+        fake.scripts[operation].script(
+          succeed({ status, providerReference: 'pi_wait', amount, occurredAt: PROVIDER_TIME }),
+        );
+        const card = { customerReference: 'cus_1', paymentMethodReference: 'pm_1', amount };
+        await run(
+          fake,
+          operation === 'authorize'
+            ? { operation, input: { operationId, ...card } }
+            : {
+                operation,
+                input: { operationId, ...card, replacedAuthorizationReference: 'pi_before' },
+              },
+        );
+        return operationId;
+      }
+      const askHold = (
+        fake: ScriptedPaymentProvider,
+        operationId: string,
+        holdReference = 'pi_wait',
+      ) =>
+        readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+          holdReference,
+          pendingHold: true,
+        });
+      const stands = (heldAmount: Money, raisedBy?: string) =>
+        succeed({
+          found: false as const,
+          holdStands: true as const,
+          heldAmount,
+          ...(raisedBy === undefined ? {} : { raisedBy }),
+        });
+      const nothing = succeed({ found: false as const });
+      const never = (reference = 'pi_wait') =>
+        succeed({
+          found: true as const,
+          subject: 'AUTHORIZATION' as const,
+          status: 'DECLINED' as const,
+          providerReference: reference,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        });
+
+      test.each([
+        ['authorize', 'AUTHORIZATION'],
+        ['replaceAuthorization', 'AUTHORIZATION_REPLACEMENT'],
+      ] as const)(
+        '%s: made, cancelled and never completed are kept apart, and none of them reads as a charge',
+        async (operation, subject) => {
+          const fake = createScriptedPaymentProvider();
+          const operationId = await pendingHold(fake, operation);
+          for (const [answers, finding, ofHold, holdShown] of [
+            [[stands(amount)], 'NOTHING', 'HELD', 'MADE'],
+            [[stands(USD(ASKED - 1n))], 'NOTHING', 'HELD', null],
+            [[stands(amount, randomUUID())], 'NOTHING', 'HELD', null],
+            [[shows('DECLINED', 'pi_wait', null, 'CAPTURE')], 'DECLINED', null, 'CANCELED'],
+            [[nothing, never()], 'DECLINED', null, 'UNFINISHED'],
+            [[nothing, never('pi_other')], 'NOTHING', null, null],
+            [[nothing, nothing], 'NOTHING', null, null],
+            [[shows('SUCCEEDED', 'pi_wait', amount, 'CAPTURE')], 'NOTHING', 'CHARGED', null],
+            [[shows('PENDING', 'pi_wait', null, 'CAPTURE')], 'NOTHING', null, null],
+          ] as const) {
+            fake.scripts.getPaymentStatus.script(...answers);
+            const calls = fake.scripts.getPaymentStatus.callCount;
+            expect(await askHold(fake, operationId)).toMatchObject({ finding, holdShown });
+            expect(fake.scripts.getPaymentStatus.callCount - calls).toBe(answers.length);
+            const kept = await latest(operationId);
+            expect(kept).toMatchObject({ finding, ofHold, holdShown, fact: null });
+            expect(kept?.holdMade ?? null).toEqual(
+              holdShown === 'MADE'
+                ? expect.objectContaining({
+                    subject,
+                    outcome: 'CONFIRMED',
+                    providerReference: 'pi_wait',
+                    amount,
+                    // it stands since the provider's own answer, not since the look
+                    occurredAt: PROVIDER_TIME,
+                    needsConfirmation: true,
+                  })
+                : null,
+            );
+          }
+        },
+      );
+
+      test('only the hold of a pending answer is looked for in this way, by its own reference', async () => {
+        const fake = createScriptedPaymentProvider();
+        const waits = await pendingHold(fake);
+        await expect(askHold(fake, waits, 'pi_other')).rejects.toThrow(TypeError);
+        const made = await pendingHold(fake, 'authorize', 'SUCCEEDED');
+        await expect(askHold(fake, made)).rejects.toThrow(TypeError);
+        const charge = randomUUID();
+        fake.scripts.capture.script(
+          succeed({
+            status: 'PENDING',
+            providerReference: 'pi_hold',
+            amount,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+        await run(fake, capture(amount, charge));
+        await expect(askHold(fake, charge, 'pi_hold')).rejects.toThrow(TypeError);
+        expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+        // an ordinary read of the same request says nothing about a status
+        fake.scripts.getPaymentStatus.script(stands(amount));
+        await readClosedCall(db(), fake.providers, waits, CONTEXT, { holdReference: 'pi_wait' });
+        expect(await latest(waits)).toMatchObject({ holdShown: null, holdMade: null });
+      });
+
+      test('the database allows only the known values, only as they fit, and only for the request of a hold', async () => {
+        const fake = createScriptedPaymentProvider();
+        const hold = await pendingHold(fake);
+        const refund = await declinedRefund(fake, 're_1');
+        const keep = async (
+          operationId: string,
+          finding: string,
+          showed: string | null,
+          holdShown: string,
+        ) => {
+          const reference = finding === 'NOTHING' ? null : 'pi_wait';
+          return db()
+            .transaction((tx) =>
+              tx.query(INSERT_CLOSED_CALL_READ_SQL, [
+                operationId,
+                finding,
+                reference,
+                reference === null ? null : PROVIDER_TIME.toISOString(),
+                new Date().toISOString(),
+                showed,
+                null,
+                holdShown,
+              ]),
+            )
+            .then(
+              () => 'kept',
+              () => 'refused',
+            );
+        };
+        for (const [operationId, finding, showed, holdShown, expected] of [
+          [hold, 'NOTHING', 'HELD', 'MADE', 'kept'],
+          [hold, 'DECLINED', null, 'CANCELED', 'kept'],
+          [hold, 'DECLINED', null, 'UNFINISHED', 'kept'],
+          [hold, 'NOTHING', null, 'MADE', 'refused'],
+          [hold, 'DECLINED', null, 'MADE', 'refused'],
+          [hold, 'SUCCEEDED', null, 'MADE', 'refused'],
+          [hold, 'NOTHING', 'HELD', 'CANCELED', 'refused'],
+          [hold, 'SUCCEEDED', null, 'UNFINISHED', 'refused'],
+          [hold, 'NOTHING', 'HELD', 'SOMETHING', 'refused'],
+          [refund, 'NOTHING', 'HELD', 'MADE', 'refused'],
+          [refund, 'DECLINED', null, 'CANCELED', 'refused'],
+        ] as const) {
+          expect(
+            await keep(operationId, finding, showed, holdShown),
+            `${finding} ${String(showed)} ${holdShown}`,
+          ).toBe(expected);
+        }
+      });
     });
 
     test('only a recorded refund, charge or hold is read, outside any transaction, and the reads are append only', async () => {

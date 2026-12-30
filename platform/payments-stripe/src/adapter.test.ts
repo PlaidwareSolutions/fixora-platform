@@ -2847,3 +2847,86 @@ describe('the search for a record whose answer was lost (SC-7, amendment 2026-12
     }
   });
 });
+
+/**
+ * G-COM-005-44 (ADR-0021 SC-8): with its key a hold that was never completed could still be completed in a browser.
+ * No answer, error or log line of the adapter carries it, so only Fixora's server can.
+ */
+describe('the key of a hold never leaves the adapter', () => {
+  const SECRET = 'pi_Fx0000000002_secret_Fx000000000000000002';
+  const reference = `${ACCOUNT}/pi_Fx0000000002`;
+  const amount = USD(12_550n);
+  const intent = (status: string) =>
+    object('payment_intent_requires_capture', {
+      id: 'pi_Fx0000000002',
+      status,
+      client_secret: SECRET,
+    });
+  const refused = (): Reply => ({
+    status: 402,
+    body: {
+      error: {
+        type: 'card_error',
+        code: 'authentication_required',
+        message: `the bank wants to see the customer (${SECRET})`,
+        payment_intent: intent('requires_payment_method'),
+      },
+    },
+  });
+  type Gateway = ReturnType<typeof ports>['gateway'];
+  const CALLS: readonly (readonly [string, (gateway: Gateway) => Promise<unknown>])[] = [
+    ['a first hold', (gateway) => gateway.authorize({ ...AUTHORIZE, amount }, CONTEXT)],
+    [
+      'a new hold in place of another',
+      (gateway) =>
+        gateway.replaceAuthorization(
+          {
+            operationId: OP,
+            replacedAuthorizationReference: `${ACCOUNT}/pi_Fx0000000001`,
+            customerReference: AUTHORIZE.customerReference,
+            paymentMethodReference: AUTHORIZE.paymentMethodReference,
+            amount,
+          },
+          CONTEXT,
+        ),
+    ],
+    ...(['AUTHORIZATION', 'AUTHORIZATION_REPLACEMENT', 'CAPTURE'] as const).map(
+      (subject) =>
+        [
+          `the read of ${subject}`,
+          (gateway: Gateway) =>
+            gateway.getPaymentStatus({ subject, providerReference: reference }, CONTEXT),
+        ] as const,
+    ),
+  ];
+  const STATUSES = [
+    'requires_payment_method',
+    'requires_confirmation',
+    'requires_action',
+    'processing',
+    'requires_capture',
+    'canceled',
+    'a status that nobody knows',
+  ];
+
+  test.each(CALLS)('%s', async (_name, call) => {
+    const lines: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void lines.push(args)),
+    );
+    try {
+      for (const reply of [...STATUSES.map((status) => ok(intent(status))), refused()]) {
+        const p = ports([reply, reply, reply]);
+        const outcome: unknown = await call(p.gateway).catch((caught: unknown) => caught);
+        expect(p.sent.length).toBeGreaterThan(0);
+        expect(outcome).toBeDefined();
+        const shown = inspect(outcome, { depth: null, showHidden: true });
+        expect(shown).not.toContain(SECRET);
+        expect(JSON.stringify(outcome)).not.toContain(SECRET);
+      }
+      expect(inspect(lines, { depth: null })).not.toContain(SECRET);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});

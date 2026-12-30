@@ -33,15 +33,11 @@ import {
   followUpOf,
   newWorld,
   person,
-  runtimeFor,
   seedJob,
   seedProfile,
-  sweepLater,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
-import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
-import { askForRelease } from './hold-release.js';
 
 /**
  * G-COM-002-16 and G-COM-002-33: the provider answered a raise or a refund with "pending" and never reported on it.
@@ -644,112 +640,5 @@ describe('a raise or a refund that the provider answered with "pending"', () => 
         expect((await paymentOf(of.id)).refunds).toMatchObject([{ status: ends }]);
       },
     );
-  });
-
-  /**
-   * What this does not end yet (G-COM-005-44). The provider answers a card's hold, charge or release at once, so
-   * "pending" is unusual for them. If it happens and no report follows, staff see an item and nothing else moves.
-   */
-  describe('a hold, a new hold, a charge or a release that was answered with "pending"', () => {
-    test.each([
-      ['authorize', 'AUTHORIZATION_PENDING'],
-      ['replaceAuthorization', 'AUTHORIZED'],
-      ['capture', 'CAPTURE_PENDING'],
-      // staff see the hold until it is freed
-      ['releaseAuthorization', 'AUTHORIZED'],
-    ] as const)('%s: nobody can end it, and a person is told', async (operation, state) => {
-      if (operation === 'replaceAuthorization') {
-        fake = createScriptedPaymentProvider({ raisesHolds: false });
-        app = composeFor(db(), world, fake.providers);
-      }
-      const job = seedJob(world);
-      const hold = `pi_${randomUUID().slice(0, 12)}`;
-      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
-      const created = await inTx((tx) =>
-        app.commands.createPayment(tx, {
-          actor: person(job.payerUserId),
-          workOrderId: job.workOrderId,
-        }),
-      );
-      const { id } = created.data.payment;
-      let ask = await askFor('authorizePayment', { job, id });
-      let amount: Money = job.price;
-      if (operation !== 'authorize') {
-        fake.scripts.authorize.script(answered('SUCCEEDED', hold, job.price));
-        await app.providerCalls.advance(ask);
-      }
-      if (operation === 'capture') ask = await askFor('capturePayment', { job, id });
-      if (operation === 'replaceAuthorization') {
-        approveChange(world, job, RAISED);
-        amount = RAISED;
-        const { version } = await paymentOf(id);
-        ask = followUpOf(
-          await inTx((tx) =>
-            app.commands.adjustAuthorization(tx, {
-              actor: person(job.payerUserId),
-              paymentId: id,
-              expectedVersion: version,
-              scopeVersionId: world.scopes.get(job.workOrderId)?.current?.scopeVersionId,
-            }),
-          ),
-        );
-      }
-      if (operation === 'releaseAuthorization') {
-        const scope = world.scopes.get(job.workOrderId);
-        if (scope === undefined) throw new Error('no job');
-        world.scopes.set(job.workOrderId, {
-          ...scope,
-          workOrderState: 'CANCELLED',
-          workStart: 'NOT_STARTED',
-        });
-        const asked = await inTx((tx) =>
-          askForRelease(runtimeFor(db(), world, fake.providers), tx, id, {
-            type: 'system',
-            id: COMMERCE_SYSTEM_ACTORS['commerce.reconcile-provider-facts'],
-          }),
-        );
-        if (asked.kind !== 'ASKED') throw new Error(asked.kind);
-        ask = { ...ask, operationId: asked.operationId, read: false };
-      }
-      const name = operation === 'replaceAuthorization' ? `${hold}_new` : hold;
-      fake.scripts[operation].script(answered('PENDING', name, amount));
-      await app.providerCalls.advance(ask);
-      expect(fake.scripts[operation].callCount).toBe(1);
-      await inTx((tx) => ageTestPaymentCall(tx, ask.operationId, WINDOW + 1));
-      const now = sweepLater();
-      await app.jobs.reconcilePayments({ now, batch: 1000 });
-      await app.jobs.reconcileProviderFacts({ now, factBatch: 1000, intentBatch: 1000 });
-      const decide = async (action: 'READ' | 'CONFIRM' | 'CONFIRM_NOT_TAKEN') => {
-        const { version } = await paymentOf(id);
-        return inTx((tx) =>
-          app.commands.reconcilePayment(tx, {
-            actor: person(STAFF),
-            paymentId: id,
-            operationId: ask.operationId,
-            action,
-            reason: 'what became of it',
-            expectedVersion: version,
-            ...(action === 'READ' ? {} : { providerReadId: randomUUID() }),
-          }),
-        );
-      };
-      const reads = fake.scripts.getPaymentStatus.callCount;
-      const outcome = await app.providerCalls.advance(followUpOf(await decide('READ')), {
-        resolverUserId: STAFF,
-      });
-      expect(outcome).toMatchObject({ kind: 'WAITING' });
-      // the provider is not even asked
-      expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
-      for (const action of ['CONFIRM', 'CONFIRM_NOT_TAKEN'] as const) {
-        expect(await refusalOf(decide(action))).toBeDefined();
-      }
-      const after = await paymentOf(id);
-      expect(after.state).toBe(state);
-      const request = await inTx((tx) =>
-        runtimeFor(db(), world, fake.providers).intents.lockIntent(tx, ask.operationId),
-      );
-      expect(request?.resolution).toBeNull();
-      expect(await openItems(id)).toEqual(['PROVIDER_OUTCOME_UNKNOWN']);
-    });
   });
 });

@@ -70,6 +70,7 @@ import {
   mayStillBePaid,
   reportDisagreesWithRead,
   stillTellsOfOtherRequest,
+  pendingHoldReference,
 } from './provider-record.js';
 import type { PaymentCommandData } from './payment-commands.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -92,7 +93,14 @@ import {
   recordedChargeFor,
   waitsForWrongHold,
 } from './false-charge.js';
-import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
+import {
+  type PaymentHold,
+  holdSubjectOf,
+  holdsOf,
+  makesHold,
+  referencesOf,
+  releaseSaidCharged,
+} from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
@@ -284,7 +292,9 @@ async function confirmHoldGone(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
-  const holdReference = await holdReadForGone(runtime, tx, intent);
+  const holdReference =
+    (await holdReadForGone(runtime, tx, intent)) ??
+    (await pendingHoldReference(runtime, tx, intent));
   if (holdReference === undefined || read.finding !== 'DECLINED') {
     throw notApplicable('NOTHING_TO_CONFIRM');
   }
@@ -315,8 +325,14 @@ async function confirmHoldGone(
     throw notApplicable('REPORT_DISAGREES');
   }
   if (intent.resolution === null) {
-    // the call's own answer was lost: the request is closed with a person, never as applied
-    await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+    // the call's own answer was lost or never came: the request is closed with a person, never as applied. The item
+    // that the read opened is the request's own from now on; a second one would stay open
+    const [itemId] = await itemsToSettle(runtime, tx, intent, actor);
+    if (intent.reconciliationItemId === null) {
+      await runtime.intents.linkReconciliationItem(tx, intent.operationId, itemId);
+    }
+    const linked = { ...intent, reconciliationItemId: intent.reconciliationItemId ?? itemId };
+    await openReconciliation(runtime, tx, linked, 'CONFIRMATION_REQUIRED', {
       resolve: true,
       actor: personActor(actor),
     });
@@ -336,6 +352,94 @@ async function confirmHoldGone(
     endUntakenAuthorization(payment, { basis: 'WRONG_HOLD_GONE' }),
     readBy,
   );
+}
+
+/**
+ * CONFIRM that a hold was made which the provider had answered with "pending" (G-COM-005-44): the read this person
+ * saw showed it on the card, with exactly the amount asked for. It is recorded as its answer would have been. When
+ * the job has ended meanwhile, the regular check frees it like every other hold. Nothing is recorded once a report
+ * said something else, or anything told of a charge or a dispute of it.
+ */
+async function confirmHoldMade(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  const fact = read.holdMade;
+  if (fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  if (await isHoldReportedCharged(runtime, tx, intent)) throw notApplicable('CHARGE_REPORTED');
+  // one that agrees would have been applied, so whatever a report says, it was not this
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: holdSubjectOf(intent),
+    operationIds: [intent.operationId],
+    providerReference: fact.providerReference,
+  });
+  if (
+    reports.length > 0 ||
+    (intent.providerOperation === 'authorize' &&
+      (await isStrayHoldReported(runtime, tx, payment, intent)))
+  ) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  const items = await itemsToSettle(runtime, tx, intent, actor);
+  const applied = await applyFact(runtime, tx, intent, fact, {
+    source: { kind: 'RECONCILIATION', reconciliationItemId: items[0] },
+    confirmer: { kind: 'PERSON', userId: actor.userId },
+  });
+  if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  await closeAsApplied(runtime, tx, intent);
+  await handOver(
+    runtime,
+    tx,
+    intent.command,
+    applied.transitions,
+    personActor(actor),
+    applied.facts,
+  );
+  const result = await settled(runtime, tx, input, read, items);
+  await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+  return result;
+}
+
+/** A request that is still open is closed as done: what it asked for is what the person confirmed. */
+async function closeAsApplied(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { operationId, resolution }: ProviderCallIntent,
+): Promise<void> {
+  if (resolution !== null) return;
+  await runtime.intents.resolveIntent(tx, operationId, {
+    resolution: 'APPLIED',
+    resolvedAt: runtime.clock(),
+  });
+}
+
+/**
+ * CONFIRM that a hold is gone which a new one took the place of, and whose release was answered with "pending"
+ * (G-COM-005-44). It was to be freed, so its request is done. The payment does not move.
+ */
+async function confirmReplacedHoldFreed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  if (read.finding !== 'DECLINED') throw notApplicable('NOTHING_TO_CONFIRM');
+  if (await releaseReportedSince(runtime, tx, input, read, 'DECLINED')) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  const holds = await holdsOf(runtime, tx, payment);
+  const hold = holdOfRequest(holds, intent);
+  if (hold === undefined || (await isThisHoldSaidCharged(runtime, tx, payment, hold, holds))) {
+    throw notApplicable('CHARGE_REPORTED');
+  }
+  const items = await itemsToSettle(runtime, tx, intent, actor);
+  await closeAsApplied(runtime, tx, intent);
+  return settled(runtime, tx, input, read, items);
 }
 
 /**
@@ -456,6 +560,7 @@ async function confirmFalseCharge(
     }
     const standing = await readReleaseStanding(runtime, tx, payment);
     if (!standing.chargeRuledOut) throw notApplicable('CHARGE_REPORTED');
+    await closeAsApplied(runtime, tx, intent);
     return endPayment(
       runtime,
       tx,
@@ -983,6 +1088,7 @@ async function confirmReleaseEnded(
   read: ClosedCallRead,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { payment, intent } = input;
+  if (isReplacedHoldRelease(intent)) return confirmReplacedHoldFreed(runtime, tx, input, read);
   const byTwo = await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
   if (byTwo !== undefined) {
     return byTwo.result === 'CHARGED'
@@ -996,6 +1102,14 @@ async function confirmReleaseEnded(
   }
   const standing = await readReleaseStanding(runtime, tx, payment);
   if (!standing.chargeRuledOut) throw notApplicable('CHARGE_REPORTED');
+  // an open request was answered with "pending" (G-COM-005-44): a report since that it was refused is newer
+  if (
+    intent.resolution === null &&
+    (await releaseReportedSince(runtime, tx, input, read, 'DECLINED'))
+  ) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  await closeAsApplied(runtime, tx, intent);
   return endPayment(runtime, tx, input, read, endRefusedRelease(payment, { standing }));
 }
 
@@ -1054,6 +1168,7 @@ async function settled(
       provider_read: read.finding,
       provider_read_id: read.id,
       provider_read_at: read.readAt.toISOString(),
+      ...(read.holdShown === null ? {} : { hold_shown: read.holdShown }),
       result: 'APPLIED',
     },
   });
@@ -1251,6 +1366,13 @@ async function confirmRead(
     }
   }
   if (makesHold(intent)) {
+    if (read.holdShown === 'MADE') {
+      // the request still waits for this hold: a report or an answer since would have settled it
+      if ((await pendingHoldReference(runtime, tx, intent)) === undefined) {
+        throw notApplicable('NOTHING_TO_CONFIRM');
+      }
+      return confirmHoldMade(runtime, tx, input, read);
+    }
     const ended = payment.state === 'AUTH_FAILED';
     const wrong = await waitsForWrongHold(runtime, tx, payment, intent);
     const kept = !wrong && (await holdToCheckOf(runtime, tx, payment, intent)) !== undefined;

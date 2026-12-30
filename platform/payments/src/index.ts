@@ -165,6 +165,7 @@ export {
 } from './closed-calls.js';
 export type {
   ClosedCallFinding,
+  HoldShown,
   ClosedCallRead,
   ClosedCallReadOutcome,
   KeptClosedCallRead,

@@ -39,6 +39,10 @@ const SETTLES: Readonly<Record<ReadSubject, readonly ProviderRead['found'][]>> =
   reported: [],
 });
 
+/** The provider answered this request with "pending", and nothing settled it since (G-COM-005-44). */
+const isPending = ({ resolution, provider_answer }: ProviderRequest): boolean =>
+  resolution === null && provider_answer.status === 'PENDING';
+
 const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
   intents.reduce<PaymentIntent | undefined>(
     (last, intent) =>
@@ -119,8 +123,10 @@ function subjectOf(
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
   if (stateOf(payment) === 'VOID_PENDING' && payment.reported_charge === null) {
     const request = requestsOf(payment).find((i) => i.command === 'ReleaseAuthorization');
+    if (request === undefined || !wasSent(request)) return undefined;
     // open, it is asked about or sent again (`callOffer`)
-    return !request?.resolution || !wasSent(request) ? undefined : { subject: 'release', request };
+    if (request.resolution === null && !isPending(request)) return undefined;
+    return { subject: 'release', request };
   }
   if (payment.reported_charge !== null) {
     const { operation_id: asked } = payment.reported_charge;
@@ -142,7 +148,9 @@ function subjectOf(
     );
     // open, its question is the ordinary one (`callOffer`)
     if (raise?.resolution === null) return { subject: 'raise', request: raise };
-    const request = wrongNewHold(payment);
+    const request =
+      payment.intents.find((i) => i.replaces_hold === true && isPending(i)) ??
+      wrongNewHold(payment);
     return request === undefined ? undefined : { subject: 'hold', request };
   }
   if (payment.state !== 'AUTHORIZATION_PENDING') return undefined;
@@ -168,7 +176,8 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
     return {
       subject,
       request,
-      check: true,
+      // open, its question is the ordinary one (`callOffer`)
+      check: !isPending(request),
       confirm:
         shown === null || isSecondCharge(payment) || asksEveryHold(payment, request)
           ? undefined
@@ -178,7 +187,7 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   // applied, or its call may still answer
   if (request.resolution === 'APPLIED' || status === 'IN_PROGRESS') return undefined;
   // open with an answer on record: that answer goes the ordinary way
-  const isOpen = status === 'UNKNOWN' || (subject === 'raise' && status === 'PENDING');
+  const isOpen = status === 'UNKNOWN' || status === 'PENDING';
   if (request.resolution === null && !isOpen) return undefined;
   const read = request.provider_read;
   const check = request.resolution !== null;
@@ -187,10 +196,32 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
     (subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED') ||
     // one hold that is gone says nothing about another one (G-COM-005-15)
     asksEveryHold(payment, request);
-  const confirm =
-    read !== null && SETTLES[subject].includes(read.found) && !contradicts ? read : undefined;
+  const settles =
+    read !== null &&
+    (SETTLES[subject].includes(read.found) || (subject === 'hold' && read.hold_shown === 'MADE'));
+  const confirm = settles && !contradicts ? read : undefined;
   return check || confirm !== undefined ? { subject, request, check, confirm } : undefined;
 }
+
+/**
+ * The requests to free a hold that a new one took the place of, answered with "pending" and shown as done since
+ * (G-COM-005-44). Whatever else happens to the payment, that hold is settled by itself.
+ */
+export const replacedReleaseOffers = (payment: StaffPaymentResponse): readonly ReadOffer[] =>
+  requestsOf(payment).flatMap((request) =>
+    request.command === 'ReleaseReplacedHold' &&
+    isPending(request) &&
+    request.provider_read?.found === 'DECLINED'
+      ? [
+          {
+            subject: 'release' as const,
+            request,
+            check: false,
+            confirm: request.provider_read,
+          },
+        ]
+      : [],
+  );
 
 const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'], string>>>> =
   Object.freeze({
@@ -256,18 +287,32 @@ export const openRefundInWords = ({
 }: Pick<ProviderRequest, 'command' | 'provider_read'>): string | undefined =>
   command === 'RefundPayment' && read !== null ? OF_REFUND[read.found] : undefined;
 
+const HOLD_SHOWN: Readonly<Record<NonNullable<ProviderRead['hold_shown']>, string>> = Object.freeze(
+  {
+    MADE: 'The provider showed the hold on the card, with exactly the amount asked for',
+    CANCELED: 'The provider showed the hold as cancelled, so nothing is held on the card',
+    UNFINISHED:
+      'The provider showed that the hold was never completed, so nothing is held on the card',
+  },
+);
+
 /** What a read of a charge or a hold found; `undefined` for a request of another kind. */
 export function readInWords(
-  intent: Pick<ProviderRequest, 'command' | 'provider_read' | 'replaces_hold'>,
+  intent: Pick<ProviderRequest, 'command' | 'provider_read' | 'replaces_hold'> &
+    Partial<Pick<ProviderRequest, 'provider_answer'>>,
   subject?: ReadSubject,
 ): string | undefined {
   if (intent.provider_read === null) return undefined;
-  const { found } = intent.provider_read;
+  const { found, hold_shown: holdShown } = intent.provider_read;
   if (subject !== undefined) return FOUND[subject][found];
   if (intent.command === 'CapturePayment') return FOUND.charge[found];
   if (intent.command === 'ReleaseAuthorization' || intent.command === 'ReleaseReplacedHold')
     return FOUND.release[found];
   if (intent.command === 'AuthorizePayment' || intent.replaces_hold === true) {
+    if (holdShown !== undefined) return HOLD_SHOWN[holdShown];
+    if (found === 'NOTHING' && intent.provider_answer?.status === 'PENDING') {
+      return 'The provider did not show clearly what became of the hold. Ask again later';
+    }
     return FOUND.hold[found];
   }
   return intent.command === 'AdjustAuthorization' ? FOUND.raise[found] : undefined;

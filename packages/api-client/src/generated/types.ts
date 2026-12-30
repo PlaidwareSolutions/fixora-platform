@@ -3801,6 +3801,7 @@ export type StaffPaymentResponse = {
       readonly id: string;
       readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
       readonly read_at: string;
+      readonly hold_shown?: "MADE" | "CANCELED" | "UNFINISHED";
     } | null;
     readonly not_taken: {
       readonly possible_from: string;

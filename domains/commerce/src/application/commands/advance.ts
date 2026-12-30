@@ -106,6 +106,7 @@ import {
   isStepRecorded,
   itemsAboutRequest,
   repeatsConfirmedRead,
+  pendingHoldReference,
 } from './provider-record.js';
 import {
   countFailedRefundAgain,
@@ -626,6 +627,9 @@ export async function applyFact(
   if (payment === undefined) throw new Error('applyFact: the intent names no payment');
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   const appliedAt = runtime.clock();
+  // G-COM-005-44: a person may confirm a hold long after it was made. How long it stands counts from its request
+  // then, by Fixora's own clock (D-26), so that an old hold never seems chargeable for a week more
+  const heldSince = how.source.kind === 'RECONCILIATION' ? intent.askedAt : appliedAt;
   const evidence = { evidence: fact, source: how.source };
   const confirmation = {
     askedUnder: intent.operationId,
@@ -649,7 +653,7 @@ export async function applyFact(
         approvedPrice,
         authorizations,
         fact: evidence,
-        appliedAt,
+        appliedAt: heldSince,
         ...confirmation,
       });
       if (held.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
@@ -709,7 +713,7 @@ export async function applyFact(
         approvedPrice,
         replacedAuthorizationId: intent.paymentAuthorizationId,
         fact: evidence,
-        appliedAt,
+        appliedAt: heldSince,
         ...confirmation,
       });
       if (replacement.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
@@ -2429,7 +2433,9 @@ async function askTheRecord(
     if (makesHold(intent)) {
       const holdReference = await holdToReadOf(runtime, tx, intent);
       if (holdReference === undefined) throw new Error('advance: the hold has no reference');
-      return { scope: { holdReference } };
+      // G-COM-005-44: one that was answered with "pending" is asked for what became of it
+      const pending = (await pendingHoldReference(runtime, tx, intent)) === holdReference;
+      return { scope: { holdReference, ...(pending ? { pendingHold: true as const } : {}) } };
     }
     if (
       intent.providerOperation !== 'capture' &&
@@ -2520,10 +2526,24 @@ async function onReadKept(
       provider_read: read.finding,
       // what it showed when that proves nothing: paid otherwise, still pending, or not readable
       provider_showed: read.showed,
+      ...(read.holdShown === null ? {} : { hold_shown: read.holdShown }),
       provider_read_id: read.readId,
     },
   });
   const ofHold = read.showed === 'HELD' || read.showed === 'CHARGED' ? read.showed : null;
+  if (
+    intent.resolution === null &&
+    isReplacedHoldRelease(intent) &&
+    (read.finding === 'SUCCEEDED' || ofHold === 'CHARGED')
+  ) {
+    // G-COM-005-44: the replaced hold was charged, so it is never freed. Closed with a person, the hold itself can
+    // be asked about, and two people settle a charge of it (ADR-0023 RH-14)
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+    return openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      resolve: true,
+      actor,
+    });
+  }
   if (intent.providerOperation !== 'refund' && (read.finding !== 'NOTHING' || ofHold !== null)) {
     const told = await keepFalseChargeRead(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
@@ -2548,6 +2568,8 @@ async function onReadKept(
   }
   const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
   if (recorded !== undefined) return recorded;
+  const ofPending = await tellOfPendingRequest(runtime, tx, intent, actor, read);
+  if (ofPending !== undefined) return ofPending;
   if (read.finding !== 'SUCCEEDED' && showed === null && !failed) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
@@ -2603,6 +2625,40 @@ async function onReadKept(
     reconciliationItemId:
       open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
+  });
+}
+
+/**
+ * G-COM-005-44: the read of a hold, a charge or a release that was answered with "pending". What settles it, a
+ * person confirms next; a hold that stands with another amount than asked is no answer to the request, and a
+ * person looks. `undefined`: it goes on waiting, or it is told of like every other request.
+ */
+async function tellOfPendingRequest(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+): Promise<AdvanceOutcome | undefined> {
+  const { operationId, providerOperation } = intent;
+  if (providerOperation === 'refund' || providerOperation === 'adjustAuthorization')
+    return undefined;
+  if (intent.resolution !== null || read.finding === 'SUCCEEDED') return undefined;
+  if ((await readPaymentCall(tx, operationId))?.status !== 'PENDING') return undefined;
+  const settles = read.finding === 'DECLINED' || read.holdShown === 'MADE';
+  if (!settles && !(makesHold(intent) && read.showed === 'HELD')) return undefined;
+  if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  const kind = settles ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
+  const open = (await itemsAboutRequest(runtime, tx, intent)).find(
+    (item) => item.status === 'OPEN' && AWAITS_PERSON.has(item.kind),
+  );
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId:
+      open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
+    resolved: false,
   });
 }
 

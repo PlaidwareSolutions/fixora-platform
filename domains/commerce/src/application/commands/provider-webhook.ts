@@ -39,6 +39,7 @@ import { isReplacedHoldRelease, tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import { readReleaseStanding } from './hold-release.js';
+import { makesHold } from './holds.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import {
   applyPayoutFact,
@@ -406,7 +407,10 @@ export async function onIntentWithPerson(
     (linked !== undefined || takenBack);
   if (refundAfterDecline) await countFailedRefundAgain(runtime, tx, intent);
   const untaken = contradictsUntaken(intent, linked?.kind, fact);
-  if (refundAfterDecline || untaken) {
+  // G-COM-005-44: a person confirmed that there is no such hold, and it is reported all the same
+  const heldAfterAll =
+    makesHold(intent) && fact.outcome === 'CONFIRMED' && linked?.status === 'RESOLVED';
+  if (refundAfterDecline || untaken || heldAfterAll) {
     // several reports of the same hold, or that disagree with the same decline, share one open item
     const shown = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
