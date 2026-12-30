@@ -1197,6 +1197,12 @@ async function confirmPendingFailed(
         });
   const closed = about.map((i) => i.id).filter((id) => id !== kept && !aboutOthers.has(id));
   for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
+  if (await isRefundListInDoubt(runtime, tx, payment)) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
   const after = await loadPayment(runtime, tx, payment.id);
   await auditPayment(runtime, tx, {
     actor,

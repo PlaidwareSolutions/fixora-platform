@@ -365,9 +365,8 @@ export async function providerReadStanding(
   if (makesHold(intent)) {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
   } else if (intent.providerOperation === 'adjustAuthorization') {
+    // while it is open its payment stays on the hold: a charge, a release and an end wait for it
     if (intent.resolution !== null) return 'NO';
-    const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
-    if (payment?.state !== 'AUTHORIZED') return 'NO';
     const recorded = await readPaymentCall(tx, intent.operationId);
     if (recorded?.status !== 'PENDING' && recorded?.status !== 'UNKNOWN') return 'NO';
   } else if (isReplacedHoldRelease(intent)) {
