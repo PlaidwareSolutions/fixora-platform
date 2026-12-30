@@ -104,6 +104,10 @@ test('AC: a person with no Fixora account sees the no-organization state, not an
   await expect(page.locator('main [role="alert"]')).toHaveCount(0);
   await expect(page.getByTestId('organization-name')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
+  // the support link belongs to its sentence: words that flow with it, not a button in the middle
+  const support = page.getByRole('main').getByRole('link', { name: 'contact Fixora support' });
+  await expect(support).toHaveCSS('display', 'inline');
+  await expect(support).toHaveCSS('border-top-width', '0px');
   await checkAccessibility();
 });
 
