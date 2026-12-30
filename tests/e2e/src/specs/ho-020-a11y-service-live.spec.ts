@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import type { Page } from '@playwright/test';
 
 import {
@@ -457,7 +459,7 @@ test.describe
     await inServerTelemetry(signed.correlationId, 'recordCustomerSignoffAsHomeowner', 200);
     // the page after the sign-off (the decision recorded, nothing more offered)
     await checked(page, async () => {
-      await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+      await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
     });
     nothingPersonal(reports, [
       FINDING,
@@ -467,6 +469,92 @@ test.describe
       v.workOrderId,
       v.householdId,
     ]);
+  });
+
+  test('changing the address of a home with an open visit is warned about, not blocked', async ({
+    page,
+  }) => {
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    await signIn(page, owner);
+    const url = `${WEB_ORIGIN}/property/address?property=${propertyId}`;
+    await page.goto(url);
+    await expect(page.getByRole('button', { name: 'Save the address' })).toBeEnabled();
+    await expect(page.getByTestId('open-visit')).toHaveCount(0);
+
+    const made = data<{ diagnostic_case_id: string }>(
+      await api(owner, 'POST', '/diagnostics', { property_id: propertyId }),
+      201,
+      'createDiagnosticCase',
+    );
+    await seedVisit({
+      requester: owner,
+      propertyId,
+      withRegion: true,
+      diagnosticCaseId: made.diagnostic_case_id,
+    });
+    await page.goto(url);
+    await checked(page, async () => {
+      await expect(page.getByTestId('open-visit')).toContainText('A visit is booked at this home.');
+    });
+    await expect(page.getByRole('button', { name: 'Save the address' })).toBeEnabled();
+  });
+
+  test('the calendar opens on the visit, passes the checks and leads to it; the saved file holds its window and stays on the device', async ({
+    page,
+  }) => {
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    // the pages find a request through its case, as a real one has
+    const made = data<{ diagnostic_case_id: string }>(
+      await api(owner, 'POST', '/diagnostics', { property_id: propertyId }),
+      201,
+      'createDiagnosticCase',
+    );
+    const visit = await seedVisit({
+      requester: owner,
+      propertyId,
+      withRegion: true,
+      diagnosticCaseId: made.diagnostic_case_id,
+      daysAhead: true,
+    });
+    const held = data<{ window_starts_at: string; window_ends_at: string }>(
+      await api(owner, 'GET', `/appointments/${visit.appointmentId}`),
+      200,
+      'getAppointment',
+    );
+    await signIn(page, owner);
+    await page.goto(`${WEB_ORIGIN}/calendar`);
+    const card = page.getByTestId('calendar-visit');
+    await checked(page, async () => {
+      await expect(card).toHaveCount(1);
+    });
+    await expect(card).toContainText('Visit scheduled');
+    const chosen = page.locator('.calendar-week button[aria-pressed="true"]');
+    await expect(chosen).toHaveAccessibleName(/, 1 visit$/);
+
+    const seen = exchanges(page);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      card.getByRole('button', { name: 'Save to my own calendar' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^fixora-visit-\d{4}-\d{2}-\d{2}\.ics$/);
+    const file = readFileSync(await download.path(), 'utf8');
+    const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]|\.\d{3}/g, '');
+    expect(file).toContain(`DTSTART:${stamp(held.window_starts_at)}`);
+    expect(file).toContain(`DTEND:${stamp(held.window_ends_at)}`);
+    expect(seen).toEqual([]);
+
+    // another week holds nothing; "Next visit" or "Today" and the arrows lead back
+    await page.getByRole('button', { name: 'Previous week' }).click();
+    await expect(page.getByTestId('calendar-empty')).toContainText('No open visit on this day.');
+    await page.getByRole('button', { name: 'Next visit' }).click();
+    await expect(card).toHaveCount(1);
+    // it was the last one, so its button is gone and the focus stands on the day
+    await expect(page.getByRole('button', { name: 'Next visit' })).toHaveCount(0);
+    await expect(page.locator('#calendar-chosen')).toBeFocused();
+    await card.getByRole('link', { name: 'View service' }).click();
+    await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${visit.requestId}$`));
   });
 
   test('a refused read: api_failed carries the operation, the failure kind, the view state and the correlation id the API received; never a server error code or an id', async ({

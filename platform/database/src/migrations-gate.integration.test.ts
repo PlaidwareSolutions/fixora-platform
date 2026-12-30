@@ -573,8 +573,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         [ids.scope, ids.workOrder, ids.technician],
       );
       const snapshot = async () => ({
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -593,6 +594,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'NOT_STARTED' }]);
       // the commerce schema is created empty: nothing is backfilled from Service Execution
       expect(
         await ta().rows<{ tables: string; rows: string }>(
@@ -611,7 +617,14 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // G-COM-005-2 (migration 0149): the sweep's failed attempts on a kept dispute make 27
         // G-COM-005-9 (migration 0153): the repeats of a payout release make 28
         // G-COM-005-5 (migration 0161): the staff checks of a payment's disputes make 29
-      ).toEqual([{ tables: '29', rows: '0' }]);
+        // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check make 30
+        // FIX-COM-005 box 4 (migration 0169): the decisions about a kept hold, the charge one asks for, and
+        // the checks of a false report of a charge
+        // G-COM-005-13 (migration 0172): the staff checks of an earlier refund make 34; G-COM-002-16 (0173): 36
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other make 37
+        // G-COM-005-16 (migration 0175): what a check of the disputes showed as given back by the bank make 38
+        // G-COM-002-7 (0179, provisional): the answers about a company's account and the company of an item make 40
+      ).toEqual([{ tables: '40', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -686,8 +699,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -702,8 +716,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
           [ids.user],
         ),
+        // `beside_live` (migration 0175) is new to the row: its value is checked after the upgrade
         payments: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM commerce.payments t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'beside_live' AS row FROM commerce.payments t WHERE id = $1",
           [paymentId],
         ),
       });
@@ -718,6 +733,15 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'STARTED' }]);
+      // the stored payment stays the job's one live payment
+      expect(
+        await ta().rows('SELECT beside_live FROM commerce.payments WHERE id = $1', [paymentId]),
+      ).toEqual([{ beside_live: false }]);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
       // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;

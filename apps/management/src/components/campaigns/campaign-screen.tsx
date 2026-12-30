@@ -193,13 +193,19 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
         back={{ href: ROUTE, label: 'All campaigns' }}
         kind={campaign === undefined ? undefined : 'Campaign'}
         title={campaign === undefined ? 'Campaign' : campaign.display_name}
+        tab="Campaign"
         lead="Where it stands, its next step, its versions and its runs."
         again={{ what: 'the campaign', onClick: refresh, disabled: reading }}
       />
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}
       </p>
-      {outcome === undefined ? null : <CampaignOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <CampaignOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the campaign.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

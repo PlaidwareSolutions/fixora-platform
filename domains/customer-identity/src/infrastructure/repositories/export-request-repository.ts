@@ -301,8 +301,10 @@ export const exportRequestRepository = Object.freeze({
 
   /**
    * Requests whose objects are not yet deleted and are no longer to be kept: EXPIRED or FAILED, or of an
-   * erased user in any state (READY included). Requests never cleaned come first, oldest first, so the
-   * re-sweep of already cleaned ones can never fill a batch ahead of them; the re-sweep takes what is left.
+   * erased user in any state (READY included). Requests never cleaned come first, so the re-sweep of
+   * already cleaned ones can never fill a batch ahead of them; the re-sweep takes what is left. In each
+   * group the one that was touched longest ago comes first: a visit that could not finish a request puts
+   * it at the back (`moveToBack`), so requests that keep failing never hold up the others.
    */
   async listCleanup(
     tx: Transaction,
@@ -314,11 +316,18 @@ export const exportRequestRepository = Object.freeze({
       `SELECT id FROM identity.export_requests
         WHERE (objects_deleted_at IS NULL OR objects_deleted_at > $2)
           AND (state IN ('EXPIRED', 'FAILED')
-               OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = user_id AND u.erased_at IS NOT NULL))
-        ORDER BY (objects_deleted_at IS NULL) DESC, requested_at, id LIMIT $1`,
+               OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = export_requests.user_id AND u.erased_at IS NOT NULL))
+        ORDER BY (objects_deleted_at IS NULL) DESC, updated_at, requested_at, id LIMIT $1`,
       [input.limit, input.resweepSince.toISOString()],
     );
     return Object.freeze(result.rows.map((row) => row.id));
+  },
+
+  /** Puts a visited request at the back of the clean-up queue; nothing else about it changes. */
+  async moveToBack(tx: Transaction, id: string): Promise<void> {
+    assertTransaction(tx, 'ExportRequestRepository.moveToBack');
+    assertUuid(id, 'ExportRequestRepository.moveToBack', 'id');
+    await write(tx, 'UPDATE identity.export_requests SET updated_at = now() WHERE id = $1', [id]);
   },
 
   async markObjectsDeleted(

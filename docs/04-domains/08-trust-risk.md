@@ -481,6 +481,7 @@ This amendment records the second deleting domain under ADR-0017, under the dele
 This amendment records the third deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
 
 - **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED`: consumed by `trust-risk.identity-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `customer-identity`). The sweep, the decision table and the three decision events are unchanged.
+- **Section 16, the sweep as a job (added 2026-12-29, FIX-PROD-005).** `fixora-worker` can compose this consumer and the scheduled sweep `trust-risk-deletion-sweep` behind `ACCOUNT_ERASURE_DECISIONS_ENABLED`: off by default, refused in Production while no erasure pass is scheduled. The rules above are unchanged.
 
 # Amendment 2026-11-24: FIX-FUL-007 (the policy preview on the facade)
 
@@ -602,3 +603,27 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 7, Command contract.** EvaluatePolicy admits the system actor commerce.reconcile-payments (Commerce's EvaluatePayouts job) for the policy commerce.payout-release and for no other policy. It is refused for every other one (RISK_ACTOR_NOT_PERMITTED), and nothing is recorded. The line of the 2026-11-09 amendment that names trust-risk.compliance-requirements "and no other" was already out of date: Fulfillment's matching job (its own three policies) and Growth's two recipient jobs were admitted after it. The full list is EVALUATE_SYSTEM_ACTOR_KEYS; every other system actor stays refused (ADR-0012).
 - **Not a new decision about money.** The job holds an eligible payout for a person and never releases one (OD-W6-07 option A). No value of the rule changes. It is the recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer.
+
+# Amendment 2026-12-26: who reads the complaint and incident events (G-OPS-004-8, G-OPS-004-9; section 9)
+
+- **Section 9, Published events.** The amendments of 2026-11-27 say that no consumer exists. Since then the Operations case timeline reads INCIDENT_OPENED, COMPLAINT_OPENED and COMPLAINT_RESOLVED (identifiers only). COMPLAINT_OPENED also opens an Operations case for staff. Nothing follows for the technician, the contractor or a payout (OD-W6-15 placeholder). INCIDENT_OPENED also opens an Operations case for staff, by the owner's answer of 2026-12-26 (G-OPS-004-9). No severity, consequence or message follows; the rest of OD-RISK-007-02 is open.
+
+# Amendment 2026-12-26: a version marked as a placeholder (G-SVC-006-1; section 14)
+
+- **Section 14, Policy integration.** ApprovePolicyVersion and ActivatePolicyVersion refuse a version whose values hold `placeholder: true` in Production (and with any other or missing APP_ENV) with POLICY_TEST_VALUES_NOT_PERMITTED, before any write, as they already refuse TEST_ values. Only `service.minimum-job-price` has that parameter today (`docs/implementation/G-SVC-006-1-plan.md`, D-4). In a policy with that parameter a value that waits for a decision (`unresolved`) is refused in the same way. In every other policy it may still be in force in Production: those commands fail closed on it.
+- **Section 14, facade.** A read lists the versions in force of an allowlisted policy with their values, none for a version that waits for a decision (`listActivePolicyValues`). A caller learns from it whether a version exists; which one applies is still the answer of an evaluation alone.
+
+# Amendment 2026-12-28: C-10 (a policy version for one trade)
+
+Recorded under the amendment of ADR-0010 of the same date (founder direction of 2026-12-28, point 6). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **`CreatePolicyVersion` (section 7).** The scope may name one trade beside its geography node, for a policy declared with `tradeScopes`. Every other policy refuses it with `POLICY_SCOPE_INVALID`.
+- **Resolution and conflicts.** ADR-0010 PE-4, PE-5 and PE-7 as written; stored versions now can have a trade.
+- **`ListPolicies`, `ListPolicyVersions`, `GetPolicyVersion` (section 8).** They state whether a policy takes a trade, and the trade of a version. `listActivePolicyValues` of the public facade also states how far each version is narrowed.
+- **`POLICY_VERSION_ACTIVATED`, `POLICY_VERSION_RETIRED` (section 9).** `scope.trade` is present only for a version of one trade.
+
+# Amendment 2026-12-29: values a policy allows no version to hold (FIX-MGMT-008; section 7)
+
+Recorded under the amendment of ADR-0010 of the same date. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **`ValidatePolicyVersion`, `ApprovePolicyVersion` and `ActivatePolicyVersion` (section 7).** A version whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and keeps its state. Today that is a lowest job price of zero or less, or one in a currency Fixora has no prices in. `RetirePolicyVersion` does not ask, so such a version can always be taken out of use.

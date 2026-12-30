@@ -76,6 +76,8 @@ describe('the capture views show the server wording and nothing assumed', () => 
         onNarrate={noop}
         onStopNarration={noop}
         onFiles={noop}
+        onOpen={noop}
+        onUploadNow={noop}
         onRetry={noop}
         onRemove={noop}
         onRemoveUnfinished={noop}
@@ -108,6 +110,49 @@ describe('the capture views show the server wording and nothing assumed', () => 
     expect(failed).toContain('Ask for help');
   });
 
+  it('a file without a clear answer reads "Not confirmed", never "Not sent", and can be tried again', () => {
+    const markup = view({
+      items: [
+        {
+          id: 'a',
+          label: 'File 1',
+          sizeText: '1 KB',
+          progress: undefined,
+          state: 'FAILED',
+          reason: 'unconfirmed',
+          retryable: true,
+        },
+      ],
+    });
+    expect(markup).toContain('Not confirmed');
+    expect(markup).toContain('it is not added twice');
+    expect(markup).toContain('Try again');
+    expect(markup).not.toContain('Not sent');
+    expect(markup).not.toContain('Received');
+  });
+
+  it('a file still on the device can be opened, edited and removed; a received one can only be opened', () => {
+    const base = {
+      id: 'a',
+      blob: new Blob(['x'], { type: 'image/png' }),
+      label: 'Photo 1',
+      sizeText: '1 KB',
+      progress: undefined,
+      reason: undefined,
+      retryable: false,
+    };
+    const ready = view({ items: [{ ...base, state: 'SELECTED_OR_CAPTURED' }] });
+    for (const text of ['Open Photo 1', 'Edit Photo 1', 'Remove Photo 1', 'Upload now']) {
+      expect(ready).toContain(text);
+    }
+    expect(ready).toContain('only on this page, and are lost');
+    const kept = view({ items: [{ ...base, state: 'UPLOADED' }] });
+    expect(kept).toContain('Open Photo 1');
+    for (const text of ['Edit Photo 1', 'Remove Photo 1', 'Upload now']) {
+      expect(kept).not.toContain(text);
+    }
+  });
+
   it('offline: a retryable failure offers Resume; the send button is off when told', () => {
     const base = {
       id: 'a',
@@ -135,7 +180,7 @@ describe('the capture views show the server wording and nothing assumed', () => 
     const closed = view({
       items: [{ ...base, state: 'FAILED', reason: 'not_editable' }],
     });
-    expect(closed).toContain('can no longer take files');
+    expect(closed).toContain('Files can no longer be added here.');
     expect(closed).not.toContain('changed in the meantime');
     const sending = view({ items: [{ ...base, state: 'UPLOADING', reason: undefined }] });
     expect(sending).toContain('Remove');

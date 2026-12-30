@@ -7,7 +7,8 @@
  *   node scripts/railway/smoke.mjs --environment <staging|development|production> [--sha <commit>] [--root <dir>]
  *
  * Production (FIX-DEP-003, hand-off H-1 of FIX-DEP-008 D-4) is refused, exit 2, before any call while
- * any of its IDs or the owner's region, budget and backup posture is unset.
+ * any of its IDs or the owner's region, budget and backup posture is unset. It runs the approved commit, not
+ * the newest one of `main`, so check (10) judges it by the commit that is smoked (FIX-DEP-008 D-7).
  *
  * Exit codes: 0 every check passed; 1 a check failed; 2 refused or ambiguous (usage, an off-`main`
  * or CI-failed commit, a superseded context, an unrecognised status description, a waiting budget
@@ -36,7 +37,9 @@
  * deployment) or skipped ("No deployment needed"):
  *  (1) deployment: exactly the eight `<project> - <service>` contexts, each terminal and `success`;
  *      a skipped service's current deployment healthy, the commit it runs recorded; a service that a
- *      newer `main` commit has deployed (or is deploying) is superseded (exit 2), terminal or not;
+ *      newer `main` commit has deployed (or is deploying) is superseded (exit 2), terminal or not. A
+ *      public service whose deployment at the commit is CRASHED fails. In Production its deployment has to
+ *      be the current, healthy one, whatever `main` deployed later: a rollback is a release too;
  *  (2) health through the edge: `/health` on each bound web host, `/health/live` and `/health/ready`
  *      on the API host, TLS 1.2 or 1.3, a `cf-ray` header, `cf-cache-status` never `HIT`, http
  *      redirected to https;
@@ -70,7 +73,8 @@
  *      RAILWAY_DRIFT) fails; names only, no value;
  * (10) currency: every service accepted above serves a build no watched path (and no migration)
  *      has changed since, up to the newest `main` commit (git, fail closed); one behind `main`
- *      fails, unless that newest commit's `checks` run is still going (ambiguous, exit 2).
+ *      fails, unless that newest commit's `checks` run is still going (ambiguous, exit 2). In
+ *      Production the same is asked up to the smoked commit: `main` is ahead of it by design.
  * A deployment Railway marked SKIPPED at the commit is accepted only as a proven skip: the running
  * deployment's commit is an ancestor of the commit and no file changed between them matches the
  * service's watch patterns (git, fail closed); checks (4) to (7) then read the running deployment.
@@ -169,6 +173,9 @@ export const BUDGETS = Object.freeze({
 /** The backends whose logs carry the gate and start lines (FIX-DEP-007 D4, FIX-OBS-001). */
 export const BACKENDS = Object.freeze(['fixora-api', 'fixora-worker', 'fixora-ai-worker']);
 
+/** The two without a public host: check (5) asks for their current deployment, check (1) for the rest. */
+const WORKERS = Object.freeze(['fixora-worker', 'fixora-ai-worker']);
+
 /** Each backend's start line (its bootstrap's `logger.info` after a successful start). */
 export const START_LINES = Object.freeze({
   'fixora-api': 'fixora-api started: listening',
@@ -234,6 +241,15 @@ const NOT_CURRENT_DEPLOYMENT = Object.freeze([
   'SKIPPED',
 ]);
 
+/** Of those, the ones on their way to take the traffic (`NEEDS_APPROVAL` waits for a person). */
+const COMING_DEPLOYMENT = Object.freeze([
+  'QUEUED',
+  'WAITING',
+  'INITIALIZING',
+  'BUILDING',
+  'DEPLOYING',
+]);
+
 /** The `checks` check run's conclusions that make Railway's Wait for CI skip the commit. */
 const CI_REFUSED = Object.freeze([
   'failure',
@@ -252,22 +268,77 @@ export const FOREIGN_ORIGIN = 'https://smoke-foreign-origin.invalid';
 /** The name of the required CI check (FIX-DEP-006: branch protection requires `checks`). */
 export const CI_CHECK = 'checks';
 
+/** One value of a Railway call: an ID, a service name or a number, never another flag. */
+const VALUE = Symbol('value');
+const SCOPE = Object.freeze(['--project', VALUE, '--environment', VALUE]);
+const LINES = Object.freeze(['--lines', VALUE, '--json']);
+const isValue = (word) => typeof word === 'string' && word !== '' && !word.startsWith('-');
+
+/** Whether an argv is one of the forms, word for word: nothing left out, nothing added. */
+const hasForm = (args, forms) =>
+  Array.isArray(args) &&
+  forms.some(
+    (form) =>
+      form.length === args.length &&
+      form.every((word, index) => (word === VALUE ? isValue(args[index]) : args[index] === word)),
+  );
+
+/** The link guard's two calls (`linkGuard` of `apply.mjs`). */
+const LINK_FORMS = Object.freeze([
+  Object.freeze(['link', '--workspace', VALUE, ...SCOPE]),
+  Object.freeze(['status', '--json']),
+]);
+
 /**
- * The Railway CLI calls this tool may make, as exact leading words: the link guard's two, then reads
- * only. `deployment` alone would also admit `deployment up` and `deployment redeploy`, live writes.
+ * The Railway CLI calls this tool may make, each as its whole form: the link guard's two, then reads
+ * only. The first words alone would also admit a write that a flag adds to a read.
  */
 const READ_ONLY_RAILWAY = Object.freeze([
-  Object.freeze(['link']),
-  Object.freeze(['status']),
-  Object.freeze(['deployment', 'list']),
-  Object.freeze(['logs']),
+  ...LINK_FORMS,
+  Object.freeze(['deployment', 'list', '--service', VALUE, ...SCOPE, '--limit', VALUE, '--json']),
+  Object.freeze(['logs', VALUE, '--deployment', '--service', VALUE, ...SCOPE, ...LINES]),
+  Object.freeze([
+    ...['logs', VALUE, '--http', '--request-id', VALUE, '--service', VALUE],
+    ...SCOPE,
+    ...LINES,
+  ]),
 ]);
 
 /** Whether a Railway argv is one of the calls this tool may make (`READ_ONLY_RAILWAY`). */
 export function isReadOnlyRailway(args) {
+  return hasForm(args, READ_ONLY_RAILWAY);
+}
+
+/**
+ * What `apply.mjs verify` may ask Railway in check (9): the link guard's two calls and its four reads.
+ * `apply` and `plan` share its code, so the smoke holds the line itself and does not rely on the mode.
+ */
+const READ_ONLY_VERIFY = Object.freeze([
+  ...LINK_FORMS,
+  Object.freeze(['service', 'list', ...SCOPE, '--json']),
+  Object.freeze(['environment', 'config', '--environment', VALUE, '--json']),
+  Object.freeze(['domain', 'list', '--service', VALUE, ...SCOPE, '--json']),
+  Object.freeze(['tcp-proxy', 'list', '--service', VALUE, ...SCOPE, '--json']),
+]);
+
+/** Whether a Railway argv is one `apply.mjs verify` may make (`READ_ONLY_VERIFY`). */
+export function isReadOnlyVerify(args) {
+  return hasForm(args, READ_ONLY_VERIFY);
+}
+
+/**
+ * Whether a `gh` argv is one of the two this tool may make: `auth status`, or `api --method GET <path>`
+ * and nothing after the path (a field or an input would be a body).
+ */
+export function isReadOnlyGh(args) {
+  if (!Array.isArray(args)) return false;
+  if (args.length === 2) return args[0] === 'auth' && args[1] === 'status';
   return (
-    Array.isArray(args) &&
-    READ_ONLY_RAILWAY.some((words) => words.every((word, index) => args[index] === word))
+    args.length === 4 &&
+    args[0] === 'api' &&
+    args[1] === '--method' &&
+    args[2] === 'GET' &&
+    /^repos\/[^\s-]/.test(args[3])
   );
 }
 
@@ -1007,9 +1078,15 @@ function watchedChange(git, service, commit, sha) {
  * newest `main` commit's own `checks` run has not finished, its deploy may still come: REFUSED
  * (exit 2), never a pass. Services the earlier checks failed, refused or found superseded are not
  * judged again.
+ *
+ * Production releases one approved commit at a time, so `main` is ahead of it by design: there every
+ * service is asked up to the smoked commit itself. A service that serves an older build although a file
+ * it watches changed was left out of the release, and nothing will deploy it by itself: FAIL.
  */
 function checkCurrency(report, io, targets, facts, sha, newer) {
-  const head = newer.at(-1) ?? sha;
+  const released = targets.environment === PRODUCTION;
+  const head = released ? sha : (newer.at(-1) ?? sha);
+  const target = released ? 'the released commit' : 'the newest main commit';
   let headCi;
   const headSettled = () => {
     if (headCi === undefined) {
@@ -1036,33 +1113,41 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
     if (fact === undefined) continue;
     const serving = fact.deployed ? sha : fact.commit;
     if (serving === head) {
-      report.pass(10, service.name, `serves the newest main commit ${head}`);
+      report.pass(10, service.name, `serves ${target} ${head}`);
       continue;
     }
     if (typeof serving !== 'string' || !FULL_SHA.test(serving)) {
       report.refuse(
         10,
         service.name,
-        `its running deployment ${fact.deployment} records no full commit, so its currency with main (${head}) cannot be proven`,
+        `its running deployment ${fact.deployment} records no full commit, so its currency with ${target} (${head}) cannot be proven`,
       );
       continue;
     }
     const change = watchedChange(io.git, service, serving, head);
     if (change.verdict === 'refuse') {
-      report.refuse(10, service.name, `currency with main ${head}: ${change.detail}`);
+      report.refuse(10, service.name, `currency with ${target} ${head}: ${change.detail}`);
       continue;
     }
     if (change.verdict !== 'changed') {
       report.pass(
         10,
         service.name,
-        `serves ${serving}; no watched path changed up to the newest main commit ${head}`,
+        `serves ${serving}; no watched path changed up to ${target} ${head}`,
       );
       continue;
     }
     const cause = change.migration
       ? `a migration (${change.file})`
       : `${change.file} (watched by ${change.pattern})`;
+    if (released) {
+      report.fail(
+        10,
+        service.name,
+        `left out of the release: serves ${serving}, but ${cause} changed up to the released commit ${head}; deploy that commit to it`,
+      );
+      continue;
+    }
     const ci = headSettled();
     if (ci.state === 'pending') {
       report.refuse(
@@ -1159,9 +1244,56 @@ function provenSkippedService(report, io, targets, service, sha, entries, facts)
   }
 }
 
-/** Check (1); returns each service's deployment facts for the later checks. */
+/**
+ * Whether the deployment a status names is still the current one of its service, and healthy
+ * (SUCCESS, or SLEEPING where the service may sleep). `{ current }` with no word when it is;
+ * otherwise `word` is `refuse` (it is not in the list, a newer one runs, an unknown state) or `fail`.
+ */
+function standingOf(entries, id, sleeps) {
+  const at = entries.findIndex((entry) => entry.id === id);
+  if (at === -1)
+    return { word: 'refuse', detail: `deployment ${id} is not in its deployment list` };
+  const current = entries[at];
+  const { active, unrecognised } = activeDeployment(entries);
+  if (unrecognised !== undefined && entries.indexOf(unrecognised) <= at) {
+    return {
+      word: 'refuse',
+      detail: `deployment ${unrecognised.id} has the unrecognised state ${String(unrecognised.status)}`,
+    };
+  }
+  if (active !== undefined && entries.indexOf(active) < at) {
+    return {
+      word: 'refuse',
+      detail: `deployment ${current.id} of the commit is ${String(current.status)}; the newer deployment ${active.id} of commit ${typeof active.commit === 'string' ? active.commit : 'unrecorded'} now runs; run the smoke for that commit`,
+    };
+  }
+  if (
+    HEALTHY_DEPLOYMENT.includes(current.status) ||
+    (sleeps && current.status === SLEEPING_DEPLOYMENT)
+  ) {
+    return { current };
+  }
+  return {
+    word: 'fail',
+    current,
+    detail: `deployment ${current.id} is ${String(current.status)}`,
+  };
+}
+
+/**
+ * Check (1); returns each service's deployment facts for the later checks.
+ *
+ * A public service's status stays green when its deployment crashes or is replaced later, and a staff app
+ * cannot be asked from outside (Cloudflare Access answers for it). So for a public service deployed at the
+ * commit the list is read as well: a crash of the running deployment fails everywhere, and in Production anything
+ * but the current, healthy one is no pass (D-7).
+ *
+ * Production is judged by what serves, not by what `main` deployed later (D-7): after a rollback the
+ * older commit is the release again, and Railway may have made a new deployment of it.
+ */
 function checkDeployments(report, io, targets, contexts, superseded, sha) {
   const facts = new Map();
+  const released = targets.environment === PRODUCTION;
   if (contexts.extra.length > 0) {
     report.fail(
       1,
@@ -1196,20 +1328,47 @@ function checkDeployments(report, io, targets, contexts, superseded, sha) {
       );
       continue;
     }
+    const entries = readDeploymentList(io, targets, service.name);
+    if (released) {
+      // of any commit, this one too: what it replaces is not what will serve
+      const coming = activeDeployment(entries).newer.find((entry) =>
+        COMING_DEPLOYMENT.includes(entry.status),
+      );
+      if (coming !== undefined) {
+        report.refuse(
+          1,
+          service.name,
+          `a newer deployment ${coming.id} is ${String(coming.status)}; run the smoke once it has ended`,
+        );
+        continue;
+      }
+    }
     if (status.kind === 'deployed') {
-      const entries = readDeploymentList(io, targets, service.name);
       if (entries.find((entry) => entry.id === status.deployment)?.status === 'SKIPPED') {
         provenSkippedService(report, io, targets, service, sha, entries, facts);
         continue;
       }
-      facts.set(service.name, { deployed: true, deployment: status.deployment });
-      report.pass(1, service.name, `deployed at the commit, deployment ${status.deployment}`);
+      const { active } = activeDeployment(entries);
+      // a rollback to this commit: Railway made a new deployment of it, the status names the first
+      const deployment = released && active?.commit === sha ? active.id : status.deployment;
+      if (!WORKERS.includes(service.name)) {
+        const { word, detail } = standingOf(entries, deployment, service.sleeps);
+        if (released && word !== undefined) {
+          report[word](1, service.name, detail);
+          continue;
+        }
+        // elsewhere only the running deployment's crash counts, also after a redeploy by hand
+        if (!released && active?.status === 'CRASHED') {
+          report.fail(1, service.name, `deployment ${active.id} is CRASHED`);
+          continue;
+        }
+      }
+      facts.set(service.name, { deployed: true, deployment });
+      report.pass(1, service.name, `deployed at the commit, deployment ${deployment}`);
       continue;
     }
     // skipped: the service runs an older deployment, which must be healthy
-    const { active, newer, unrecognised } = activeDeployment(
-      readDeploymentList(io, targets, service.name),
-    );
+    const { active, newer, unrecognised } = activeDeployment(entries);
     if (unrecognised !== undefined) {
       report.refuse(
         1,
@@ -1697,34 +1856,18 @@ async function checkRouting(report, io, targets, facts, { requestIds, unreachabl
  */
 function checkCurrentDeployment(report, io, targets, service, fact) {
   const entries = readDeploymentList(io, targets, service);
-  const at = entries.findIndex((entry) => entry.id === fact.deployment);
-  if (at === -1) {
-    report.refuse(5, service, `deployment ${fact.deployment} is not in its deployment list`);
+  const { word, current, detail } = standingOf(entries, fact.deployment, false);
+  if (word === undefined) {
+    report.pass(5, service, `deployment ${current.id} ${current.status}, the current one`);
     return;
   }
-  const current = entries[at];
-  const { active, unrecognised } = activeDeployment(entries);
-  if (unrecognised !== undefined && entries.indexOf(unrecognised) <= at) {
-    report.refuse(
-      5,
-      service,
-      `deployment ${unrecognised.id} has the unrecognised state ${String(unrecognised.status)}`,
-    );
-  } else if (active !== undefined && entries.indexOf(active) < at) {
-    report.refuse(
-      5,
-      service,
-      `deployment ${current.id} of the commit is ${String(current.status)}; the newer deployment ${active.id} of commit ${typeof active.commit === 'string' ? active.commit : 'unrecorded'} now runs; run the smoke for that commit`,
-    );
-  } else if (HEALTHY_DEPLOYMENT.includes(current.status)) {
-    report.pass(5, service, `deployment ${current.id} ${current.status}, the current one`);
-  } else {
-    const retired =
-      service === 'fixora-ai-worker' && ['CRASHED', 'FAILED'].includes(current.status)
-        ? '; the previous AI worker was retired (no health check), redeploy after a fix (D9)'
-        : '';
-    report.fail(5, service, `deployment ${current.id} is ${String(current.status)}${retired}`);
-  }
+  const retired =
+    word === 'fail' &&
+    service === 'fixora-ai-worker' &&
+    ['CRASHED', 'FAILED'].includes(current.status)
+      ? '; the previous AI worker was retired (no health check), redeploy after a fix (D9)'
+      : '';
+  report[word](5, service, `${detail}${retired}`);
 }
 
 /** Checks (5) to (7) for the backends. */
@@ -1851,7 +1994,7 @@ export async function main(
   {
     out = console.log,
     root = REPO_ROOT,
-    gh = createGhRunner(),
+    gh: injectedGh = createGhRunner(),
     railway: injectedRailway,
     railwayConfig = RAILWAY_CONFIG_PATH,
     fetch: fetchImpl = globalThis.fetch,
@@ -1861,7 +2004,8 @@ export async function main(
     sleep = realSleep,
     now = Date.now,
     manifests,
-    verify: injectedVerify,
+    verify = applyMain,
+    proveLink = linkGuard,
   } = {},
 ) {
   let parsed;
@@ -1888,6 +2032,10 @@ export async function main(
   const base = resolve(parsed.values.root ?? root);
   const report = createReport(out);
   let sha;
+  const gh = (args) => {
+    if (!isReadOnlyGh(args)) throw new Refusal('a gh call is not a read this tool may make');
+    return injectedGh(args);
+  };
   const finish = (code) => {
     out(summaryLine({ environment, sha, code, counts: report.counts, at: now() }));
     return code;
@@ -1938,7 +2086,7 @@ export async function main(
       return railwayRunner(args, options);
     };
     try {
-      linkGuard(manifest, railway, {
+      proveLink(manifest, railway, {
         root: linkDir,
         configPath: railwayConfig,
         protect: environment === 'development' ? undefined : base,
@@ -1959,14 +2107,19 @@ export async function main(
       resolves,
       sleep,
       now,
-      verify:
-        injectedVerify ??
-        ((env, dir, write) =>
-          applyMain(['verify', '--environment', env, '--root', dir], {
-            runner: railwayRunner,
-            out: write,
-            railwayConfig,
-          })),
+      verify: (env, dir, write) =>
+        verify(['verify', '--environment', env, '--root', dir], {
+          runner: (args, options) => {
+            if (!isReadOnlyVerify(args)) {
+              throw new Refusal(
+                `railway ${String(args[0])} ${String(args[1])} is not a read verify may make`,
+              );
+            }
+            return railwayRunner(args, options);
+          },
+          out: write,
+          railwayConfig,
+        }),
     };
     out(`${TAG} ${targets.projectName} at ${sha}: waiting for every status to be terminal`);
     const contexts = await awaitStatuses(io, targets, sha, newer);
@@ -1975,7 +2128,7 @@ export async function main(
       io,
       targets,
       contexts,
-      supersededServices(gh, targets, newer),
+      environment === PRODUCTION ? new Map() : supersededServices(gh, targets, newer),
       sha,
     );
     const answered = await checkHosts(report, io, targets);

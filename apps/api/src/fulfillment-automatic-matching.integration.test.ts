@@ -288,6 +288,9 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
     return { starts_at: found.starts_at, ends_at: found.ends_at };
   }
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** The homeowner books from the published result, through the real route (an offered block). */
   async function book(days: number, forProperty = propertyId, forCase = caseId): Promise<string> {
     const window = await offeredBlock(forProperty, forCase, days);
@@ -302,10 +305,13 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     expect([created.status, created.code]).toEqual([201, undefined]);
-    return (created.data.request as { id: string }).id;
+    const { id } = created.data.request as { id: string };
+    bookedRequests.push(id);
+    return id;
   }
 
   const requestState = async (id: string) =>

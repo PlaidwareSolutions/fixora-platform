@@ -107,8 +107,12 @@ describe('FIX-FUL-001: rollback and logging', () => {
         }),
       ),
     );
-    const lines = JSON.stringify(sink.records);
-    expect(lines.length).toBeGreaterThan(2);
+    expect(sink.records.length).toBeGreaterThan(0);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    const lines = JSON.stringify(sink.records).replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      '<id>',
+    );
     expect(lines).not.toContain(String(NEEDLE_LATITUDE));
     expect(lines).not.toContain(NEEDLE_POSTAL);
   });

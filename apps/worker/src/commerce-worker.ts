@@ -1,7 +1,14 @@
+import { randomUUID } from 'node:crypto';
+
 import {
+  type AlertedCheck,
   COMMERCE_DECIDED_VALUE_POLICIES,
+  type CheckAlertPort,
+  type CheckRun,
+  type CheckRunEnd,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
 import {
@@ -14,20 +21,21 @@ import type { Database } from '@fixora/platform-database';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
-import type { Logger, Telemetry } from '@fixora/platform-observability';
-import type { Outbox } from '@fixora/platform-outbox';
+import { type Logger, type Telemetry, getContext } from '@fixora/platform-observability';
+import { type Outbox, recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
+import type { JobEndPorts } from './composition/job-ends.js';
+
 /**
  * The Commerce part of `fixora-worker` (FIX-COM-004 Part 1, plan D-7, D-8, D-13). Commerce is
- * composed over the worker's request pool and its one outbox, with **no payment provider** and no
- * port (OD-W6-17, OD-W6-09): the consumers read nothing of another domain and the sweep calls no
- * provider. Kept in a module of its own because a module imports at most one domain's application
+ * composed over the worker's request pool and its one outbox: the consumers read nothing of another
+ * domain and the record-only sweep calls no provider. Kept in a module of its own because a module imports at most one domain's application
  * entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
  *
- * - The seven consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
+ * - The eight consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
  *   runner validates the envelope (ADR-0011 E1) and runs it under `consumeOnce`.
  * - G-COM-DEL-1 (reporting half): `commerce.erasure-held-report`, the held report of the ADR-0017
  *   account-deletion run, bound here to the retention registry and to `consumeOnce` for its intent
@@ -45,12 +53,17 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  * - G-COM-002-6 (FIX-COM-002 Part 4): the same job then runs `CreateCapturePayouts`, which reads the
  *   provider's fee of each confirmed capture and creates its payout `NOT_ELIGIBLE`. With no provider
  *   composed it reads nothing and reports so.
+ * - G-COM-004-1 step 3 (ADR-0023): the same job first runs the regular check of the card holds, within a
+ *   bound of its own. It frees the hold of a job that ended before a charge: the one call the worker
+ *   sends. It needs a provider and `jobEnds`; when it fails, the rest of the job still runs.
  * - FIX-COM-002 Part 9 (`EvaluatePayouts`): the scheduled `commerce-reconcile-payments` job then
  *   evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person's release.
  *   It reads Trust & Risk's release rule and the payee's block state on the DECISION pool
  *   (ADR-0011 P1), through the provider's public entry, as `fixora-api` composes them. Without the
  *   decision pool and the declared policies (the tests' plain composition) nothing is eligible. It
  *   never releases and calls no provider.
+ * - G-COM-002-31: a check that keeps failing opens one record on the list of failed jobs
+ *   (`platform.job_failures`, which staff read in the Operations app) and closes it when it works again.
  */
 export const RECONCILE_PAYMENTS_JOB_NAME = 'commerce-reconcile-payments';
 
@@ -68,7 +81,7 @@ const TRIGGER_RUN_BOUND_MS = 30_000;
 
 /**
  * The payments runner (P3-D11; engineering constants): one job at a time, one attempt (the next slot
- * is the retry), the sweep's bound plus one minute as the job timeout, a day of retained jobs (the
+ * is the retry), the bounds of the hold check and the sweep plus one minute as the job timeout, a day of retained jobs (the
  * slot ids a repeated trigger finds).
  */
 export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
@@ -76,7 +89,8 @@ export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
   maxAttempts: 1,
   backoffBaseMs: 1_000,
   backoffMaxMs: 1_000,
-  jobTimeoutMs: RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
+  jobTimeoutMs:
+    RELEASE_HOLDS_SETTINGS.runBoundMs + RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
   jobRetentionMs: 24 * 60 * 60 * 1000,
 });
 
@@ -85,6 +99,37 @@ export function reconcileProviderFactsJobId(at: Date): string {
   const interval = RECONCILE_PROVIDER_FACTS_SETTINGS.intervalMs;
   return `${RECONCILE_PROVIDER_FACTS_JOB}.${String(Math.floor(at.getTime() / interval) * interval)}`;
 }
+
+/** What staff read as the job type of a check that keeps failing (G-COM-002-31). */
+export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Object.freeze({
+  PAYMENT_REQUESTS: 'commerce-check-payment-requests',
+  PROVIDER_REPORTS: 'commerce-check-provider-reports',
+  PROVIDER_ANSWERS: 'commerce-check-provider-answers',
+});
+
+/**
+ * One record per check, for good: the staff read shows only a uuid as a record's id, and the job type
+ * tells the checks apart.
+ */
+export const CHECK_ALERT_JOB_ID = '00000000-0000-4000-8000-000000000031';
+
+const checkAlerts: CheckAlertPort = Object.freeze<CheckAlertPort>({
+  async open(tx, alert) {
+    await recordJobFailure(tx, {
+      jobType: CHECK_ALERT_JOB_TYPES[alert.check],
+      jobId: CHECK_ALERT_JOB_ID,
+      entityType: null,
+      entityId: null,
+      code: alert.errorCode,
+      attemptCount: alert.failures,
+      failedAt: alert.failedAt,
+      correlationId: getContext()?.correlation_id ?? randomUUID(),
+    });
+  },
+  async close(tx, check) {
+    await resolveJobFailure(tx, CHECK_ALERT_JOB_TYPES[check], CHECK_ALERT_JOB_ID);
+  },
+});
 
 /** Adds one job to the `payments` queue; a job id already present adds nothing. */
 export type PaymentsEnqueue = (name: string, jobId: string) => Promise<void>;
@@ -117,6 +162,8 @@ export function createCommerceWorker(deps: {
    * absent, every provider call refuses with COMMERCE_PROVIDER_NOT_CONFIGURED.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /** G-COM-004-1 step 3: how Commerce learns that a job ended. Absent: no hold is freed. */
+  readonly jobEnds?: JobEndPorts;
   /**
    * FIX-COM-002 Part 9: what the payout evaluation reads of Trust & Risk, on the decision pool.
    * Absent: no release rule and no risk hold can be read, so no payout becomes eligible.
@@ -158,6 +205,7 @@ export function createCommerceWorker(deps: {
     logger: deps.logger,
     telemetry: deps.telemetry,
     outbox: deps.outbox,
+    checkAlerts,
     ...(trustRisk === undefined
       ? {}
       : {
@@ -225,6 +273,7 @@ export function createCommerceWorker(deps: {
           }),
         }),
     ...(deps.providers === undefined ? {} : { providers: deps.providers }),
+    ...(deps.jobEnds ?? {}),
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
   const heldReport = commerce.erasureHeldReportConsumer({
@@ -248,6 +297,25 @@ export function createCommerceWorker(deps: {
       handle: (tx, event) => consumer.handle(tx, event),
     }),
   );
+  /** Never fails the run it is about: one that cannot be noted is logged, and the next run notes. */
+  const note = async (check: AlertedCheck, run: CheckRun): Promise<void> => {
+    try {
+      const noted = await commerce.jobs.noteCheck(check, run);
+      if (noted === 'TOLD') {
+        deps.logger.error('commerce check keeps failing; staff see it under Job failures', {
+          check,
+        });
+      }
+    } catch (error) {
+      deps.logger.warn('commerce check: how it ended could not be noted', {
+        check,
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  };
+  /** A run cut short by its own time bound counts as a failure; one cut short by a stop does not. */
+  const endOf = (interrupted: boolean, stopped: boolean): CheckRunEnd =>
+    !interrupted ? 'COMPLETE' : stopped ? 'INCONCLUSIVE' : 'OUT_OF_TIME';
   const reconcilePaymentsJob: ScheduledJob = Object.freeze({
     name: RECONCILE_PAYMENTS_JOB_NAME,
     intervalMs: RECONCILE_PAYMENTS_SETTINGS.intervalMs,
@@ -272,6 +340,14 @@ export function createCommerceWorker(deps: {
           evaluated.outcomes.evaluation_handoff_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
         const interrupted = summary.interrupted || evaluated.interrupted;
+        await note('PAYMENT_REQUESTS', {
+          outcomes: { ...summary.outcomes, ...evaluated.outcomes },
+          // one page of payouts without a fault does not show that the others can be told of
+          ended:
+            interrupted || evaluated.walkedClean
+              ? endOf(interrupted, context.signal.aborted)
+              : 'INCONCLUSIVE',
+        });
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
           summary: {
@@ -282,6 +358,7 @@ export function createCommerceWorker(deps: {
           },
         });
       } catch (error) {
+        await note('PAYMENT_REQUESTS', { error });
         return Object.freeze({
           outcome: 'failed',
           summary: { examined: 0, error_code: isAppError(error) ? error.code : 'INTERNAL' },
@@ -300,6 +377,8 @@ export function createCommerceWorker(deps: {
           await enqueue(RECONCILE_PROVIDER_FACTS_JOB, reconcileProviderFactsJobId(clock()));
           return Object.freeze({ outcome: 'succeeded', summary: { enqueued: 1 } });
         } catch (error) {
+          // the job never gets to run, so nothing else would say so
+          await note('PROVIDER_REPORTS', { error });
           return Object.freeze({
             outcome: 'failed',
             summary: { enqueued: 0, error_code: isAppError(error) ? error.code : 'INTERNAL' },
@@ -307,11 +386,34 @@ export function createCommerceWorker(deps: {
         }
       },
     });
+  /** Never rejects: a failed check must not keep the sweeps after it from running. */
+  const releaseHolds = async (): Promise<void> => {
+    const started = Date.now();
+    try {
+      const summary = await commerce.jobs.releaseHolds({
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RELEASE_HOLDS_SETTINGS.runBoundMs,
+      });
+      // counts only, never an id
+      deps.logger.info('commerce release-holds run', {
+        examined: summary.examined,
+        provider_composed: summary.providerComposed,
+        interrupted: summary.interrupted,
+        ...summary.outcomes,
+      });
+    } catch (error) {
+      deps.logger.error('commerce release-holds failed; the next slot runs again', {
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  };
   const paymentsRunner = Object.freeze({
     async process(job: EventJob): Promise<void> {
       if (job.name !== RECONCILE_PROVIDER_FACTS_JOB) {
         throw new TypeError('payments runner: not a job this worker runs');
       }
+      await releaseHolds();
       const started = Date.now();
       const summary = await commerce.jobs.reconcileProviderFacts({
         shouldStop: () =>
@@ -339,13 +441,38 @@ export function createCommerceWorker(deps: {
         interrupted: payouts.interrupted,
         ...payouts.outcomes,
       });
+      // G-COM-002-7: then, within the same bound, the provider is asked about the companies whose waiting
+      // payouts lack only that answer; a payout that lacked only that is then held for a person
+      try {
+        const statuses = await commerce.jobs.readPayeeStatuses({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce read-payee-statuses run', {
+          examined: statuses.examined,
+          interrupted: statuses.interrupted,
+          ...statuses.outcomes,
+        });
+      } catch (error) {
+        // the evaluation then finds no answer, counts it and tells a person
+        deps.logger.warn('commerce read-payee-statuses failed; the next slot runs again', {
+          error_code: isAppError(error) ? error.code : 'INTERNAL',
+        });
+      }
+      const run = {
+        outcomes: { ...summary.outcomes, ...payouts.outcomes },
+        ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
+      };
+      await note('PROVIDER_REPORTS', run);
+      await note('PROVIDER_ANSWERS', run);
     },
-    onExhausted(job: EventJob, error: unknown): Promise<void> {
+    async onExhausted(job: EventJob, error: unknown): Promise<void> {
       deps.logger.error('commerce payments job failed; the next slot runs again', {
         job_name: job.name,
         error_code: isAppError(error) ? error.code : 'INTERNAL',
       });
-      return Promise.resolve();
+      if (job.name === RECONCILE_PROVIDER_FACTS_JOB) await note('PROVIDER_REPORTS', { error });
     },
   });
   return Object.freeze({

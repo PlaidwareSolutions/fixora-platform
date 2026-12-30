@@ -19,7 +19,7 @@ const inTx = <T>(api: IdentityApi, work: (tx: Transaction) => Promise<T>): Promi
 export async function activatePolicyVersion(
   api: IdentityApi,
   policyName: string,
-  values: Readonly<Record<string, number | boolean>>,
+  values: Readonly<Record<string, number | boolean | string>>,
 ): Promise<void> {
   const risk = api.risk.commands;
   const author = { type: 'user' as const, id: randomUUID() };

@@ -1,3 +1,8 @@
+import {
+  createDeclaredPolicies,
+  incidentReasonsContextSchema,
+  incidentReasonsPolicy,
+} from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import { systemActorId } from '@fixora/platform-events';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -17,25 +22,31 @@ import {
   startIdentityApi,
   testDatabaseUrl,
 } from './test-support/identity-api.js';
+import { admins, walk } from './test-support/risk-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { VS_009_SUITES, sourcesProvedBy } from './test-support/vs-009-sources.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**
- * FIX-VS-009, completion box 1: the three confirmed sources `vs-009-operations-exceptions` does not
- * run, each from its real producer through the real outbox and a REAL `fixora-worker` to one case a
+ * FIX-VS-009, completion box 1: the confirmed sources `vs-009-operations-exceptions` does not run,
+ * each from its real producer through the real outbox and a REAL `fixora-worker` to one case a
  * person works through the real Operations routes:
  *
  * - `SAFETY_ESCALATED`: the Diagnosis command the AI worker runs, on a case its owner submitted;
  * - `CAMPAIGN_RUN_FAILED`: a campaign two staff members built, approved and started through the Growth
  *   routes, which the worker's own audience job pauses because no audience source is connected;
+ * - `INCIDENT_OPENED` (G-OPS-004-9): an incident a staff member recorded on a work order through the real
+ *   route, under a reason list two other staff members approved;
+ * - `WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3): staff end a visit after the work has started, through
+ *   the real route; Service Execution's own consumer in the worker finds the work order and announces it;
+ * - `WORK_COMPLETED_IN_ENDED_VISIT`: the same, with a completion that commits right after the ending;
  * - `CREDENTIAL_EXPIRED`: a verified credential whose date passes, found by the worker's own scan.
  *
  * For each: one case with one signal and one OPS_CASE_CREATED under the producer's correlation id;
  * the same event delivered again as a new job and with the processed marker lost, nothing written; an
  * agent takes it; an action is refused and the owning record is unchanged; the case is resolved. The
  * credential's action is refused by Supply itself (REJECTED, seen in the case history). No kind of
- * manual action exists for a safety case or a campaign run, so the refusal there is Operations' own:
+ * manual action exists for a safety case, an incident or a campaign run, so the refusal there is Operations' own:
  * a proposal of a kind that is not declared is refused and writes nothing.
  *
  * Synthetic people and fixture values only. Needs `pnpm build` (the worker runs from
@@ -54,16 +65,38 @@ const SOURCES = {
     consumer: 'operations.safety-escalated',
     eventType: 'fixora.diagnosis_ai.safety_escalated',
     subjectType: 'DIAGNOSTIC_CASE',
+    caseKind: 'SAFETY',
+  },
+  INCIDENT: {
+    consumer: 'operations.incident-opened',
+    eventType: 'fixora.trust_risk.incident_opened',
+    subjectType: 'INCIDENT',
+    // no queue of its own: the closest approved one
+    caseKind: 'SAFETY',
+  },
+  STOPPED: {
+    consumer: 'operations.work-stopped-unfinished',
+    eventType: 'fixora.service_execution.work_stopped_unfinished',
+    subjectType: 'WORK_ORDER',
+    caseKind: 'SERVICE_RECOVERY',
+  },
+  COMPLETED: {
+    consumer: 'operations.work-completed-in-ended-visit',
+    eventType: 'fixora.service_execution.work_completed_in_ended_visit',
+    subjectType: 'WORK_ORDER',
+    caseKind: 'SERVICE_RECOVERY',
   },
   CAMPAIGN: {
     consumer: 'operations.campaign-run-failed',
     eventType: 'fixora.growth.campaign_run_failed',
     subjectType: 'CAMPAIGN_RUN',
+    caseKind: 'CAMPAIGN',
   },
   CREDENTIAL: {
     consumer: 'operations.credential-expired',
     eventType: 'fixora.marketplace_supply.credential_expired',
     subjectType: 'TECHNICIAN',
+    caseKind: 'CREDENTIAL',
   },
 } as const;
 type Kind = keyof typeof SOURCES;
@@ -97,7 +130,7 @@ function redisUrl(): string {
   return raw;
 }
 
-describe('FIX-VS-009: safety, campaign and expired-credential failures reach a person once', () => {
+describe('FIX-VS-009: safety, stopped work, campaign and expired-credential failures reach a person once', () => {
   let api: IdentityApi | undefined;
   const worker: WorkerProcess = createWorkerProcess({
     databaseUrl: testDatabaseUrl(),
@@ -248,8 +281,8 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
       id: string;
       queue_key: string;
     }[];
-    const queue = queues.find((q) => q.queue_key === kind);
-    if (queue === undefined) throw new Error(`no ${kind} queue`);
+    const queue = queues.find((q) => q.queue_key === source.caseKind);
+    if (queue === undefined) throw new Error(`no ${source.caseKind} queue`);
     const listed = ok(
       await world.get(agent, 'listOpsQueueCases', `${M}/queues/${queue.id}/cases?limit=100`),
     ).data.cases as CaseView[];
@@ -258,7 +291,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
     const [found] = about;
     if (found === undefined) throw new Error('no case');
     expect(found).toMatchObject({
-      case_kind: kind,
+      case_kind: source.caseKind,
       subject_type: source.subjectType,
       state: 'OPEN',
     });
@@ -380,7 +413,12 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
 
   beforeAll(async () => {
     await forgetJobs();
-    api = await startIdentityApi({ organizationInvitationLifetimeMs: 3_600_000 });
+    api = await startIdentityApi({
+      organizationInvitationLifetimeMs: 3_600_000,
+      declared: createDeclaredPolicies([
+        { definition: incidentReasonsPolicy, contextSchema: incidentReasonsContextSchema },
+      ]),
+    });
     world = new SupplyWorld(a());
     await world.start();
     diagnosis = await setUpDiagnosisActors(a());
@@ -418,6 +456,169 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
       );
     await undeclaredKindRefused('SAFETY', found, 'SAFETY_ESCALATION_CLEAR', record);
     await resolve('SAFETY', found, record);
+  }, 180_000);
+
+  test('INCIDENT_OPENED from the staff route: one SAFETY case about the incident, duplicates change nothing, no action kind exists, resolved', async () => {
+    // a fixture reason list, written by one staff member and approved by another through the routes
+    const reason = 'VS009_FIXTURE_REASON';
+    admins(a(), [drafter.principal, approver.principal]);
+    try {
+      await walk(a(), drafter.principal, approver.principal, incidentReasonsPolicy.name, {
+        body: { scope: {}, values: { reasonCodes: [reason] } },
+      });
+    } finally {
+      a().authorizer.useReal();
+    }
+    const [job] = await sql<{ id: string }>(
+      'INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id) VALUES (gen_random_uuid(), gen_random_uuid(), $1) RETURNING id::text',
+      [technicianId],
+    );
+    const workOrderId = job?.id ?? '';
+    const recorded = ok(
+      await world.post(drafter, 'openIncident', '/manage/incidents', {
+        work_order_id: workOrderId,
+        reason_code: reason,
+        occurred_at: new Date(Date.now() - 3_600_000).toISOString(),
+      }),
+      201,
+    );
+    const incidentId = recorded.data.incident_id as string;
+    if (!worker.running) await worker.start();
+    const { eventId, found } = await oneCase('INCIDENT', incidentId, incidentId);
+    // the case names the incident and nothing of it: not the job and not the reason
+    const stored = JSON.stringify(
+      await sql(
+        `SELECT c::text AS c, s::text AS s FROM operations.ops_cases c
+          JOIN operations.ops_case_signals s ON s.ops_case_id = c.id WHERE c.id = $1`,
+        [found.id],
+      ),
+    );
+    expect(stored).toContain(incidentId);
+    expect(stored).not.toContain(workOrderId);
+    expect(stored).not.toContain(reason);
+    await deliveredTwice('INCIDENT', eventId, incidentId);
+    await take(found);
+    const record = () =>
+      recordRows(['risk.incidents', 'service.work_orders'], [incidentId, workOrderId]);
+    await undeclaredKindRefused('INCIDENT', found, 'INCIDENT_CLOSE', record);
+    await resolve('INCIDENT', found, record);
+  }, 180_000);
+
+  /** An ARRIVED visit whose work has started, with rows of its own. */
+  async function startedVisit(): Promise<{ request: string; workOrderId: string }> {
+    const [ids] = await sql<{ request: string; candidate: string; assignment: string }>(
+      'SELECT gen_random_uuid()::text AS request, gen_random_uuid()::text AS candidate, gen_random_uuid()::text AS assignment',
+    );
+    if (ids === undefined) throw new Error('no ids');
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'PLUMBING', '77406', 'SCHEDULED')`,
+      [ids.request],
+    );
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [ids.candidate, ids.request, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [ids.assignment, ids.candidate, ids.request, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
+      [ids.request, ids.assignment, technicianId],
+    );
+    const [job] = await sql<{ id: string; work_start: string }>(
+      `INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id, state)
+       VALUES ($1, $2, $3, 'IN_PROGRESS') RETURNING id::text, work_start`,
+      [ids.request, ids.assignment, technicianId],
+    );
+    expect(job?.work_start).toBe('STARTED');
+    const workOrderId = job?.id ?? '';
+    return { request: ids.request, workOrderId };
+  }
+  const endVisit = async (request: string, nextStep: 'REPLACE' | 'CLOSE'): Promise<void> => {
+    ok(
+      await world.post(
+        drafter,
+        'endVisitUnderWay',
+        `/manage/service-requests/${request}/end-visit`,
+        {
+          expected_version: 1,
+          next_step: nextStep,
+          reason_code: 'SAFETY_CONCERN',
+          work_started_seen: true,
+        },
+      ),
+    );
+  };
+
+  test('WORK_STOPPED_UNFINISHED after staff ended a visit whose work had started: one case about the work order, duplicates change nothing, no action kind exists, resolved', async () => {
+    const { request, workOrderId } = await startedVisit();
+    await endVisit(request, 'CLOSE');
+    if (!worker.running) await worker.start();
+    await until(
+      'Service Execution to announce it',
+      async () =>
+        (
+          await sql('SELECT 1 FROM platform.outbox_events WHERE event_type = $1', [
+            SOURCES.STOPPED.eventType,
+          ])
+        ).length > 0,
+    );
+    const { eventId, found } = await oneCase('STOPPED', workOrderId, workOrderId);
+    await deliveredTwice('STOPPED', eventId, workOrderId);
+    await take(found);
+    const record = () =>
+      recordRows(['service.work_orders', 'fulfillment.service_requests'], [workOrderId, request]);
+    await undeclaredKindRefused('STOPPED', found, 'WORK_ORDER_CLOSE', record);
+    await resolve('STOPPED', found, record);
+  }, 180_000);
+
+  test('WORK_COMPLETED_IN_ENDED_VISIT, a completion that commits right after staff ended the visit: one case that says so, duplicates change nothing, no action kind exists, resolved', async () => {
+    const { request, workOrderId } = await startedVisit();
+    // the worker looks after both writes: a completion still open when it looks is "unfinished" to it
+    if (worker.running) await worker.stop();
+    let release = (): void => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    let written = (): void => undefined;
+    const wrote = new Promise<void>((done) => (written = done));
+    // the row only: the real completion is held at the same point in Service Execution's own suite
+    const completing = a().database.transaction(async (tx) => {
+      await tx.query("UPDATE service.work_orders SET state = 'COMPLETED' WHERE id = $1", [
+        workOrderId,
+      ]);
+      written();
+      await held;
+    });
+    await wrote;
+    try {
+      await endVisit(request, 'REPLACE');
+    } finally {
+      release();
+      await completing;
+    }
+    if (!worker.running) await worker.start();
+    await until(
+      'Service Execution to announce it',
+      async () =>
+        (
+          await sql('SELECT 1 FROM platform.outbox_events WHERE event_type = $1', [
+            SOURCES.COMPLETED.eventType,
+          ])
+        ).length > 0,
+    );
+    const { eventId, found } = await oneCase('COMPLETED', workOrderId, workOrderId);
+    await deliveredTwice('COMPLETED', eventId, workOrderId);
+    await take(found);
+    const record = () =>
+      recordRows(['service.work_orders', 'fulfillment.service_requests'], [workOrderId, request]);
+    await undeclaredKindRefused('COMPLETED', found, 'WORK_ORDER_CLOSE', record);
+    await resolve('COMPLETED', found, record);
   }, 180_000);
 
   test('CAMPAIGN_RUN_FAILED from the worker audience job: one case about the run, duplicates change nothing, no action kind exists, resolved', async () => {

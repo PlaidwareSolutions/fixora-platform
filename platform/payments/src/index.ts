@@ -60,6 +60,8 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  RefundListAnswer,
+  RefundListItem,
   StatusAnswer,
   StatusQuery,
   StatusReadScope,
@@ -68,6 +70,8 @@ export {
   PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
   acknowledgedOnlyPayload,
   acknowledgedOnlyReason,
+  payeeChangedPayload,
+  payeeChangedReference,
 } from './acknowledged.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
 export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';
@@ -115,6 +119,7 @@ export {
   observeProviderFact,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
 } from './reads.js';
@@ -135,13 +140,23 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
+export {
+  type ClosedCallDoubt,
+  closedCallDoubts,
+  closedCallLastShown,
+  closedCallShowedCharge,
+  isClosedCallReadReplaced,
+  latestClosedCallRead,
+  readClosedCall,
+} from './closed-calls.js';
 export type {
   ClosedCallFinding,
   ClosedCallRead,
   ClosedCallReadOutcome,
   KeptClosedCallRead,
 } from './closed-calls.js';
+export { paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
+export type { NotTakenRead, NotTakenScope } from './not-taken.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
@@ -165,6 +180,8 @@ export {
 export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
+  newestPayoutReadOf,
+  payoutReadOfId,
   readSilentPayout,
   readStuckPayout,
 } from './silent-payouts.js';
@@ -172,6 +189,7 @@ export type {
   PayoutFailureRead,
   PayoutReadBasis,
   SilentPayoutFinding,
+  KeptPayoutRead,
   SilentPayoutRead,
   SilentPayoutReadOutcome,
 } from './silent-payouts.js';

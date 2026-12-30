@@ -13,7 +13,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import {
+  type AuditEventInput,
+  recordAuditEvent,
+  revealAuditEventText,
+} from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
 import type { PaymentWebhookFact, RegisteredPaymentProviders } from '@fixora/platform-payments';
@@ -39,6 +43,16 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type ConfirmKeptHoldChargeInput,
+  type FreeKeptHoldInput,
+  type KeptHoldDecisionInput,
+  type ProposeKeptHoldChargeInput,
+  confirmKeptHoldChargeCommand,
+  freeKeptHoldCommand,
+  proposeKeptHoldChargeCommand,
+  withdrawKeptHoldChargeCommand,
+} from '../application/commands/kept-holds.js';
+import {
   type RetryDeclinedRefundInput,
   retryDeclinedRefundCommand,
 } from '../application/commands/refund-retry.js';
@@ -53,6 +67,14 @@ import {
   type PreparePaymentEntryInput,
   preparePaymentEntryCommand,
 } from '../application/commands/payment-entry.js';
+import {
+  type FirstHoldQuestion,
+  type PayoutQuestion,
+  type ReportedPayee,
+  askAfterReport,
+  askBeforeFirstHold,
+  askBeforePayout,
+} from '../application/commands/payee-status.js';
 import {
   type PayeeOnboardingDto,
   type PayeeOnboardingRuntime,
@@ -96,6 +118,16 @@ import {
   checkCaptureAgainCommand,
   runCaptureCheck,
 } from '../application/commands/capture-check.js';
+import {
+  type AlertedCheck,
+  CHECK_ALERT_SETTINGS,
+  type CheckAlertPort,
+  type CheckAlertRuntime,
+  type CheckRun,
+  type CheckRunEnd,
+  type NotedCheck,
+  noteCheck,
+} from '../application/commands/check-alerts.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
   type SavedAnswersRuntime,
@@ -132,7 +164,9 @@ import {
 import {
   type PayoutEvaluationRun,
   type PayoutEvaluationSummary,
+  type PayeeStatusesSummary,
   createEvaluatePayoutsSweep,
+  createReadPayeeStatusesJob,
 } from '../application/commands/payout-evaluation.js';
 import {
   RECONCILE_ACTIONS,
@@ -191,6 +225,12 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import {
+  RELEASE_HOLDS_SETTINGS,
+  type ReleaseHoldsRun,
+  type ReleaseHoldsSummary,
+  createReleaseHoldsSweep,
+} from '../application/commands/ended-jobs.js';
 import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
@@ -214,6 +254,7 @@ import {
   type TechnicianWorkPort,
   type TransitionSink,
   type WorkOrderClaimsPort,
+  type WorkRecordsPort,
 } from '../application/ports/ports.js';
 import type {
   PaymentDto,
@@ -234,6 +275,12 @@ import {
   type TechnicianEarningsDto,
   getTechnicianEarnings,
 } from '../application/queries/earnings.js';
+import type { KeptHoldDecisionDto } from '../application/queries/kept-hold-dto.js';
+import {
+  type KeptHoldOptionsDto,
+  type WorkRecordDto,
+  getKeptHoldOptions,
+} from '../application/queries/kept-hold.js';
 import {
   type PaymentViewer,
   getPayment,
@@ -245,14 +292,18 @@ import {
   type ReconciliationItemsDto,
   listReconciliationItems,
 } from '../application/queries/reconciliation-items.js';
+import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
+import { keptHoldRepository } from '../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
 import {
   payeeReferenceRepository,
   payoutReleaseIntentRepository,
 } from '../infrastructure/repositories/payout-release-repository.js';
+import { payeeStatusRepository } from '../infrastructure/repositories/payee-status-repository.js';
+import { payoutOutcomeReviewRepository } from '../infrastructure/repositories/payout-outcome-repository.js';
 import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
 import {
   customerPaymentProfileRepository,
@@ -323,6 +374,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
+// G-COM-002-31: a scheduled check that keeps failing
+export type { AlertedCheck, CheckAlertPort, CheckRun, CheckRunEnd, NotedCheck };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
@@ -342,6 +395,9 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
+  // G-COM-002-31: when a check that keeps failing is told to staff
+  CHECK_ALERT_SETTINGS,
   // G-COM-002-6: the payout creation sweep's settings
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
@@ -390,6 +446,8 @@ export type {
   TransitionSink,
   WorkOrderClaimState,
   WorkOrderClaimsPort,
+  WorkRecord,
+  WorkRecordsPort,
 } from '../application/ports/ports.js';
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
@@ -433,6 +491,9 @@ export type {
   ResolveUnmatchedItemData,
   ResolveUnmatchedItemInput,
   RefundPaymentInput,
+  KeptHoldDecisionDto,
+  KeptHoldOptionsDto,
+  WorkRecordDto,
   StaffPaymentDto,
 };
 
@@ -466,9 +527,13 @@ export interface CommerceApplicationDeps {
   readonly riskHolds?: PayoutRiskPort;
   /**
    * G-COM-004-3: Trust & Risk's open-claim read of the work order, on the decision pool. Absent: every
-   * payout's claim status is unknown, so nothing is eligible.
+   * payout's claim status is unknown, so nothing is eligible, and no kept hold is charged.
    */
   readonly workOrderClaims?: WorkOrderClaimsPort;
+  /**
+   * FIX-COM-005 box 4: the records of a job, on the decision pool. Absent: no kept hold is charged.
+   */
+  readonly workRecords?: WorkRecordsPort;
   /**
    * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
    * Absent: starting a payee's onboarding is unavailable (fail closed).
@@ -479,6 +544,11 @@ export interface CommerceApplicationDeps {
    * Execution on the decision pool. Absent: the earnings read is unavailable (fail closed).
    */
   readonly technicianWork?: TechnicianWorkPort;
+  /**
+   * G-COM-002-31: where staff see a scheduled check that keeps failing (`fixora-worker`: the list of
+   * failed jobs). Absent: `noteCheck` counts and tells nothing.
+   */
+  readonly checkAlerts?: CheckAlertPort;
   /**
    * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
    * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
@@ -493,6 +563,18 @@ export interface CommerceApplicationDeps {
 type Command<I> = (tx: Transaction, input: I) => Promise<CommandResult<PaymentCommandData>>;
 
 export interface CommerceApplication {
+  /**
+   * G-COM-002-7: asks the provider whether a company's account is active and stores the answer. Each runs
+   * outside any transaction, before the command that reads the answer; none of them decides anything.
+   */
+  readonly payeeStatus: {
+    /** Before `authorizePayment`; a person has an item when the answer will stop the hold. */
+    readonly askBeforeFirstHold: (input: FirstHoldQuestion) => Promise<void>;
+    /** Before a staff decision about a payout; an unknown payout asks nothing. */
+    readonly askBeforePayout: (input: PayoutQuestion) => Promise<void>;
+    /** After the provider reported a change of an account: the report itself is never believed. */
+    readonly askAfterReport: (input: ReportedPayee) => Promise<void>;
+  };
   readonly commands: {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
@@ -501,6 +583,14 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /**
+     * FIX-COM-005 box 4: what staff decide about the hold of a job that ended after work was started and
+     * before it was completed: free it, or, by two people, charge a part or all of it.
+     */
+    readonly freeKeptHold: Command<FreeKeptHoldInput>;
+    readonly proposeKeptHoldCharge: Command<ProposeKeptHoldChargeInput>;
+    readonly confirmKeptHoldCharge: Command<ConfirmKeptHoldChargeInput>;
+    readonly withdrawKeptHoldCharge: Command<KeptHoldDecisionInput>;
     /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
     readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
@@ -644,6 +734,10 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-COM-005 box 4 (`GetKeptHoldOptions`): what staff may decide about a kept hold now. */
+    readonly getKeptHoldOptions: (
+      input: Parameters<typeof getKeptHoldOptions>[1],
+    ) => Promise<KeptHoldOptionsDto>;
     /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
     readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
@@ -709,6 +803,23 @@ export interface CommerceApplication {
      * Without the policy and risk ports composed, nothing is eligible.
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
+    /**
+     * G-COM-002-7: asks the provider about the companies whose waiting payouts lack only that answer.
+     * `fixora-worker` runs it on the `payments` queue; it holds a payout for which the answer was the last
+     * thing missing, and releases none.
+     */
+    readonly readPayeeStatuses: (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary>;
+    /**
+     * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
+     * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
+     * `approvedScope` and `parties` ports; it is the one job that sends a call, and only that call.
+     */
+    readonly releaseHolds: (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary>;
+    /**
+     * G-COM-002-31: notes how one run of a check ended. The fifth counted failure in a row opens one
+     * record for staff through `checkAlerts`; the first run that works closes it. It moves no money.
+     */
+    readonly noteCheck: (check: AlertedCheck, run: CheckRun) => Promise<NotedCheck>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -741,16 +852,22 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    payeeStatuses: payeeStatusRepository,
+    keptHolds: keptHoldRepository,
     database: deps.database,
     providers: deps.providers,
     approvedScope: deps.approvedScope,
     parties: deps.parties,
     memberships: deps.memberships,
     policy: deps.policy,
+    workOrderClaims: deps.workOrderClaims,
+    workRecords: deps.workRecords,
     transitions: sink,
     logger: deps.logger.child({ domain: 'commerce' }),
     counter: telemetry.counter(COMMERCE_COMMANDS_COUNTER),
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    auditedReason: async (tx: Transaction, auditId: string) =>
+      (await revealAuditEventText(tx, auditId))?.reason ?? null,
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
   });
@@ -779,8 +896,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     consumedFacts: consumedFactRepository,
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
+    payoutReviews: payoutOutcomeReviewRepository,
     riskHolds: deps.riskHolds,
-    workOrderClaims: deps.workOrderClaims,
+  });
+  const checkAlertRuntime: CheckAlertRuntime = Object.freeze({
+    ...runtime,
+    checkFailures: checkFailureRepository,
+    checkAlerts: deps.checkAlerts,
   });
   const entryRuntime: PaymentEntryRuntime = Object.freeze({
     ...runtime,
@@ -819,6 +941,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
         renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
+    payeeStatus: Object.freeze({
+      askBeforeFirstHold: (input: FirstHoldQuestion) => askBeforeFirstHold(runtime, input),
+      askBeforePayout: (input: PayoutQuestion) => askBeforePayout(payoutRuntime, input),
+      askAfterReport: async (input: ReportedPayee) => {
+        await askAfterReport(runtime, input);
+      },
+    }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
       authorizePayment: (tx, input) => authorizePaymentCommand(runtime, tx, input),
@@ -826,6 +955,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      freeKeptHold: (tx, input) => freeKeptHoldCommand(runtime, tx, input),
+      proposeKeptHoldCharge: (tx, input) => proposeKeptHoldChargeCommand(runtime, tx, input),
+      confirmKeptHoldCharge: (tx, input) => confirmKeptHoldChargeCommand(runtime, tx, input),
+      withdrawKeptHoldCharge: (tx, input) => withdrawKeptHoldChargeCommand(runtime, tx, input),
       retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
@@ -844,7 +977,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     disputeChecks: Object.freeze({
-      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(runtime, followUp),
+      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(payoutRuntime, followUp),
     }),
     payoutCalls: Object.freeze({
       advance: (
@@ -876,6 +1009,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ) =>
         advancePaymentIntent(runtime, followUp.operationId, {
           read: followUp.read,
+          ...(followUp.sendAgain === true ? { sendAgain: true } : {}),
           ...(followUp.paymentMethodReference === undefined
             ? {}
             : { paymentMethodReference: followUp.paymentMethodReference }),
@@ -895,6 +1029,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
+      getKeptHoldOptions: (input: Parameters<typeof getKeptHoldOptions>[1]) =>
+        getKeptHoldOptions(runtime, input),
       listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
@@ -943,8 +1079,15 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
-      evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
+      evaluatePayouts: createEvaluatePayoutsSweep(
+        Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
+      ),
+      readPayeeStatuses: createReadPayeeStatusesJob(
+        Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
+      ),
+      noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
+      releaseHolds: createReleaseHoldsSweep(runtime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

@@ -150,6 +150,8 @@ export async function runAcceptOrganizationInvitation(
   ) {
     return refusal(IDENTITY_ORGANIZATION_ALREADY_MEMBER);
   }
+  // OD-SEC-H-S1-01 (founder, 2026-11-10): nobody accepts an invitation they issued themselves
+  if (invitation.invitedByUserId === actor.userId) return ORGANIZATION_INVITATION_NOT_VALID();
   const membership = await organizationRepository.insertMembership(tx, {
     organizationId: invitation.organizationId,
     userId: actor.userId,

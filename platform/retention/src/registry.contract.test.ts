@@ -413,6 +413,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.dispute_checks',
         'CONFIDENTIAL',
       ],
+      // G-COM-005-16 (migration 0175)
+      [
+        'commerce-dispute-check-return',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.dispute_check_returns',
+        'CONFIDENTIAL',
+      ],
       [
         'commerce-payee-provider-reference',
         'deferred',
@@ -446,6 +454,77 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-commerce',
         'commerce.payee_onboarding_intents',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-check-failure',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.check_failures',
+        'INTERNAL',
+      ],
+      // FIX-COM-005 box 4 (migration 0169)
+      [
+        'commerce-kept-hold-charge',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.kept_hold_charges',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-kept-hold-decision',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.kept_hold_decisions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-false-charge-review',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.false_charge_reviews',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund-check',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refund_checks',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-not-taken-read',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.not_taken_reads',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-not-taken-confirmation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.not_taken_confirmations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-outcome-review',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_outcome_reviews',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payee-status-reading',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_readings',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payee-status-item',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_status_items',
         'CONFIDENTIAL',
       ],
       [
@@ -641,6 +720,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/platform-payments',
         'platform.payment_call_answer_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-closed-call-charge',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_charges',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-closed-call-fee',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_fees',
         'CONFIDENTIAL',
       ],
       [
@@ -1252,7 +1345,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-marketplace-fulfillment',
         'fulfillment.fulfillment_decisions',
-        'INTERNAL',
+        'CONFIDENTIAL',
       ],
       [
         'fulfillment-assignment',
@@ -1438,11 +1531,22 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact-sweep-failure',
         // G-COM-005-5: the staff checks of a payment's disputes
         'commerce-dispute-check',
+        'commerce-dispute-check-return',
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
         'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
+        'commerce-check-failure',
+        'commerce-kept-hold-charge',
+        'commerce-kept-hold-decision',
+        'commerce-false-charge-review',
+        'commerce-refund-check',
+        'commerce-not-taken-read',
+        'commerce-not-taken-confirmation',
+        'commerce-payout-outcome-review',
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[
@@ -1483,6 +1587,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer-amount', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-charge', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-fee', expect.stringContaining('OD-W6-14')],
       ['payment-closed-call-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
@@ -1637,7 +1743,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                         entry.id.startsWith('payment-provider-call') ||
                         entry.id === 'payment-payout-read' ||
                         entry.id.startsWith('payment-call-answer') ||
-                        entry.id === 'payment-closed-call-read'
+                        entry.id.startsWith('payment-closed-call')
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
@@ -1681,6 +1787,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.feature_flags');
     expect(tables).not.toContain('platform.feature_flag_rollouts');
+  });
+
+  test('business settings and their changes are not registered: they are the setting history (FIX-MGMT-008 Part 2, ADR-0024)', () => {
+    const tables = RETENTION_CLASSES.map((entry) => entry.table);
+    expect(tables).not.toContain('platform.business_settings');
+    expect(tables).not.toContain('platform.business_setting_changes');
   });
 
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {

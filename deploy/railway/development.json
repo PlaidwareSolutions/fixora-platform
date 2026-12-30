@@ -76,6 +76,7 @@
         "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
         "PUBLIC_STORAGE_ORIGIN": "https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com",
+        "PUBLIC_LABEL_PHOTO": "off",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -132,6 +133,7 @@
         "PUBLIC_APP_ENV": "development",
         "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
+        "PUBLIC_STORAGE_ORIGIN": "https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -183,6 +185,8 @@
         "NEXT_TELEMETRY_DISABLED": "1",
         "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
+        "PUBLIC_EVIDENCE_ORIGIN": "https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com",
+        "PUBLIC_CONTRACTOR_APP_ORIGIN": "https://fixora-contractor.nawazcoded.me",
         "STAFF_APP_ORIGIN": "https://fixora-operations.nawazcoded.me",
         "STAFF_EDGE_ACCESS_TEAM_DOMAIN": "solutions-db3.cloudflareaccess.com",
         "STAFF_EDGE_ACCESS_AUDIENCE": "1dfb9a5dd8cdc4ba79163e29c39eef7a5760457325641f771478879eed52d70b",
@@ -372,6 +376,7 @@
         "AUTH_PROVIDER": "stytch",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "INTEGRATION_SCRIPTED_PARTNER": "off",
         "LABEL_READING_PROVIDER": "none",
         "PORT": "8080",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
@@ -401,7 +406,8 @@
         "PAYMENT_PROVIDER_SECRET",
         "PAYMENT_WEBHOOK_SECRET",
         "PAYMENT_PUBLISHABLE_KEY",
-        "LABEL_READING_PROVIDER_API_KEY"
+        "LABEL_READING_PROVIDER_API_KEY",
+        "INTEGRATION_SECRET_TEST_RECEIVER"
       ]
     },
     {
@@ -476,8 +482,10 @@
         "ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS": "300000",
         "SUPPLY_EXPIRY_WARNING_WINDOW_DAYS": "30",
         "FULFILLMENT_MATCHING_ENABLED": "false",
+        "ACCOUNT_ERASURE_DECISIONS_ENABLED": "false",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "INTEGRATION_SCRIPTED_PARTNER": "off",
         "R2_ACCOUNT_ID": "db356ac44b40bc2b194b6838d03eb84b",
         "R2_BUCKET": "fixora-development-private",
         "STORAGE_SIGNED_URL_TTL_SECONDS": "900",
@@ -493,7 +501,8 @@
         "R2_SECRET_KEY",
         "EMAIL_PROVIDER_SECRET",
         "PAYMENT_PROVIDER_SECRET",
-        "PAYMENT_PUBLISHABLE_KEY"
+        "PAYMENT_PUBLISHABLE_KEY",
+        "INTEGRATION_SECRET_TEST_RECEIVER"
       ]
     },
     {

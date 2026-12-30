@@ -18,6 +18,8 @@ import {
   type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
+  type RefundListAnswer,
+  type RefundListItem,
   type ReleaseAuthorizationAnswer,
   type StatusAnswer,
 } from './ports.js';
@@ -217,7 +219,15 @@ export function readStatusAnswer(
   allowed: readonly PaymentFactSubject[] = PAYMENT_FACT_SUBJECTS,
 ): StatusAnswer {
   const answer = record(value);
-  if (answer.found === false) return Object.freeze({ found: false });
+  if (answer.found === false) {
+    const heldAmount = optionalAmount(answer.heldAmount);
+    return Object.freeze({
+      found: false,
+      ...(answer.holdStands === true ? { holdStands: true as const } : {}),
+      ...(answer.holdStands === true && heldAmount !== null ? { heldAmount } : {}),
+      ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
+    });
+  }
   if (answer.found !== true) return invalid();
   const subject = answer.subject;
   if (typeof subject !== 'string' || !(allowed as readonly string[]).includes(subject)) {
@@ -232,6 +242,9 @@ export function readStatusAnswer(
   // G-COM-002-6: the provider's card fee is a fact about a succeeded capture only
   const processingFee = feeWithin(answer.processingFee, status, amount);
   if (processingFee !== null && subject !== 'CAPTURE') return invalid();
+  // G-COM-005-21: so is the platform fee it took
+  const platformFee = feeWithin(answer.platformFee, status, amount);
+  if (platformFee !== null && subject !== 'CAPTURE') return invalid();
   // ADR-0023 RH-9: said of a hold that ended, and of nothing else
   const ended = endedOf(
     answer.holdAlreadyEnded,
@@ -245,6 +258,7 @@ export function readStatusAnswer(
     amount,
     occurredAt: instant(answer.occurredAt),
     processingFee,
+    ...(platformFee === null ? {} : { platformFee }),
     ...(ended === null ? {} : { holdAlreadyEnded: ended }),
   });
 }
@@ -255,8 +269,10 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
   if (answer.complete === false) return Object.freeze({ complete: false });
   if (answer.complete !== true || !Array.isArray(answer.disputes)) return invalid();
   const disputes = answer.disputes.map((item: unknown): DisputeListItem => {
-    const { providerReference, standing } = record(item);
+    const { providerReference, standing, amount } = record(item);
     if (
+      !isMoney(amount) ||
+      amount.amountMinor <= 0n ||
       typeof standing !== 'string' ||
       !(PAYMENT_DISPUTE_STANDINGS as readonly string[]).includes(standing)
     ) {
@@ -265,10 +281,31 @@ export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
     return Object.freeze({
       providerReference: reference(providerReference),
       standing: standing as PaymentDisputeStanding,
+      amount,
     });
   });
   if (new Set(disputes.map((d) => d.providerReference)).size !== disputes.length) return invalid();
   return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
+}
+
+/** A refund list; one that names a refund twice, or one without an amount, is unusable. */
+export function readRefundListAnswer(value: unknown): RefundListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.refunds)) return invalid();
+  const refunds = answer.refunds.map((item: unknown): RefundListItem => {
+    const { providerReference, status, amount } = record(item);
+    if (!(MONEY_STATUSES as readonly unknown[]).includes(status) || !isMoney(amount)) {
+      return invalid();
+    }
+    return Object.freeze({
+      providerReference: reference(providerReference),
+      status: status as MoneyCallStatus,
+      amount,
+    });
+  });
+  if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
+  return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

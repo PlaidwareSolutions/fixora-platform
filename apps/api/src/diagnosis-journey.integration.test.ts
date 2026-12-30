@@ -13,6 +13,7 @@ import {
   DENY_CHECK,
   registerVersions,
   setUpDiagnosisActors,
+  confirmSafetyStatements,
 } from './test-support/diagnosis-actors.js';
 import {
   type CallResult,
@@ -272,7 +273,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     j.caseId = String(made.data.diagnostic_case_id);
     j.version = Number(made.data.version);
 
-    // the questions come from the server: placeholder wording, not for release (OD-W2-03/-04 open)
+    // the questions come from the server: draft wording, refused in Production (OD-W2-03/-04 open)
     const questions = ok(await j.read('getIntakeQuestions', '/intake-questions'), 'questions');
     expect(questions.data.release_status).toBe('NOT_FOR_RELEASE');
     const list = questions.data.questions as {
@@ -281,12 +282,22 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       prompt: string;
     }[];
     expect(new Set(list.map((q) => q.section))).toEqual(new Set(['intake', 'safety']));
-    for (const q of list) expect(q.prompt).toMatch(/^PLACEHOLDER \(not for release\)/);
+    for (const section of ['intake', 'safety']) {
+      // the draft mark, once per card (owner decision 2026-12-26)
+      const prompts = list.filter((q) => q.section === section).map((q) => q.prompt);
+      expect(prompts.filter((p) => p.endsWith(' (Placeholder)'))).toEqual(prompts.slice(-1));
+    }
     for (const q of list) {
       ok(
         await j.cmd('recordIntakeAnswer', '/intake-answers', {
           question_key: q.question_key,
-          answer: q.question_key === 'placeholder_issue_description' ? ANSWER : 'no',
+          // the safety statements are confirmed as the homeowner app does; anything else needs a person
+          answer:
+            q.question_key === 'placeholder_issue_description'
+              ? ANSWER
+              : q.section === 'safety'
+                ? true
+                : 'no',
         }),
         `answer ${q.question_key}`,
       );
@@ -666,7 +677,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     // the household sees a held step with the governed placeholder notice, never an all-clear
     const held = (await j.status()).data;
     expect(
-      held.safety_notice === null || (held.safety_notice as string).startsWith('PLACEHOLDER'),
+      held.safety_notice === null ||
+        (held.safety_notice as string).startsWith('No result is shown for this case'),
     ).toBe(true);
 
     expect(await workerLeg(j, fake)).toBe('routed');
@@ -846,7 +858,9 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     // the household's step is the stop, with the governed placeholder notice
     const stop = (await j.status()).data;
     expect(stop.step).toBe('STOPPED');
-    expect(String(stop.safety_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(String(stop.safety_notice)).toMatch(
+      /^We cannot continue an online assessment for this problem\./,
+    );
 
     const event = (await outbox(j.caseId)).find((e) => e.event_type.endsWith('safety_escalated'));
     expect(event).toBeDefined();
@@ -971,7 +985,9 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     expect(submit.data.safety_check).toMatchObject({ outcome: 'deny', allows_result: false });
     const stop = (await j.status()).data;
     expect(stop.step).toBe('STOPPED');
-    expect(String(stop.safety_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(String(stop.safety_notice)).toMatch(
+      /^We cannot continue an online assessment for this problem\./,
+    );
     expect(await workerLeg(j, fake)).toBe('routed');
     expect(fake.calls()).toBe(0);
     // a real deny is not a no-policy case: a reviewer cannot conclude it with a result
@@ -1041,6 +1057,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       'create',
     );
     j.caseId = String(made.data.diagnostic_case_id);
+    await confirmSafetyStatements(a(), j.caseId);
     j.version = Number(made.data.version);
     const video = { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' };
     const upload = () =>

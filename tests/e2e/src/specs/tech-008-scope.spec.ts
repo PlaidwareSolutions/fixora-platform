@@ -186,6 +186,39 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     await retireSchedulingFixture();
   });
 
+  test('G-SVC-006-1: a price below the lowest price for a job is refused with the reason, nothing is saved, and the corrected price is accepted', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const job = await scheduledJob();
+    await arrive(job);
+    await signIn(page, job.technician.token);
+    await page.goto(`/jobs/${job.requestId}/findings`);
+    await page.getByTestId('accept-work-order').click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await page.goto(`/jobs/${job.requestId}/scope`);
+    // the test server's SAMPLE minimum is 50.00 dollars: one cent below it, then exactly it
+    const words = `Replace the trap ${String(Date.now())}`;
+    await confirmOnScreen(page, words, '49.99');
+    const result = page.getByTestId('scope-result');
+    await expect(result).toContainText('This price is too low for this job');
+    await expect(page.getByTestId('scope-below-minimum')).toContainText(
+      'The lowest total Fixora accepts for this job is $50.00.',
+    );
+    await expect(page.getByTestId('scope-below-minimum')).toContainText('(Placeholder)');
+    await expect(result).toBeFocused();
+    await checkAccessibility();
+    expect((await serverHistory(job)).versions).toEqual([]);
+    // the form keeps what was typed; only the price has to change
+    await expect(page.getByTestId('scope-input')).toHaveValue(words);
+    await expect(page.getByTestId('scope-labor')).toHaveValue('49.99');
+    await confirmOnScreen(page, words, '50');
+    await expect(result).toContainText('Scope confirmed. Fixora confirmed it.');
+    expect((await serverScope(job)).current).toMatchObject({
+      price: { total: { amount_minor: 5000, currency: 'USD' } },
+    });
+  });
+
   test('from a recorded finding to a confirmed scope to started work: no start before a confirmed scope (the server refuses it too); a double tap confirms ONE immutable version; work starts once', async ({
     page,
     checkAccessibility,

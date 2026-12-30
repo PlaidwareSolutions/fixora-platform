@@ -588,3 +588,47 @@ Recorded under the owner's decision of 2026-12-24, item 3 (`docs/01-business/fou
 # Amendment 2026-12-25: `GetApprovedScopeVersion` answers the assignment (section 8; G-COM-002-21)
 
 The facade read also answers `assignmentId`, the assignment the work order was made for. It is fixed at creation. Commerce reads the payee from it. It reaches no client.
+
+# Amendment 2026-12-26: G-SVC-006-1 (a price below the minimum job price is refused)
+
+Recorded under the owner decision of 2026-12-24, item 2 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`; OD-W6-05). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission (`docs/implementation/G-SVC-006-1-plan.md`).
+
+- **`ConfirmScope`, `RequestScopeChange` (section 7).** The total of the technician's price must be at least the minimum job price in force, compared in whole minor units of one currency. Below it the command is refused with the minimum, so the technician sees why. Exactly the minimum is accepted. A refusal writes nothing. This supersedes, for these two commands, the statements that no minimum exists here.
+- **Policy integration (section 14).** The minimum is the active version of the declared policy `service.minimum-job-price`, evaluated through Trust & Risk for the geography stored on the service request (read through the Fulfillment port). With no active version for that area no minimum applies (OD-W6-05, 2026-12-24). If the area is not known, the price is refused only while a minimum is in force somewhere. An amount that waits for a decision, or a version marked as a placeholder in Production, is no approved amount: the version of the next wider area is asked, so it hides no approved minimum. Without one no minimum applies and the audit row says `PLACEHOLDER_NOT_APPLIED`. Staff get one open record per such version on the list of failed jobs in the same transaction; the next accepted price after that version is no longer in force closes it. A version that is invalid or in another currency refuses every price until a person corrects or retires it. The decision holds the work order id and no price. No amount is decided and none is written in code.
+- **What is not judged again.** A repeat of an accepted request, a price already recorded, and the homeowner's approval of a change that is already waiting.
+
+# Amendment 2026-12-28: `GetApprovedScopeVersion` answers whether work had started (section 8; G-FUL-002-1 step 2)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder direction 3 of 2026-12-28 (payment for authorized work and materials is protected). The text above is unchanged and reads together with this note, which adds no command, event, state or permission (`docs/implementation/G-FUL-002-1-step-2-plan.md`).
+
+- **Aggregate.** A work order keeps `work_start`: `NOT_STARTED`, `STARTED` or `NOT_KNOWN`. It becomes `STARTED` when the work order enters `IN_PROGRESS`, and it stays so in every later state, `CANCELLED` included. The database keeps it from the state; no command writes it.
+- **Query contract.** The facade read also answers `workStart`. It reaches no client. A reader that decides about money treats every value except `NOT_STARTED` as started.
+- **Older rows.** A work order that was cancelled before this note and has no task, part or scope change is `NOT_KNOWN`. It is never counted as "not started".
+
+# Amendment 2026-12-28: C-10 (the minimum job price by trade)
+
+Recorded under the founder direction of 2026-12-28, point 6 and the amendment of ADR-0010 of the same day. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+
+- **Policy integration (section 14).** `service.minimum-job-price` is evaluated for the geography and the trade of the service request. The trade comes from Marketplace & Supply through a port, by the code stored at the booking. A version for the trade and the area counts before one for the area alone. A placeholder hides neither.
+- **An unknown trade.** The versions for every trade apply. While one for a single trade is in force, the price is refused as `SERVICE_MINIMUM_PRICE_NOT_USABLE`.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (started work that stops before it is completed is announced)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28. The text above is unchanged and reads together with this note, which adds no command, state, permission or migration (`docs/implementation/G-FUL-002-1-step-3-plan.md`).
+
+- **Section 9, Published events.** `WORK_STOPPED_UNFINISHED` v1 is published once for each work order whose work had started and whose assignment ended before the work was completed: the work order, its service request and the instant the assignment ended. It carries no reason, person, price or address.
+- **Section 9, Published events.** `WORK_COMPLETED_IN_ENDED_VISIT` v1, with the same fields, is published once for a work order whose work was completed while its assignment ended by a takeover or a cancellation: both were written in the same instant. The work is finished and nobody else is to be sent.
+- **Consumed events (section 10).** `APPOINTMENT_CANCELLED` (Marketplace Fulfillment) and this domain's own `WORK_STARTED`. After each, the domain reads its work orders of that request and, through the Fulfillment port, whether their assignment has ended. Each reader runs after its own side was committed, so the later one always sees both facts, whichever came first. A Fulfillment that cannot answer is retried, never read as "the job goes on".
+- **What it does not do.** No work order moves. Staff close it with `CloseWorkOrderAfterAssignmentEnded`. No payment, hold or fee is touched. The hold is kept for a person to decide.
+
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
+
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+
+- **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `service-execution.privacy-export` under its own registered system actor. It writes a private object `exports/privacy/<export-id>/service-execution.json`, and one audit row. In it: the person's own problem reports; and, while they can still open the home, the jobs they booked, by the rules of the app's own reads (scope and price for whoever booked; findings, parts and the outcome of completed work, without what a correction replaced). Never a technician, a file, a task or a staff record.
+
+# Amendment 2026-12-28: FIX-COM-005 box 4 (the photos and parts of a job, for Commerce)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
+
+- **Section 8, Query contract.** `GetJobRecords` (new query, internal; no route): the uploaded photos and the recorded parts of one work order, each with its id and the time, and the name of a part. A part that was corrected is not listed. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No price, person or picture.

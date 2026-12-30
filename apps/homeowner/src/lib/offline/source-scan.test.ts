@@ -49,6 +49,16 @@ describe('what may keep data on the device', () => {
     expect(filesMatching(/indexedDB/)).toEqual([]);
   });
 
+  it('T-SC-6 the ops switch of the worker also decides whether a read is kept', () => {
+    expect(readFileSync(join(SRC, 'lib/app-context.tsx'), 'utf8')).toMatch(
+      /createKeptReads\(\{\s*enabled: SERVICE_WORKER_ENABLED,/,
+    );
+    expect(filesMatching(/createKeptReads\(/)).toEqual([
+      'lib/app-context.tsx',
+      'lib/offline/kept-reads.ts',
+    ]);
+  });
+
   it('T-SC-3 no screen of the never-cache list or the inbox imports the kept reads', () => {
     const importers = filesMatching(/offline\/kept-reads|offline\/use-kept-read/);
     for (const file of importers) {

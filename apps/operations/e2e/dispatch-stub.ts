@@ -94,6 +94,8 @@ export interface StubRequest {
   visitUnderWay: boolean;
   /** Visits a takeover would cancel. */
   visits: string[];
+  /** The technicians whose latest assignment a takeover ended. */
+  takenOff: string[];
 }
 
 export interface Recorded {
@@ -144,6 +146,7 @@ export function serviceRequest(n: number, overrides: Partial<StubRequest> = {}):
     assignment: null,
     visitUnderWay: false,
     visits: [],
+    takenOff: [],
     ...overrides,
   };
 }
@@ -164,6 +167,13 @@ export class DispatchStub {
   serviceRequests: StubRequest[] = [];
   /** The technicians a generate admits, in rank order. */
   pool: string[] = [];
+  /** Who works in the trade and area of every request, in the server's order. */
+  areaTechnicians: {
+    technician_id: string;
+    company_name: string;
+    eligible_now: 'YES' | 'NO' | 'UNKNOWN';
+    reason_codes: string[];
+  }[] = [];
   /** Technicians the eligibility check refuses (assign). */
   ineligible = new Set<string>();
   /** The signed-in staff member's own technician row (assigning it is refused). */
@@ -184,6 +194,8 @@ export class DispatchStub {
   readDelays: number[] = [];
   failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
+  /** Without an active matching policy a request with no live offer goes to a person instead. */
+  policyActive = true;
   private counter = 0;
 
   requestsTo(pattern: RegExp): Recorded[] {
@@ -280,6 +292,27 @@ export class DispatchStub {
         ? err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND')
         : this.slow(this.dispatchView(r));
     }
+    const choices = /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/technicians$/.exec(
+      path,
+    );
+    if (choices !== null) {
+      if (Object.keys(query).some((name) => name !== 'after')) {
+        this.violations.push(`${path}: query`);
+      }
+      if (this.find(choices[1] ?? '')?.state !== 'MANUAL_DISPATCH') {
+        return err(404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
+      }
+      const all = this.areaTechnicians.filter((t) => t.technician_id !== this.selfTechnicianId);
+      const from =
+        query.after === undefined ? 0 : all.findIndex((t) => t.technician_id === query.after) + 1;
+      if (query.after !== undefined && from === 0) return err(400, 'FULFILLMENT_REQUEST_INVALID');
+      const page = all.slice(from, from + 20);
+      return ok({
+        technicians: page,
+        next_after: from + 20 < all.length ? page.at(-1)?.technician_id : null,
+        limit_reached: false,
+      });
+    }
     const m =
       /^\/api\/v1\/manage\/service-requests\/([0-9a-f-]{36})\/(candidates|work-orders)$/.exec(path);
     if (m !== null) {
@@ -303,6 +336,7 @@ export class DispatchStub {
           eligibility_result: c.eligibility_result,
           rank: c.rank,
           withdrawn: c.withdrawn,
+          assignment_ended_by_takeover: r.takenOff.includes(c.technician_id),
         })),
       });
     }
@@ -446,7 +480,12 @@ export class DispatchStub {
             precondition: 'REQUEST_NOT_OFFERING',
           });
         }
+        // as the server: a live offer is never taken back by this command, with or without a policy
         if (r.liveOffer) return err(409, 'FULFILLMENT_OPEN_OFFER_EXISTS');
+        if (!this.policyActive) {
+          this.move(r, 'MANUAL_DISPATCH', 'NO_ACTIVE_POLICY');
+          return this.matching(r, 'NO_ACTIVE_POLICY', 0);
+        }
         const next = r.candidates.find((c) => !c.offered && !c.withdrawn);
         if (next === undefined) {
           this.move(r, 'MANUAL_DISPATCH', 'FIXTURE_OFFER_LIMIT');
@@ -500,6 +539,7 @@ export class DispatchStub {
           technician_id: assignee,
           candidate_id: candidate.id,
         };
+        r.takenOff = r.takenOff.filter((technician) => technician !== assignee);
         r.flagged = false;
         r.visits = [visitId(this.counter)];
         this.move(r, 'ASSIGNED', 'MANUAL_DISPATCH');
@@ -531,6 +571,7 @@ export class DispatchStub {
         const ended = r.assignment;
         const cancelled = r.visits;
         r.assignment = null;
+        if (ended !== null) r.takenOff = [...r.takenOff, ended.technician_id];
         r.visits = [];
         r.flagged = false;
         r.liveOffer = false;

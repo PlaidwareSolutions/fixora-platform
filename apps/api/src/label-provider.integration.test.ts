@@ -16,8 +16,10 @@ import { activateLabelRollout } from './test-support/label-rollout.js';
  * No key is real and nothing reaches the network. Fails closed without `DATABASE_URL` and `REDIS_URL`.
  */
 const KEY = 'test-key-not-real-0000';
-/** As many as the first three tests ask for: the last one is over it. */
-const LIMIT = 7;
+/** As many as the first three tests ask for: the next one is over the person's day. */
+const DAY_LIMIT = 7;
+/** One more: the read the day refuses still counts here, and the one after it is refused earlier. */
+const LIMIT = DAY_LIMIT + 1;
 const CEILING = 70_400;
 const PLACE = 'GPS=51.5,-0';
 const PICTURE = [0xff, 0xc0, 0, 8, 8, 0, 20, 0, 50, 1, 0xff, 0xda, 0, 3, 1, 42, 0xff, 0xd9];
@@ -73,6 +75,8 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
       LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '1000000',
       LABEL_READING_RATE_LIMIT: String(LIMIT),
       LABEL_READING_RATE_WINDOW_MS: '600000',
+      LABEL_READING_PERSON_DAILY_LIMIT: String(DAY_LIMIT),
+      LABEL_READING_HOME_DAILY_LIMIT: '100',
     };
     const parts = labelReadingFrom({
       source,
@@ -99,7 +103,7 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
     api = await startIdentityApi({
       requestTimeoutMs: 10_000,
       // the provider's 6 s limit is the adapter's own; a test does not wait for it
-      labelReading: { ...parts.composition, timeoutMs: 300 },
+      labelReading: { ...parts.composition, dayAllowance: reads.dayAllowance, timeoutMs: 300 },
       rateLimiter: reads.limiter,
     });
     a().authorizer.useReal();
@@ -210,9 +214,118 @@ describe('FIX-DIAG-013: a label read with the real adapter and a scripted provid
     expect(leaks(cut.body, await lastCall())).toEqual([]);
   });
 
+  test("the person's day is full: refused unsent in plain words, and no call is recorded", async () => {
+    const before = await lastCall();
+    const got = await read();
+    expect([got.status, got.code]).toEqual([429, 'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED']);
+    expect(JSON.stringify(got.body)).toContain('Type the details, or try again in a day.');
+    expect(sent).toHaveLength(0);
+    expect(await lastCall()).toEqual(before);
+    expect(leaks(got.body)).toEqual([]);
+  });
+
   test('the configured rate limit is the one that counts: the next read is refused unsent', async () => {
     const got = await read();
     expect([got.status, got.code]).toEqual([429, 'RATE_LIMITED']);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("FIX-DIAG-013: a person's and a home's reads of one day, counted in Redis", () => {
+  const PERSON = 3;
+  const HOME = 5;
+  const open: { close(): Promise<void> }[] = [];
+  const allowance = (redisUrl = process.env.REDIS_URL) => {
+    const source = {
+      APP_ENV: 'development',
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'fixora-api',
+      SERVICE_VERSION: 'test',
+      REDIS_URL: redisUrl,
+      LABEL_READING_PROVIDER: 'anthropic',
+      LABEL_READING_PROVIDER_API_KEY: KEY,
+      LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD: '1000000',
+      LABEL_READING_RATE_LIMIT: '100',
+      LABEL_READING_RATE_WINDOW_MS: '600000',
+      LABEL_READING_PERSON_DAILY_LIMIT: String(PERSON),
+      LABEL_READING_HOME_DAILY_LIMIT: String(HOME),
+    };
+    const reads = labelReadingFrom({
+      source,
+      config: loadServerConfig({ source, sections: [labelReadingSection] }).config.labelReading,
+      environment: 'development',
+      fetch: () => Promise.reject(new Error('no call is expected')),
+    })?.openRateLimiter(
+      LABEL_READ_BUCKET,
+      createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+    );
+    if (reads === undefined) throw new Error('label reading is off');
+    open.push(reads);
+    return reads.dayAllowance;
+  };
+  afterAll(async () => {
+    await Promise.all(open.map((reads) => reads.close()));
+  });
+
+  test('ten reads of one person at the same moment, over two servers: exactly the limit is let through', async () => {
+    const servers = [allowance(), allowance()] as const;
+    const userId = randomUUID();
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, (_, n) =>
+        servers[n % 2 === 0 ? 0 : 1].take({ userId, propertyId: randomUUID() }),
+      ),
+    );
+    expect(answers.filter((answer) => answer === 'ALLOWED')).toHaveLength(PERSON);
+    expect(answers.filter((answer) => answer === 'LIMIT_PERSON')).toHaveLength(10 - PERSON);
+    // another person has a day of their own
+    expect(await servers[0].take({ userId: randomUUID(), propertyId: randomUUID() })).toBe(
+      'ALLOWED',
+    );
+  });
+
+  test('the people of one home share its day, and another home has its own', async () => {
+    const day = allowance();
+    const propertyId = randomUUID();
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, () => day.take({ userId: randomUUID(), propertyId })),
+    );
+    expect(answers.filter((answer) => answer === 'ALLOWED')).toHaveLength(HOME);
+    expect(answers.filter((answer) => answer === 'LIMIT_HOME')).toHaveLength(8 - HOME);
+    expect(await day.take({ userId: randomUUID(), propertyId: randomUUID() })).toBe('ALLOWED');
+  });
+
+  test('a home whose day is over takes no place of the person who asks, and the other way round (D-44)', async () => {
+    const day = allowance();
+    const fullHome = randomUUID();
+    for (let n = 0; n < HOME; n += 1) {
+      expect(await day.take({ userId: randomUUID(), propertyId: fullHome })).toBe('ALLOWED');
+    }
+    const userId = randomUUID();
+    for (let n = 0; n < PERSON + 1; n += 1) {
+      expect(await day.take({ userId, propertyId: fullHome })).toBe('LIMIT_HOME');
+    }
+    // the whole day of the person is still there for another home
+    const home = randomUUID();
+    for (let n = 0; n < PERSON; n += 1) {
+      expect(await day.take({ userId, propertyId: home })).toBe('ALLOWED');
+    }
+    for (let n = 0; n < HOME; n += 1) {
+      expect(await day.take({ userId, propertyId: home })).toBe('LIMIT_PERSON');
+    }
+    for (let n = 0; n < HOME - PERSON; n += 1) {
+      expect(await day.take({ userId: randomUUID(), propertyId: home })).toBe('ALLOWED');
+    }
+  });
+
+  test('with no Redis to count in there is no answer, so nothing is let through (D-49)', async () => {
+    const day = allowance('redis://127.0.0.1:1/0');
+    await expect(day.take({ userId: randomUUID(), propertyId: randomUUID() })).rejects.toThrow();
   });
 });

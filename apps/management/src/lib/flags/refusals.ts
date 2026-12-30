@@ -44,8 +44,6 @@ export type FlagField = (typeof FLAG_FIELDS)[number];
 export interface FlagRefusal extends Refusal<FlagRefusalId> {
   /** The fields a `request_invalid` names, from the closed set; empty when none is known. */
   readonly fields?: readonly FlagField[];
-  /** Why, in plain words from a closed set of `details`; no server prose. */
-  readonly because?: string;
 }
 
 export const FLAG_CODES: Readonly<Record<string, Mapped<FlagRefusalId>>> = Object.freeze({

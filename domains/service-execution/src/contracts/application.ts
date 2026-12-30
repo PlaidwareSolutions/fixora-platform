@@ -73,6 +73,7 @@ import {
 } from '../application/commands/technician-commands.js';
 import type { EvidenceLimits, EvidenceStore } from '../application/ports/evidence-store.js';
 import type { ServiceFulfillmentPort } from '../application/ports/fulfillment.js';
+import type { MinimumPriceAlertPort } from '../application/ports/minimum-price-alert.js';
 import {
   PROVISIONAL_CLOSE_REASONS,
   SERVICE_CLOSE_REASONS_PROVISIONAL,
@@ -84,6 +85,7 @@ import {
 import type { ServicePolicyPort } from '../application/ports/policy.js';
 import type { ServicePropertyAccessPort } from '../application/ports/property-access.js';
 import type { ServiceTechnicianPort } from '../application/ports/technician-identity.js';
+import type { ServiceTradePort } from '../application/ports/trades.js';
 import {
   PENDING_TRANSITION_SINK,
   type TransitionSink,
@@ -210,6 +212,12 @@ export {
   completionEvidencePolicy,
   contextSchema as completionEvidenceContextSchema,
 } from '../policies/completion-evidence.js';
+export {
+  MINIMUM_JOB_PRICE_POLICY_NAME,
+  minimumJobPricePolicy,
+  contextSchema as minimumJobPriceContextSchema,
+} from '../policies/minimum-job-price.js';
+export { wrongMinimumJobPriceValues } from '../domain/value-objects/minimum-job-price-values.js';
 export type {
   ServicePolicyDecision,
   ServicePolicyRequest,
@@ -231,12 +239,14 @@ export type {
   InstalledPartInput,
   ScopeDecisionInput,
   ScopeInput,
+  MinimumPriceAlertPort,
   ServiceFulfillmentPort,
   ServiceCloseReasonsPort,
   ServiceOutcomeCodesPort,
   ServiceOutcomeInput,
   ServicePropertyAccessPort,
   ServiceTechnicianPort,
+  ServiceTradePort,
   StaffWorkOrderInput,
   TransitionSink,
   WorkOrderCommandData,
@@ -271,6 +281,8 @@ export interface ServiceApplicationDeps {
   readonly fulfillment?: ServiceFulfillmentPort;
   /** Absent: every technician command fails closed. */
   readonly technicians?: ServiceTechnicianPort;
+  /** C-10: Supply's trade ids, so that a minimum price can be for one trade. */
+  readonly trades?: ServiceTradePort;
   /**
    * Trust & Risk `EvaluatePolicy` and the decided values of `service.completion-evidence` (review
    * M4; ADR-0010 PE-22). Absent: completion is refused as unconfigured (OD-W5-08).
@@ -285,6 +297,14 @@ export interface ServiceApplicationDeps {
    * The `fixora-api` composition passes the interim label everywhere except production.
    */
   readonly signoffStatementVersion?: string | null;
+  /**
+   * G-SVC-006-1 (OD-W6-05): whether a policy version marked `placeholder` may act (the minimum job
+   * price). Absent or false: it does not count as a minimum. The `fixora-api` composition passes true
+   * everywhere except production.
+   */
+  readonly acceptPlaceholderValues?: boolean;
+  /** G-SVC-006-1: how staff learn of a placeholder that does not count. Absent: it is logged only. */
+  readonly minimumPriceAlert?: MinimumPriceAlertPort;
   /**
    * Absent: no stranded work order is closed (OD-SVC-003-02 D-4). The production composition passes
    * `PROVISIONAL_CLOSE_REASONS` (OD-SVC-003-03 option D, founder round 25).
@@ -443,9 +463,12 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     concerns: customerConcernRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
+    trades: deps.trades,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     signoffStatementVersion: deps.signoffStatementVersion ?? null,
+    acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
+    minimumPriceAlert: deps.minimumPriceAlert,
     closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
     propertyAccess: deps.propertyAccess,
     store: deps.objectStore,
@@ -624,12 +647,25 @@ export interface FulfillmentContextLookups {
       }
     | undefined
   >;
-  readonly requestFacts: (
-    serviceRequestId: string,
-  ) => Promise<
-    | { readonly id: string; readonly propertyId: string; readonly requesterUserId: string }
+  readonly requestFacts: (serviceRequestId: string) => Promise<
+    | {
+        readonly id: string;
+        readonly propertyId: string;
+        readonly requesterUserId: string;
+        readonly tradeCode: string;
+        readonly geographyScope: Readonly<Record<string, unknown>> | null;
+      }
     | undefined
   >;
+}
+
+/** The stored `{ geography }` path, or `null` when it is missing, empty or not a path of names. */
+function geographyOf(scope: unknown): Readonly<Record<string, string>> | null {
+  const geography = isRecord(scope) ? scope.geography : undefined;
+  if (!isRecord(geography)) return null;
+  const levels = Object.entries(geography);
+  if (levels.length === 0 || !levels.every(([, id]) => typeof id === 'string')) return null;
+  return Object.freeze(Object.fromEntries(levels) as Record<string, string>);
 }
 
 /**
@@ -664,6 +700,8 @@ export function createServiceFulfillmentPort(
             serviceRequestId: found.id,
             propertyId: found.propertyId,
             requesterUserId: found.requesterUserId,
+            geography: geographyOf(found.geographyScope),
+            tradeCode: found.tradeCode,
           });
     },
   });
@@ -699,3 +737,11 @@ export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorke
   const runtime = createRuntime(options, sink);
   return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }
+
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

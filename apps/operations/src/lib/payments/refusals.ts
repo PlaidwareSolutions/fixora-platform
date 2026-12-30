@@ -1,4 +1,4 @@
-import { type ApiFailure, classifyFailure } from '@fixora/api-client';
+import { type ApiFailure, isOutcomeUnknown } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
@@ -52,6 +52,10 @@ const NOTHING = 'Nothing was changed.';
 /** A charge that may have been made is settled by people, from the provider's own records. */
 const STAYS_WITH_STAFF =
   'It stays with staff: look the payment up in the provider’s own records, then tell the commerce lead what they show. Nothing was changed.';
+/** Said of every request without a clear answer: it may have moved money. */
+const MAY_BE_DONE =
+  'If you were sending something, its result is not known yet: it may have been done, so do not ask for it a second time. Read the record again. If it does not show what you asked for, tell the commerce lead with the reference below. What you typed is kept.';
+const NO_ANSWER: readonly string[] = ['unconfirmed', 'timeout', 'unavailable', 'offline'];
 const READ_AGAIN = 'The record was read again; check what you see before you act.';
 
 /** One text per code. The id is the code in lower case without its prefix. */
@@ -178,6 +182,11 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'This company has finished its setup',
     `The provider says that the company’s account is ready, so it needs no setup address. ${NOTHING}`,
   ),
+  COMMERCE_PAYEE_PAYOUTS_NOT_HELD: entry(
+    'keep',
+    'The setup is finished, but one setting at the provider is wrong',
+    `The provider does not confirm that it waits for Fixora before it sends money to this company. A new setup address does not change that. Tell the commerce lead with the reference below: the setting is changed on the provider’s own pages. ${NOTHING}`,
+  ),
   COMMERCE_PAYEE_ONBOARDING_HELD: entry(
     'keep',
     'An open item about this company’s account comes first',
@@ -272,12 +281,12 @@ const BY_DETAIL: Readonly<
       DISPUTE_REPORTED: entry(
         'refetch',
         'The provider reported a dispute of this charge',
-        `An open item about it must be handled first. ${NOTHING}`,
+        `An open item about it must be handled first. If no item is open and this page still says that the outcome is not clear, use “Check the disputes at the provider”: only what it shows lets a refund go. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -302,22 +311,27 @@ const BY_DETAIL: Readonly<
       EARLIER_REQUEST_UNDECIDED: entry(
         'refetch',
         'It is not certain what became of an earlier request',
-        `An earlier request of the same kind may still go through, so asking again could hold the card, refund or pay out twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+        `An earlier request of the same kind may still have gone through, so asking again could hold the card, refund or pay out twice. The provider may still answer it, or may never answer it; pressing again does not change that. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If there is no item, or closing it changes nothing, tell the commerce lead. ${NOTHING}`,
+      ),
+      EARLIER_REFUND_NOT_CHECKED: entry(
+        'refetch',
+        'Check the earlier refund first',
+        `An earlier refund of this payment did not go through, but the provider may still have paid it, or the provider’s list of refunds did not match the one here. On the payment’s page use “Check with the provider” beside that refund, or “Check all refunds of this payment with the provider”. Another person than the one who asks for the new refund should check. When the provider shows that nothing else was paid, ask again. If the check changes nothing, or shows a refund that is not listed here, tell the commerce lead: the customer may already have the money. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this charge was made',
-        `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
+        `The card may already have been charged, by this request or for an earlier payment of the same job, so it is not charged again. ${STAYS_WITH_STAFF}`,
       ),
       REFUND_REPORTED_PAID: entry(
         'refetch',
         'The provider reported that this refund was paid',
-        `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
+        `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If it shows another amount, tell the commerce lead. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
         'It is not certain that the earlier charge or refund took no money',
-        `It was sent more than once, or its answer does not settle it, so the money may have moved. It cannot be tried again here. ${STAYS_WITH_STAFF}`,
+        `It was sent more than once, or its answer does not settle it, so the money may have moved. Use “Check with the provider” on the payment’s page. When it shows that no money was taken, another staff member confirms that there, and then it can be tried again. If there is nothing to check or to confirm, look the payment up in the provider’s own records and tell the commerce lead what they show. ${NOTHING}`,
       ),
       RECONCILIATION_ITEM_OPEN: entry(
         'refetch',
@@ -327,12 +341,48 @@ const BY_DETAIL: Readonly<
       HOLD_LAPSED: entry(
         'refetch',
         'The hold on the card is too old to charge',
-        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. Tell the commerce lead that this payment needs another way. ${NOTHING}`,
+        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. If the page offers to check the charge with the provider, do that: when the hold is shown as gone, confirm it, and the customer can enter a card again. If no charge was ever sent, closing the last open item ends the payment in the same way. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       EARLIER_HOLDS_NEED_REVIEW: entry(
         'refetch',
         'Two earlier card holds for this job must be looked at first',
         `The provider did not take them. A staff member must close every open item of those payments; then the customer can enter a card again. ${NOTHING}`,
+      ),
+      // FIX-COM-005: the decision about a kept hold
+      HOLD_NOT_KEPT: entry(
+        'refetch',
+        'No hold of an unfinished job waits for a decision',
+        `The hold may have been charged or freed already, or it has ended, or the job was not ended after work was started. ${NOTHING}`,
+      ),
+      WORK_COMPLETED: entry(
+        'refetch',
+        'The work was completed',
+        `The ordinary charge at the approved price applies, so there is nothing to decide here. ${NOTHING}`,
+      ),
+      WORK_START_NOT_KNOWN: entry(
+        'refetch',
+        'Nothing shows for certain that work was started',
+        `Without that nothing can be charged. The hold can be freed. ${NOTHING}`,
+      ),
+      PROBLEM_REPORT_OPEN: entry(
+        'refetch',
+        'A problem report or dispute about this job is open',
+        `It must be closed first. ${NOTHING}`,
+      ),
+      EVIDENCE_NOT_FOUND: entry(
+        'refetch',
+        'That record does not belong to this job',
+        `It may have been removed or corrected meanwhile. Take the proposal back and choose another record. ${NOTHING}`,
+      ),
+      DECISION_OPEN: entry(
+        'refetch',
+        'There is a decision about this hold already',
+        `A proposed charge must be confirmed or taken back first, and a decided one must have its answer from the provider. ${NOTHING}`,
+      ),
+      DECISION_ENDED: entry(
+        'refetch',
+        'That proposal is not open any more',
+        `Somebody confirmed it or took it back. ${NOTHING}`,
       ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
@@ -351,6 +401,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The amount held is not the approved price',
         `The server charges only the exact amount held. ${NOTHING}`,
+      ),
+      CHARGE_ABOVE_LIMIT: entry(
+        'refetch',
+        'That is more than can be charged',
+        `It can be no more than the hold on the card, nor than the price the customer approved. ${NOTHING} What you typed is kept.`,
       ),
       REFUND_EXCEEDS_REFUNDABLE: entry(
         'keep',
@@ -415,6 +470,11 @@ const BY_DETAIL: Readonly<
         'This item belongs to a payment or a payout',
         `It can only be closed on that payment’s page. ${NOTHING}`,
       ),
+      NOTHING_TO_SEND: entry(
+        'refetch',
+        'There is no refund to send again',
+        `Only a request the provider did not take, and which is still open, can be sent again. A first hold never can: the customer enters a card again. ${NOTHING}`,
+      ),
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',
@@ -448,12 +508,12 @@ const BY_DETAIL: Readonly<
       PAYOUT_STUCK: entry(
         'refetch',
         'The payout behind this item is stuck',
-        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If it offers nothing, tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Open the payout: its page offers what can move it. If a check of the disputes holds it, check them again on the payment’s page. If nothing helps, tell the commerce lead. ${NOTHING}`,
       ),
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider rejected can be tried again, which closes it too. An item can also stay because the provider reported a charge that Fixora did not ask for, even when the payment has ended. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. If the item says that the card hold is not freed, it stays until the work was charged or the hold was freed. An item can also stay because the provider reported a charge that Fixora did not ask for, or the customer’s bank disputes one, although the payment has ended without it. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
@@ -468,7 +528,7 @@ const BY_DETAIL: Readonly<
       NOT_DISPUTED: entry(
         'refetch',
         'This payment is not marked as disputed',
-        `Its disputes can be checked only while it is. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
+        `Its disputes can be checked only while it is, or while two staff members recorded its charge and a dispute of it was reported. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
       ),
       READ_REPLACED: entry(
         'refetch',
@@ -477,13 +537,23 @@ const BY_DETAIL: Readonly<
       ),
       CONFIRMATION_WAITING: entry(
         'refetch',
-        'The provider shows that this money has moved',
-        `Confirm it on the payment’s page first; that closes the item. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
+        'The provider shows that this money has moved, or may still move',
+        `Go to the payment’s page. When the provider shows it as paid, confirm it there; that closes the item. When it is still on its way, ask the provider again later. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who closed no such item. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+      ),
+      TOO_EARLY: entry(
+        'refetch',
+        'The request may still reach the provider',
+        `Nobody can end it yet, because it could still move money. The page says from when it cannot arrive any more. Ask the provider again after that. ${NOTHING}`,
+      ),
+      OTHER_REQUEST_UNDECIDED: entry(
+        'refetch',
+        'Another request of this payout may have paid too',
+        `A payout is paid once, so it cannot be recorded as paid while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
@@ -493,7 +563,12 @@ const BY_DETAIL: Readonly<
       FEES_DIFFER: entry(
         'keep',
         'Fixora cannot tell which fee was taken',
-        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
+        `The provider shows that the customer was charged. It shows a fee that fits none of Fixora’s requests for this amount, or shows none although they differed. Ask the provider again first. Tell the commerce lead if it still does not fit. ${NOTHING}`,
+      ),
+      JOB_UNKNOWN: entry(
+        'keep',
+        'Fixora cannot tell what became of the job',
+        `What this charge is for depends on whether the job ended, goes on or was completed, and the server got no clear answer. Try again in a few minutes. If it stays so, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',
@@ -503,7 +578,7 @@ const BY_DETAIL: Readonly<
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this hold was charged',
-        `The customer may have paid with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. Look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
+        `The customer may have paid already, perhaps with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. If the page offers to check it with the provider, do that first. Otherwise look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
       ),
     }),
   },
@@ -539,12 +614,12 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
   recovery_answer_lost_customer: entry(
     'retry',
     'No answer arrived, so it is not known what was done',
-    'The step may have been carried out. This page was read again: if the item is closed now, it is settled. If it is still open, look for the record again: looking changes nothing.',
+    'The step may have been carried out. Once this page has been read again, look at the item: if it is closed, it is settled. If it is still open, look for the record again: looking changes nothing.',
   ),
   recovery_answer_lost_company: entry(
     'retry',
     'No answer arrived, so it is not known what was done',
-    'The step may have been carried out. The list was read again: if the item is still open, look for the account again: looking changes nothing. If the item is gone, the account may be stored, and a setup address that came with the lost answer cannot be shown again: make a new one on the company’s page.',
+    'The step may have been carried out. Once this list has been read again, look at the item: if it is still open, look for the account again: looking changes nothing. If the item is gone, the account may be stored, and a setup address that came with the lost answer cannot be shown again: make a new one on the company’s page.',
   ),
   setup_address_not_yours: entry(
     'keep',
@@ -568,22 +643,19 @@ const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
   ),
   // the shared texts speak of a list or a case; these screens show one record
   not_found: { title: 'That record was not found', body: 'Check the identifier.' },
+  // never "try again": what is asked for a second time could be a second payment
+  unconfirmed: { title: REFUSAL_COPY.unconfirmed.title, body: MAY_BE_DONE },
+  timeout: { title: REFUSAL_COPY.timeout.title, body: MAY_BE_DONE },
+  unavailable: { title: REFUSAL_COPY.unavailable.title, body: MAY_BE_DONE },
+  offline: { title: REFUSAL_COPY.offline.title, body: MAY_BE_DONE },
   refused: {
     title: 'The server refused this',
     body: 'What you typed is kept. Read the record again before you act. If it keeps happening, contact your administrator with the reference below.',
   },
 });
 
-/**
- * Whether the attempt that failed this way may still have been carried out: there was no answer, the
- * server failed, or the same request is being worked on. Any other 4xx was refused before anything was
- * written.
- */
-export function mayHaveActed(failure: ApiFailure): boolean {
-  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
-  const state = classifyFailure(failure);
-  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
-}
+/** Whether the attempt that failed this way may still have been carried out. */
+export const mayHaveActed = isOutcomeUnknown;
 
 /**
  * The server looks a request code up before Commerce runs: a request that was carried out is answered
@@ -621,7 +693,11 @@ export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
       };
     }
   }
-  return { ...refusalOf(failure), settled };
+  const refusal = refusalOf(failure);
+  // money may have moved: the record is read again before anything else is done
+  return refusal.id === 'unconfirmed'
+    ? { ...refusal, effect: 'refetch', settled }
+    : { ...refusal, settled };
 }
 
 /**
@@ -676,6 +752,22 @@ export const paymentCopy = (id: string): RefusalCopy =>
   (Object.hasOwn(COPY, id) ? COPY[id] : undefined) ??
   (Object.hasOwn(REFUSAL_COPY, id) ? REFUSAL_COPY[id as RefusalId] : REFUSAL_COPY.refused);
 
+/**
+ * The words for a reason the server names without refusing a command (`getKeptHoldOptions`): the same as
+ * the refusal would have. An unknown one is shown as sent.
+ */
+export function refusalInWords(word: string): RefusalCopy {
+  for (const { of } of Object.values(BY_DETAIL)) {
+    if (Object.hasOwn(of, word) && of[word] !== undefined) return of[word];
+  }
+  return (
+    (Object.hasOwn(BY_CODE, word) ? BY_CODE[word] : undefined) ?? {
+      title: `The server gave a reason this page does not know (${word})`,
+      body: 'Tell the commerce lead.',
+    }
+  );
+}
+
 const NOT_DONE: Readonly<Record<KeptKind, RefusalCopy>> = Object.freeze({
   refund: {
     title: 'Your earlier refund was not made',
@@ -705,6 +797,8 @@ const withoutTyped = (body: string): string =>
 export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): RefusalCopy {
   const copy = paymentCopy(id);
   if (earlier === undefined) return copy;
+  // a kept request is asked again under its own code, so its own words say what to do
+  if (NO_ANSWER.includes(id)) return { title: copy.title, body: STILL_OPEN[earlier] };
   const body = withoutTyped(copy.body);
   if (settled) {
     const { title, body: next } = NOT_DONE[earlier];
@@ -725,7 +819,8 @@ export const ELIGIBILITY_REASON: Readonly<Record<string, string>> = Object.freez
   RELEASE_RULE_UNCONFIGURED: 'No approved payout rule is in force.',
   PAYMENT_RECORDS_UNKNOWN: 'The payment’s records could not be read.',
   PAYMENT_NOT_CAPTURED: 'The customer’s card has not been charged.',
-  REFUND_RECORDED: 'A refund of this payment is recorded.',
+  REFUND_RECORDED:
+    'A refund of this payment was paid, or may still be paid. If it was not paid, close its open items after a look at the provider. If none is open, ask the provider about that refund on this page.',
   DISPUTE_RECORDED: 'A dispute of this payment stops its payout.',
   WORK_COMPLETION_UNKNOWN: 'It is not known whether the work is finished.',
   WORK_NOT_COMPLETED: 'The work is not finished.',

@@ -19,8 +19,9 @@ import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/te
 import type { Loaded } from '../../lib/use-read';
 import { OperationsHome } from '../operations-home';
 import { QueuesOnly } from '../require-permission';
-import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
+import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile, reviewCountAge } from './queue-overview';
 import { QueueWaiting } from './waiting-in-queue';
+import { IncidentNotice, LastRead } from './incident-notice';
 import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
 
 /**
@@ -40,7 +41,14 @@ const queue = (key: string, open: number, mine: number, oldest: string | null): 
   open_case_count: open,
   oldest_opened_at: oldest,
   my_case_count: mine,
+  untaken_incident_count: 0,
+  newest_untaken_incident_opened_at: null,
 });
+/** The answer of an API from before G-OPS-004-10. */
+const asOlderApi = (q: OpsQueue): OpsQueue =>
+  Object.fromEntries(
+    Object.entries(q).filter(([name]) => !name.includes('untaken')),
+  ) as unknown as OpsQueue;
 const QUEUES: readonly OpsQueue[] = [
   queue('DISPATCH', 7, 2, '2026-11-28T12:00:00.000Z'),
   queue('SAFETY', 0, 0, null),
@@ -115,6 +123,16 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     const markup = markupOf(<QueueSections state={ready(next)} now={NOW} />);
     expect(counts(markup)).toEqual(['17', '10', '13']);
     expect(markup).toContain('data-testid="my-cases-empty"');
+    expect(markup).toContain('To take one, open a queue below.');
+    // and no such way on where no queue holds a case
+    const none = markupOf(
+      <QueueSections
+        state={ready(next.map((q) => ({ ...q, open_case_count: 0, oldest_opened_at: null })))}
+        now={NOW}
+      />,
+    );
+    expect(none).toContain('data-testid="my-cases-empty"');
+    expect(none).not.toContain('To take one');
   });
 
   it('"My cases" lists the queues where the server counted the caller’s cases, linked to the filter', () => {
@@ -136,20 +154,128 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   });
 
   it('the AI review tile shows the server’s count, and says "or more" at the read’s bound', () => {
-    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain(
-      'data-testid="review-count">4 open<',
-    );
+    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain('>4 open<');
     expect(markupOf(<ReviewTile state={ready(REVIEW_COUNT_BOUND)} />)).toContain(
-      `data-testid="review-count">${String(REVIEW_COUNT_BOUND)} or more open<`,
+      `>${String(REVIEW_COUNT_BOUND)} or more open<`,
     );
     const loading = markupOf(<ReviewTile state={{ phase: 'loading' }} />);
     expect(loading).toContain('href="/ops/ai-review"');
     expect(loading).not.toContain('data-testid="review-count"');
+    expect(loading).toContain('Reading the number');
+  });
+
+  it('G-OPSW-015-5: a count that cannot be read is said, with a retry; never a number, never nothing', () => {
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const failed = markupOf(<ReviewTile state={{ phase: 'failed', refusal }} />);
+    expect(failed).toContain('href="/ops/ai-review"');
+    expect(failed).toContain('Number not known');
+    expect(failed).toContain('The number of open AI reviews is not known');
+    expect(failed).toContain('Read the number again');
+    // the alert holds the sentences only: a changed button or reference is not said again
+    const alert = /<div role="alert">(.*?)<\/div>/.exec(failed)?.[1] ?? '';
+    expect(alert).toContain('The number of open AI reviews is not known');
+    expect(alert).not.toMatch(/button|ref-1/);
+    expect(failed).toContain('ref-1');
+    expect(failed).not.toMatch(/data-testid="review-count"|\d+ open/);
+    const stale = markupOf(<ReviewTile state={ready(4, refusal)} />);
+    expect(stale).toContain('4 open when last read');
+    expect(stale).toContain('The number of open AI reviews may be out of date');
+    expect(markupOf(<ReviewTile state={ready(4)} />)).not.toMatch(/when last read|role="alert"/);
+  });
+
+  it('G-OPSW-015-5: the count says when it was read, unless it was read with the queues beside it', () => {
+    const count = '2026-12-01T11:27:01.000Z';
+    expect(reviewCountAge(count, '2026-12-01T11:27:03.000Z', false)).toBeUndefined();
+    expect(reviewCountAge(count, '2026-12-01T11:27:03.000Z', true)).toBe(count);
+    expect(reviewCountAge(count, '2026-12-01T11:32:52.000Z', false)).toBe(count);
+    expect(reviewCountAge('2026-12-01T11:40:00.000Z', '2026-12-01T11:32:52.000Z', false)).toBe(
+      '2026-12-01T11:40:00.000Z',
+    );
+    expect(reviewCountAge(count, undefined, false)).toBe(count);
+    expect(reviewCountAge(undefined, count, true)).toBeUndefined();
+    const old = markupOf(
+      <ReviewTile state={ready(4)} readAt={count} queuesReadAt="2026-12-01T11:32:52.000Z" />,
+    );
+    expect(old).toContain('Read 1 Dec 2026, 11:27:01 UTC');
+  });
+
+  it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {
+    const older = QUEUES.map(asOlderApi);
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    // the last: read before without an incident, and not since
+    for (const state of [
+      ready(older),
+      { phase: 'failed', refusal } as const,
+      ready(QUEUES, refusal),
+    ]) {
+      const markup = markupOf(<IncidentNotice state={state} />);
+      expect(markup).toContain('Fixora could not check for open incidents.');
+      expect(markup).not.toContain('Urgent');
+    }
+    expect(markupOf(<IncidentNotice state={ready(older)} />)).toContain(
+      `<a href="/ops/queues/${QUEUES[1]?.id ?? 'x'}">Look in the Safety queue</a>`,
+    );
+  });
+
+  it('G-OPS-004-10 D-7: the minute is promised only while the reads work and count incidents', () => {
+    const readAt = '2026-12-01T11:58:07.000Z';
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const older = QUEUES.map(asOlderApi);
+    const line = (state: Parameters<typeof LastRead>[0]['state'], offline = false) =>
+      markupOf(<LastRead state={state} readAt={readAt} offline={offline} />);
+    expect(line(ready(QUEUES))).toContain('Last read 1 Dec 2026, 11:58:07 UTC.');
+    expect(line(ready(QUEUES))).toContain('within about a minute');
+    for (const not of [
+      line(ready(QUEUES, refusal)),
+      line(ready(QUEUES), true),
+      line(ready(older)),
+    ]) {
+      expect(not).toContain('Last read');
+      expect(not).not.toContain('minute');
+    }
+    expect(line({ phase: 'loading' })).toBe('');
+  });
+
+  it('G-OPS-004-10: the notice names the incident cases nobody took, links to them, and is there only then', () => {
+    const waiting = QUEUES.map((q) =>
+      q.queue_key === 'SAFETY'
+        ? {
+            ...q,
+            untaken_incident_count: 2,
+            newest_untaken_incident_opened_at: '2026-12-01T11:00:00.000Z',
+          }
+        : q,
+    );
+    const markup = markupOf(<IncidentNotice state={ready(waiting)} />);
+    expect(markup).toContain('Urgent: incident</h2>');
+    expect(markup).toContain(
+      '2 incidents are open and nobody has taken them. They may involve an injury, so look at them first.',
+    );
+    expect(markup).toContain('1 Dec 2026, 11:00 UTC');
+    expect(markup).toContain(`href="/ops/queues/${QUEUES[1]?.id ?? 'x'}?assignee=unassigned"`);
+    for (const none of [ready(QUEUES), { phase: 'loading' } as const]) {
+      const quiet = markupOf(<IncidentNotice state={none} />);
+      expect(quiet).not.toContain('Urgent');
+      expect(quiet).not.toContain('incidents-unchecked');
+      // the line that speaks is on the page before there is anything to say
+      expect(quiet).toContain('role="alert"');
+    }
+
+    // a failed re-read: the notice stays, says when it was read, and promises nothing (D-10)
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const readAt = '2026-12-01T11:58:07.000Z';
+    const old = markupOf(<IncidentNotice state={ready(waiting, refusal)} readAt={readAt} />);
+    expect(old).toContain('Urgent: incident</h2>');
+    expect(old).toContain(
+      'This was read 1 Dec 2026, 11:58:07 UTC. It could not be read again since.',
+    );
+    expect(markup).not.toContain('incident-age');
   });
 
   it('the home reads the queues only for a holder of ops-queue.read', () => {
     const without = markupOf(<OperationsHome />, [CREDENTIAL_REVIEW_PERMISSION]);
     expect(without).not.toContain('Reading the queues');
+    expect(without).not.toContain('incident-spoken');
     const holder = markupOf(<OperationsHome />, [OPS_QUEUE_PERMISSION]);
     expect(holder).toContain('Reading the queues');
     expect(holder).not.toContain('AI review');
@@ -223,6 +349,19 @@ describe('the queue page (D-4 to D-7)', () => {
     expect(order).toEqual(shuffled.map((c) => c.id));
   });
 
+  it('marks the open incident cases in words, each in its own row, and no other (G-OPS-004-10 D-1)', () => {
+    const cases = CASES.map((c, index) =>
+      index === 1 ? c : { ...c, subject_type: 'INCIDENT' as const },
+    );
+    const markup = markupOf(<QueuePageBody page={{ ...PAGE, cases }} now={NOW} take={undefined} />);
+    const marked = markup
+      .split('data-case="')
+      .slice(1)
+      .map((row) => row.includes('Urgent: incident'));
+    // the second is about a job and the last one is resolved
+    expect(marked).toEqual([true, false, true, false]);
+  });
+
   it('switches Take off while the list is stale or offline (D-6)', () => {
     const { services: s } = testServices(scriptedProvider(), CONFIGURED);
     const markup = render(
@@ -250,6 +389,11 @@ describe('the queue page (D-4 to D-7)', () => {
     expect(more).toContain('Showing the first 4 cases');
     const none = markupOf(<QueuePageBody page={{ ...PAGE, cases: [] }} now={NOW} take={take} />);
     expect(none).toContain('data-testid="queue-empty"');
+    expect(none).toContain('No case matches these filters.');
+    const empty = markupOf(
+      <QueuePageBody page={{ ...PAGE, cases: [] }} now={NOW} take={take} narrowed={false} />,
+    );
+    expect(empty).toContain('No case is waiting in this queue.');
   });
 
   it('the page gate refuses without ops-queue.read and mounts nothing', () => {
@@ -296,7 +440,11 @@ describe('no invented threshold (OD-W8-05 open)', () => {
 
   it('no colour, "overdue", "at risk", "SLA" or "target" in the queue screens', () => {
     for (const text of sources) {
-      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      const code = text
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '')
+        // the one mark with a tone: a case about an open incident, always with its words (G-OPS-004-10)
+        .replace('<span className="chip" data-tone="stop" data-testid="urgent-mark">', '');
       expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target/i);
       // only the named layout classes; a chip only for the count the server returned and a case's own state
       expect(code).not.toMatch(/className=\{|style=|data-tone/);
@@ -324,6 +472,10 @@ describe('no invented threshold (OD-W8-05 open)', () => {
           // what waits in one queue, and its button
           'button secondary',
           'card waiting',
+          // the open incident nobody has taken, its button and its spoken line (G-OPS-004-10)
+          'button',
+          'card urgent',
+          'heard-only',
         ]).toContain(name);
       }
       expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);

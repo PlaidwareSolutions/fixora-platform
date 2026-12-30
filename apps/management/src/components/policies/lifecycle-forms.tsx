@@ -20,7 +20,7 @@ import {
 } from '../../lib/policies/lifecycle';
 import { POLICIES_SCOPE, type PoliciesResult } from '../../lib/policies/policies-api';
 import type { PolicyRefusal } from '../../lib/policies/refusals';
-import { scopeText } from '../../lib/policies/scope';
+import { storedScopeText } from '../../lib/policies/scope';
 import type { VersionSummary } from '../../lib/policies/use-policies';
 import { instantText } from '../../lib/policies/window';
 import { Command, applied } from '../common/command';
@@ -45,7 +45,7 @@ const DONE_TITLE: Readonly<Record<LifecycleStep, string>> = Object.freeze({
   abandon: 'The version was abandoned',
 });
 
-function ReasonField({
+export function ReasonField({
   id,
   label,
   value,
@@ -86,6 +86,8 @@ interface StepProps {
   readonly version: VersionSummary;
   readonly versions: readonly VersionSummary[];
   readonly names: ReadonlyMap<string, string>;
+  /** The page's one clock (`useVersionClock`): what is said here agrees with the list. */
+  readonly now: number;
 }
 
 type Answer = PolicyVersionResponse | RetiredPolicyVersionResponse;
@@ -101,9 +103,9 @@ interface StepSpec {
 }
 
 function specFor(step: LifecycleStep, props: StepProps): StepSpec {
-  const { context, policyName, version, versions, names } = props;
+  const { context, policyName, version, versions, names, now } = props;
   const label = `${policyName} ${version.policy_version}`;
-  const scope = scopeText(version.scope.geography, names);
+  const scope = storedScopeText(version.scope, names);
   const id = version.policy_version_id;
   const expected = version.version;
   switch (step) {
@@ -201,7 +203,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       };
     }
     case 'retire': {
-      const period = periodOf(version);
+      const period = periodOf(version, now);
       return {
         title: `Retire ${version.policy_version}`,
         reportAs: 'retire_policy_version',
@@ -215,10 +217,12 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
             </p>
             <p data-testid={`retire-${id}-stops`}>
               {period === 'ended'
-                ? `Its period ended at ${instantText(version.effective_to)}: it already applies nowhere, so nothing in force changes.`
-                : period === 'not_started'
-                  ? `Its period has not begun (it starts at ${instantText(version.effective_from)}): retiring it stops it from ever applying; nothing in force now changes.`
-                  : 'What stops applying, from the moment you confirm: its values for that scope. Requests there are then decided by the most specific other active version that covers them; if none does, the policy is unresolved there and what it governs is refused (it fails closed).'}{' '}
+                ? `Its period ended at ${instantText(version.effective_to)}. By this device's clock it already applies nowhere, so nothing in force changes; the server decides by its own.`
+                : period === 'never'
+                  ? 'Another version with the same start replaced it before it began: it never applies, so nothing in force changes.'
+                  : period === 'not_started'
+                    ? `Its period has not begun (it starts at ${instantText(version.effective_from)}): retiring it stops it from ever applying; nothing in force now changes.`
+                    : 'What stops applying, from the moment you confirm: its values for that scope. Requests there are then decided by the most specific other active version that covers them; if none does, the policy is unresolved there and what it governs is refused (it fails closed).'}{' '}
               A retired version cannot be activated again: going back means a new version with these
               values.
             </p>
@@ -252,16 +256,17 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
   }
 }
 
+/** Where the reason typed for a step is kept while the page is away. */
+export const reasonKey = (step: LifecycleStep, versionId: string): string =>
+  `${POLICIES_SCOPE}:${step}:${versionId}:reason`;
+
 export function LifecycleStepForm(props: StepProps & { readonly step: LifecycleStep }) {
   const { step, version, context } = props;
   const spec = specFor(step, props);
   const id = `${step}-${version.policy_version_id}`;
-  const [reason, setReason, resetReason] = useDraft(
-    `${POLICIES_SCOPE}:${step}:${version.policy_version_id}:reason`,
-  );
+  const [reason, setReason, resetReason] = useDraft(reasonKey(step, version.policy_version_id));
   const needsReason = step !== 'validate';
-  const valid =
-    spec.blockedBy === undefined && (!needsReason || reasonProblem(reason) === undefined);
+  const valid = !needsReason || reasonProblem(reason) === undefined;
   return (
     <Command<Answer, PolicyRefusal>
       context={context}
@@ -274,6 +279,7 @@ export function LifecycleStepForm(props: StepProps & { readonly step: LifecycleS
       reason={needsReason ? reason : null}
       statement={spec.statement(reason)}
       valid={valid}
+      blockedBy={spec.blockedBy}
       send={() => spec.send(reason)}
       done={(data, replayed) => {
         resetReason();

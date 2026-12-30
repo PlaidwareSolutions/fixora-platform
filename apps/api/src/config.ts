@@ -5,9 +5,11 @@ import {
   defineSection,
   field,
 } from '@fixora/platform-config';
+import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
 import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './http/lease.js';
 import type { StreamSettings } from './http/stream.js';
 
 const OWNER = 'FIX-API-001';
@@ -35,6 +37,7 @@ export const apiSection = defineSection('api', {
   }),
   API_REQUEST_TIMEOUT_MS: field.integer({
     min: 100,
+    max: MAX_LEASE_MS / EXCLUSIVE_LEASE_DEADLINES,
     description:
       'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,
@@ -143,6 +146,13 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-SVC-002',
     })
     .optional(),
+  TECHNICIAN_CUSTOMER_DISCLOSURE: field
+    .enum(['off', 'test-data'], {
+      description:
+        'Whether the assigned technician is told the address of the job (OD-W4-09, with counsel). Optional; defaults to off. test-data is accepted only when APP_ENV is development or staging, where every home is made up',
+      owner: 'FIX-TECH-004',
+    })
+    .withDefault('off'),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -195,6 +205,11 @@ export interface ApiSettings {
    * the two SERVICE_EVIDENCE_* keys are unset, in which case no evidence upload link is issued.
    */
   readonly workOrderEvidenceLimits: EvidenceLimitsSettings | null;
+  /**
+   * OD-W4-09 (recommendation A, open with counsel): the assigned technician is told the address of the
+   * job. True only in Development and Staging, on test data; the start is refused anywhere else.
+   */
+  readonly technicianCustomerDisclosure: boolean;
 }
 
 /**
@@ -295,6 +310,20 @@ function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
   }
 }
 
+/** The environments that hold made-up homes only: a list of what is allowed, so a new one is refused. */
+const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);
+
+/** Whether the address of a job is told (OD-W4-09); a refusal names the key, never a value. */
+function customerDisclosureFrom(config: ApiConfig, environment: AppEnvironment): boolean {
+  if (config.TECHNICIAN_CUSTOMER_DISCLOSURE === 'off') return false;
+  if (!TEST_DATA_ENVIRONMENTS.includes(environment)) {
+    throw new TypeError(
+      'TECHNICIAN_CUSTOMER_DISCLOSURE must be off in this environment until the answer of counsel is recorded (OD-W4-09)',
+    );
+  }
+  return true;
+}
+
 /**
  * The server's settings from the loaded section; the section's bounds are the one validation, beside
  * the cross-field rules and the origin list, whose `http` loopback exception depends on the runtime
@@ -316,6 +345,7 @@ export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment):
     mediaLimits: mediaLimitsFrom(config),
     evidenceLimits: evidenceLimitsFrom(config),
     workOrderEvidenceLimits: workOrderEvidenceLimitsFrom(config),
+    technicianCustomerDisclosure: customerDisclosureFrom(config, environment),
   };
   return Object.freeze(settings);
 }

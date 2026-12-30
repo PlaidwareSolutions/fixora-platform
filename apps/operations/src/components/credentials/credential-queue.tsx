@@ -20,8 +20,9 @@ import { CreateCompany, OpenCompany } from './company-create';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
 import { TECHNICIAN_STATUS } from './labels';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The credential and technician review queue (FIX-OPSW-007 D-1, D-3): the technicians a staff step is
@@ -122,8 +123,8 @@ export function CredentialQueue() {
   const shell = useShell();
   const { reporter } = useServices();
   const deps = useCredentialDeps();
-  const [blocked, setBlocked] = useState<CredentialRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<CredentialRefusal | undefined>(undefined);
+  const code = useSecondFactor(refresh, setNotice);
   const context: DecisionContext | undefined =
     deps === undefined
       ? undefined
@@ -132,7 +133,7 @@ export function CredentialQueue() {
           scope: NEW_COMPANY_SCOPE,
           onDone: () => undefined,
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: setNotice,
         };
 
@@ -142,11 +143,8 @@ export function CredentialQueue() {
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   return (
     <>
@@ -171,7 +169,7 @@ export function CredentialQueue() {
             );
           }}
         >
-          <option value="">Every status with an open staff step</option>
+          <option value="">Every status that waits for staff</option>
           {QUEUE_STATUSES.map((value) => (
             <option key={value} value={value}>
               {TECHNICIAN_STATUS[value]}
@@ -180,11 +178,15 @@ export function CredentialQueue() {
         </select>
       </div>
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="credential-queue-title" data-section="credential-queue">
-          {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
-          <h2 id="credential-queue-title">Technicians waiting for a staff step</h2>
+          {state.stale === undefined ? null : (
+            <CredentialNotice refusal={state.stale} reads="unsaid" />
+          )}
+          <h2 id="credential-queue-title">Technicians waiting for staff</h2>
           {state.data.items.length === 0 ? (
             <Empty icon="badge" testId="credential-queue-empty">
               {status === undefined
@@ -222,7 +224,9 @@ export function CredentialQueue() {
               </button>
             </p>
           )}
-          {moreRefusal === undefined ? null : <CredentialNotice refusal={moreRefusal} />}
+          {moreRefusal === undefined ? null : (
+            <CredentialNotice refusal={moreRefusal} reads="unsaid" />
+          )}
         </section>
       ) : null}
       <div className="desk even">
@@ -235,7 +239,12 @@ export function CredentialQueue() {
           <OpenCompany />
         </section>
       </div>
-      {notice === undefined ? null : <CredentialNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <CredentialNotice
+          refusal={notice}
+          reads={{ failed: listRefusal !== undefined, running: busy }}
+        />
+      )}
       {context === undefined ? null : (
         <ShellContext.Provider value={{ ...shell, staleLists: offline }}>
           <CreateCompany context={context} />

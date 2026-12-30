@@ -303,6 +303,8 @@ const COMPLETED_BY_ANY = /\bcompleted by pull request #\d+ on \d{4}-\d{2}-\d{2}\
  * `--pr <N>`: every requirement this change makes DONE gets, on each of its wave-ledger rows,
  * status DONE and the evidence "completed by pull request #N on <today>", N being the pull request
  * that merges to main (the batch pull request when there is one). Other evidence text is kept.
+ * "Last updated" follows that day: syncClaims leaves it alone when nothing computed changed, and
+ * a row dated after it fails the progress site (a batch built just after midnight UTC).
  */
 export function applyPullRequest(text, metrics, pullRequest, today = todayUtc()) {
   if (!/^\d+$/.test(String(pullRequest))) throw new Error(`--pr needs a pull request number`);
@@ -328,7 +330,11 @@ export function applyPullRequest(text, metrics, pullRequest, today = todayUtc())
       lines[row.index] = cells.join('|');
     }
   }
-  return lines.join('\n');
+  const named = lines.join('\n');
+  const updated = LAST_UPDATED_ROW.exec(named);
+  return ids.length > 0 && updated && today > updated[1]
+    ? named.replace(LAST_UPDATED_ROW, `| Last updated | ${today} |`)
+    : named;
 }
 
 /**
@@ -353,12 +359,13 @@ export function sync(root, options = {}) {
   return { changed: text !== before, base: metrics.base.sha, done: metrics.totals.done };
 }
 
-function tryGitShow(root, spec) {
+export function tryGitShow(root, spec) {
   try {
     return execFileSync('git', ['show', spec], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024, // the report nears Node's 1 MiB, where it would read as absent
     });
   } catch {
     return null;

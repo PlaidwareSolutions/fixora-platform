@@ -1,9 +1,11 @@
 import {
   type ApiResult,
+  type ClientState,
   type CommandOutcome,
   type Intent,
   classifyFailure,
   createIntent,
+  mayBeCarriedOut,
   runCommand,
 } from '@fixora/api-client';
 import type { BoundSession, SessionController } from '@fixora/auth-client';
@@ -32,9 +34,33 @@ export interface SubmitOptions<T> {
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
+  /** The outcome of that attempt: what was unclear then stays so (`mayBeCarriedOut`). */
+  readonly earlier?: CommandOutcome<unknown> | undefined;
   /** Reloads what the screen shows; called once on a version conflict, before the conflict state. */
   readonly refetch?: () => void;
   readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/** The last submission of a form: what was sent (body and address), and how it ended. */
+export interface LastSubmission {
+  readonly sent: string;
+  readonly outcome: CommandOutcome<unknown>;
+}
+
+/**
+ * One `Idempotency-Key` per submission, as the homeowner app's intent book: the key of the last one
+ * that did not succeed is used again only for the very same thing. Anything else gets a new key: the
+ * server refuses a known key with another body before it looks at the version. An aborted run's key
+ * is never sent again, for anyone.
+ */
+export function repeatOf(
+  last: LastSubmission | undefined,
+  sent: string,
+): Pick<SubmitOptions<unknown>, 'intent' | 'earlier'> {
+  if (last?.sent !== sent) return {};
+  const { outcome } = last;
+  if (outcome.ok || outcome.state === 'aborted') return {};
+  return { intent: outcome.intent, earlier: outcome };
 }
 
 /** A session already bound by the caller's user action (it has `current`), else the controller. */
@@ -59,10 +85,21 @@ export async function submitCommand<T>(options: SubmitOptions<T>): Promise<Comma
     (intent) => bound.withRenewal(() => options.send(intent), isExpiredAnswer),
     {
       ...(options.intent === undefined ? {} : { intent: options.intent }),
+      earlier: options.earlier,
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       stillCurrent: bound.current,
     },
   );
   if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();
   return outcome;
+}
+
+/**
+ * What to say of a submission that did not succeed. Refused now, but an earlier try got no answer:
+ * nobody can say here that nothing was changed, so the person is asked to check first.
+ */
+export function stateToSay(
+  outcome: Extract<CommandOutcome<unknown>, { readonly ok: false }>,
+): ClientState {
+  return outcome.state === 'forbidden' && mayBeCarriedOut(outcome) ? 'key_reused' : outcome.state;
 }

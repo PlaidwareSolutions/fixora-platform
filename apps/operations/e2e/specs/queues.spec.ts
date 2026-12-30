@@ -88,6 +88,13 @@ test('the queue page sends the filters to the server and mirrors them in the URL
   expect(first?.query).toEqual({ limit: '100', assignee: 'me' });
 
   const filters = page.getByTestId('queue-filters');
+  // the order the server uses when none is chosen is said, not "Any"
+  await expect(filters.locator('[data-filter="order"] [aria-current="true"]')).toHaveText(
+    'Oldest first',
+  );
+  await expect(
+    filters.locator('[data-filter="order"]').getByRole('link', { name: 'Any' }),
+  ).toHaveCount(0);
   await filters.locator('[data-filter="assignee"]').getByRole('link', { name: 'Any' }).click();
   await filters
     .locator('[data-filter="order"]')
@@ -162,6 +169,29 @@ test('a take that loses a race or finds the case already assigned says so and re
   await row(page, 2).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('[data-refusal="already_assigned"]')).toBeVisible();
   expect(qs.violations).toEqual([]);
+});
+
+test('a take that loses a race while the queue cannot be read: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const qs = seeded();
+  qs.takenByOtherFirst = caseId(1);
+  await enter(page, qs, `/ops/queues/${queueId(0)}`);
+  await row(page, 1).getByRole('button', { name: 'Take' }).click();
+  qs.failNext = {
+    match: /^\/api\/v1\/manage\/ops\/queues\/[0-9a-f-]{36}/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await row(page, 1).getByRole('button', { name: 'Confirm' }).click();
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
 });
 
 test('offline switches Take off until the queue is read again', async ({ page, context }) => {

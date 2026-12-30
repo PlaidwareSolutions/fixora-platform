@@ -198,7 +198,11 @@ export function AuditTrail({
       </p>
       {state.phase === 'reading' ? <Loading>Reading the audit trail.</Loading> : null}
       {state.phase === 'failed' ? (
-        <CaseNotice refusal={state.refusal} withAction={state.refusal.effect === 'second_factor'} />
+        <CaseNotice
+          refusal={state.refusal}
+          reads="unsaid"
+          withAction={state.refusal.effect === 'second_factor'}
+        />
       ) : null}
       {state.phase === 'shown' ? (
         <>
@@ -225,6 +229,7 @@ export function AuditTrail({
           {state.refusal === undefined ? null : (
             <CaseNotice
               refusal={state.refusal}
+              reads="unsaid"
               withAction={state.refusal.effect === 'second_factor'}
             />
           )}
@@ -276,11 +281,16 @@ export function AuditHistorySection({
     <section className="card" aria-labelledby="audit-title" data-section="audit">
       <h2 id="audit-title">Audit history</h2>
       <p className="hint">
-        Administrators only. Each trail is read when you ask for it, and every read is itself
-        recorded. Reasons and before and after details are not shown here. A trail holds the records
-        written under that case, record or action itself, including each time staff opened the case;
-        records written under a related record (a credential, a review) are not in it.
+        Who did what, and when. Administrators only; every time you read it is recorded too.
       </p>
+      <details className="support">
+        <summary>What is in it, and what is not</summary>
+        <p className="hint">
+          A trail holds the records written under that case, record or action itself, including each
+          time staff opened the case. Records written under a related record (a credential, a
+          review) are not in it. Reasons and before and after details are not shown here.
+        </p>
+      </details>
       <h3>The case</h3>
       <AuditTrail
         key={`case:${c.id}`}

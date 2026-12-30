@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
+  type Transaction,
   REQUEST_POOL_SETTINGS,
   createDatabase,
   databaseSection,
@@ -13,17 +15,19 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { createKeyring, signDelivery } from '@fixora/platform-integrations';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { readPins } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { startApi } from './bootstrap.js';
 import type * as CommerceComposition from './composition/commerce.js';
+import type * as EcosystemComposition from './composition/ecosystem.js';
 import type { ListeningAddress } from './http/server.js';
 
 /** What the bootstrap composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceComposition)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[], ecosystem: [] as unknown[] }));
 vi.mock('./composition/commerce.js', async (original) => {
   const real = await original<typeof CommerceComposition>();
   return {
@@ -31,6 +35,20 @@ vi.mock('./composition/commerce.js', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       return real.composeCommerceApplication(deps);
+    },
+  };
+});
+
+/** The Ecosystem application the bootstrap composed; the real composition runs unchanged. */
+type EcosystemApplication = ReturnType<(typeof EcosystemComposition)['composeEcosystem']>;
+vi.mock('./composition/ecosystem.js', async (original) => {
+  const real = await original<typeof EcosystemComposition>();
+  return {
+    ...real,
+    composeEcosystem: (deps: Parameters<typeof real.composeEcosystem>[0]) => {
+      const application = real.composeEcosystem(deps);
+      composedWith.ecosystem.push(application);
+      return application;
     },
   };
 });
@@ -221,7 +239,7 @@ describe('fixora-api bootstrap against the real database', () => {
       port: bound?.port,
       address: expect.stringMatching(/^(::|0\.0\.0\.0)$/) as string, // the deployed start accepts on every address
       cors_allowed_origins: 1,
-      declared_policies: 19, // FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+      declared_policies: 21, // G-FUL-002-1 (Q7a) the unreached homeowner; G-SVC-006-1 the minimum job price; FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
     expect(messages.filter((message) => message === 'api request')).toHaveLength(6);
@@ -268,6 +286,201 @@ describe('fixora-api bootstrap against the real database', () => {
         'streams-on',
       ),
     ).toBe(401);
+  });
+
+  test('FIX-VS-012 Part 2b: the test receiver answers only while the switch is on, and then only a signed delivery, recorded once', async () => {
+    const VALUE = 'vs012-receiver-secret-0123456789abcdef-0123';
+    const RECEIVER = '/webhooks/integrations/fixora-test-receiver';
+    const markers = () =>
+      admin?.rows(
+        "SELECT operation FROM platform.idempotency_records WHERE operation LIKE '%integrations.fixora-test-receiver%'",
+      );
+    // the partner contract, version 1: its own published example, the shape Fixora sends
+    const [example] = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../contracts/schemas/partner-webhooks/partner-webhook.v1.examples.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as unknown[];
+    const body = Buffer.from(JSON.stringify(example));
+    const signed = (secret: string, deliveryId: string) =>
+      signDelivery({
+        deliveryId,
+        body,
+        keyring: createKeyring([{ secret: new SecretValue(secret), activeFrom: new Date(0) }]),
+        now: new Date(),
+      });
+    async function started<T>(
+      extra: Record<string, string>,
+      work: (post: (headers: Record<string, string>) => Promise<Response>) => Promise<T>,
+    ) {
+      const logs = createMemorySink();
+      const controller = new AbortController();
+      let listening: (address: ListeningAddress) => void = () => undefined;
+      const ready = new Promise<ListeningAddress>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: { ...source('partner'), ...extra },
+        signal: controller.signal,
+        sink: logs,
+        onListening: listening,
+      });
+      try {
+        const bound = await Promise.race([ready, run.then(() => undefined)]);
+        if (bound === undefined) throw new Error('the API stopped before listening');
+        const result = await work((headers) =>
+          fetch(`http://127.0.0.1:${String(bound.port)}${RECEIVER}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...headers },
+            body,
+          }),
+        );
+        return { result, records: logs.records };
+      } finally {
+        controller.abort();
+        await run;
+      }
+    }
+    const codes = async (answer: Response) => [
+      answer.status,
+      ((await answer.json()) as { error?: { code: string } }).error?.code,
+    ];
+
+    // off, unset or written out, and even with the secret set: no route, a signature changes nothing
+    for (const extra of [
+      {},
+      { INTEGRATION_SCRIPTED_PARTNER: 'off', INTEGRATION_SECRET_TEST_RECEIVER: VALUE },
+    ]) {
+      const off = await started(extra, async (post) => codes(await post(signed(VALUE, 'd-off'))));
+      expect(off.result).toEqual([404, 'API_ROUTE_NOT_FOUND']);
+      expect(JSON.stringify(off.records)).not.toMatch(/scripted/i);
+      const line = off.records.find((r) => r.message === 'fixora-api started: listening');
+      const without = sink.records.find((r) => r.message === 'fixora-api started: listening');
+      // the start line of an API without the switch (the first test of this file): same fields, same routes
+      expect(Object.keys(line ?? {}).sort()).toEqual(Object.keys(without ?? {}).sort());
+      expect(line?.routes).toBe(without?.routes);
+    }
+    expect(await markers()).toEqual([]);
+
+    for (const mode of ['answering', 'down']) {
+      const id = `d-${mode}`;
+      const on = await started(
+        { INTEGRATION_SCRIPTED_PARTNER: mode, INTEGRATION_SECRET_TEST_RECEIVER: VALUE },
+        async (post) => {
+          expect(await codes(await post({}))).toEqual([401, 'WEBHOOK_SIGNATURE_INVALID']);
+          expect(await codes(await post(signed(`${VALUE}-other`, id)))).toEqual([
+            401,
+            'WEBHOOK_SIGNATURE_INVALID',
+          ]);
+          const none = await markers();
+          const headers = signed(VALUE, id);
+          const answers = [await post(headers), await post(headers)];
+          return {
+            none: none?.length,
+            answers: await Promise.all(
+              answers.map(async (a) => [a.status, ((await a.json()) as { data: unknown }).data]),
+            ),
+            after: (await markers())?.length,
+          };
+        },
+      );
+      const before = mode === 'answering' ? 0 : 1;
+      expect(on.result).toEqual({
+        none: before,
+        answers: [
+          [202, { event_id: id, duplicate: false }],
+          [202, { event_id: id, duplicate: true }],
+        ],
+        after: before + 1,
+      });
+      expect(on.records.filter((r) => r.message.includes('SCRIPTED PARTNER'))).toMatchObject([
+        { level: 'warn', scripted_partner: mode },
+      ]);
+      expect(JSON.stringify(on.records)).not.toContain(VALUE);
+    }
+  });
+
+  test("FIX-VS-012 Part 2b: a staff connection test follows the API's own switch: passed while answering, not passed while down", async () => {
+    const staff = { type: 'user' as const, userId: randomUUID() };
+    const by = () => ({ actor: staff, operationId: randomUUID() });
+    const outcomes: unknown[] = [];
+    for (const mode of ['answering', 'down']) {
+      // a variable's name is registered once, for one integration
+      const variable = `INTEGRATION_SECRET_CONNECTION_${mode.toUpperCase()}`;
+      const controller = new AbortController();
+      let listening: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: {
+          ...source(`connection-${mode}`),
+          INTEGRATION_SCRIPTED_PARTNER: mode,
+          INTEGRATION_SECRET_TEST_RECEIVER: 'vs012-receiver-secret-0123456789abcdef-0123',
+          [variable]: 'vs012-connection-secret-0123456789abcdef-01',
+        },
+        signal: controller.signal,
+        sink: createMemorySink(),
+        onListening: listening,
+      });
+      try {
+        await Promise.race([ready, run]);
+        // the application this start composed, with the partner its own switch chose
+        const { commands } = composedWith.ecosystem.at(-1) as EcosystemApplication;
+        const tx = <T>(work: (t: Transaction) => Promise<T>): Promise<T> => {
+          if (database === undefined) throw new Error('not initialised');
+          const handle = database;
+          return runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+            handle.transaction(work),
+          );
+        };
+        const partner = await tx((t) =>
+          commands.createPartner(t, {
+            ...by(),
+            partnerKey: `connection-${mode}`,
+            displayName: 'Scripted Partner',
+          }),
+        );
+        const created = await tx((t) =>
+          commands.createIntegration(t, {
+            ...by(),
+            partnerId: partner.aggregateId,
+            adapterKey: 'scripted-partner',
+          }),
+        );
+        const at = (expectedVersion: number) => ({
+          ...by(),
+          integrationId: created.aggregateId,
+          expectedVersion,
+        });
+        const signed = await tx((t) =>
+          commands.rotateIntegrationCredential(t, {
+            ...at(created.data.version),
+            add: {
+              purpose: 'INBOUND_VERIFICATION',
+              webhook_endpoint_id: null,
+              variable_name: variable,
+            },
+          }),
+        );
+        const configured = await tx((t) =>
+          commands.configureIntegration(t, at(signed.data.version)),
+        );
+        const tested = await tx((t) => commands.testIntegration(t, at(configured.data.version)));
+        outcomes.push([mode, tested.data.outcome]);
+      } finally {
+        controller.abort();
+        await run;
+      }
+    }
+    expect(outcomes).toEqual([
+      ['answering', 'PASSED'],
+      ['down', 'AMBIGUOUS'], // a time-out is never a pass
+    ]);
   });
 
   test('G-COM-004-3: the API asks Trust & Risk itself for the open claims of a work order', async () => {

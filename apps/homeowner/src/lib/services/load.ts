@@ -1,7 +1,7 @@
 import { type ApiClient, type ApiFailure, classifyFailure, isUuid } from '@fixora/api-client';
 import type { PropertyResponse } from '@fixora/api-client';
 
-import { type Outcome, outcomeOf, readRequest } from '../booking/request-view';
+import { type Outcome, TRADE_CODE, outcomeOf, readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 import { addressLine } from '../property-dashboard/views';
 import { loadServiceWork } from '../service-work/load';
@@ -18,8 +18,12 @@ import { type Standing, standingOf } from './words';
  * together from the reads that exist: the open cases of each home (`listDiagnosticCases`), the
  * caller's own requests of each case (`listCaseServiceRequests`), and, while a technician is on a
  * request, its current visit and work. Every value is the server's, through the same allowlists as
- * the request page; a read the server refuses (403, 404) leaves its part out (`notRead` says so for a home or a case), any other failure
- * fails the whole load, so a row is never shown with a part silently missing.
+ * the request page; a read the server refuses (403, 404) or answers in a form this app cannot read
+ * leaves its part out and `notRead` says so; any other failure fails the whole load, so a row is never
+ * shown with a part silently missing.
+ *
+ * `listCaseServiceRequests` answers the caller's OWN requests: one that another member of the
+ * household made is not in it, and no read says that it exists (G-HO-CALENDAR-1).
  */
 export interface ServiceHome {
   readonly propertyId: string;
@@ -63,12 +67,14 @@ export interface ServicesView {
   readonly ended: readonly RequestRow[];
   /** True when a home's case list came back at the server's page size: older cases may be missing. */
   readonly mayHaveOlder: boolean;
-  /** True when the server refused the cases of a home or the requests of a case: a part is missing. */
+  /** True when a part of a home, a case, a request, its visit or its work was refused or unreadable. */
   readonly notRead: boolean;
 }
 
 /** The server's page of open cases for one home (no next page exists). */
 export const CASE_PAGE = 20;
+/** The visit states in which the server has a time to state. */
+const TIMED: ReadonlySet<AppointmentOutcome> = new Set(['scheduled', 'enroute', 'arrived']);
 /** How many reads of one load run at the same time. */
 const PARALLEL = 4;
 
@@ -116,7 +122,6 @@ async function pooled<T, R>(
 }
 
 const STATE = /^[A-Z_]{1,40}$/;
-const TRADE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 interface ListedRequest {
   readonly id: string;
@@ -135,7 +140,7 @@ export function readListedRequests(data: unknown): readonly ListedRequest[] {
     if (typeof item !== 'object' || item === null) continue;
     const { id, state, trade_code, state_changed_at } = item as Record<string, unknown>;
     if (!isUuid(id) || typeof state !== 'string' || !STATE.test(state)) continue;
-    if (typeof trade_code !== 'string' || !TRADE.test(trade_code)) continue;
+    if (typeof trade_code !== 'string' || !TRADE_CODE.test(trade_code)) continue;
     if (typeof state_changed_at !== 'string' || Number.isNaN(Date.parse(state_changed_at)))
       continue;
     out.push(Object.freeze({ id, state, tradeCode: trade_code, changedAt: state_changed_at }));
@@ -179,6 +184,13 @@ export async function loadServices(
 ): Promise<LoadAnswer<ServicesView>> {
   const extra = { correlationId, ...(signal === undefined ? {} : { signal }) };
 
+  let notRead = false;
+  const orNotRead = <T>(answer: LoadAnswer<T>): T | undefined => {
+    const data = dataOrRefused(answer);
+    if (data === undefined) notRead = true;
+    return data;
+  };
+
   const requestRow = async (
     base: Omit<RowBase, 'key' | 'at'>,
     listed: ListedRequest,
@@ -189,21 +201,31 @@ export async function loadServices(
     let window: ArrivalWindow | undefined;
     let windowZone: string | undefined;
     if (outcome === 'assigned' || outcome === 'scheduled') {
-      const request = dataOrRefused(
-        await api.call('getServiceRequest', { params: { requestId: listed.id }, ...extra }),
+      const request = readRequest(
+        orNotRead(
+          await api.call('getServiceRequest', { params: { requestId: listed.id }, ...extra }),
+        ),
       );
-      const appointmentId = readRequest(request)?.currentAppointmentId;
-      if (appointmentId !== undefined) {
+      const appointmentId = request?.currentAppointmentId;
+      if (appointmentId === undefined) {
+        // an assigned request may have no visit yet; a scheduled one has, so its visit was not read
+        if (request === undefined || request.outcome === 'scheduled') notRead = true;
+      } else {
         const shown = readAppointment(
-          dataOrRefused(await api.call('getAppointment', { params: { appointmentId }, ...extra })),
+          orNotRead(await api.call('getAppointment', { params: { appointmentId }, ...extra })),
           listed.id,
         );
+        // a visit the server calls set or under way has a window: without a valid one it was not read
+        if (shown === undefined || (TIMED.has(shown.outcome) && shown.window === undefined)) {
+          notRead = true;
+        }
         visit = shown?.outcome;
         window = shown?.window;
         windowZone = shown?.timeZone;
       }
-      const current = dataOrRefused(await loadServiceWork(api, listed.id, correlationId, signal));
+      const current = orNotRead(await loadServiceWork(api, listed.id, correlationId, signal));
       if (current?.kind === 'work') work = current.outcome;
+      else if (current?.kind === 'unreadable') notRead = true;
     }
     return Object.freeze({
       ...base,
@@ -222,12 +244,6 @@ export async function loadServices(
   };
 
   try {
-    let notRead = false;
-    const orNotRead = <T>(answer: LoadAnswer<T>): T | undefined => {
-      const data = dataOrRefused(answer);
-      if (data === undefined) notRead = true;
-      return data;
-    };
     const lists = await pooled(homes, async (home) => ({
       home,
       cases:
@@ -256,6 +272,8 @@ export async function loadServices(
         }),
       );
       const requests = readListedRequests(answer);
+      if (answer !== undefined && requests.length !== answer.service_requests.length)
+        notRead = true;
       const rows: RequestRow[] = [];
       for (const request of requests) rows.push(await requestRow({ home, caseId }, request));
       if (answer !== undefined && requests.length === 0 && NOT_BOOKABLE.has(one.status)) {

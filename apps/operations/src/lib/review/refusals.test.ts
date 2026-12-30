@@ -1,7 +1,13 @@
 import type { ApiFailure } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { REFUSAL_COPY, type RefusalId, refusalOf } from './refusals';
+import {
+  REFUSAL_COPY,
+  type RefusalId,
+  copyWithoutForm,
+  refusalOf,
+  reviewRefusal,
+} from './refusals';
 
 /**
  * The refusal mapping (FIX-OPSW-005 D13; AC-09, AC-13): the stable code is read, never the message;
@@ -38,6 +44,8 @@ const CASES: readonly (readonly [string, number, RefusalId, string])[] = [
   ['DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED', 422, 'guidance_not_approved', 'keep'],
   ['DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED', 422, 'code_not_approved', 'keep'],
   ['DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED', 422, 'scope_not_approved', 'keep'],
+  ['DIAGNOSIS_TRADE_UNKNOWN', 422, 'trade_unknown', 'keep'],
+  ['DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE', 503, 'trades_unavailable', 'retry'],
   ['DIAGNOSIS_ESTIMATE_FIGURE_REFUSED', 422, 'figure_refused', 'keep'],
   ['DIAGNOSIS_DIY_OUTCOME_REFUSED', 422, 'diy_refused', 'keep'],
   ['DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT', 422, 'evidence_insufficient', 'refetch'],
@@ -77,13 +85,54 @@ describe('refusalOf', () => {
     expect(refusalOf(api(401, 'AUTH_CREDENTIAL_EXPIRED')).id).toBe('session_ended');
   });
 
+  it('a reviewer who may not decide the case is told who can, and what to do about the danger (A-57)', () => {
+    const forbidden = refusalOf(api(403, 'AUTH_FORBIDDEN'));
+    expect(reviewRefusal(forbidden, 'decide').id).toBe('review_not_yours');
+    expect(reviewRefusal(forbidden, 'take_over').id).toBe('review_not_yours');
+    const close = reviewRefusal(forbidden, 'safety_close');
+    // the panel and what was typed stay; nothing says that the case is dealt with
+    expect(close).toMatchObject({ id: 'safety_close_not_yours', effect: 'keep', reference: REF });
+    const { title, body } = REFUSAL_COPY.safety_close_not_yours;
+    expect(title).toContain('still open');
+    expect(body).toContain('contact another reviewer now');
+    expect(body).toContain('take it over and close it');
+  });
+
+  it('a take-over that does not apply reads calmly, and other refusals keep their words (A-57)', () => {
+    const moved = refusalOf(api(409, 'DIAGNOSIS_INVALID_STATE_TRANSITION'));
+    expect(reviewRefusal(moved, 'take_over')).toMatchObject({
+      id: 'take_over_not_needed',
+      effect: 'refetch',
+    });
+    expect(reviewRefusal(moved, 'decide')).toBe(moved);
+    const down = refusalOf(api(503, 'AUTH_AUTHORIZER_UNAVAILABLE'));
+    for (const step of ['decide', 'safety_close', 'take_over'] as const) {
+      expect(reviewRefusal(down, step)).toBe(down);
+    }
+  });
+
   it('an unmapped code is a refusal with the reference, never a success', () => {
-    expect(refusalOf(api(500, 'SOMETHING_NEW'))).toEqual({
+    expect(refusalOf(api(418, 'SOMETHING_NEW'))).toEqual({
       id: 'refused',
       effect: 'keep',
       reference: REF,
     });
-    expect(refusalOf({ kind: 'malformed', status: 200, correlationId: REF }).id).toBe('refused');
+  });
+
+  it('an answer that cannot be read, or a server error, is never called a refusal', () => {
+    for (const failure of [
+      api(500, 'SOMETHING_NEW'),
+      { kind: 'malformed', status: 200, correlationId: REF } as const,
+      { kind: 'malformed', status: 403, correlationId: REF } as const,
+    ]) {
+      expect(refusalOf(failure)).toEqual({ id: 'unconfirmed', effect: 'retry', reference: REF });
+    }
+    for (const id of ['unconfirmed', 'timeout', 'unavailable'] as const) {
+      const { title, body } = REFUSAL_COPY[id];
+      expect(`${title} ${body}`).not.toMatch(/refused|Nothing was|applied once/);
+      expect(body).toContain('its result is not known');
+      expect(body).toContain('read the record again first');
+    }
   });
 
   it('never reads the message: the same code with other prose maps the same', () => {
@@ -117,5 +166,31 @@ describe('REFUSAL_COPY', () => {
     ] as const) {
       expect(REFUSAL_COPY[id].body, id).toMatch(/kept/);
     }
+  });
+});
+
+describe('copyWithoutForm', () => {
+  it('keeps the title, and never speaks of a form, typed text or another action on the page', () => {
+    for (const id of Object.keys(REFUSAL_COPY) as RefusalId[]) {
+      for (const after of ['send', 'read'] as const) {
+        const { title, body } = copyWithoutForm(id, after);
+        expect(title).toBe(REFUSAL_COPY[id].title);
+        // the command-only refusals never answer a read
+        if (after === 'read' && copyWithoutForm(id, 'send').body !== REFUSAL_COPY[id].body)
+          continue;
+        expect(body, `${id} after ${after}`).not.toMatch(
+          /is kept|Check the fields|what you sent, or|send again|send it again|Check what you see|Choose another trade|Remove the|other action|Ask for more evidence/,
+        );
+      }
+    }
+    for (const id of [
+      'unavailable',
+      'timeout',
+      'offline',
+      'rate_limited',
+      'unconfirmed',
+      'refused',
+    ] as const)
+      expect(copyWithoutForm(id, 'read').body, id).toMatch(/Refresh/);
   });
 });

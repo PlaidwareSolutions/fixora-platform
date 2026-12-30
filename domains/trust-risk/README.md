@@ -251,7 +251,7 @@ Part B, the commands, the queries and the facade:
   never a value), `ListPolicyVersions`
   (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
   reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
-  against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence;
+  against a hold placed after it returns, OD-RISK-002-04 and H-15) `listActivePolicyValues` (the versions in force of an allowlisted policy, G-SVC-006-1) and `previewPolicy` (the evaluation without persistence;
   on the facade since FIX-FUL-007: its first caller is Fulfillment's visit allowance; behind the staff route `previewPolicy` with `policy.preview` since FIX-RISK-014, which closes the permission half of H-12; it evaluates the version in force, never a draft, G-RISK-014-1). `ListPolicyVersions` is the staff route `listPolicyVersions` (FIX-RISK-014). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
   sampler of the gauge `trust_risk.policy.placeholder_active` (D19).
 - `contracts/public.ts` (D7, D12, D19): `createTrustRiskFacade({ database, declared, logger,
@@ -629,7 +629,7 @@ it** (invariant 6). Plan: `docs/implementation/FIX-RISK-011-plan.md`.
 
 ## Deletion veto and clearance (FIX-DIAG-008, ADR-0017)
 
-Migration `0045` (provisional number) adds `risk.deletion_decisions`, and `./application` exports the consumer `createDeletionRequestedConsumer` (`trust-risk.deletion-requested`), `recordDeletionRequest`, `readVetoWindow` and the sweep `runDeletionSweep` (`trust-risk.deletion-sweep`), all composable and not composed by any deployable. The policy `trust-risk.deletion-veto-window` (`vetoWindowHours`, integer) is declared in code and in both deployables' declared lists; its length is a version's value (the founder's initial 24 hours, activated by the owner). With no ACTIVE version, a placeholder or an invalid value the consumer fails retryably and writes nothing. The sweep is the authoritative late hold check; a released veto is re-opened with a fresh generation. The hold commands are unchanged. See specification amendment 2026-11-10 and `docs/runbooks/diagnosis-media-deletion.md`.
+Migration `0045` (provisional number) adds `risk.deletion_decisions`, and `./application` exports the consumer `createDeletionRequestedConsumer` (`trust-risk.deletion-requested`), `recordDeletionRequest`, `readVetoWindow` and the sweep `runDeletionSweep` (`trust-risk.deletion-sweep`), all composable and composed by no deployable by default (the account erasure's switch is described at the end of this section). The policy `trust-risk.deletion-veto-window` (`vetoWindowHours`, integer) is declared in code and in both deployables' declared lists; its length is a version's value (the founder's initial 24 hours, activated by the owner). With no ACTIVE version, a placeholder or an invalid value the consumer fails retryably and writes nothing. The sweep is the authoritative late hold check; a released veto is re-opened with a fresh generation. The hold commands are unchanged. See specification amendment 2026-11-10 and `docs/runbooks/diagnosis-media-deletion.md`.
 
 A second deleting domain (FIX-HOME-007): `createHomeDeletionRequestedConsumer`
 (`trust-risk.home-deletion-requested`, consuming `HOME_WAITLIST_DELETION_REQUESTED`) runs the same
@@ -640,3 +640,8 @@ and the three decision events are unchanged.
 A third deleting domain (FIX-ID-006 Part B): `createIdentityDeletionRequestedConsumer`
 (`trust-risk.identity-deletion-requested`, consuming `ACCOUNT_ERASURE_REQUESTED`) runs the same
 decision; `source_domain` is `customer-identity`. It reads no Customer & Identity table.
+
+FIX-PROD-005: `createDeletionSweepJob` (`trust-risk-deletion-sweep`) is the scheduled form of the
+sweep, one transaction per batch. `fixora-worker` composes it with the consumer of the account
+erasure when `ACCOUNT_ERASURE_DECISIONS_ENABLED` is `true` (off by default, refused in Production;
+`docs/runbooks/account-erasure.md`, step 2). The Diagnosis and Home consumers are composed nowhere.

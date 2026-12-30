@@ -1,5 +1,6 @@
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
+import type { JsonValue } from '@fixora/shared-types';
 
 import {
   type AssignmentDto,
@@ -7,9 +8,14 @@ import {
   toAssignmentDto,
   toServiceRequestDto,
 } from '../../domain/aggregates/dto.js';
-import type { Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import {
+  cancelAppointment,
+  endVisitUnderWay,
+  isVisitUnderWay,
+} from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
@@ -19,13 +25,17 @@ import { STAFF_TAKEOVER_REASONS } from '../../domain/value-objects/staff-reasons
 import {
   type CommandResult,
   type FulfillmentRuntime,
+  type UserActor,
+  actorNotPermitted,
   claimOperation,
+  deciders,
   handOver,
   observed,
   readId,
   requestInvalid,
   userActor,
 } from './runtime.js';
+import { tiesOfAll } from './staff-independence.js';
 
 /**
  * `TakeOverServiceRequest` (FIX-FUL-008; founder round 17, GAP-2: "a new staff transition from
@@ -36,14 +46,13 @@ import {
  * assignment ends with the reason `STAFF_TAKEOVER`; every cancellable visit is cancelled; one decision,
  * one attempt and one audit row are written; the events go through the outbox
  * (`MANUAL_DISPATCH_REQUIRED` naming the ended assignment and its reason, `APPOINTMENT_CANCELLED` per
- * visit). A visit already under way (`EN_ROUTE`, `ARRIVED`) has no cancel move: the takeover is
- * refused and writes nothing (OD-FUL-008-01, fails closed).
+ * visit). A visit already under way (`EN_ROUTE`, `ARRIVED`) is refused and nothing is written
+ * (OD-FUL-008-01): `EndVisitUnderWay` is the staff command for it. A person who is not independent of the job
+ * is refused, as there (G-FUL-002-2).
  */
 
 /** The closed first code of the takeover's decision: why the request is back with a person. */
 export const STAFF_TAKEOVER = 'STAFF_TAKEOVER';
-/** The visit states a takeover cannot end (no cancel move; OD-FUL-008-01). */
-const UNDER_WAY: readonly string[] = ['EN_ROUTE', 'ARRIVED'];
 const CANCELLABLE: readonly string[] = ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED'];
 
 export interface TakeOverServiceRequestInput {
@@ -54,6 +63,8 @@ export interface TakeOverServiceRequestInput {
   readonly expectedVersion: unknown;
   /** A closed, upper-case reason code (recorded; never free text). */
   readonly reasonCode: string;
+  /** Who proposed and who approved it, when it is an approved manual action; the actor is checked anyway. */
+  readonly alsoDecidedBy?: readonly string[];
 }
 
 export interface TakeOverServiceRequestResult {
@@ -62,7 +73,7 @@ export interface TakeOverServiceRequestResult {
   readonly cancelled_appointment_ids: readonly string[];
 }
 
-async function loadRequest(
+export async function loadRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   id: string,
@@ -72,8 +83,8 @@ async function loadRequest(
   return found;
 }
 
-/** The answer, read back: the request, the assignment the takeover ended and its cancelled visits. */
-async function view(
+/** The answer, read back: the request, the assignment that ended and its cancelled visits. */
+export async function endedView(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   requestId: string,
@@ -88,6 +99,108 @@ async function view(
     ended_assignment: toAssignmentDto(ended),
     cancelled_appointment_ids: Object.freeze(cancelled),
   });
+}
+
+/**
+ * The writes that give a job back to a person, shared by the takeover and by `EndVisitUnderWay`
+ * (REPLACE). The caller has decided that it may; the request is written first, under the version read
+ * (plan section 5.2 of FIX-FUL-002), so a visit that moved meanwhile is a `VERSION_CONFLICT`.
+ */
+export async function handBackToDispatch(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: {
+    readonly operation: string;
+    readonly actor: UserActor;
+    readonly request: ServiceRequest;
+    readonly active: Assignment;
+    readonly visits: readonly Appointment[];
+    readonly reasonCode: string;
+    /** The audit action, e.g. `service_request.take_over`. */
+    readonly action: string;
+    /** Checks that could not be made and were passed over for safety; kept with the decision. */
+    readonly notChecked?: readonly string[];
+    /** More ids and closed codes for the audit row. */
+    readonly auditAfter?: Readonly<Record<string, JsonValue>>;
+  },
+): Promise<Assignment> {
+  const { operation, actor, request, active, reasonCode } = input;
+  const requestId = request.id;
+  const move = takeOverAssignment(request);
+  const now = runtime.clock();
+  // the claim: the request first, under the version read
+  const saved = await runtime.requests.saveServiceRequest(tx, move.change);
+  const records: TransitionRecord[] = [move.transition];
+  for (const offer of await runtime.offers.listOffersForRequest(tx, requestId)) {
+    if (!isOpenOffer(offer)) continue;
+    const withdrawal = withdrawOffer(offer, { reasonCode: 'REQUEST_TAKEN_OVER' });
+    await runtime.offers.saveJobOffer(tx, withdrawal.change);
+    records.push(withdrawal.transition);
+  }
+  const ending = endAssignment(active, { request: saved, endedAt: now, reason: 'STAFF_TAKEOVER' });
+  const ended = await runtime.assignments.endAssignment(tx, ending.end);
+  records.push(ending.transition);
+  const cancelledIds = await endVisits(runtime, tx, input.visits, saved, now, records);
+  await runtime.attempts.appendAttempt(tx, {
+    serviceRequestId: requestId,
+    mode: 'MANUAL',
+    outcomeCode: `ESCALATED_${STAFF_TAKEOVER}`,
+    actorUserId: actor.userId,
+    attemptedAt: now,
+  });
+  // why the request is back with a person: the closed STAFF_TAKEOVER first (the dispatch list and
+  // the event read it), then the staff member's bounded reason
+  await runtime.decisions.appendDecision(tx, {
+    serviceRequestId: requestId,
+    technicianId: active.technicianId,
+    decisionCode: 'MANUAL_DISPATCH',
+    reasonCodes: [STAFF_TAKEOVER, reasonCode, ...(input.notChecked ?? [])],
+    evaluatedAt: now,
+  });
+  await runtime.audit(tx, {
+    actor: { type: 'user', id: actor.userId },
+    action: input.action,
+    resource: { type: 'service_request', id: requestId },
+    reason: reasonCode,
+    before: {
+      state: request.state,
+      version: request.version,
+      assignment_id: active.id,
+      technician_id: active.technicianId,
+    },
+    after: {
+      state: saved.state,
+      version: saved.version,
+      ended_assignment_id: ended.id,
+      end_reason: 'STAFF_TAKEOVER',
+      cancelled_appointment_ids: cancelledIds,
+      authority: 'dispatch.assign',
+      ...input.auditAfter,
+    },
+  });
+  await handOver(runtime, tx, operation, records, actor);
+  return ended;
+}
+
+/** Ends every visit still open, each by its own move, and returns the ids. The request is saved already. */
+export async function endVisits(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  visits: readonly Appointment[],
+  request: ServiceRequest,
+  now: Date,
+  records: TransitionRecord[],
+): Promise<readonly string[]> {
+  const ids: string[] = [];
+  for (const visit of visits) {
+    const underWay = isVisitUnderWay(visit);
+    if (!underWay && !CANCELLABLE.includes(visit.state)) continue;
+    const ended = (underWay ? endVisitUnderWay : cancelAppointment)(visit, { request, now });
+    await runtime.appointments.saveAppointment(tx, ended.change);
+    records.push(ended.transition);
+    ids.push(visit.id);
+  }
+  return ids;
 }
 
 export async function takeOverServiceRequest(
@@ -107,6 +220,7 @@ export async function takeOverServiceRequest(
   if (!isCode(input.reasonCode) || !STAFF_TAKEOVER_REASONS.includes(input.reasonCode)) {
     throw requestInvalid(['reasonCode']);
   }
+  const people = deciders(actor, input.alsoDecidedBy);
   return observed(runtime, operation, requestId, async () => {
     if (
       !(await claimOperation(
@@ -122,7 +236,7 @@ export async function takeOverServiceRequest(
       return {
         outcome: 'unchanged',
         aggregateId: requestId,
-        data: await view(runtime, tx, requestId, ended),
+        data: await endedView(runtime, tx, requestId, ended),
       };
     }
     const request = await loadRequest(runtime, tx, requestId);
@@ -130,82 +244,36 @@ export async function takeOverServiceRequest(
       throw new AppError(VERSION_CONFLICT, { details: { current_version: request.version } });
     }
     // the table refuses every state but ASSIGNED and SCHEDULED, before anything else is read
-    const move = takeOverAssignment(request);
+    takeOverAssignment(request);
     const active = await runtime.assignments.loadActiveAssignment(tx, requestId);
     if (active === undefined) throw precondition('ASSIGNMENT_ENDED');
     const visits = (await runtime.appointments.listAppointmentsForRequest(tx, requestId)).filter(
       (a) => a.assignmentId === active.id,
     );
-    // OD-FUL-008-01: a visit under way has no cancel move, and ending the assignment under it is
-    // undecided; refused before any write
-    if (visits.some((a) => UNDER_WAY.includes(a.state))) throw precondition('VISIT_UNDER_WAY');
+    // OD-FUL-008-01: a visit under way needs the checks of `EndVisitUnderWay`; refused before any write
+    if (visits.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
+    // G-FUL-002-2: nobody is at the home yet, so a check that cannot be made always waits
+    const ties = tiesOfAll({ parties: runtime.jobParties, logger: runtime.logger }, people);
+    const independence = [
+      await ties.household(request),
+      await ties.company(active.technicianId),
+    ] as const;
+    if (independence.includes('TIED')) throw actorNotPermitted();
+    if (independence.includes('NOT_KNOWN')) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
 
-    const now = runtime.clock();
-    // the claim: the request first, under the version read (plan section 5.2 of FIX-FUL-002)
-    const saved = await runtime.requests.saveServiceRequest(tx, move.change);
-    const records: TransitionRecord[] = [move.transition];
-    for (const offer of await runtime.offers.listOffersForRequest(tx, requestId)) {
-      if (!isOpenOffer(offer)) continue;
-      const withdrawal = withdrawOffer(offer, { reasonCode: 'REQUEST_TAKEN_OVER' });
-      await runtime.offers.saveJobOffer(tx, withdrawal.change);
-      records.push(withdrawal.transition);
-    }
-    const ending = endAssignment(active, {
-      request: saved,
-      endedAt: now,
-      reason: 'STAFF_TAKEOVER',
-    });
-    const ended = await runtime.assignments.endAssignment(tx, ending.end);
-    records.push(ending.transition);
-    const cancelledIds: string[] = [];
-    for (const visit of visits) {
-      if (!CANCELLABLE.includes(visit.state)) continue;
-      const cancelled = cancelAppointment(visit, { request: saved, now });
-      await runtime.appointments.saveAppointment(tx, cancelled.change);
-      records.push(cancelled.transition);
-      cancelledIds.push(visit.id);
-    }
-    await runtime.attempts.appendAttempt(tx, {
-      serviceRequestId: requestId,
-      mode: 'MANUAL',
-      outcomeCode: `ESCALATED_${STAFF_TAKEOVER}`,
-      actorUserId: actor.userId,
-      attemptedAt: now,
-    });
-    // why the request is back with a person: the closed STAFF_TAKEOVER first (the dispatch list and
-    // the event read it), then the staff member's bounded reason
-    await runtime.decisions.appendDecision(tx, {
-      serviceRequestId: requestId,
-      technicianId: active.technicianId,
-      decisionCode: 'MANUAL_DISPATCH',
-      reasonCodes: [STAFF_TAKEOVER, input.reasonCode],
-      evaluatedAt: now,
-    });
-    await runtime.audit(tx, {
-      actor: { type: 'user', id: actor.userId },
+    const ended = await handBackToDispatch(runtime, tx, {
+      operation,
+      actor,
+      request,
+      active,
+      visits,
+      reasonCode: input.reasonCode,
       action: 'service_request.take_over',
-      resource: { type: 'service_request', id: requestId },
-      reason: input.reasonCode,
-      before: {
-        state: request.state,
-        version: request.version,
-        assignment_id: active.id,
-        technician_id: active.technicianId,
-      },
-      after: {
-        state: saved.state,
-        version: saved.version,
-        ended_assignment_id: ended.id,
-        end_reason: 'STAFF_TAKEOVER',
-        cancelled_appointment_ids: cancelledIds,
-        authority: 'dispatch.assign',
-      },
     });
-    await handOver(runtime, tx, operation, records, actor);
     return {
       outcome: 'changed',
       aggregateId: requestId,
-      data: await view(runtime, tx, requestId, ended),
+      data: await endedView(runtime, tx, requestId, ended),
     };
   });
 }

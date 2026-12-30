@@ -22,13 +22,17 @@ export interface WorkOrderLabelDeps {
   ) => Promise<unknown>;
   readonly requestFacts: (
     serviceRequestId: string,
-  ) => Promise<{ readonly requesterUserId: string } | undefined>;
+  ) => Promise<{ readonly requesterUserId: string; readonly propertyId: string } | undefined>;
 }
 
 /** Service Execution's one answer to a person who is not the work order's technician. */
 const NOT_THE_TECHNICIAN = 'SERVICE_ACTOR_NOT_PERMITTED';
 
 export function composeWorkOrderLabels(deps: WorkOrderLabelDeps): WorkOrderLabelFacts {
+  const requestOf = async (workOrderId: string) => {
+    const order = await deps.workOrderFacts(workOrderId);
+    return order === undefined ? undefined : deps.requestFacts(order.serviceRequestId);
+  };
   return Object.freeze({
     permission: deps.permission,
     async organizationOf(workOrderId: string) {
@@ -44,10 +48,7 @@ export function composeWorkOrderLabels(deps: WorkOrderLabelDeps): WorkOrderLabel
         throw error;
       }
     },
-    async homeownerOf(workOrderId: string) {
-      const order = await deps.workOrderFacts(workOrderId);
-      if (order === undefined) return undefined;
-      return (await deps.requestFacts(order.serviceRequestId))?.requesterUserId;
-    },
+    homeownerOf: async (workOrderId: string) => (await requestOf(workOrderId))?.requesterUserId,
+    propertyOf: async (workOrderId: string) => (await requestOf(workOrderId))?.propertyId,
   });
 }

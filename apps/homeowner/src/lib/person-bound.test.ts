@@ -271,6 +271,38 @@ describe('saveAnswers is bound once per save (diagnose)', () => {
   });
 });
 
+describe('an answer belongs to its case (diagnose)', () => {
+  it('the same answer in another case is not sent with the key of one that got no answer', async () => {
+    const p = await people();
+    const sent: { of: string; key: string }[] = [];
+    const api = {
+      call: (
+        _operation: string,
+        input: { params: { diagnosticId: string }; idempotencyKey: string },
+      ) => {
+        sent.push({ of: input.params.diagnosticId, key: input.idempotencyKey });
+        return Promise.resolve({ ok: false, failure: { kind: 'network', correlationId: 'c' } });
+      },
+    };
+    const flow = createIntakeFlow(
+      {
+        api: api as never,
+        session: p.session,
+        reporter: createReporter(() => undefined),
+        sleep: () => Promise.resolve(),
+      },
+      () => '/diagnose',
+    );
+    const changes = [{ question: { question_key: 'q1' }, wire: 'yes' }] as unknown as Change[];
+    const OTHER = '99999999-9999-4999-8999-999999999999';
+    for (const of of [CASE, CASE, OTHER]) await flow.saveAnswers(of, 1, changes);
+    const keys = (of: string) => new Set(sent.filter((one) => one.of === of).map((one) => one.key));
+    expect(keys(CASE).size).toBe(1);
+    expect(keys(OTHER).size).toBe(1);
+    expect([...keys(OTHER)]).not.toEqual([...keys(CASE)]);
+  });
+});
+
 describe('an intent book never keeps the intent of an aborted run', () => {
   it('a later run of the same step and payload gets a new key', async () => {
     const p = await people();
@@ -427,11 +459,17 @@ describe('every command hook binds once per mount (source scan; the hooks have n
       );
     });
   }
-  it('the capture and intake flows bind at creation and default every command to it', () => {
-    for (const path of ['./capture/flow.ts', './diagnose/flow.ts']) {
+  it('the capture and intake flows bind at creation and send every command on it', () => {
+    for (const [path, sentOn] of [
+      // the capture flow has no other session to choose: `run` takes none
+      ['./capture/flow.ts', /await submitCommand<T>\(\{\s*session: owner,/],
+      ['./diagnose/flow.ts', /session: SubmitSession = owner,/],
+    ] as const) {
       const source = read(path);
       expect(source).toContain('const owner = deps.session.bind();');
-      expect(source).toContain('session: SubmitSession = owner,');
+      expect(source).toMatch(sentOn);
+      // one place only, so no command goes round it
+      expect(source.match(/await submitCommand/g)).toHaveLength(1);
       expect(source).not.toMatch(/deps\.session\.bind\(\)[\s\S]*deps\.session\.bind\(\)/);
     }
   });

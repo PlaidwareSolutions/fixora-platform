@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken|readAndStorePayeeStatus|askPayeeStatus|askWhetherActive|isPayeeReadyForHold)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -51,6 +51,9 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/record-recovery.ts',
   // G-COM-002-11 (a): a payee's status and another setup address; neither is a recorded call
   'commands/payee-setup-address.ts',
+  // G-COM-002-7: whether a company's account is active, asked and stored in no transaction
+  'commands/payee-status.ts',
+  'commands/payout-evaluation.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -155,7 +158,9 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       ...advance.text.matchAll(/(callPaymentProvider|resolvePaymentCall)\(database, providers,/g),
     ];
     expect(calls).toHaveLength(2);
-    expect(advance.text).toMatch(/prepared\.kind === 'CALL' && providers !== undefined\)/);
+    expect(advance.text).toMatch(
+      /prepared\.kind === 'CALL' && providers !== undefined && !onlyReads\)/,
+    );
     expect(advance.text).toMatch(/options\.read === true && providers !== undefined\)/);
   });
   // FIX-COM-004 re-review N-1: no call is sent without the work-order check right before it
@@ -207,14 +212,15 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
-    // G-COM-002-23: only a refund is sent without it, because it gives money back
+    // G-COM-002-23: only a refund is sent without it, because it gives money back; G-COM-004-1: a
+    // release asks the opposite, that the job ended
     expect(advance.text).toMatch(
-      /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund'\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*\}\s*if \(replayed !== undefined\) \{\s*outcome = replayed;\s*\} else if \(prepared\.kind === 'CALL' && providers !== undefined && !onlyReads\) \{\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
-    // refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
+    // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -254,6 +260,40 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
   });
 });
 
+describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name);
+
+  test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
+    // a request may be ended as never arrived only if nothing at all was ever said of it (G-COM-002-16), which
+    // is asked for every kind of request
+    const everyKind = ['commands/not-taken.ts', 'commands/refund-record.ts'];
+    expect(askers('closedCallDoubts').sort()).toEqual(everyKind);
+    expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
+    expect(askers('closedCallLastShown').sort()).toEqual(everyKind);
+    // whether a hold was shown as charged is asked in one place too, for every request about it
+    expect(askers('closedCallShowedCharge')).toEqual(['commands/capture-attempts.ts']);
+    // the other one asks whether an unclear report is there at all
+    expect(askers('hasReportedRefund').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-record.ts',
+    ]);
+  });
+
+  test('everybody who may give the money back again asks it', () => {
+    expect(askers('wasRefundSaidPaid').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/not-taken.ts',
+      'commands/refund-attempts.ts',
+      'commands/refund-checks.ts',
+      'commands/refund-unpaid.ts',
+      'commands/refund-withdraw.ts',
+    ]);
+  });
+});
+
 describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
   const sweep = sources.find((s) => s.name === 'commands/provider-sweep.ts');
 
@@ -264,7 +304,7 @@ describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
     expect(advances.length).toBeGreaterThan(0);
     for (const advance of advances) {
       expect(advance[1]).toMatch(/\{\s*recordOnly: true, actor: RUN\.actor\s*\}/);
-      // never a person's READ, which may send a call the provider did not take
+      // never a person's question or order: an order may send a call the provider did not take
       expect(advance[1]).not.toMatch(/\bread\b/);
     }
   });
@@ -356,10 +396,23 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
   test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
     expect(naming(/\bretryDeclinedRefund\s*\(/)).toEqual(['commands/refund-retry.ts']);
     // G-COM-005-13: a refund also fails when a person withdraws one that was never sent
+    // G-COM-002-23: and one that counted again, once a read of the provider's record that a person asked
+    // for shows it as not paid. It fails, and nothing is sent
     expect(naming(/\bfailRefund\s*\(/)).toEqual([
+      'commands/refund-attempts.ts',
       'commands/refund-retry.ts',
       'commands/refund-withdraw.ts',
     ]);
+    expect(naming(/\bfailCountedRefundAgain\b/)).toEqual([
+      'commands/advance.ts',
+      'commands/refund-attempts.ts',
+    ]);
+    expect(
+      find('commands/advance.ts').text.match(/failCountedRefundAgain\(runtime, tx, /g),
+    ).toHaveLength(1);
+    expect(find('commands/advance.ts').text).toMatch(
+      /read\.finding === 'DECLINED' &&\s*\(await failCountedRefundAgain\(/,
+    );
     expect(find('commands/refund-withdraw.ts').text).toMatch(
       /withdrawUnsentRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );

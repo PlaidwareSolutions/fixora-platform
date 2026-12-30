@@ -1,7 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { ServiceRequest } from '../../domain/aggregates/model.js';
+import type { Appointment, ServiceRequest } from '../../domain/aggregates/model.js';
 import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
 import {
   MAX_WINDOWS_PER_REQUEST,
@@ -9,18 +9,26 @@ import {
   isOrdered,
 } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import {
+  cancelAppointment,
+  isVisitUnderWay,
+} from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
+import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
+import {
+  isLiveOffer,
+  isOpenOffer,
+  withdrawOffer,
+} from '../../domain/state-machines/job-offer-operations.js';
 import {
   cancelRequest,
   startMatching as startMatchingRule,
 } from '../../domain/state-machines/service-request-operations.js';
-import { isCode, isDate, isRecord, isZip } from '../../domain/value-objects/checks.js';
+import { isCode, isDate, isRecord, isUuid, isZip } from '../../domain/value-objects/checks.js';
 import { STAFF_DISPATCH_ESCALATION_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_OPEN_REQUEST_EXISTS,
   FULFILLMENT_POLICY_UNAVAILABLE,
   FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_TRADE_NOT_BOOKABLE,
@@ -32,7 +40,7 @@ import { BOOKING_BLOCKS_POLICY_NAME } from '../../policies/booking-blocks.js';
 import { blockContextOf } from '../../domain/state-machines/booking-blocks.js';
 import { regionZoneOf } from './region-zone.js';
 import { schedulingContextOf } from './scheduling-context.js';
-import { escalateRequest } from './escalation.js';
+import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -90,7 +98,15 @@ export interface CreateServiceRequestInput {
   readonly postalCode?: string | null;
   /** The PE-3 geography path the route read from Home Intelligence (S4). */
   readonly scope: unknown;
+  /**
+   * The open requests of this case the person has been shown and still asks for another one. An own
+   * open request that is not named here refuses the booking; an id that is not one changes nothing.
+   */
+  readonly knownRequestIds?: readonly string[];
 }
+
+/** The most requests a booking can name; an engineering bound of the input, not a limit of bookings. */
+export const MAX_KNOWN_REQUESTS = 50;
 
 export interface ServiceRequestResult {
   readonly request: ServiceRequestDto;
@@ -150,6 +166,10 @@ export async function createServiceRequest(
       fields.push('windows');
     }
     if (!isRecord(input.scope)) fields.push('scope');
+    const known: unknown = input.knownRequestIds ?? [];
+    if (!Array.isArray(known) || known.length > MAX_KNOWN_REQUESTS || !known.every(isUuid)) {
+      fields.push('knownRequestIds');
+    }
     if (fields.length > 0) throw requestInvalid(fields);
     // F5: caller-shaped input is checked structurally HERE, never left to the policy source to reject
     // (a context the schema refuses would surface as a retryable 503)
@@ -237,6 +257,19 @@ export async function createServiceRequest(
     if (blocks.decision.outcome !== 'allow') {
       throw new AppError(FULFILLMENT_WINDOWS_INVALID, {
         details: { reason: blocks.decision.reasonCodes[0] ?? 'VALUES_INVALID' },
+      });
+    }
+
+    // A lost answer followed by other times is a new request to the server. One result may be booked
+    // more than once (founder round 20, D-9), but only by a person who knows of the open ones. The
+    // lock makes two bookings of the case follow each other, so the later one sees the earlier.
+    await runtime.requests.lockCaseBookings(tx, input.diagnosis.caseId);
+    const unnamed = (
+      await runtime.requests.listOpenRequestIdsForCase(tx, input.diagnosis.caseId, actor.userId)
+    ).filter((open) => !(known as readonly string[]).includes(open));
+    if (unnamed.length > 0) {
+      throw new AppError(FULFILLMENT_OPEN_REQUEST_EXISTS, {
+        details: { open_request_ids: unnamed },
       });
     }
 
@@ -330,6 +363,13 @@ export interface EscalateManualDispatchInput {
   readonly requestId: string;
   /** A closed, upper-case reason code (recorded; never free text). */
   readonly reasonCode: string;
+  /**
+   * The matching job's own escalation after its failures: an offer a technician still holds is an answer
+   * to come, so the escalation is refused (`FULFILLMENT_OPEN_OFFER_EXISTS`) and nothing is written. An
+   * offer made after this read moves the request's version, so the escalation fails on its claim. Never
+   * set for a person, whose escalation withdraws the open offers.
+   */
+  readonly keepLiveOffer?: true;
 }
 
 export async function escalateManualDispatch(
@@ -366,10 +406,15 @@ export async function escalateManualDispatch(
       };
     }
     const request = await loadOrThrow(runtime, tx, requestId);
+    const at = runtime.clock();
+    if (input.keepLiveOffer === true) {
+      const offers = await runtime.offers.listOffersForRequest(tx, requestId);
+      if (offers.some((offer) => isLiveOffer(offer, at))) throw openOfferExists();
+    }
     const records = await escalateRequest(runtime, tx, request, {
       reasonCode: input.reasonCode,
       actor,
-      at: runtime.clock(),
+      at,
     });
     // a person's escalation, and since FIX-FUL-009 second review item 1 the matching job's (its
     // `JOB_FAILED` routing), as the other dispatch steps (D-11): the system actor, its registered key as
@@ -406,6 +451,25 @@ export const CANCEL_REASONS_PROVISIONAL = Object.freeze([
   'OTHER',
 ] as const);
 
+/**
+ * The homeowner's cancellation, or its refusal; nothing is written. The command makes this move and the
+ * request read asks it (`allowed_actions`), so the screen offers what the command accepts.
+ *
+ * G-FUL-002-1: free until the technician is on the way; from then on only staff end the visit
+ * (`EndVisitUnderWay`), so the refusal says whom to ask. A visit stays ARRIVED after the work, so this
+ * holds then too.
+ */
+export function homeownerCancellation(
+  request: ServiceRequest,
+  appointments: readonly Appointment[],
+): ReturnType<typeof cancelRequest> {
+  const move = cancelRequest(request);
+  if (appointments.some(isVisitUnderWay)) {
+    throw precondition('VISIT_UNDER_WAY', 'CONTACT_FIXORA');
+  }
+  return move;
+}
+
 export interface CancelServiceRequestInput {
   readonly actor: unknown;
   readonly operationId: string;
@@ -441,7 +505,8 @@ export async function cancelServiceRequest(
       return { outcome: 'unchanged', aggregateId: requestId, data: toResult(request) };
     }
     const now = runtime.clock();
-    const move = cancelRequest(request);
+    const appointments = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
+    const move = homeownerCancellation(request, appointments);
     // the claim: the request first, under the version read (plan section 5.2)
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
     const records: TransitionRecord[] = [move.transition];
@@ -461,10 +526,7 @@ export async function cancelServiceRequest(
       await runtime.assignments.endAssignment(tx, ended.end);
       records.push(ended.transition);
     }
-    for (const appointment of await runtime.appointments.listAppointmentsForRequest(
-      tx,
-      requestId,
-    )) {
+    for (const appointment of appointments) {
       if (
         appointment.state !== 'UNSCHEDULED' &&
         appointment.state !== 'SCHEDULED' &&

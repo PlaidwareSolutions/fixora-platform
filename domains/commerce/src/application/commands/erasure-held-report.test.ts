@@ -54,6 +54,8 @@ const COMMERCE_TABLES = [
   ['commerce.provider_event_fact_sweep_failures', 'commerce-provider-event-fact-sweep-failure'],
   // G-COM-005-5 (migration 0161)
   ['commerce.dispute_checks', 'commerce-dispute-check'],
+  // G-COM-005-16 (migration 0175)
+  ['commerce.dispute_check_returns', 'commerce-dispute-check-return'],
   // FIX-COM-002 Part 3 (P3-D15; migration 0117)
   ['commerce.payee_provider_references', 'commerce-payee-provider-reference'],
   ['commerce.payout_release_intents', 'commerce-payout-release-intent'],
@@ -63,6 +65,17 @@ const COMMERCE_TABLES = [
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
   // FIX-COM-002 Part 11 (migration 0146)
   ['commerce.payee_onboarding_intents', 'commerce-payee-onboarding-intent'],
+  // G-COM-002-31 (migration 0162)
+  ['commerce.check_failures', 'commerce-check-failure'],
+  ['commerce.kept_hold_charges', 'commerce-kept-hold-charge'],
+  ['commerce.kept_hold_decisions', 'commerce-kept-hold-decision'],
+  ['commerce.false_charge_reviews', 'commerce-false-charge-review'],
+  ['commerce.refund_checks', 'commerce-refund-check'],
+  ['commerce.not_taken_reads', 'commerce-not-taken-read'],
+  ['commerce.not_taken_confirmations', 'commerce-not-taken-confirmation'],
+  ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
+  ['commerce.payee_status_readings', 'commerce-payee-status-reading'],
+  ['commerce.payee_status_items', 'commerce-payee-status-item'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

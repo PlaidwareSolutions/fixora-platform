@@ -118,7 +118,7 @@ async function signIn(page: Page): Promise<void> {
 }
 
 const FILE = {
-  name: 'licence.pdf',
+  name: 'license.pdf',
   mimeType: 'application/pdf',
   buffer: Buffer.from('%PDF-1.4 x'),
 };
@@ -159,7 +159,7 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await expect(page).toHaveURL(/\/credentials$/);
   await expect(page.getByRole('heading', { name: 'Credentials', level: 1 })).toBeVisible();
   const first = page.getByTestId('credential-row').first();
-  await expect(first.getByTestId('credential-status')).toHaveText('Rejected');
+  await expect(first.getByTestId('credential-status')).toHaveText('Not accepted');
   await expect(first.getByTestId('rejection-code')).toHaveText('Reason: Document unreadable');
   await expect(first.getByTestId('rejection-code')).toHaveAttribute(
     'data-code',
@@ -177,16 +177,16 @@ test('AC: the list shows the server status words, a rejected credential shows it
   expect(posted).toEqual([]);
 
   await page.getByLabel('Credential code').fill('FIXTURE_LICENCE');
-  await page.getByLabel('Licence number').fill('N-1');
+  await page.getByLabel('License number').fill('N-1');
   await page.getByLabel('Issued by').fill('Fixture board');
-  await page.getByLabel(/Jurisdiction/).fill('XX-YY');
+  await page.getByLabel(/Country and state/).fill('XX-YY');
   await page.getByRole('button', { name: 'Submit credential' }).click();
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
   await expect(page.getByTestId('saved')).toBeFocused();
   // the new one is the server's SUBMITTED: nothing in the app made it anything else
   await expect(
     page.getByTestId('credential-row').nth(1).getByTestId('credential-status'),
-  ).toHaveText('Submitted');
+  ).toHaveText('Waiting for review');
   expect(posted).toHaveLength(1);
   // the holder is the path, never a field
   expect(Object.keys(posted[0] as object).sort()).toEqual([
@@ -198,6 +198,48 @@ test('AC: the list shows the server status words, a rejected credential shows it
   ]);
   await expect(page.getByText(/\bapproved\b/i)).toHaveCount(0);
   await checkAccessibility();
+});
+
+test('a credential whose answer is lost: the list is read again and shows it, and the page says to look there first', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(LIST, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const key = route.request().headers()['idempotency-key'];
+    keys.push(key);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[0], meta });
+    rows.push(credential(C2));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Credentials' })
+    .click();
+  await openForm(page);
+  await page.getByLabel('Credential code').fill('FIXTURE_LICENCE');
+  await page.getByLabel('License number').fill('N-1');
+  await page.getByLabel('Issued by').fill('Fixture board');
+  await page.getByLabel(/Country and state/).fill('XX-YY');
+  await page.getByRole('button', { name: 'Submit credential' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('credential-row')).toHaveCount(1);
+  await expect(page.getByLabel('License number')).toHaveValue('N-1');
+  await checkAccessibility();
+  // the very same one, sent again all the same, is the same request
+  await page.getByRole('button', { name: 'Submit credential' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(1);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });
 
 test('a row is renewed with its own kind and code sent unchanged; Cancel gives the focus back; an open draft is kept', async ({
@@ -218,10 +260,10 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   await openForm(page);
   await page.getByLabel('Credential code').fill('FIXTURE_DRAFT');
 
-  const renew = page.getByRole('button', { name: 'Renew Fixture trade licence 9' });
+  const renew = page.getByRole('button', { name: 'Renew Fixture trade license 9' });
   await renew.press('Enter');
-  const form = page.getByRole('form', { name: 'Renew Fixture trade licence 9' });
-  await expect(form.getByLabel('Licence number')).toBeFocused();
+  const form = page.getByRole('form', { name: 'Renew Fixture trade license 9' });
+  await expect(form.getByLabel('License number')).toBeFocused();
   await expect(page.getByTestId('add-panel')).toBeHidden();
   await expect(form.getByLabel('Credential code')).toHaveCount(0);
   await checkAccessibility();
@@ -233,23 +275,66 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   expect(posted).toEqual([]);
 
   await renew.click();
-  await form.getByLabel('Licence number').fill('N-2');
+  await form.getByLabel('License number').fill('N-2');
   await form.getByLabel('Issued by').fill('Fixture board');
-  await form.getByLabel(/Jurisdiction/).fill('XX-YY');
+  await form.getByLabel(/Country and state/).fill('XX-YY');
   await form.getByRole('button', { name: 'Submit credential' }).click();
   // a new credential beside the earlier one, which stays as it was
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
-  await expect(page.getByTestId('credential-status')).toHaveText(['Expiring', 'Submitted']);
+  await expect(page.getByTestId('credential-status')).toHaveText([
+    'Expires soon',
+    'Waiting for review',
+  ]);
   await expect(form).toHaveCount(0);
   // the result has the focus, and the draft of the other form is still there
   await expect(page.getByTestId('saved')).toBeFocused();
   await expect(page.getByTestId('saved')).toHaveText(
-    'Fixture trade licence 9 is recorded. It has not been reviewed.',
+    'Fixture trade license 9 is recorded. It has not been reviewed.',
   );
   await expect(page.getByLabel('Credential code')).toHaveValue('FIXTURE_DRAFT');
   await checkAccessibility();
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({ kind: 'LICENSE', credential_code: 'FIXTURE_TRADE_LICENSE_9' });
+});
+
+test('a renewal whose answer is lost: the list is read again and shows it, and the form stays as it was', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [
+    credential(C1, { status: 'EXPIRING', credential_code: 'FIXTURE_TRADE_LICENSE_9' }),
+  ];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(LIST, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[1], meta });
+    rows.push(credential(C2, { credential_code: 'FIXTURE_TRADE_LICENSE_9' }));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page.goto('/credentials');
+  await page.getByRole('button', { name: 'Renew Fixture trade license 9' }).first().click();
+  const form = page.getByRole('form', { name: 'Renew Fixture trade license 9' });
+  await form.getByLabel('License number').fill('N-2');
+  await form.getByLabel('Issued by').fill('Fixture board');
+  await form.getByLabel(/Country and state/).fill('XX-YY');
+  await form.getByRole('button', { name: 'Submit credential' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  await expect(form.getByLabel('License number')).toHaveValue('N-2');
+  await checkAccessibility();
+  // the very same one, sent again all the same, is the same request
+  await form.getByRole('button', { name: 'Submit credential' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });
 
 test('a renewal is sent under its own key, and no other row opens until its answer is in', async ({
@@ -369,14 +454,14 @@ test('AC: finishing an upload says the document was received and never shows the
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture license').setInputFiles(FILE);
   await expect(page.getByTestId('upload-received')).toHaveText(
     'Document received. It has not been reviewed.',
   );
   expect(calls).toEqual(['request', 'confirm']);
   expect(puts).toEqual(['PUT']);
   // the status is still the server's: submitted, not approved, not verified
-  await expect(page.getByTestId('credential-status')).toHaveText('Submitted');
+  await expect(page.getByTestId('credential-status')).toHaveText('Waiting for review');
   await expect(page.getByTestId('credential-status')).toHaveAttribute('data-status', 'SUBMITTED');
   await expect(page.getByText(/\bapproved\b/i)).toHaveCount(0);
   expect(page.url()).not.toContain('zq-secret');
@@ -394,7 +479,7 @@ test('AC: with the upload limits not set the screen says upload is not available
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture license').setInputFiles(FILE);
   await expect(page.getByTestId('upload-problem')).toHaveAttribute('data-problem', 'not_available');
   await expect(page.getByTestId('upload-problem')).toContainText('not available yet');
   await expect(page.getByTestId('credential-row')).toHaveCount(1);
@@ -430,4 +515,67 @@ test('AC: when the server refuses the list the screen says so calmly and lists n
   await page.goto('/credentials');
   await expect(page.locator('main [data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('credential-row')).toHaveCount(0);
+});
+
+test('an upload whose answer cannot be read is not confirmed; trying again asks with the same key and adds no second document', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const puts: string[] = [];
+  const requests: (string | undefined)[] = [];
+  const confirms: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, [credential(C1)]);
+  await mockStorage(page, puts);
+  await page.route(`${API_ORIGIN}/api/v1/credentials/${C1}/evidence-uploads`, (route) => {
+    requests.push(route.request().headers()['idempotency-key']);
+    return answer(route, 201, {
+      data: {
+        evidence_id: EVIDENCE,
+        credential_id: C1,
+        upload_url: `${STORAGE_ORIGIN}/bucket/object-one?sig=zq-secret`,
+        method: 'PUT',
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        required_headers: { 'content-type': 'application/pdf' },
+      },
+      meta,
+    });
+  });
+  await page.route(
+    `${API_ORIGIN}/api/v1/credentials/${C1}/evidence-uploads/${EVIDENCE}/confirm`,
+    (route) => {
+      confirms.push(route.request().headers()['idempotency-key']);
+      // the server recorded the document each time; its first two answers arrive without content
+      return confirms.length <= 2
+        ? answer(route, 200, {})
+        : answer(route, 200, {
+            data: {
+              evidence_id: EVIDENCE,
+              credential_id: C1,
+              processing_status: 'UPLOADED',
+              verified: true,
+            },
+            meta,
+          });
+    },
+  );
+  await signIn(page);
+  await page.goto('/credentials');
+  const field = page.getByLabel('Upload a document for Fixture license');
+  await field.setInputFiles(FILE);
+  const notice = page.getByTestId('upload-unconfirmed');
+  await expect(notice).toContainText('We could not confirm whether Fixora received this document.');
+  await expect(page.getByTestId('upload-received')).toHaveCount(0);
+  await checkAccessibility();
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => confirms.length).toBe(2);
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('upload-received')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  // one request, one file, one key for every confirmation
+  expect(requests).toHaveLength(1);
+  expect(puts).toEqual(['PUT']);
+  expect(confirms).toHaveLength(3);
+  expect(new Set(confirms).size).toBe(1);
 });

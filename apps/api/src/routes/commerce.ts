@@ -54,6 +54,12 @@ export interface CommerceRoutesOptions {
    * nothing and every caller is refused.
    */
   readonly contractorExists?: (contractorId: string) => Promise<boolean>;
+  /**
+   * FIX-COM-005 box 4: whether the person who proposed to charge a kept hold may confirm it too (founder
+   * round 25 item 3: outside Production only). The bootstrap answers it from `APP_ENV`, never a request.
+   * Absent: a second person is always needed.
+   */
+  readonly onePersonMayDecide?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -91,8 +97,11 @@ const POLICY_ERRORS: readonly ErrorDefinition[] = Object.freeze([
 ]);
 const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, PORT]);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -121,7 +130,7 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
   if (typeof body !== 'object' || Array.isArray(body)) throw requestInvalid(['body']);
   const record = body as Record<string, unknown>;
   const unknown = Object.keys(record).filter((field) => !allowed.includes(field));
-  if (unknown.length > 0) throw requestInvalid(unknown);
+  if (unknown.length > 0) throw requestInvalid(unknown, unknown);
   return record;
 }
 
@@ -132,6 +141,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
+  const onePersonAllowed = options.onePersonMayDecide === true;
   const {
     commands,
     queries,
@@ -143,6 +153,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     payeeOnboarding,
     customerRecords,
     payeeAccounts,
+    payeeStatus,
   } = application;
 
   function route(input: {
@@ -164,6 +175,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
      * to repeat on its own terms).
      */
     readonly transactional?: false;
+    /** G-COM-002-7: what the provider is asked about the company before the command's transaction. */
+    readonly asks?: 'first-hold' | 'payout';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -212,6 +225,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
                     ? checkCaptureOnReplay(request, data)
                     : advanceOnReplay(request, data, input.replay === 'read'),
           }),
+      ...(input.asks === undefined
+        ? {}
+        : { beforeTransaction: input.asks === 'payout' ? askBeforePayout : askBeforeFirstHold }),
       handle: async (request) => {
         try {
           return await input.handle(request);
@@ -224,6 +240,21 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           throw failure;
         }
       },
+    });
+  }
+
+  /** G-COM-002-7: the stored answer decides in the command; without a provider nobody is asked. */
+  async function askBeforeFirstHold(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforeFirstHold({
+      actor: actingUser(request),
+      paymentId: pathId(request, 'paymentId', 'payment_id'),
+      cancellation: request.signal,
+    });
+  }
+  async function askBeforePayout(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforePayout({
+      payoutId: pathId(request, 'payoutId', 'payout_id'),
+      cancellation: request.signal,
     });
   }
 
@@ -475,6 +506,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
         error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
         error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_PAYEE_NOT_READY'),
         error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_HELD'),
         error('COMMERCE_WRITE_CONFLICT'),
@@ -496,12 +528,17 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/authorize',
       operationId: 'authorizePayment',
+      asks: 'first-hold',
       replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',
       versioned: true,
       recent: true,
-      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
+        error('COMMERCE_PAYEE_NOT_READY'),
+      ],
       handle: async (request) => {
         // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
@@ -664,6 +701,109 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const result = await commands.withdrawUnsentRefund(transactionOf(request), {
           ...onPayment(request),
           refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    // FIX-COM-005 box 4: the job ended after work was started and before it was completed, so its hold is
+    // kept until staff decide: free it, or charge for the work with a second person
+    route({
+      method: 'GET',
+      path: '/manage/payments/:paymentId/kept-hold',
+      operationId: 'getKeptHoldOptions',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await queries.getKeptHoldOptions({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            onePersonAllowed,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/release',
+      operationId: 'freeKeptHold',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.freeKeptHold(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        // a hold that is gone at the provider already: nothing is sent
+        return result.followUp === undefined ? ok(result.data) : accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge',
+      operationId: 'proposeKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'charged_for',
+          'evidence',
+          'reason',
+        ]);
+        const result = await commands.proposeKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          amount: body.amount,
+          chargedFor: body.charged_for,
+          evidence: body.evidence,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/confirm',
+      operationId: 'confirmKeptHoldCharge',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.confirmKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
+          reason: body.reason,
+          onePersonAllowed,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/withdraw',
+      operationId: 'withdrawKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.withdrawKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
           reason: body.reason,
         });
         return ok(result.data);
@@ -885,6 +1025,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/evaluate',
       operationId: 'evaluatePayoutEligibility',
+      asks: 'payout',
       permission: PAYOUT_EVALUATE,
       audience: 'staff',
       versioned: true,
@@ -902,6 +1043,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/release',
       operationId: 'releasePayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -927,6 +1069,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/retry',
       operationId: 'retryFailedPayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -952,6 +1095,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/repeat',
       operationId: 'repeatPayoutRelease',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -977,6 +1121,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/start-again',
       operationId: 'startPayoutAgain',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1046,6 +1191,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYEE_NOT_ONBOARDED'),
         error('COMMERCE_PAYEE_ONBOARDING_HELD'),
         error('COMMERCE_PAYEE_SETUP_FINISHED'),
+        error('COMMERCE_PAYEE_PAYOUTS_NOT_HELD'),
         error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
         error('COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE'),
         error('COMMERCE_WRITE_CONFLICT'),

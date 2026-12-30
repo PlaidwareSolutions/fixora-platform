@@ -127,20 +127,37 @@ const QUEUE_JOBS = 'G-PROD-005-1 (owner decision 2026-12-24, 30 days)';
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
   'commerce.aggregate_operations': none(MESSAGE_KEYS),
+  'commerce.check_failures': linked(PAYMENT, COMMERCE),
   'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })], {
     set: { provider_customer_reference: 'cus_{code}' },
   }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
+  'commerce.dispute_check_returns': linked(PAYMENT, COMMERCE),
   'commerce.dispute_checks': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.disputes': linked(PAYMENT, COMMERCE),
+  'commerce.false_charge_reviews': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
+  'commerce.kept_hold_charges': linked(PAYMENT, COMMERCE),
+  'commerce.kept_hold_decisions': linked(PAYMENT, COMMERCE, {
+    proposed_by_user_id: STAFF,
+    decided_by_user_id: STAFF,
+  }),
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
   'commerce.payee_provider_references': none(ORGANIZATION),
+  'commerce.payee_status_items': none(ORGANIZATION),
+  'commerce.payee_status_readings': none(ORGANIZATION),
   'commerce.payment_authorizations': linked(PAYMENT, COMMERCE),
   'commerce.payment_captures': linked(PAYMENT, COMMERCE),
   'commerce.payments': leaves([id({ kept: FD14_2_RECORDS })]),
   'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
   'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
+  'commerce.payout_outcome_reviews': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.payout_release_intents': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.payout_release_repeats': linked(PAYMENT, COMMERCE, {
     released_by_user_id: STAFF,
@@ -165,6 +182,12 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.provider_events': linked(PAYMENT, COMMERCE),
   'commerce.reconciliation_item_operations': linked(PAYMENT, COMMERCE),
   'commerce.reconciliation_items': linked(PAYMENT, COMMERCE, { resolved_by_user_id: STAFF }),
+  'commerce.refund_checks': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.not_taken_reads': linked(PAYMENT, COMMERCE, { read_by_user_id: STAFF }),
+  'commerce.not_taken_confirmations': linked(PAYMENT, COMMERCE, {
+    read_by_user_id: STAFF,
+    confirmed_by_user_id: STAFF,
+  }),
   'commerce.refunds': linked(PAYMENT, COMMERCE),
   'commerce.work_order_service_facts': linked(PAYMENT, COMMERCE),
 
@@ -182,7 +205,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimate_versions': leaves([words({ open: DIAGNOSIS })]),
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
-  'diagnosis.intake_answers': erased(),
+  // the question set and its version are stored together or not at all; neither is personal
+  'diagnosis.intake_answers': erased({
+    set: {
+      question_set_id: 'question-set',
+      question_set_version: '1',
+      earlier_answers: '{yes}',
+    },
+  }),
   'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {
@@ -413,6 +443,15 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
       after_summary: 'states, counts and the times a technician can work',
     },
   }),
+  // the support contact is the company's own, never a person's
+  'platform.business_setting_changes': none(CATALOGUE, {
+    drafted_by: STAFF,
+    validated_by: STAFF,
+    approved_by: STAFF,
+    closed_by: STAFF,
+    value: SETTING,
+  }),
+  'platform.business_settings': none(CATALOGUE, { value: SETTING }),
   'platform.event_redeliveries': none(TECHNICAL, { requested_by_user_id: STAFF }),
   'platform.feature_flag_rollouts': none(CATALOGUE, {
     proposed_by: STAFF,
@@ -445,6 +484,8 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
   'platform.payment_call_answer_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_charges': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_fees': linked(PAYMENT, COMMERCE),
   'platform.payment_closed_call_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),

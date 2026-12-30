@@ -42,9 +42,12 @@ const codeWords = (code: string): string => {
   return `${lower.slice(0, 1).toUpperCase()}${lower.slice(1)}`;
 };
 
+/** A metric's name in this app's own words, if it has any for the key. */
+export const ownMetricWords = (metricKey: string): string | undefined =>
+  Object.hasOwn(METRIC_WORDS, metricKey) ? METRIC_WORDS[metricKey] : undefined;
+
 export const metricWords = (metricKey: string): string =>
-  (Object.hasOwn(METRIC_WORDS, metricKey) ? METRIC_WORDS[metricKey] : undefined) ??
-  codeWords(metricKey);
+  ownMetricWords(metricKey) ?? codeWords(metricKey);
 
 export const kindWords = (kind: string): string =>
   kind === 'COUNT'
@@ -55,9 +58,9 @@ export const kindWords = (kind: string): string =>
 
 export const sourceWords = (source: string): string =>
   source === 'INITIAL_DEPLOYMENT_SPECIFICATION_48'
-    ? 'Initial Deployment Specification, section 48'
+    ? 'the initial deployment specification'
     : source === 'MASTER_BUSINESS_PLAN'
-      ? 'Master business plan'
+      ? 'the master business plan'
       : codeWords(source);
 
 type ProjectionState = AnalyticsCatalogProjection['state'];

@@ -29,19 +29,23 @@ import { usePaymentFunnel } from '../../lib/payment/funnel';
 import { loadedAsPaymentPage } from '../../lib/payment/document';
 import { loadServicePayment } from '../../lib/payment/load';
 import { addressWithoutReturn, isProviderReturn } from '../../lib/payment/provider-return';
-import { offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/status';
+import { besideOwed, offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/status';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { EntryUnavailable, type OpenEntry, PaymentEntry } from './payment-entry';
 import {
+  ChargeDifferenceSection,
+  DraftWording,
   HoldRaiseSection,
   type Notice,
   NoticeView,
-  NotForRelease,
   OfferSection,
   PaymentInactive,
+  PastPaymentSection,
+  StaleNote,
+  UnfinishedChargeSection,
   PaymentNoWorkOrder,
   PaymentNotOffered,
   PaymentUnreadable,
@@ -208,7 +212,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setUnsettled(undefined);
     if (result.kind === 'conflict') setNotice({ kind: 'conflict' });
     else if (result.kind === 'refused') setNotice({ kind: 'refused' });
-    else if (result.kind === 'not_available') setNotice({ kind: 'not_available' });
+    else if (result.kind === 'not_available') setNotice(result);
     else if (result.kind === 'offline') setNotice({ kind: 'offline' });
     else if (result.kind === 'unsettled') {
       // MAJOR-1: it may have reached Fixora: never "nothing was sent"; read Fixora again now
@@ -259,7 +263,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       });
       return;
     }
-    setNotice({ kind: result.kind });
+    setNotice(result);
     // the payment changed meanwhile: show what Fixora holds
     if (result.kind === 'conflict') retry();
   }
@@ -406,14 +410,40 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       )}
       <NoticeView notice={shownNotice} />
       {data.kind === 'inactive' ? <PaymentInactive requestId={requestId} /> : null}
+      {data.kind === 'ended' ? (
+        <>
+          {data.past.map((payment) => (
+            <PastPaymentSection key={payment.id} payment={payment} />
+          ))}
+          {state.stale ? <StaleNote onRetry={retry} /> : null}
+          <DraftWording />
+        </>
+      ) : null}
       {data.kind === 'none' ? <PaymentNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
       {data.kind === 'payment' ? (
         <>
-          <NotForRelease />
           <ScopeSection scope={data.scope} />
-          <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
-          {data.raise === null ? null : (
+          <StatusSection
+            payment={data.payment}
+            owedBeside={besideOwed(data)}
+            stale={state.stale}
+            onRetry={retry}
+          />
+          {data.payment === null ? null : (
+            <>
+              <UnfinishedChargeSection payment={data.payment} />
+              <ChargeDifferenceSection payment={data.payment} />
+            </>
+          )}
+          {data.beside.map((payment) => (
+            <PastPaymentSection key={payment.id} payment={payment} />
+          ))}
+          {data.earlier.map((payment) => (
+            <PastPaymentSection key={payment.id} payment={payment} />
+          ))}
+          {/* a hold that may have been charged is not raised (G-COM-005-24) */}
+          {data.raise === null || data.payment?.chargeInDoubt === true ? null : (
             <HoldRaiseSection
               standing={data.raise.standing}
               offered={raiseWaiting === undefined && entryOffer !== 'unavailable'}
@@ -448,10 +478,10 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
               heading={entryHeading}
             />
           )}
+          <DraftWording />
         </>
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
+      <p className="foot-links">
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
@@ -466,7 +496,12 @@ export function ServicePaymentPage({ requestId }: { readonly requestId: string }
       {!paymentWordingShown(settings.appEnv) ? (
         <PaymentNotOffered />
       ) : isUuid(requestId) ? (
-        <PaymentScreen key={requestId} requestId={requestId} />
+        <>
+          <PaymentScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { OPS_CASE_READ_PERMISSION } from '../../lib/access';
+import { DISPATCH_ASSIGN_PERMISSION, OPS_CASE_READ_PERMISSION } from '../../lib/access';
 import { type DispatchCaseLink, OPS_CASE_CREATE_PERMISSION } from '../../lib/dispatch/case-link';
 import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
 import {
@@ -38,6 +38,7 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: DispatchRefusal;
+    noticeFrom?: string | undefined;
     permissions?: readonly string[];
     caseLink?: DispatchCaseLink;
   } = {},
@@ -68,7 +69,11 @@ function body(
           caseLink: options.caseLink,
           onCaseLink: noop,
         }}
-        notice={options.notice}
+        notice={
+          options.notice === undefined
+            ? undefined
+            : { refusal: options.notice, from: options.noticeFrom }
+        }
       />
     </ShellContext.Provider>,
   );
@@ -112,6 +117,73 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
       expect(has(markup, action), action).toBe((offered as readonly string[]).includes(action));
     }
     expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
+  });
+
+  it('a request whose times are over says so, with the recorded code beside it', () => {
+    const reason = 'NO_WINDOWS';
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH', reason }) }),
+    );
+    expect(markup).toContain('The booked times are over or missing');
+    expect(markup).toContain(reason);
+    expect(markup).not.toContain('No windows');
+  });
+
+  it('the codes are in the details for support and nowhere else', () => {
+    const markup = body(
+      dispatchWorkbench({
+        request: exception({
+          state: 'MANUAL_DISPATCH',
+          reason: 'STAFF_TAKEOVER',
+          trade_code: 'PLUMBING',
+        }),
+        workOrders: [workOrder({ state: 'IN_PROGRESS' })],
+      }),
+    );
+    const from = markup.indexOf('<details class="support"');
+    const to = markup.indexOf('</details>', from);
+    const support = markup.slice(from, to);
+    const rest = markup.slice(0, from) + markup.slice(to);
+    for (const code of ['MANUAL_DISPATCH', 'STAFF_TAKEOVER', 'PLUMBING', 'IN_PROGRESS']) {
+      expect(support, code).toContain(`<code>${code}</code>`);
+      expect(rest, code).not.toContain(code);
+    }
+    expect(rest).toContain('Plumbing');
+    expect(rest).toContain('In progress');
+  });
+
+  it('a candidate without a rank is explained, and only then', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const by = (rank: number | null) =>
+      body(dispatchWorkbench({ request, candidates: [candidate({ rank })] }));
+    expect(by(null)).toContain('data-testid="not-ranked"');
+    expect(by(null)).toContain('not ranked, eligible');
+    expect(by(1)).not.toContain('data-testid="not-ranked"');
+  });
+
+  it('who was taken off is marked from the server’s read, still offered, and never chosen for the person', () => {
+    const request = exception({ state: 'MANUAL_DISPATCH' });
+    const chosen = (off: boolean) => {
+      const c = candidate({ assignment_ended_by_takeover: off });
+      const markup = body(dispatchWorkbench({ request, candidates: [c] }));
+      const option = new RegExp(`<option value="${c.technician_id}"( selected="")?>[^<]*`).exec(
+        markup,
+      );
+      return {
+        row: markup.includes('Taken off this request'),
+        option: option?.[0].includes(', taken off this request'),
+        chosen: option?.[1] !== undefined,
+      };
+    };
+    expect(chosen(true)).toEqual({ row: true, option: true, chosen: false });
+    expect(chosen(false)).toEqual({ row: false, option: false, chosen: true });
+  });
+
+  it('a job whose technician is a party to it says so', () => {
+    const reason = 'TECHNICIAN_OWN_HOUSEHOLD';
+    const markup = body(dispatchWorkbench({ request: exception({ state: 'ASSIGNED', reason }) }));
+    expect(markup).toContain('The assigned technician is the customer or in their household');
+    expect(has(markup, 'take-over')).toBe(true);
   });
 
   it('G-OPSW-006-2: the state, version and offers are the server’s read of this request, whatever the state', () => {
@@ -196,7 +268,7 @@ describe('assign (D-9)', () => {
     );
     expect(markup).toContain(`value="${TECHNICIAN_ID}"`);
     expect(markup).not.toContain(`value="${OTHER_TECHNICIAN_ID}"`);
-    expect(markup).toContain('Another technician, by reference');
+    expect(markup).toContain('Another technician<');
     // both candidates are shown in the table, the withdrawn one marked
     expect(markup).toContain(`data-candidate="${OTHER_TECHNICIAN_ID}"`);
     expect(enabledConfirms(markup)).toBe(1);
@@ -377,6 +449,32 @@ describe('fail closed (D-3, D-11, D-12)', () => {
     expect(markup).toContain('That technician is not eligible');
     expect(markup).toContain('CREDENTIAL_EXPIRED');
     expect(markup).toContain('corr-1');
+  });
+});
+
+describe('a refusal stands by the button it answers', () => {
+  const notice: DispatchRefusal = { id: 'unavailable', effect: 'retry', reference: 'corr-1' };
+  const place = (state: string, noticeFrom?: string) => {
+    const markup = body(dispatchWorkbench({ request: exception({ state }) }), {
+      notice,
+      noticeFrom,
+      permissions: [OPS_CASE_CREATE_PERMISSION, DISPATCH_ASSIGN_PERMISSION],
+    });
+    expect(markup.match(/data-refusal=/g)).toHaveLength(1);
+    const panel = markup.lastIndexOf('data-action="', markup.indexOf('data-refusal='));
+    return /^data-action="([a-z-]+)"/.exec(markup.slice(panel))?.[1];
+  };
+  it('in the panel of the action, of the technician list and of the case', () => {
+    expect(place('OFFERING', 'escalate')).toBe('escalate');
+    expect(place('OFFERING', 'offer')).toBe('offer');
+    expect(place('MANUAL_DISPATCH', 'technicians')).toBe('assign');
+    expect(place('OFFERING', 'open-case')).toBe('open-case');
+  });
+
+  it('above the actions when that panel is gone, or when it is about no action', () => {
+    expect(place('ASSIGNED', 'assign')).toBeUndefined();
+    expect(place('ASSIGNED', 'technicians')).toBeUndefined();
+    expect(place('OFFERING')).toBeUndefined();
   });
 });
 

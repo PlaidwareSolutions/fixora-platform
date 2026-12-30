@@ -20,14 +20,16 @@ import { INCIDENT_REPORTS } from '../complaints/labels';
 import { WorkOrderField, workOrderOf } from '../complaints/work-order-field';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
  * the server says when more exist), and the open form. An incident has one state and no step; a claim
- * may name it (the claims page). Nothing follows from an incident (OD-W5-14).
+ * may name it (the claims page). Recording one opens a staff case (G-OPS-004-9); nobody is paged
+ * (G-OPS-004-10) and nothing else follows (OD-W5-14).
  */
 
 function OpenIncidentForm({
@@ -54,26 +56,30 @@ function OpenIncidentForm({
       data-section="open-incident"
     >
       <h2 id="open-incident-title">Open an incident</h2>
-      {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+      {notice === undefined ? null : <ClaimNotice refusal={notice} reads="unsaid" />}
       {opened === undefined ? null : (
         <p className="way-on" data-testid="opened-incident">
           <Link href={`/ops/incidents/${encodeURIComponent(opened)}`}>
             Open the new incident {shortRef(opened)}
-          </Link>
+          </Link>{' '}
+          No message was sent to anyone, so tell the person who must act.
         </p>
       )}
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: () => {
+            onOpened(wo);
+          },
           onBlock,
           onNotice: setNotice,
         }}
         reports={INCIDENT_REPORTS}
         id="incident-open"
+        readBack
         reportAs="open_incident"
         title="Open an incident on a work order"
-        statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. No block, suspension, payout hold, consequence or notification follows."
+        statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act."
         valid={isUuid(wo) && CODE_PATTERN.test(code) && at !== undefined}
         send={() =>
           at === undefined
@@ -139,7 +145,7 @@ export function IncidentList() {
   const { state, refresh, busy, offline } = useIncidentList(workOrderId);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
+  const code = useSecondFactor(refresh);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/incidents' });
@@ -153,11 +159,8 @@ export function IncidentList() {
       : state.phase === 'ready'
         ? state.stale
         : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead title="Incidents" lead="Safety and loss events that happened during service.">
@@ -170,7 +173,8 @@ export function IncidentList() {
       ) : null}
       <p className="notice" data-testid="cannot-list">
         This page cannot list incidents that need attention. Look them up by work order. Recording
-        one here does not alert anyone or open a case.
+        one here opens a case in the Safety queue. No message is sent to anyone, so tell the person
+        who must act.
       </p>
       <WorkOrderField
         id="incident-lookup"
@@ -182,10 +186,12 @@ export function IncidentList() {
         <Empty icon="siren">Paste a work order reference to see its incidents.</Empty>
       )}
       {shown && state.phase === 'loading' ? <Loading>Reading the incidents.</Loading> : null}
-      {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {shown && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {shown && state.phase === 'ready' ? (
         <section aria-labelledby="incident-list-title" data-section="incident-list">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="incident-list-title">Incidents of work order {shortRef(workOrderId)}</h2>
           {state.data.incidents.length === 0 ? (
             <Empty icon="siren" testId="incident-list-empty">
@@ -229,7 +235,7 @@ export function IncidentList() {
         // opening does not depend on the list, so only a lost connection switches it off
         <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
           <OpenIncidentForm
-            onBlock={setBlocked}
+            onBlock={code.onBlock}
             onOpened={(opened) => {
               if (opened === workOrderId) refresh();
               else setLookup(opened);

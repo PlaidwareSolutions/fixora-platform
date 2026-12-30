@@ -13,7 +13,7 @@ import {
   ReasonField,
   useReason,
 } from './payment-forms';
-import { SecondFactorNeeded, useAnswers } from './payment-frame';
+import { useAnswers } from './payment-frame';
 import { useSetupAddresses } from './setup-address';
 
 /**
@@ -31,7 +31,7 @@ export function NewSetupAddress({ companyId }: { readonly companyId: string }) {
   const { permissions = [] } = useShell();
   const deps = usePaymentDeps();
   const reason = useReason(`company-${companyId}:new-setup-address`);
-  const { blocked, done, notice, handlers } = useAnswers(nothingToRead);
+  const { codeNeeded, done, notice, handlers } = useAnswers(nothingToRead);
   const { take, panels } = useSetupAddresses();
   if (deps === undefined || !permissions.includes(ACTION_KEY.onboard)) return null;
   return (
@@ -41,7 +41,7 @@ export function NewSetupAddress({ companyId }: { readonly companyId: string }) {
       data-section="setup-address"
     >
       <h2 id="setup-address-title">Payment setup at the provider</h2>
-      {blocked === undefined ? (
+      {codeNeeded() ?? (
         <>
           <p>
             Use this only if the company has its account at the payment provider and its setup
@@ -67,8 +67,6 @@ export function NewSetupAddress({ companyId }: { readonly companyId: string }) {
             <ReasonField id={ID} reason={reason} />
           </PaymentCommand>
         </>
-      ) : (
-        <SecondFactorNeeded reference={blocked.reference} />
       )}
     </section>
   );

@@ -19,12 +19,14 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS } from './labels';
-import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The claims (FIX-OPSW-009 D-1, D-3): the claims in one state, oldest opened first, as Trust & Risk
@@ -71,7 +73,7 @@ function OpenClaimForm({
   readonly onOpened: () => void;
 }) {
   const deps = useClaimDeps();
-  const [opened, setOpened] = useState<string | undefined>(undefined);
+  const [opened, setOpened] = useState<OpenedNow | undefined>(undefined);
   const [workOrder, setWorkOrder] = useDraft(`${OPEN_SCOPE}:work-order`);
   const [incident, setIncident] = useDraft(`${OPEN_SCOPE}:incident`);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
@@ -81,32 +83,33 @@ function OpenClaimForm({
   return (
     <section className="card single" aria-labelledby="open-claim-title" data-section="open-claim">
       <h2 id="open-claim-title">Open a claim</h2>
-      {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+      {notice === undefined ? null : <ClaimNotice refusal={notice} reads="unsaid" />}
       {opened === undefined ? null : (
-        <p className="way-on" data-testid="opened-claim">
-          <Link href={`/ops/claims/${encodeURIComponent(opened)}`}>
-            Open the new claim {shortRef(opened)}
-          </Link>
-        </p>
+        <OpenedRecord noun="claim" path="/ops/claims" opened={opened} />
       )}
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: onOpened,
           onBlock,
           onNotice: setNotice,
         }}
         id="claim-open"
+        readBack
         reportAs="open_claim"
         title="Open a claim on a work order"
         statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the placeholder rule: any open claim holds the payout); no block, suspension or notification follows."
         valid={isUuid(wo) && (inc === '' || isUuid(inc))}
         send={() => openClaim(deps, wo, inc)}
-        done={(data) => {
-          setWorkOrder('');
-          setIncident('');
+        done={(answer) => {
+          const next = openedNow(answer.record.claim_id, answer, CLAIM_STATUS, ['CLOSED']);
+          // closed since: what was typed stays, so confirming again opens a new one
+          if (next.earlier?.ended !== true) {
+            setWorkOrder('');
+            setIncident('');
+          }
           // a link, not a redirect: the person moves when they choose (no programmatic navigation)
-          setOpened(data.claim_id);
+          setOpened(next);
           onOpened();
           return 'The claim is open.';
         }}
@@ -137,7 +140,7 @@ export function ClaimList() {
   const { state, refresh, busy, offline } = useClaimList(status);
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
+  const code = useSecondFactor(refresh);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/claims' });
@@ -145,11 +148,8 @@ export function ClaimList() {
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
   return (
     <>
       <PageHead
@@ -181,10 +181,10 @@ export function ClaimList() {
         </select>
       </div>
       {state.phase === 'loading' ? <Loading>Reading the claims.</Loading> : null}
-      {state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="claim-list-title" data-section="claim-list">
-          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} reads="unsaid" />}
           <h2 id="claim-list-title">Claims {CLAIM_STATUS[status].toLowerCase()}</h2>
           {state.data.claims.length === 0 ? (
             <Empty icon="shield" testId="claim-list-empty">
@@ -238,7 +238,7 @@ export function ClaimList() {
         {holdsAny(shell.permissions ?? [], CLAIM_OPEN_PERMISSION) ? (
           // opening does not depend on the list, so only a lost connection switches it off (D-3)
           <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
-            <OpenClaimForm onBlock={setBlocked} onOpened={refresh} />
+            <OpenClaimForm onBlock={code.onBlock} onOpened={refresh} />
           </ShellContext.Provider>
         ) : null}
       </div>

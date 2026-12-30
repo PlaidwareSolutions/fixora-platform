@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-014 Part 1 against a STUBBED API origin, for the states the real composition cannot reach
@@ -120,6 +121,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -455,8 +458,15 @@ test('H-6: the creator signs off: the interim statement is labelled; Sign off op
       body: { expected_version: 7 },
     },
   ]);
-  // the re-read states no second sign-off
-  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  // the re-read states no second sign-off, and the page says that this person signed off
+  await expect(page.getByTestId('completion-signoff-signed')).toHaveText(
+    'Your sign-off on this work is recorded.',
+  );
+  await expect(page.getByTestId('completion-signoff-not-offered')).toHaveCount(0);
+  // whether Fixora asks for feedback is read only now: before the sign-off it cannot
+  const at = (call: string) => stub.calls.indexOf(call);
+  const review = `GET /api/v1/work-orders/${WO}/review`;
+  await expect.poll(() => at(review)).toBeGreaterThan(at(`POST ${signoffPath}`));
   await expect(page.getByTestId('completion-signoff-choose')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(MONEY);
   await checkAccessibility();
@@ -501,6 +511,34 @@ test('H-6: a stale version (409) records nothing, says so and re-reads; a 422 (n
   await expect(page.getByTestId('completion-signoff-interim')).toHaveCount(0);
   await expect(page.getByTestId('completion-signoff-statement')).toHaveCount(0);
   await expect(page.getByTestId('completion-problem-open')).toBeVisible();
+});
+
+test('H-6: a stale version (409) while the work cannot be read again: the page never says that it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canSignOff: true,
+    canReport: true,
+    signoff: { status: 409, code: 'VERSION_CONFLICT' },
+  });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  stub.refuse = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.getByTestId('completion-signoff-send').click();
+  const notice = page.getByTestId('completion-action-notice');
+  await expect(notice).toContainText(
+    'Nothing was recorded. The work changed in the meantime. The newest details could not be read just now.',
+  );
+  await expect(notice).not.toContainText('now shows');
+  stub.refuse = null;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(notice).toContainText(
+    'This page now shows what Fixora has on record. Check it, then try again.',
+  );
 });
 
 test('H-6, H-8 offline never commits: with the browser offline nothing is sent and the page says it needs a connection; a lost send keeps its key, and the next confirm sends the same key', async ({
@@ -592,6 +630,29 @@ test('H-8: report a problem: the labelled field with its counter; Review opens t
   await expect(page.locator('main textarea')).toHaveCount(0);
   await expect(page.getByTestId('completion-problem-open')).toBeVisible();
   await expect(page.locator('main')).not.toContainText(MONEY);
+});
+
+test('a report refused after a try without an answer: the page asks to check first, and does not say that nothing was recorded', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canReport: true,
+    concern: { status: 500, code: 'INTERNAL_UNEXPECTED' },
+  });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('The cabinet floor is wet again.');
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  stub.concern = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.locator('main [data-state="key_reused"]')).toContainText(
+    'Check before you try again',
+  );
+  await expect(page.locator('main')).not.toContainText('Nothing was recorded');
 });
 
 test('H-8 bounded text: an empty statement and one over 4000 characters are stopped by Review with an error summary and nothing is sent; exactly 4000 characters reach the confirm state', async ({
@@ -796,4 +857,44 @@ test('review MINOR-4: a failed send (503) leaves the confirm state open with foc
     'Fixora recorded your sign-off.',
   );
   expect(new Set(stub.sent.map((p) => p.key)).size).toBe(1);
+});
+
+test('text at 200% on the smallest phone: the completed work, signing off and reporting fit, with one way back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { canSignOff: true, canReport: true, outcome: 'The trap was replaced.' });
+  await open(page);
+  await expect(page.getByTestId('completion-request-link')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  expect(await largeTextProblems(page)).toEqual([]);
+});
+
+test('on a phone a sign-off that did not go through says so beside its button', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  const send = page.getByTestId('completion-signoff-send');
+  await context.setOffline(true);
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
+  await expect(send).toBeFocused();
+  await context.setOffline(false);
+  stub.signoff = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await send.click();
+  await expect(page.locator('[data-state="unavailable"]')).toBeInViewport({ timeout: 15_000 });
+  // recorded: the confirm state is gone, and the page's top says so
+  stub.signoff = { status: 200 };
+  await send.click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toBeInViewport();
 });

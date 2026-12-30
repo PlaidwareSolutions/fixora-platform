@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
+// loaded here, not inside a test: the first load of the whole application takes seconds on a busy
+// machine, and inside a test it counts against that test's time limit
+import * as application from './application.js';
+import * as events from './events.js';
 import * as publicContract from './public.js';
 
 const strip = (file: string): string =>
@@ -30,8 +34,7 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports the consumed event types and (FIX-OPS-004 D-8, D-26) the five case events and the three manual-action events', async () => {
-    const events = await import('./events.js');
+  test('the events entry exports the consumed event types and (FIX-OPS-004 D-8, D-26) the five case events and the three manual-action events', () => {
     expect(Object.keys(events).sort()).toEqual([
       'CONSUMED_EVENT_TYPES',
       'MANUAL_ACTION_EXECUTED',
@@ -58,11 +61,17 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
       // FIX-GROW-006 (plan D-4)
       CAMPAIGN_RUN_FAILED: 'fixora.growth.campaign_run_failed',
+      // G-OPS-004-8 (plan D-1)
+      COMPLAINT_OPENED: 'fixora.trust_risk.complaint_opened',
+      // G-OPS-004-9 (plan D-1)
+      INCIDENT_OPENED: 'fixora.trust_risk.incident_opened',
+      // G-FUL-002-1 step 3
+      WORK_STOPPED_UNFINISHED: 'fixora.service_execution.work_stopped_unfinished',
+      WORK_COMPLETED_IN_ENDED_VISIT: 'fixora.service_execution.work_completed_in_ended_visit',
     });
   });
 
-  test('the application entry exports the worker composition, the report names and (FIX-OPS-002) the API composition with its keys and errors, nothing else', async () => {
-    const application = await import('./application.js');
+  test('the application entry exports the worker composition, the report names and (FIX-OPS-002) the API composition with its keys and errors, nothing else', () => {
     expect(Object.keys(application).sort()).toEqual([
       'ACCOUNT_ERASURE_HELD_ACTION',
       'ACCOUNT_ERASURE_HELD_REPORT',

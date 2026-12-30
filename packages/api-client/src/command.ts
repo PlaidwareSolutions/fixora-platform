@@ -1,5 +1,5 @@
 import type { ApiResult } from './client.js';
-import { type ApiFailure, type ClientState, classifyFailure } from './failure.js';
+import { type ApiFailure, type ClientState, classifyFailure, isOutcomeUnknown } from './failure.js';
 import { type IdGenerator, type Intent, createIntent } from './ids.js';
 
 /**
@@ -20,6 +20,11 @@ export type CommandOutcome<Data> =
       readonly state: ClientState;
       readonly failure: ApiFailure;
       readonly intent: Intent;
+      /**
+       * A try with this key may have been carried out: the last one, an earlier one of this run, or one
+       * of an earlier run (`earlier`). A refusal of a later try does not undo that. `mayBeCarriedOut`.
+       */
+      readonly unclear?: true;
       /** `VERSION_CONFLICT` only: the version the server holds, for the refetch. */
       readonly currentVersion?: number;
       /** The wait the server asked for, when it was too long to sit through: the screen shows it. */
@@ -29,6 +34,11 @@ export type CommandOutcome<Data> =
 export interface RunCommandOptions {
   /** The intent to (re)use; a new one when omitted (a new submission). */
   readonly intent?: Intent;
+  /**
+   * The outcome of the person's last press of this same submission: what was unclear then stays so.
+   * Read only when it carries the key that is sent now.
+   */
+  readonly earlier?: CommandOutcome<unknown> | undefined;
   /** Total attempts including the first; 3 by default. */
   readonly attempts?: number;
   /** The wait before a retry when the server gives none; 500 ms by default, doubled per retry. */
@@ -70,6 +80,10 @@ export async function runCommand<Data>(
   const attempts = Math.max(1, options.attempts ?? 3);
   const sleep = options.sleep ?? defaultSleep;
   let backoff = options.backoffMs ?? 500;
+  // an attempt of this run may have been carried out: a later one that was not sent does not undo that
+  const { earlier } = options;
+  let unclear =
+    earlier?.intent.idempotencyKey === intent.idempotencyKey && mayBeCarriedOut(earlier);
   for (let attempt = 1; ; attempt += 1) {
     if (attempt > 1 && options.stillCurrent !== undefined && !options.stillCurrent()) {
       return {
@@ -77,11 +91,16 @@ export async function runCommand<Data>(
         state: 'aborted',
         failure: { kind: 'aborted', correlationId: intent.correlationId },
         intent,
+        ...(unclear ? { unclear } : {}),
       };
     }
     const result = await send(intent);
     if (result.ok) return { ok: true, data: result.data, replayed: result.replayed, intent };
-    const failure = result.failure;
+    const failure: ApiFailure =
+      unclear && result.failure.kind === 'aborted'
+        ? { kind: 'aborted', correlationId: result.failure.correlationId }
+        : result.failure;
+    unclear ||= isOutcomeUnknown(failure);
     const state = classifyFailure(failure);
     const asked = failure.kind === 'api' ? failure.retryAfterMs : undefined;
     const tooLong = asked !== undefined && asked > MAX_RETRY_AFTER_SLEEP_MS;
@@ -96,8 +115,19 @@ export async function runCommand<Data>(
       state,
       failure,
       intent,
+      ...(unclear ? { unclear } : {}),
       ...(state === 'conflict' && typeof current === 'number' ? { currentVersion: current } : {}),
       ...(tooLong ? { retryAfterMs: asked } : {}),
     };
   }
+}
+
+/**
+ * Whether a command that did not succeed may still have been carried out: its last answer leaves it
+ * open (`isOutcomeUnknown`), or an earlier try with the same key did. Permission and rate limits are
+ * checked before a stored answer is returned, so a 403 or a 429 after a lost answer says nothing of
+ * the first try. A screen never calls such a command refused or failed.
+ */
+export function mayBeCarriedOut(outcome: CommandOutcome<unknown>): boolean {
+  return !outcome.ok && (outcome.unclear === true || isOutcomeUnknown(outcome.failure));
 }

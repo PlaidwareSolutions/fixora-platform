@@ -212,11 +212,23 @@ export const PRECONDITIONS = Object.freeze([
   // G-COM-002-14, G-COM-005-9 (C, D): an earlier hold, raise, refund or payout request may still have
   // moved money
   'EARLIER_REQUEST_UNDECIDED',
+  // FIX-COM-005 box 2 (G-COM-005-13): nobody saw at the provider that an earlier refund paid nothing
+  'EARLIER_REFUND_NOT_CHECKED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
   // review m3: the provider names another payout object than the one recorded; G-COM-005-13: or a
   // refund that another refund of the payment already holds
   'PROVIDER_REFERENCE_MISMATCH',
+  // FIX-COM-005 box 4, the decision about a kept hold: no hold of an ended job waits for one; the work was
+  // completed, so it is charged as usual; nobody knows that work was started; a problem report about the job
+  // is open; the named record is not one of the job; another decision is open; this one has ended
+  'HOLD_NOT_KEPT',
+  'WORK_COMPLETED',
+  'WORK_START_NOT_KNOWN',
+  'PROBLEM_REPORT_OPEN',
+  'EVIDENCE_NOT_FOUND',
+  'DECISION_OPEN',
+  'DECISION_ENDED',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 
@@ -229,6 +241,8 @@ export const AMOUNT_RULES = Object.freeze([
   'NOT_POSITIVE',
   'HOLD_NOT_RAISED',
   'CAPTURE_NOT_HELD_PRICE',
+  // FIX-COM-005 box 4: a decided charge above the hold, or above the price the homeowner approved
+  'CHARGE_ABOVE_LIMIT',
   'REFUND_EXCEEDS_REFUNDABLE',
   'DISPUTE_EXCEEDS_CAPTURED',
   'PROVIDER_AMOUNT_MISMATCH',

@@ -36,11 +36,36 @@ function offered(one: Refund, request: Partial<PaymentIntent>): string[] {
   const offer = offerOf(one, request);
   if (offer.request === undefined) return [];
   expect(offer.request.operation_id).toBe(OPERATION_ID);
-  return (['again', 'withdraw', 'check', 'confirm'] as const).filter((name) => {
+  return (['again', 'withdraw', 'check', 'list', 'confirm'] as const).filter((name) => {
     const value = offer[name];
     return value !== false && value !== undefined;
   });
 }
+
+describe('a refund that is recorded as paid', () => {
+  const paid = refund({ status: 'COMPLETED', completed_at: AT });
+  const request = intent({ command: 'RefundPayment', refund_id: paid.id, resolution: 'APPLIED' });
+  const asked = (operation?: string) =>
+    refundOffer(
+      payment({
+        refunds: [paid],
+        intents: [request],
+        ...(operation === undefined ? {} : { refund_list_operation_id: operation }),
+      }),
+      paid,
+    );
+
+  it('offers a new look at the whole list only while the server names its request', () => {
+    expect(asked()).toEqual({ request: undefined });
+    expect(asked(READ_ID)).toEqual({ request: undefined });
+    expect(asked(request.operation_id)).toMatchObject({
+      list: true,
+      check: false,
+      again: false,
+      withdraw: false,
+    });
+  });
+});
 
 describe('a refund whose request was closed with a person', () => {
   // the provider's answer, the latest read, what a waiting refund offers, what a given-up one offers
@@ -119,6 +144,13 @@ it('says paid, given up or waiting; a given-up refund is never shown as waited f
     'given up on 2026-12-20, because it was sent again or withdrawn',
   );
   expect(refundInWords(refund(), at)).toBe('asked for, not known to be refunded');
+  expect(refundInWords(refund({ not_paid: 'OWED' }), at)).toBe(
+    'did not go through, and the customer still has to get it',
+  );
+  expect(refundInWords(refund({ not_paid: 'OWED' }), at, true)).toBe('did not go through');
+  expect(refundInWords(refund({ not_paid: 'CLOSED' }), at)).toBe(
+    'did not go through, and a staff member closed it',
+  );
 });
 
 it('names the refunds the payment already lists; the one sent again and one given up are left out', () => {
@@ -132,4 +164,7 @@ it('names the refunds the payment already lists; the one sent again and one give
   expect(alreadyListed(of(one), one)).toBe('');
   expect(alreadyListed(of(one, other), one)).toBe(warning('$20.00'));
   expect(alreadyListed(of(one, { ...other, failed_at: AT }), one)).toBe('');
+  // one that did not go through is no refund that the customer got
+  expect(alreadyListed(of({ ...one, not_paid: 'OWED' }))).toBe('');
+  expect(alreadyListed(of(one, { ...other, not_paid: 'OWED' }), one)).toBe('');
 });

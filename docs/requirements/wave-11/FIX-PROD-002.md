@@ -1,6 +1,6 @@
 # FIX-PROD-002 - Security threat-model review and remediation
 
-**Status:** IN PROGRESS (Part 1 of 3, the infrastructure half, on branch `claude/project-thread-ro7bgx`; plan `docs/implementation/FIX-PROD-002-plan.md`)
+**Status:** IN PROGRESS (Part 1 of 3, the infrastructure half, merged; Part 2, the application half, merged for seven journeys, the payment journey on branch `req/FIX-PROD-002-payment-journey`; Part 3, the look at Production as created, is open; plan `docs/implementation/FIX-PROD-002-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 05 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The infrastructure half may start in group 1; the application half waits for the pilot's features.
 **Priority:** P0
@@ -80,7 +80,7 @@ Set by the plan. The findings register records each finding's owner, severity, s
 
 ## Acceptance Criteria
 
-- [ ] A threat model document covers every trust boundary of the Production deployment and every pilot journey.
+- [x] A threat model document covers every trust boundary of the Production deployment and every pilot journey. Evidence: `docs/05-platform/security-threat-model.md`, sections 2, 3 and 5 (twelve boundaries, eight journeys; Production as configured, read again once it is created).
 - [ ] Every Critical and High finding is fixed (with a test that fails before the fix) or accepted by the owner in writing.
 - [ ] The "before Production" items of the required reading each have a finding with a decision.
 - [ ] If OD-W11-08 chose an outside test, its report's findings are in the register with decisions.

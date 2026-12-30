@@ -10,9 +10,9 @@ import {
   type Change,
   changePayload,
   changeStep,
+  pressChange,
   rereads,
   sendChange,
-  settleChange,
 } from '../../lib/preferences/change';
 import { type Confirming, confirmHolds } from '../../lib/preferences/confirm';
 import { type FocusTarget, PREFERENCES_HEADING_ID, applyFocus } from '../../lib/preferences/focus';
@@ -40,7 +40,7 @@ import {
  */
 function PreferencesScreen() {
   const { api } = useServices();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadChoices(api, correlationId, signal),
     'account:preferences',
   );
@@ -124,11 +124,12 @@ function PreferencesScreen() {
     return changeOnce(
       guard.current,
       {
-        send: async (target) =>
-          settleChange(
-            await commands.run(changeStep(target), changePayload(target), (intent) =>
-              sendChange(api, target, intent),
-            ),
+        send: (target) =>
+          pressChange(
+            () =>
+              commands.run(changeStep(target), changePayload(target), (intent) =>
+                sendChange(api, target, intent),
+              ),
             target,
           ),
         alive: () => alive.current,
@@ -152,6 +153,8 @@ function PreferencesScreen() {
             setNotice({ kind: 'refused' });
           } else if (result.kind === 'unreadable') {
             setNotice({ kind: 'unreadable_answer' });
+          } else if (result.kind === 'unconfirmed') {
+            setNotice({ kind: 'unconfirmed' });
           } else {
             setFailure(choiceKey(target), {
               state: result.state,
@@ -169,7 +172,7 @@ function PreferencesScreen() {
 
   return (
     <>
-      <PreferenceNoticeRegion notice={notice} />
+      <PreferenceNoticeRegion notice={notice} reads={{ failed: state.stale, running: reading }} />
       <PreferenceList
         choices={shown}
         stale={state.stale}
@@ -181,6 +184,11 @@ function PreferencesScreen() {
           void confirm();
         }}
         onBack={back}
+        onReadAgain={() => {
+          // the note goes once the read answers, and the button with it
+          document.getElementById(PREFERENCES_HEADING_ID)?.focus();
+          return retry();
+        }}
       />
     </>
   );

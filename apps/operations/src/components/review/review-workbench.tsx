@@ -1,7 +1,8 @@
 'use client';
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
@@ -13,15 +14,20 @@ import { OfflineNotice } from '../offline-notice';
 import {
   CompleteAction,
   ConcludeAction,
+  type LastSend,
   SafetyCloseAction,
   SendBackAction,
   StartAction,
+  TakeOverAction,
+  hasTyped,
 } from './action-forms';
 import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
-import { Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { SafetyAnswersPanel } from './safety-answers';
+import { Done, Empty, Fact, Loading, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * The workbench of one review (FIX-OPSW-005 D3). There is no single-review read, so the review is
@@ -32,7 +38,7 @@ import { PageHead, RefreshButton } from '../page-head';
 
 const WHY_READ_ONLY = {
   another_reviewer:
-    'Another reviewer started this review. Only the reviewer a review names can close or conclude it, and no operation reassigns a review.',
+    'Another reviewer started this review. Only the reviewer a review names can close or conclude it.',
   user_unknown: 'Your account could not be matched to this review, so no action is offered.',
 } as const;
 
@@ -43,6 +49,107 @@ const WHY_RESULT_NOT_OFFERED = {
     'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (Fixora refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
+/**
+ * What the person did here last, on a page whose forms are gone: a command still under way, and the
+ * answer it got, also when that comes after the forms went. Whether typed text was sent or recorded
+ * is not said: the page knows only of its last command, and nothing of one sent before it was opened.
+ */
+export function LastStep({
+  last,
+  running: underWay,
+  notice,
+  typed,
+}: {
+  readonly last: LastSend | undefined;
+  /** How many commands of this page still wait for an answer. */
+  readonly running: number;
+  readonly notice: Refusal | undefined;
+  readonly typed: boolean;
+}) {
+  // the button goes when it is pressed, so the focus stays on this part of the page
+  const part = useRef<HTMLDivElement>(null);
+  const running = last?.running === true;
+  if (!running && notice === undefined && !typed) return null;
+  return (
+    <div
+      ref={part}
+      role="group"
+      aria-label="What you did last"
+      tabIndex={-1}
+      data-testid="last-step"
+    >
+      {running ? <Loading>What you confirmed was sent. Waiting for the answer.</Loading> : null}
+      {running || notice === undefined ? null : (
+        <ReviewNotice refusal={notice} reads="unsaid" noForm="send" />
+      )}
+      {!running && last !== undefined && notice?.effect === 'retry' ? (
+        <p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              part.current?.focus();
+              last.again();
+            }}
+          >
+            Send the same again
+          </button>{' '}
+          If Fixora already has it, it is not recorded twice.
+        </p>
+      ) : null}
+      {!running && underWay > 0 ? (
+        <Loading>Something else you confirmed was sent too. Waiting for its answer.</Loading>
+      ) : null}
+      {typed && !running ? (
+        <p data-testid="typed-not-shown">What you typed is no longer shown here.</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The case left the review while a person looked at it: said once for the page, in place of its parts,
+ * with the way on. The button that found it out is gone, so the way on takes a focus that was lost.
+ */
+function LeftReview({
+  refusal,
+  children,
+}: {
+  readonly refusal: Refusal;
+  readonly children: ReactNode;
+}) {
+  const wayOn = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      wayOn.current?.focus();
+  }, []);
+  return (
+    <>
+      <ReviewNotice refusal={refusal} reads="unsaid" />
+      {children}
+      <p>
+        <Link ref={wayOn} href="/ops/ai-review" data-testid="left-review-way-on">
+          Back to the queue
+        </Link>
+      </p>
+    </>
+  );
+}
+
+/** The review ended here: the button that ended it is gone, so its answer takes a focus that was lost. */
+function Ended({ children }: { readonly children: string }) {
+  const part = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body)
+      part.current?.focus();
+  }, []);
+  return (
+    <div ref={part} role="group" aria-label="What you did last" tabIndex={-1}>
+      <Done>{children}</Done>
+    </div>
+  );
+}
+
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { state, refresh, busy, offline } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
@@ -50,8 +157,28 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const shell = useShell();
   const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
-  const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
+  const [left, setLeft] = useState<Refusal | undefined>(undefined);
+  const [last, setLast] = useState<LastSend | undefined>(undefined);
+  const [running, setRunning] = useState(0);
+  // told once when a command goes and once when its answer is there
+  const onSend = useCallback((next: LastSend | undefined) => {
+    setRunning((count) => count + (next?.running === true ? 1 : -1));
+    setLast(next);
+  }, []);
+  const code = useSecondFactor(refresh, setNotice);
+  const blockedByCode = code.onBlock;
+  const onBlock = useCallback(
+    (refusal: Refusal) => {
+      if (refusal.id !== 'not_under_review') {
+        blockedByCode(refusal);
+        return;
+      }
+      setLeft(refusal);
+      refresh();
+    },
+    [blockedByCode, refresh],
+  );
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/ai-review' });
@@ -60,11 +187,8 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   // the missing second factor shows its own screen, from the first read or from a re-read (AC-13)
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(listRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const entry =
     state.phase === 'ready'
@@ -75,10 +199,15 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
     return (
       <>
         <PageHead title="AI review" back={{ href: '/ops/ai-review', label: 'Back to the queue' }} />
-        <Done>{done}</Done>
+        <Ended>{done}</Ended>
       </>
     );
   }
+
+  const lastStep = (
+    <LastStep last={last} running={running} notice={notice} typed={hasTyped(drafts, reviewId)} />
+  );
+  const readWithoutForm = entry === undefined || left !== undefined ? 'read' : undefined;
 
   return (
     <>
@@ -87,38 +216,51 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         lead="Look at the evidence, then decide what happens to the case."
         back={{ href: '/ops/ai-review', label: 'Back to the queue' }}
         state={
-          entry === undefined ? undefined : entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'
+          entry === undefined || left !== undefined
+            ? undefined
+            : entry.status === 'REQUESTED'
+              ? 'Waiting'
+              : 'In progress'
         }
       >
         <RefreshButton
           busy={busy}
           onRefresh={() => {
             shell.retryAccess?.();
+            setLeft(undefined);
             refresh();
           }}
         />
       </PageHead>
       {offline ? (
         <OfflineNotice>
-          Actions are switched off; the review is read again when you are back online. What you
-          typed is kept.
+          {readWithoutForm === undefined
+            ? 'Actions are switched off; the review is read again when you are back online. What you typed is kept.'
+            : 'The review is read again when you are back online.'}
         </OfflineNotice>
       ) : null}
       {state.phase === 'loading' ? <Loading>Reading the review.</Loading> : null}
-      {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? (
+        <ReviewNotice refusal={state.refusal} reads="unsaid" noForm="read" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ReviewNotice refusal={state.stale} />
+        <ReviewNotice refusal={state.stale} reads="unsaid" noForm={readWithoutForm} />
       ) : null}
-      {state.phase === 'ready' && entry === undefined ? (
-        <Empty icon="search" testId="not-in-queue" announced>
-          This review is not in the queue: it may be closed, or it does not exist.
-        </Empty>
+      {left !== undefined ? <LeftReview refusal={left}>{lastStep}</LeftReview> : null}
+      {state.phase === 'ready' && entry === undefined && left === undefined ? (
+        <>
+          <Empty icon="search" testId="not-in-queue" announced>
+            This review is not in the queue: it may be closed, or it does not exist.
+          </Empty>
+          {lastStep}
+        </>
       ) : null}
-      {entry !== undefined && deps !== undefined ? (
+      {entry !== undefined && deps !== undefined && left === undefined ? (
         <ShellContext.Provider
           value={{
             ...shell,
             staleLists: (state.phase === 'ready' && state.stale !== undefined) || offline,
+            readFailed: state.phase === 'ready' && state.stale !== undefined,
             readingAgain: busy,
           }}
         >
@@ -131,8 +273,9 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
               refresh();
             }}
             onRefetch={refresh}
-            onBlock={setBlocked}
+            onBlock={onBlock}
             onNotice={setNotice}
+            onSend={onSend}
             notice={notice}
             deps={deps}
           />
@@ -159,6 +302,7 @@ export function WorkbenchBody({
   onRefetch,
   onBlock,
   onNotice,
+  onSend,
   notice,
 }: {
   readonly entry: HumanReviewQueueEntry;
@@ -168,84 +312,91 @@ export function WorkbenchBody({
   readonly onRefetch: () => void;
   readonly onBlock: (refusal: Refusal) => void;
   readonly onNotice: (refusal: Refusal | undefined) => void;
+  readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
 }) {
   const offer = reviewOffer(entry, userId);
-  const props = { entry, deps, onDone, onRefetch, onBlock, onNotice };
+  const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
   return (
-    <div className="bench">
-      <div className="bench-facts">
-        <section className="card" aria-labelledby="facts-title" data-section="facts">
-          <h2 id="facts-title">The review</h2>
-          <dl className="facts">
-            <Fact label="Status">{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</Fact>
-            <Fact label="Case">{shortRef(entry.diagnostic_case_id)}</Fact>
-            <Fact label="Waiting since">
-              <When iso={entry.requested_at} />
-            </Fact>
-            <Fact label="Started by">{startedBy(entry.reviewer_user_id, userId)}</Fact>
-            <Fact label="Why it needs a person">{holdLabels(entry.hold_reasons)}</Fact>
-            <Fact label="Safety escalation recorded">
-              {entry.safety_escalation_recorded ? 'Yes' : 'No'}
-            </Fact>
-            <Fact label="Usable uploads" testId="usable-count">
-              {entry.usable_media_count}
-            </Fact>
-            <Fact label="Uploads still arriving" testId="arriving-count">
-              {entry.uploads_in_progress_count}
-            </Fact>
-            <Fact label="Times sent back for more evidence">{entry.evidence_returns_used}</Fact>
-          </dl>
-        </section>
+    <>
+      <SafetyAnswersPanel entry={entry} deps={deps} onBlock={onBlock} />
+      <div className="bench">
+        <div className="bench-facts">
+          <section className="card" aria-labelledby="facts-title" data-section="facts">
+            <h2 id="facts-title">The review</h2>
+            <dl className="facts">
+              <Fact label="Status">{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</Fact>
+              <Fact label="Case">{shortRef(entry.diagnostic_case_id)}</Fact>
+              <Fact label="Waiting since">
+                <When iso={entry.requested_at} />
+              </Fact>
+              <Fact label="Started by">{startedBy(entry.reviewer_user_id, userId)}</Fact>
+              <Fact label="Why it needs a person">{holdLabels(entry)}</Fact>
+              <Fact label="Safety escalation recorded">
+                {entry.safety_escalation_recorded ? 'Yes' : 'No'}
+              </Fact>
+              <Fact label="Usable uploads" testId="usable-count">
+                {entry.usable_media_count}
+              </Fact>
+              <Fact label="Uploads still arriving" testId="arriving-count">
+                {entry.uploads_in_progress_count}
+              </Fact>
+              <Fact label="Times sent back for more evidence">{entry.evidence_returns_used}</Fact>
+            </dl>
+          </section>
+        </div>
+        <div className="bench-main">
+          <p className="notice" data-testid="not-shown-yet">
+            The model output and the property context are not available to a reviewer yet. The
+            statements on this page describe what Fixora does; the wording is not final.
+          </p>
+          <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
+          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
+            <h2 id="actions-title">What you can do</h2>
+            {notice === undefined ? null : <ReviewNotice refusal={notice} />}
+            {offer.kind === 'none' ? (
+              <p className="nothing-yet">No action is offered for this review.</p>
+            ) : null}
+            {offer.kind === 'read_only' ? (
+              <>
+                <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
+                {offer.why === 'another_reviewer' ? <TakeOverAction {...props} /> : null}
+              </>
+            ) : null}
+            {offer.kind === 'start' ? <StartAction {...props} /> : null}
+            {offer.kind === 'safety_close_only' ? (
+              <>
+                <p data-testid="safety-only">
+                  {offer.why === 'escalation_recorded'
+                    ? 'A safety escalation is recorded for this case.'
+                    : 'The safety check refused this case.'}{' '}
+                  It cannot be given a result or sent back for more evidence, and it is never sent
+                  to AI. It ends only in a safety close.
+                </p>
+                <SafetyCloseAction {...props} />
+              </>
+            ) : null}
+            {offer.kind === 'held_for_person' ? (
+              <>
+                <p data-testid="held-intro">{heldIntro(offer)}</p>
+                {offer.result.offered ? (
+                  <ConcludeAction {...props} />
+                ) : (
+                  <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
+                )}
+                <SendBackAction {...props} />
+                {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
+              </>
+            ) : null}
+            {offer.kind === 'ordinary' ? (
+              <>
+                <CompleteAction {...props} />
+                <SendBackAction {...props} />
+              </>
+            ) : null}
+          </section>
+        </div>
       </div>
-      <div className="bench-main">
-        <p className="notice" data-testid="not-shown-yet">
-          The model output and the property context are not available to a reviewer yet. The
-          statements on this page describe what Fixora does; the wording is not final.
-        </p>
-        <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
-        <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
-          <h2 id="actions-title">What you can do</h2>
-          {notice === undefined ? null : <ReviewNotice refusal={notice} />}
-          {offer.kind === 'none' ? (
-            <p className="nothing-yet">No action is offered for this review.</p>
-          ) : null}
-          {offer.kind === 'read_only' ? (
-            <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
-          ) : null}
-          {offer.kind === 'start' ? <StartAction {...props} /> : null}
-          {offer.kind === 'safety_close_only' ? (
-            <>
-              <p data-testid="safety-only">
-                {offer.why === 'escalation_recorded'
-                  ? 'A safety escalation is recorded for this case.'
-                  : 'The safety check refused this case.'}{' '}
-                It cannot be given a result or sent back for more evidence, and it is never sent to
-                AI. It ends only in a safety close.
-              </p>
-              <SafetyCloseAction {...props} />
-            </>
-          ) : null}
-          {offer.kind === 'held_for_person' ? (
-            <>
-              <p data-testid="held-intro">{heldIntro(offer)}</p>
-              {offer.result.offered ? (
-                <ConcludeAction {...props} />
-              ) : (
-                <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
-              )}
-              <SendBackAction {...props} />
-              {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
-            </>
-          ) : null}
-          {offer.kind === 'ordinary' ? (
-            <>
-              <CompleteAction {...props} />
-              <SendBackAction {...props} />
-            </>
-          ) : null}
-        </section>
-      </div>
-    </div>
+    </>
   );
 }

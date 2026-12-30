@@ -13,9 +13,15 @@ import {
   TechnicianCard,
   reasonLabel,
 } from './tracking-views';
+import type { Statement } from '../../lib/tracking/after-action';
 import { takesFocus } from '../booking/booking-views';
 
 const noop = () => undefined;
+// G-HO-009-1: written out, not imported, so a changed sentence fails here
+const CANCEL_FREE =
+  'You can cancel until your technician is on the way, and you are not charged for it.';
+const CANCEL_VISIT_ONLY = 'This cancels the visit only: your request stays open.';
+const CANCEL_CLOSED = 'This visit can no longer be cancelled here.';
 const W = { startsAt: '2030-03-01T15:00:00.000Z', endsAt: '2030-03-01T17:00:00.000Z' };
 const PRICE =
   /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
@@ -30,7 +36,7 @@ const model = (outcome: AppointmentOutcome, allowed = true): AppointmentView => 
 const panel = (
   m: AppointmentView,
   mode: Mode = 'view',
-  over: { sending?: boolean; confirmed?: 'rescheduled' | 'cancelled'; stale?: boolean } = {},
+  over: { sending?: boolean; statement?: Statement; stale?: boolean } = {},
 ): string =>
   renderToStaticMarkup(
     <AppointmentPanelView
@@ -38,7 +44,7 @@ const panel = (
       stale={over.stale ?? false}
       mode={mode}
       sending={over.sending ?? false}
-      confirmed={over.confirmed}
+      statement={over.statement}
       onMode={noop}
       onReschedule={noop}
       onCancel={noop}
@@ -101,6 +107,17 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(reasonLabel('toString')).toBe('Another reason');
     expect(reasonLabel('__proto__')).toBe('Another reason');
   });
+  it('says before the send that cancelling is not charged until the technician is on the way, and what it cancels (G-HO-009-1)', () => {
+    const form = panel(model('scheduled'), 'cancel');
+    expect(form).toContain(`${CANCEL_FREE} ${CANCEL_VISIT_ONLY}`);
+    expect(form.indexOf(CANCEL_FREE)).toBeLessThan(form.indexOf('cancel-send'));
+    for (const o of OUTCOMES) {
+      // from "on the way" on: the promise is gone, and the screen says why the button is
+      const html = panel(model(o), 'cancel');
+      expect(html.includes(CANCEL_FREE), o).toBe(o === 'scheduled');
+      expect(html.includes(CANCEL_CLOSED), o).toBe(o === 'enroute' || o === 'arrived');
+    }
+  });
   it('announces pending and confirmed in a polite status region that exists beforehand', () => {
     expect(panel(model('scheduled'))).toMatch(
       /role="status" aria-live="polite" data-testid="appointment-status"><\/p>/,
@@ -108,14 +125,40 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(panel(model('scheduled'), 'reschedule', { sending: true })).toContain(
       'Sending your change. Please wait.',
     );
-    expect(panel(model('scheduled'), 'view', { confirmed: 'rescheduled' })).toContain(
+    expect(panel(model('scheduled'), 'view', { statement: 'rescheduled' })).toContain(
       'Fixora confirmed the new time.',
     );
-    expect(panel(model('cancelled'), 'view', { confirmed: 'cancelled' })).toContain(
+    expect(panel(model('cancelled'), 'view', { statement: 'cancelled' })).toContain(
       'Fixora confirmed the cancellation.',
     );
-    // nothing says "confirmed" without the server's answer
+    // nothing says "confirmed" unless the visit read from the server proves it
     expect(panel(model('scheduled'))).not.toMatch(/confirmed/i);
+    for (const statement of [
+      'time_changed',
+      'visit_changed',
+      'reading',
+      'replaced',
+      'unclear',
+    ] as const)
+      expect(panel(model('scheduled'), 'view', { statement })).not.toMatch(/confirmed/i);
+    expect(panel(model('scheduled'), 'view', { statement: 'time_changed' })).toContain(
+      'The time of this visit has changed. The time shown here is the current one.',
+    );
+    expect(panel(model('scheduled'), 'view', { statement: 'visit_changed' })).toContain(
+      'This visit has changed. This page shows how it stands now.',
+    );
+  });
+  it('does not say "now" of a visit that may be out of date', () => {
+    for (const statement of ['time_changed', 'visit_changed', 'unclear'] as const) {
+      expect(panel(model('scheduled'), 'view', { statement })).toMatch(/current one|stands now/);
+      const old = panel(model('scheduled'), 'view', { statement, stale: true });
+      expect(old).not.toMatch(/current one|stands now/);
+      expect(old).toMatch(/has changed\.|could not confirm your change\./);
+      expect(old).toContain('This may be out of date.');
+    }
+    const reading = panel(model('replaced'), 'view', { statement: 'replaced' });
+    expect(reading).toContain('We are reading your visit again.');
+    expect(reading).not.toMatch(/answered|could not confirm/);
   });
   it('the sending submit stays focusable (aria-disabled, not disabled)', () => {
     const html = panel(model('scheduled'), 'cancel', { sending: true });
@@ -133,7 +176,7 @@ describe('copy that must not mislead (m2, m7, m9)', () => {
     const text = (o: AppointmentOutcome) =>
       /data-testid="appointment-text">([^<]*)</.exec(panel(model(o, false)))?.[1] ?? '';
     expect(text('replaced')).not.toMatch(/reload/i);
-    expect(text('replaced')).toContain('request screen shows the current state');
+    expect(text('replaced')).toContain('Your request shows it.');
     expect(text('neutral')).not.toMatch(/try again/i);
     expect(panel(model('enroute', false))).toContain('Your technician is on the way');
     expect(text('enroute')).toContain('not live tracking');
@@ -189,7 +232,7 @@ describe('returning from a refusal (m5)', () => {
         stale={false}
         mode="view"
         sending={false}
-        confirmed={undefined}
+        statement={undefined}
         focusOnMount
         onMode={noop}
         onReschedule={noop}
@@ -237,7 +280,7 @@ describe('action refusals', () => {
 });
 
 describe('no price or payment word', () => {
-  it('in any state', () => {
+  it('in any state, but for the one sentence that a cancellation is not charged (G-HO-009-1)', () => {
     const pages = [
       ...OUTCOMES.flatMap((o) => [
         panel(model(o)),
@@ -247,7 +290,7 @@ describe('no price or payment word', () => {
       ...(['limit', 'time', 'state', 'unavailable', 'other'] as const).map((k) =>
         renderToStaticMarkup(<ActionRefusalView kind={k} onBack={noop} />),
       ),
-    ].map((h) => h.replace(/<[^>]*>/g, ' '));
+    ].map((h) => h.replace(/<[^>]*>/g, ' ').replace(CANCEL_FREE, ''));
     for (const text of pages) expect(PRICE.test(text), text).toBe(false);
   });
 });

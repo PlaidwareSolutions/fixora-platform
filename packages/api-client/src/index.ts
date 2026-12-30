@@ -18,9 +18,15 @@ export type {
   StreamingApiClient,
 } from './client.js';
 export type { StatusStream, StatusStreamEnd, StatusStreamEvent } from './stream.js';
-export { runCommand } from './command.js';
+export { mayBeCarriedOut, runCommand } from './command.js';
 export type { CommandOutcome, RunCommandOptions } from './command.js';
-export { CLIENT_STATES, classifyFailure, isRetryable, supportReference } from './failure.js';
+export {
+  CLIENT_STATES,
+  classifyFailure,
+  isOutcomeUnknown,
+  isRetryable,
+  supportReference,
+} from './failure.js';
 export type { ApiFailure, ClientState } from './failure.js';
 export { createCorrelation, createIntent, isUuid, randomId } from './ids.js';
 export type { Correlation, IdGenerator, Intent } from './ids.js';

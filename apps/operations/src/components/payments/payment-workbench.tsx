@@ -5,23 +5,30 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
+import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  itemKind,
+  OWED_REFUND_ITEM,
+  itemText,
   requestInWords,
 } from '../../lib/payments/labels';
+import { isHoldKept } from '../../lib/payments/kept-hold';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
   callOffer,
+  isUnsentRefund,
   canClose,
-  isAboutPayout,
-  paymentOffer,
+  requestsOf,
+  canCheckDisputes,
+  moneyOffer,
+  stateOf,
 } from '../../lib/payments/offer';
 import {
   type Asker,
@@ -30,7 +37,12 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { readOffer } from '../../lib/payments/read-offer';
-import { refundInWords, refundOffer } from '../../lib/payments/refund-offer';
+import {
+  isOwedRefundItem,
+  isWithBank,
+  refundInWords,
+  refundOffer,
+} from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -47,6 +59,7 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
+import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
@@ -72,7 +85,9 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : itemKind(item.kind, isAboutPayout(payment, item)).label}{' '}
+            : isOwedRefundItem(payment, item)
+              ? OWED_REFUND_ITEM.label
+              : itemText(payment, item).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -98,7 +113,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
       <h2 id="payment-title">The payment</h2>
       <dl>
         <dt>State</dt>
-        <dd data-testid="payment-state">{PAYMENT_STATE[payment.state]}</dd>
+        <dd data-testid="payment-state">{PAYMENT_STATE[stateOf(payment)]}</dd>
         <dt>Last changed</dt>
         <dd>{when(payment.state_changed_at)}</dd>
         <dt>Work order</dt>
@@ -129,6 +144,30 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             ? 'Nothing'
             : `${amountText(payment.capture.amount)}, ${when(payment.capture.captured_at)}`}
         </dd>
+        {payment.charge_difference === null ? null : (
+          <>
+            <dt>The customer authorized</dt>
+            <dd data-testid="authorized">{amountText(payment.charge_difference.authorized)}</dd>
+            <dt>Still to be given back</dt>
+            <dd data-testid="owed-back">
+              {isNoAmount(payment.charge_difference.owed_back)
+                ? 'Nothing'
+                : amountText(payment.charge_difference.owed_back)}
+            </dd>
+          </>
+        )}
+        {payment.dispute_return === null ? null : (
+          <>
+            <dt>Given back by the bank</dt>
+            <dd data-testid="bank-return">
+              {payment.dispute_return.undecided
+                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                : isNoAmount(payment.dispute_return.amount)
+                  ? 'Nothing'
+                  : amountText(payment.dispute_return.amount)}
+            </dd>
+          </>
+        )}
         <dt>Refunds</dt>
         <dd data-testid="refunds">
           {payment.refunds.length === 0 ? (
@@ -137,7 +176,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             <ul>
               {payment.refunds.map((refund) => (
                 <li key={refund.id}>
-                  {amountText(refund.amount)}: {refundInWords(refund, when)}
+                  {amountText(refund.amount)}: {refundInWords(refund, when, isWithBank(payment))}
                 </li>
               ))}
             </ul>
@@ -157,7 +196,11 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
           {payment.dispute_check === null ? null : (
-            <DisputeCheckResult check={payment.dispute_check} />
+            <DisputeCheckResult
+              check={payment.dispute_check}
+              byBank={payment.dispute_return}
+              recorded={payment.recorded_charge}
+            />
           )}
         </dd>
       </dl>
@@ -166,17 +209,23 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
 }
 
 function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const requests = requestsOf(payment);
   return (
     <section className="card" aria-labelledby="requests-title" data-section="requests">
       <h2 id="requests-title">What the provider was asked</h2>
-      {payment.intents.length === 0 ? (
+      {requests.length === 0 ? (
         <p>Nothing.</p>
       ) : (
         <ul className="plain-rows">
-          {payment.intents.map((intent) => (
+          {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {!isNotTaken(intent)
+                ? ''
+                : isDeclinedCharge(intent)
+                  ? ' Two staff members saw at the provider that the card was not charged.'
+                  : ' Two staff members saw at the provider that nothing came of it.'}
             </li>
           ))}
         </ul>
@@ -185,10 +234,31 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
   );
 }
 
+/** What a charge that is not the ordinary one means for the company's pay (G-COM-005-16). */
+export function payWaitsText(payment: StaffPaymentResponse): string | undefined {
+  if (payment.charge_difference === null) return undefined;
+  if (payment.charge_difference.reason === 'APPROVED_PRICE') {
+    return 'The company’s pay for this job waits for a decision of the commerce lead: two staff members recorded this charge, and no payout follows from it.';
+  }
+  const { dispute_undecided, other_payment_charged, owed_back } = payment.charge_difference;
+  const givenBack = isNoAmount(owed_back) && !dispute_undecided;
+  if (other_payment_charged) {
+    return `No payout follows from this charge. The other payment of this job was charged as well: its own page shows what happens with the company’s pay for it. ${
+      givenBack ? 'This charge was given back.' : 'All of this charge is owed back to the customer.'
+    }`;
+  }
+  return givenBack
+    ? 'No payout follows from this charge. It was given back, so the other payment of this job can be charged.'
+    : 'No payout follows from this charge. The job has another payment, and that one is not charged before all of this charge was given back.';
+}
+
 function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
   return (
     <section className="card" aria-labelledby="payouts-title" data-section="payouts">
       <h2 id="payouts-title">Payouts to the company</h2>
+      {payWaitsText(payment) === undefined ? null : (
+        <p data-testid="pay-waits">{payWaitsText(payment)}</p>
+      )}
       {payment.payouts.length === 0 ? (
         <p data-testid="payouts-none">None yet.</p>
       ) : (
@@ -226,18 +296,25 @@ export function PaymentBody({
   const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
-  const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
+  const moneyAction = held !== undefined ? 'refund' : moneyOffer(payment);
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
-  // a read that shows the charge as made is confirmed first: the server charges no card beside it
+  // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it
   const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
-  const calls = payment.intents.flatMap((intent) => {
-    const action = callOffer(intent.resolution, intent.provider_answer);
+  const calls = requestsOf(payment).flatMap((intent) => {
+    const action = isUnsentRefund(intent)
+      ? 'ask'
+      : callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
   });
+  // a request that may never have arrived: two people can end it (G-COM-002-16)
+  const unarrived = payment.intents.flatMap((intent) => {
+    const notTaken = notTakenOf(intent);
+    return notTaken === null ? [] : [{ intent, notTaken }];
+  });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
-  const disputed = payment.state === 'DISPUTED';
+  const disputed = canCheckDisputes(payment);
   const refunds = payment.refunds.flatMap((refund) => {
     const offer = refundOffer(payment, refund);
     if (offer.request === undefined) return [];
@@ -247,12 +324,13 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
+  const kept = isHoldKept(payment);
   const offered =
-    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null, disputed]) +
+    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null, disputed, kept]) +
     calls.length +
     lost.length +
     items.length +
@@ -261,6 +339,7 @@ export function PaymentBody({
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
+    (kept && holds('capture') ? 1 : 0) +
     (holds('ask')
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
@@ -272,6 +351,7 @@ export function PaymentBody({
         <ItemList payment={payment} />
       </section>
       <Requests payment={payment} />
+      <KeptHoldDecisions payment={payment} />
       <Payouts payment={payment} />
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
@@ -284,6 +364,7 @@ export function PaymentBody({
             Some actions are not shown: your account cannot use them.
           </p>
         ) : null}
+        {kept && holds('capture') ? <KeptHold context={context} payment={payment} /> : null}
         {holds('ask')
           ? calls.map(({ intent, action }) => (
               <CallForm
@@ -292,6 +373,17 @@ export function PaymentBody({
                 payment={payment}
                 intent={intent}
                 action={action}
+              />
+            ))
+          : null}
+        {holds('ask')
+          ? unarrived.map(({ intent, notTaken }) => (
+              <NotTakenActions
+                key={`not-taken:${intent.operation_id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                intent={intent}
+                notTaken={notTaken}
               />
             ))
           : null}

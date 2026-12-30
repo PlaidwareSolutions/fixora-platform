@@ -27,6 +27,7 @@ const identity = {
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const verifier = createTestWebhookVerifier({ secret: 'payments-route-secret' });
 const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+const payeeChanged = () => Promise.resolve();
 const joinDatabase = {
   transaction: () => Promise.reject(new Error('not reached')),
 } as unknown as Database;
@@ -43,6 +44,7 @@ describe('paymentWebhookRoutes', () => {
       verifier,
       recorder,
       database: joinDatabase,
+      payeeChanged,
     });
     expect(routes.map((r) => [r.method, r.path, r.auth, r.body, r.operationId])).toEqual([
       ['POST', '/webhooks/payments/acme', 'signature', 'raw', 'receivePaymentWebhook'],
@@ -52,16 +54,23 @@ describe('paymentWebhookRoutes', () => {
 
   test('a composition without a verifier or a recorder, or with a bad provider label, is refused', () => {
     for (const composition of [
-      { provider: 'acme', verifier, recorder: undefined, database: joinDatabase },
-      { provider: 'acme', verifier, recorder: {}, database: joinDatabase },
-      { provider: 'acme', verifier: {}, recorder, database: joinDatabase },
-      { provider: 'acme', verifier, recorder },
+      { provider: 'acme', verifier, recorder: undefined, database: joinDatabase, payeeChanged },
+      { provider: 'acme', verifier, recorder: {}, database: joinDatabase, payeeChanged },
+      { provider: 'acme', verifier: {}, recorder, database: joinDatabase, payeeChanged },
+      { provider: 'acme', verifier, recorder, payeeChanged },
+      { provider: 'acme', verifier, recorder, database: joinDatabase },
       null,
     ]) {
       expect(() => paymentWebhookRoutes(composition as never)).toThrow(TypeError);
     }
     expect(() =>
-      paymentWebhookRoutes({ provider: 'Acme', verifier, recorder, database: joinDatabase }),
+      paymentWebhookRoutes({
+        provider: 'Acme',
+        verifier,
+        recorder,
+        database: joinDatabase,
+        payeeChanged,
+      }),
     ).toThrow(TypeError);
   });
 

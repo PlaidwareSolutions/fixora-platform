@@ -92,7 +92,7 @@ export const POLICY_VERSION_VALUES_INVALID = defineError({
   message: 'The policy version values do not match the policy definition.',
   owner: LIFECYCLE,
   description:
-    'details.reason is one of missing-parameter, extra-parameter, wrong-kind or other-policy; details.parameters lists declared parameter names only; an undeclared parameter is reported only in details.extraCount, never by name; no value is echoed.',
+    'details.reason is one of missing-parameter, extra-parameter, wrong-kind, other-policy or value-not-allowed; details.parameters lists declared parameter names only; an undeclared parameter is reported only in details.extraCount, never by name; no value is echoed.',
 });
 
 /** ADR-0010 PE-19 with founder decision OD-0010-1: a version's creator may not approve it. */
@@ -663,7 +663,8 @@ export const COMPLAINT_TRANSITION_INVALID = defineError({
 });
 
 /**
- * A policy version holding a test value (a value or a list entry beginning `TEST_`) may be approved
+ * A policy version holding a test value (a value or a list entry beginning `TEST_`, or since
+ * G-SVC-006-1 the mark `placeholder: true`) may be approved
  * in Development and Staging only (founder round 25, 2026-11-28: the TEST lists of OD-W5-14,
  * OD-W6-15 and OD-W6-16; FIX-RISK-009 plan section 12, R25-6). In Production, and in an unset or
  * unknown environment, the approval is refused before any write. No value is echoed.
@@ -673,7 +674,8 @@ export const POLICY_TEST_VALUES_NOT_PERMITTED = defineError({
   category: 'VALIDATION',
   status: 422,
   retryable: false,
-  message: 'A policy version with test values may be approved in Development and Staging only.',
+  message:
+    'A policy version with test or placeholder values may be approved in Development and Staging only.',
   owner: CLAIM,
   description: 'Raised with no details; no value is echoed.',
 });

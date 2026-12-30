@@ -619,6 +619,8 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 
 - **Note 2026-11-29 (FIX-HO-014 H-6/H-8 review, server MINOR-1; lead ruling: keep as built; open point (8) for the owner).** When the independence read of the technician fails (Supply unavailable) while a sign-off or a statement of a problem is possible, `GetServiceOutcome` answers the retryable `SERVICE_PORT_UNAVAILABLE` (Part 2 S6, fail closed), so the creator's completion page shows the shared unavailable state and not the record until Supply answers. The softer option, both `can_sign_off` and `can_report_problem` false on a failed independence read with the record still shown, is not built. Placeholder: as built. `docs/implementation/FIX-HO-014-plan.md` section 11.7.
 
+- **Note 2026-12-28 (the staff list has a screen; G-HO-014-1 points 1 and 2 stay open).** `/ops/complaints` shows the statements to a holder of `work-order.staff-read`, in full (OD-HO-014-01 as decided in round 31). With no handled mark, an entry leaves the list only when the job is closed, and the page says so; a complaint opened from an entry does not remove it. `docs/implementation/FIX-HO-014-plan.md` section 13.
+
 ### OD-HO-014-01 May staff see a homeowner's "report a problem" statement in full by default (owner, with counsel; OD-W8-06 follow-up; raised by the FIX-HO-014 Part 3 review, 2026-11-29)
 
 - **Question.** The staff list of open statements (`ListOpenCustomerConcerns`) shows the homeowner's free text in full. The text may contain contact details or other personal detail the homeowner chose to type. OD-W8-06 A shows identifiers, status and case facts by default and puts addresses, contact details and photos behind an explicit logged reveal. Is the statement a case fact shown in full, or must it be masked with a logged reveal?
@@ -660,6 +662,32 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Engineering recommendation.** A, with G-HO-014-1 option A in the same migration.
 - **Placeholder until decided (fails closed).** The OD-W7-07 placeholder: the completion page is read-only with no sign-off button; the OD-W5-09 audited person path stays the only way to record sign-off.
 - **Note 2026-11-29 (FIX-HO-014 Part 2 built on its branch; not merged).** Server only: key `work-order.signoff` (household owner role) seeded by Customer & Identity migration `0096`, the homeowner path `recordCustomerSignoffAsHomeowner`, `can_sign_off` on `GetServiceOutcome`, and the OD-W7-13 refusal (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`: production serves no statement). The G-HO-014-1 key is not in `0096` (lead ruling 2026-11-29, below under G-HO-014-1). The completion page still offers no sign-off (the client control is a later part); `docs/implementation/FIX-HO-014-plan.md` section 9.
+
+### OD-HO-ADDRESS-1 May the address of a home be changed while a visit there is open (founder; raised by the independent review of the homeowner app, 2026-12-27)
+
+- **Question.** A visit is booked with the address the home had then. May a homeowner still correct the address while that visit is open, and if so, who tells the technician?
+- **Why.** The technician may go to the old address. Blocking every correction would also stop somebody who wants to fix a wrong street number before the visit.
+- **Blocks.** Nothing. Today the change is allowed, the page warns when the person has an open visit at that home and asks them to tell support. A visit that someone else in the household booked is not seen (G-HO-CALENDAR-1).
+- **Options.** (A) Keep the warning. (B) Block the change while a visit is open and send the person to support. (C) Allow it and send the new address to the contractor and technician; this needs server work.
+- **Engineering recommendation.** A until real visits are booked, then C.
+
+### G-HO-CALENDAR-1 No read lists the visits another member of the household booked (lead; raised by the independent review of the homeowner calendar, 2026-12-27)
+
+- **Question.** `ListCaseServiceRequests` answers only the requests its caller made. The homeowner calendar and `/services` therefore cannot show a member a visit that someone else in the household booked. May the server get a read of the open visits of a home for every person who may read the home, and what may that person see of them (the time and trade only, or also the technician and the status)?
+- **Why.** The person at home on the day is often not the one who booked. What one member of a household may see of another's visit is a privacy choice, so the client may not guess it.
+- **Blocks.** Nothing. The calendar is complete for the person who booked.
+- **Options.** (A) A read of the home's open visits with the arrival window, trade and status, for every member who may read the home. (B) The same for household owners only. (C) Keep as it is.
+- **Engineering recommendation.** A, without price, scope or technician identity (OD-SVC-006-03 keeps the price with the creator).
+- **Placeholder until decided.** C: the calendar shows the caller's own visits and says that visits booked by others in the household are not shown.
+
+### G-HO-BOOKING-1 Two members of one household can each book the same problem unaware of the other (lead; found while building the rule for open requests, 2026-12-29)
+
+- **Question.** A booking is refused while the caller has an open request for the same problem that they were not shown. A request that another member of the household made is not counted, because no read shows it to them (G-HO-CALENDAR-1). May the refusal say that somebody else in the home has already asked for a technician?
+- **Why.** Two technicians could come for one problem. Saying so tells one member what another one did, the same privacy choice as G-HO-CALENDAR-1.
+- **Blocks.** Nothing.
+- **Options.** (A) Decide it together with G-HO-CALENDAR-1 and count every open request that the caller may read. (B) Say only that the home already has a request, without who made it. (C) Keep as it is.
+- **Engineering recommendation.** A.
+- **Placeholder until decided.** C.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

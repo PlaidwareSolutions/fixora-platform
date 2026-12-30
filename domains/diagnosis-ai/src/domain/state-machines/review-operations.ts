@@ -93,6 +93,38 @@ export function startHumanReview(
   );
 }
 
+/**
+ * A-57. The review names another person from now on; the case stays `REVIEWING` and the review
+ * `IN_PROGRESS`, both at a new version. Nothing else of the review changes. That the replaced person is
+ * not independent of the case is the command's to prove; the rule here is that it is still they whom
+ * the review names.
+ */
+export function takeOverHumanReview(
+  c: DiagnosticCase,
+  review: HumanReview,
+  input: { readonly reviewerUserId: string; readonly replacedUserId: string },
+): ReviewOperationResult {
+  const operation = 'takeOverHumanReview';
+  assertCase(c, operation);
+  assertReview(review, operation);
+  requireLegalOperation(c, operation);
+  belongs(c, review);
+  if (!isUuid(input.reviewerUserId) || input.reviewerUserId === input.replacedUserId) {
+    throw new TypeError(`${operation}: reviewerUserId must be the uuid of another person`);
+  }
+  if (review.status === 'COMPLETED') throw new AppError(DIAGNOSIS_REVIEW_COMPLETED);
+  if (review.status !== 'IN_PROGRESS' || review.reviewerUserId !== input.replacedUserId) {
+    throw new AppError(DIAGNOSIS_INVALID_STATE_TRANSITION, {
+      details: { from: review.status, operation },
+    });
+  }
+  return combine(
+    c,
+    transitionRecord(c, operation, 'REVIEWING', { reviewId: review.id }),
+    reviewState(review, { reviewerUserId: input.reviewerUserId }),
+  );
+}
+
 export interface CompleteHumanReviewInput {
   readonly outcome: AnalysisOutcome;
   /** CONFIDENTIAL; never copied into the record. */

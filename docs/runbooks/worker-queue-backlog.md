@@ -30,6 +30,7 @@ lost is sent again within about a minute, on the queue that lost it.
 | `outbox.backlog.parked`; log `outbox dispatch parked after the maximum attempts` | publishes given up |
 | `queue.jobs{queue,state}` | jobs waiting, active, delayed per queue |
 | `jobs.failures.open`; `events.consumer.failures`, `events.consumer.lag` | consumers failing or behind |
+| Job failures record `commerce-check-...` | not one job but a payment check that keeps failing: `payment-provider-outage.md`. It closes by itself |
 | `event past the redelivery cutoff recorded for an operator check` | an event too old to redeliver |
 | `fixora-worker loop stopped; the other keeps running until the signal`; `/health/live` 503 | one worker loop died |
 | Alert | **none yet** (OD-W11-22 names outbox backlog and age and dead-lettered jobs; no threshold is set) |
@@ -47,7 +48,8 @@ lost is sent again within about a minute, on the queue that lost it.
 ## Steps
 
 1. **A loop stopped:** restart `fixora-worker` in Railway. Its migration gate runs first; work
-   resumes from the outbox and the queues.
+   resumes from the outbox and the queues. It is a live write, recorded with its commit and UTC time. On
+   Production: **[owner]**.
 2. **One consumer fails on every event:** read the failure rows (`listJobFailures`, staff script on
    Development and Staging) and the logs for the error code; the fix is a code change through the
    usual review and release. Do not delete the failure rows. Once the cause is fixed, an event that

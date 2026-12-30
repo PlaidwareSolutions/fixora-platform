@@ -1,8 +1,10 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -19,6 +21,7 @@ closeClaim
 closeComplaint
 closeOpsCase
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -26,6 +29,7 @@ completeCampaign
 completeHumanReview
 concludeHeldCaseWithResult
 configureIntegration
+confirmKeptHoldCharge
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
@@ -45,16 +49,20 @@ createTrade
 createWorkOrder
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineRoleChange
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+draftBusinessSettingChange
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
+freeKeptHold
 generateMatchCandidates
 getAITrace
 getAiCost
@@ -76,6 +84,7 @@ getEventRedelivery
 getFraudSignals
 getIncident
 getIntegrationStatus
+getKeptHoldOptions
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
@@ -95,6 +104,7 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getSegment
 getUser
 getWaitlistDemand
@@ -110,6 +120,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listClaims
 listComplaints
@@ -137,9 +148,11 @@ listRoleAssignments
 listRoleChangeRequests
 listRoles
 listTechnicianActivationReview
+listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWorkOrdersForServiceRequestAsStaff
 mapExternalIdentifier
 offerJob
@@ -155,6 +168,7 @@ previewPolicy
 proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
@@ -163,6 +177,7 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recordHomeownerContact
 recoverCustomerRecord
 recoverIntegration
 recoverPayeeAccount
@@ -225,8 +240,10 @@ testIntegration
 triageComplaint
 updateMarket
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
+withdrawKeptHoldCharge
 withdrawUnsentRefund

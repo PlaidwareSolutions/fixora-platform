@@ -4,6 +4,7 @@ import type { Money } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
@@ -36,7 +37,10 @@ import type {
   CommerceOutbox,
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
-import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
@@ -579,6 +583,14 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     expect(await intentOf(operationId)).toMatchObject({ resolution: null });
   });
 
+  test('G-COM-002-31: a read the provider refuses is recorded as a failed read and counted apart from silence', async () => {
+    const job = seedJob(world);
+    const { operationId } = await lostCapture(job);
+    fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'));
+    expect((await sweepLater(11)).outcomes).toEqual({ read_read_refused: 1 });
+    expect(await attemptsOf(operationId)).toMatchObject([{ attempt: 1, outcome: 'READ_FAILED' }]);
+  });
+
   test('without a provider composed the unknown calls are left alone', async () => {
     const job = seedJob(world);
     const { operationId } = await lostCapture(job);
@@ -639,6 +651,20 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       [],
     );
     expect(sends()).toBe(sent);
+    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
+    const item = (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items[0];
+    const closing = await appRejection(
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item?.id,
+          reason: 'looked at it',
+          expectedVersion: item?.version,
+        }),
+      ),
+    );
+    expect(closing.details).toEqual({ reason: 'REQUEST_STUCK' });
   });
 
   test('review B-1: a held fact agreeing with the unapplied answer is applied', async () => {

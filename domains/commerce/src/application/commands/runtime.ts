@@ -8,8 +8,10 @@ import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import type {
   CustomerPaymentProfileRepository,
   IntentRepository,
+  KeptHoldRepository,
   OperationRepository,
   PayeeReferenceRepository,
+  PayeeStatusRepository,
   Payment,
   PaymentRepository,
   ProviderEventRepository,
@@ -40,6 +42,8 @@ import type {
   PaymentParties,
   PaymentPartiesPort,
   TransitionSink,
+  WorkOrderClaimsPort,
+  WorkRecordsPort,
 } from '../ports/ports.js';
 
 /**
@@ -77,6 +81,10 @@ export interface CommerceRuntime {
   readonly profiles: CustomerPaymentProfileRepository;
   /** FIX-COM-006 P2-D3: the payee's recorded account at the provider, for a bound status read. */
   readonly payeeReferences: PayeeReferenceRepository;
+  /** G-COM-002-7: what the provider last answered about a company's account. */
+  readonly payeeStatuses: PayeeStatusRepository;
+  /** FIX-COM-005 box 4: what staff decided about a kept hold, and a false report of a charge. */
+  readonly keptHolds: KeptHoldRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */
   readonly database: Database | undefined;
   /** Absent in every deployable until a provider is chosen (OD-W6-17): provider commands refuse. */
@@ -85,10 +93,19 @@ export interface CommerceRuntime {
   readonly parties: PaymentPartiesPort | undefined;
   readonly memberships: OrganizationMembershipPort | undefined;
   readonly policy: CommercePolicyPort | undefined;
+  /** Whether a problem report about the job is open; without it no kept hold is charged. */
+  readonly workOrderClaims: WorkOrderClaimsPort | undefined;
+  /** The records of a job that the charge of a kept hold can rest on; without it none is charged. */
+  readonly workRecords: WorkRecordsPort | undefined;
   readonly transitions: TransitionSink;
   readonly logger: Logger;
   readonly counter: Counter;
-  readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  readonly audit: (
+    tx: Transaction,
+    input: AuditEventInput,
+  ) => Promise<{ readonly auditId: string }>;
+  /** The reason that an audit record holds; `null` when there is none (FIX-COM-005 box 4). */
+  readonly auditedReason: (tx: Transaction, auditId: string) => Promise<string | null>;
   readonly clock: () => Date;
   readonly newId: () => string;
 }
@@ -98,6 +115,11 @@ export interface FollowUp {
   readonly operationId: string;
   /** `ReconcilePayment` `READ`: an open call may be settled from a bound read (plan D-6). */
   readonly read: boolean;
+  /**
+   * `ReconcilePayment` `SEND_AGAIN`: a request that the provider did not take, or that did not reach it, may be
+   * sent. A `READ` sends nothing (FIX-COM-005 box 2; G-COM-002-16, G-COM-002-29).
+   */
+  readonly sendAgain?: true;
   /**
    * `AuthorizePayment` only: the provider's method reference the call sends, carried in memory to
    * the call and never stored (no payment method is kept, FIX-COM-001 D-15; OD-W6-18 option A).
@@ -227,7 +249,7 @@ export const WORK_ORDER_REFUSAL_REASONS: Readonly<Record<string, string>> = Obje
   CLOSED: 'WORK_ORDER_CLOSED',
 });
 
-const priceUnavailable = (reason: string): AppError =>
+export const priceUnavailable = (reason: string): AppError =>
   new AppError(COMMERCE_APPROVED_PRICE_UNAVAILABLE, { details: { reason } });
 
 /**
@@ -399,7 +421,8 @@ export const personActor = (actor: UserActor): CommerceEventActor =>
 
 /**
  * The audit row of a person's money command (plan D-18): actor, action, the payment, its state and
- * version before and after, and closed codes and ids. No amount, provider reference or token.
+ * version before and after, and closed codes and ids. No amount, provider reference or token. Returns the
+ * row's id.
  */
 export async function auditPayment(
   runtime: CommerceRuntime,
@@ -412,8 +435,8 @@ export async function auditPayment(
     readonly extra?: Readonly<Record<string, string | number | boolean | null>>;
     readonly reason?: string;
   },
-): Promise<void> {
-  await runtime.audit(tx, {
+): Promise<string> {
+  const { auditId } = await runtime.audit(tx, {
     actor: { type: 'user', id: input.actor.userId },
     action: input.action,
     resource: { type: 'payment', id: input.before.id },
@@ -421,6 +444,7 @@ export async function auditPayment(
     before: { state: input.before.state, version: input.before.version },
     after: { state: input.after.state, version: input.after.version, ...(input.extra ?? {}) },
   });
+  return auditId;
 }
 
 /** Counts and logs the outcome of a command; telemetry never fails the work. */

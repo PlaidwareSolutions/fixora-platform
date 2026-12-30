@@ -1,29 +1,40 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { isSameAmount } from './money';
-import type { PaymentIntent } from './offer';
+import { amountText, isSameAmount } from './money';
+import { type PaymentIntent, type ProviderRequest, requestsOf, stateOf } from './offer';
 
 /**
  * When the page offers to read a charge or a hold at the provider and to confirm that read (FIX-OPSW-008;
- * G-COM-005-12, G-COM-005-15). Only the server decides: it also knows the provider's reports, whether an
+ * G-COM-005-12, G-COM-005-14, G-COM-005-15). Only the server decides: it also knows the provider's reports, whether an
  * answer can still come and who closed which item. A refund has its own rule (`refund-offer.ts`).
  */
 
 export type ProviderRead = NonNullable<PaymentIntent['provider_read']>;
-export type ReadSubject = 'charge' | 'hold';
+/**
+ * `release`: the hold of an ended job that the provider refused to free, or answered with a charge
+ * (G-COM-004-1). `reported`: a charge that only a report tells of, after the payment had ended or of the kept hold
+ * of an ended job. It may be false. The same while a payment waits, once a read showed something that needs two people.
+ */
+export type ReadSubject = 'charge' | 'hold' | 'release' | 'reported';
 
 export interface ReadOffer {
   readonly subject: ReadSubject;
-  readonly request: PaymentIntent;
+  readonly request: ProviderRequest;
   /** Ask the provider now. A request that is still open keeps its ordinary question (`callOffer`). */
   readonly check: boolean;
-  /** The latest read, when it settles the request: the charge was made, or the hold is gone. */
+  /**
+   * The latest read, when it settles the request: the charge was made, or the hold is gone. For a charge
+   * either one settles it, and `found` says which.
+   */
   readonly confirm: ProviderRead | undefined;
 }
 
-const SETTLES: Readonly<Record<ReadSubject, ProviderRead['found']>> = Object.freeze({
-  charge: 'SUCCEEDED',
-  hold: 'DECLINED',
+const SETTLES: Readonly<Record<ReadSubject, readonly ProviderRead['found'][]>> = Object.freeze({
+  charge: ['SUCCEEDED', 'DECLINED'],
+  hold: ['DECLINED'],
+  release: ['SUCCEEDED', 'DECLINED'],
+  // the server says what the read showed (`reported_charge.shown`)
+  reported: [],
 });
 
 const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
@@ -35,11 +46,22 @@ const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
     undefined,
   );
 
-const wasSent = ({ provider_answer: { status } }: PaymentIntent): boolean => status !== 'NOT_ASKED';
+const wasSent = ({ provider_answer: { status } }: ProviderRequest): boolean =>
+  status !== 'NOT_ASKED';
 
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {
+  if (stateOf(payment) === 'VOID_PENDING' && payment.reported_charge === null) {
+    const request = requestsOf(payment).find((i) => i.command === 'ReleaseAuthorization');
+    // open, it is asked about or sent again (`callOffer`)
+    return !request?.resolution || !wasSent(request) ? undefined : { subject: 'release', request };
+  }
+  if (payment.reported_charge !== null) {
+    const { operation_id: asked } = payment.reported_charge;
+    const request = requestsOf(payment).find((i) => i.operation_id === asked);
+    return request === undefined ? undefined : { subject: 'reported', request };
+  }
   if (payment.state === 'CAPTURE_PENDING') {
     const charges = payment.intents.filter((i) => i.command === 'CapturePayment');
     // the card can be charged once only, so the last request that was sent answers for every one
@@ -63,13 +85,26 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   if (about === undefined) return undefined;
   const { subject, request } = about;
   const { status } = request.provider_answer;
+  // the hold was made as asked, so its request was applied: what is asked is what became of it since
+  if (subject === 'reported') {
+    const shown = payment.reported_charge?.shown ?? null;
+    return {
+      subject,
+      request,
+      check: true,
+      confirm: shown === null ? undefined : (request.provider_read ?? undefined),
+    };
+  }
   // applied, or its call may still answer
   if (request.resolution === 'APPLIED' || status === 'IN_PROGRESS') return undefined;
   // open with an answer on record: that answer goes the ordinary way
   if (request.resolution === null && status !== 'UNKNOWN') return undefined;
   const read = request.provider_read;
   const check = request.resolution !== null;
-  const confirm = read?.found === SETTLES[subject] ? read : undefined;
+  // the provider said that it was charged: a read that shows it gone does not take that back
+  const contradicts = subject === 'release' && status === 'DECLINED' && read?.found === 'DECLINED';
+  const confirm =
+    read !== null && SETTLES[subject].includes(read.found) && !contradicts ? read : undefined;
   return check || confirm !== undefined ? { subject, request, check, confirm } : undefined;
 }
 
@@ -77,8 +112,7 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
   Object.freeze({
     charge: Object.freeze({
       SUCCEEDED: 'The provider showed that the card was charged',
-      DECLINED:
-        'The provider showed the hold as cancelled, so the card was not charged. There is nothing to confirm: tell the commerce lead',
+      DECLINED: 'The provider showed the hold as cancelled, so the card was not charged',
       NOTHING:
         'The provider did not show a charge of exactly this amount. That is no proof that the card was not charged',
     }),
@@ -88,12 +122,43 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
       NOTHING:
         'The provider did not show that the hold is gone. Cancel it at the provider or wait until it lapses, then ask again',
     }),
+    reported: Object.freeze({
+      SUCCEEDED: 'The provider showed that this hold was charged, so the report is true',
+      DECLINED: 'The provider showed that the hold is gone and was not charged',
+      NOTHING: 'The provider did not show what became of the hold. The report still counts',
+    }),
+    release: Object.freeze({
+      SUCCEEDED: 'The provider showed that the hold was charged, with exactly this amount',
+      DECLINED: 'The provider showed that the hold is gone',
+      NOTHING:
+        'The provider did not show that the hold is gone. It may still be on the card, or it may have been charged. Look at it at the provider',
+    }),
   });
 
+/** What the latest read showed of a hold that was reported as charged; `undefined` when nobody asked. */
+export function reportedInWords(
+  payment: StaffPaymentResponse,
+  request: ProviderRequest,
+): string | undefined {
+  const reported = payment.reported_charge;
+  if (reported?.shown === 'HELD') {
+    return 'The provider showed the hold still on the card and not charged';
+  }
+  if (reported?.shown === 'CHARGED') {
+    return `The provider showed that this hold was charged: ${amountText(reported.charged_amount)}`;
+  }
+  return readInWords(request, 'reported');
+}
+
 /** What a read of a charge or a hold found; `undefined` for a request of another kind. */
-export function readInWords(intent: PaymentIntent): string | undefined {
+export function readInWords(
+  intent: Pick<ProviderRequest, 'command' | 'provider_read'>,
+  subject?: ReadSubject,
+): string | undefined {
   if (intent.provider_read === null) return undefined;
   const { found } = intent.provider_read;
+  if (subject !== undefined) return FOUND[subject][found];
   if (intent.command === 'CapturePayment') return FOUND.charge[found];
+  if (intent.command === 'ReleaseAuthorization') return FOUND.release[found];
   return intent.command === 'AuthorizePayment' ? FOUND.hold[found] : undefined;
 }

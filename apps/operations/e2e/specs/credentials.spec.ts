@@ -30,6 +30,7 @@ const REFUSED_STATUS = /Failed to load resource/;
 interface World {
   readonly cs: CredentialStub;
   readonly logs: string[];
+  readonly stubs: Awaited<ReturnType<typeof stub>>;
 }
 
 async function enter(page: Page, cs: CredentialStub, path: string): Promise<World> {
@@ -42,7 +43,7 @@ async function enter(page: Page, cs: CredentialStub, path: string): Promise<Worl
   );
   await page.goto(path);
   await signInWithEmailCode(page);
-  return { cs, logs };
+  return { cs, logs, stubs };
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -259,7 +260,7 @@ test('a reviewer of the technician’s own company (AC-2): the server’s refusa
   await axe(page);
 
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('checked with the company');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'override_company_person');
@@ -337,6 +338,31 @@ test('a credential with no confirmed document: no typed detail, verify refused b
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW', version: 3 })];
+  await enter(page, cs, workbench(1));
+  await expect(panel(page, 'approve')).toBeVisible();
+  const record = cs.find(technicianId(1));
+  if (record !== undefined) record.version = 4;
+  cs.failNext = {
+    match: /^\/api\/v1\/technicians\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'approve');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict reads the record again; the next confirmation sends the new version and nothing is overwritten', async ({
   page,
 }) => {
@@ -370,7 +396,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   await enter(page, cs, workbench(1));
   await expect(page.getByTestId('eligibility-reasons')).toContainText('FIXTURE_BLOCKED');
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('issued for the wrong technician');
   await confirm(page, `clear-${blockId(1)}`);
   // the gate shows the sign-in form in place with the notice of the power action
@@ -383,7 +409,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   const again = panel(page, `clear-${blockId(1)}`);
   // what was typed is kept above the gate (amendment A-43)
   await expect(again.getByLabel(/Your reason/)).toHaveValue('issued for the wrong technician');
-  await expect(again.getByLabel('Clear reason')).toHaveValue('MANUAL_STAFF_CLEAR');
+  await expect(again.getByLabel('Reason for clearing')).toHaveValue('MANUAL_STAFF_CLEAR');
   await confirm(page, `clear-${blockId(1)}`);
   await decided(page, 'is cleared');
   await expect(page.getByTestId('history-technician')).toContainText('Block cleared');
@@ -410,7 +436,7 @@ test('the server’s policy refusals: the clear-reason mismatch, the step gate w
   cs.blocks = [staffBlock(1)];
   await enter(page, cs, workbench(1));
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('CREDENTIAL_RENEWED');
+  await clear.getByLabel('Reason for clearing').selectOption('CREDENTIAL_RENEWED');
   await clear.getByLabel(/Your reason/).fill('renewed');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'clear_reason_mismatch');
@@ -452,6 +478,49 @@ test('the server’s policy refusals: the clear-reason mismatch, the step gate w
   expect(sent.length).toBeGreaterThan(0);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   expect(sent[0]?.body).toEqual({ provider_key: 'fixture-provider', provider_reference: 'ref-1' });
+  noViolations(cs);
+});
+
+test('a background check whose answer was lost, and a newer one since: confirming again records none twice and names no outcome', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW' })];
+  cs.checkOutcome = 'FIXTURE_CLEAR';
+  const { stubs } = await enter(page, cs, workbench(1));
+  let lost = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return lost && request.path.endsWith('/background-checks')
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  const check = panel(page, 'background-check');
+  await check.getByLabel(/Provider key/).fill('fixture-provider');
+  await check.getByLabel(/reference of the check/).fill('ref-1');
+  await confirm(page, 'background-check');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  lost = false;
+  // a newer check, recorded somewhere else, with another outcome
+  cs.checkOutcome = 'FIXTURE_CONSIDER';
+  const record = cs.find(technicianId(1));
+  if (record !== undefined) record.status = 'APPROVED';
+  const reads = () => cs.requestsTo(new RegExp(`^GET .*/technicians/${technicianId(1)}$`)).length;
+  const before = reads();
+  await confirm(page, 'background-check');
+  const said = page.getByTestId('done');
+  await expect(said).toContainText('This background check was already recorded');
+  await expect(said).not.toContainText('FIXTURE_');
+  // the technician is read again, and the page shows that state
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(panel(page, 'activate')).toBeVisible();
+  const sent = cs.requestsTo(/background-checks$/);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   noViolations(cs);
 });
 

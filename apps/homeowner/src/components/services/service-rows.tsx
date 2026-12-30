@@ -16,7 +16,22 @@ export function whenText(row: ServiceRow): string {
   return `Updated ${formatInstant(row.at, row.home.zone)}`;
 }
 
-const KNOWN_CASE_STATUS = new Set(['DRAFT', 'SUBMITTED']);
+const KNOWN_CASE_STATUS = new Set(['SUBMITTED']);
+
+/**
+ * What a problem with no request yet is called. The list holds the problems of the whole household, so
+ * it is not said who described it.
+ */
+const caseTitle = (status: string): string =>
+  status === 'DRAFT' ? 'Problem not sent yet' : 'Problem reported';
+
+/** What a row says of a case with no request yet: that it is open, and the server's status. */
+const caseWords = (status: string): string =>
+  status === 'DRAFT'
+    ? 'Open it to finish'
+    : KNOWN_CASE_STATUS.has(status)
+      ? caseStatusLabel(status)
+      : 'See progress';
 
 /**
  * The rows of the design's Services list: trade, status, date, and the home when the person has
@@ -44,7 +59,9 @@ export function ServiceRows({
             data-kind={row.kind}
           >
             <span className="row-text">
-              <strong>{row.kind === 'case' ? 'Open case' : tradeName(row.tradeCode)}</strong>
+              <strong>
+                {row.kind === 'case' ? caseTitle(row.status) : tradeName(row.tradeCode)}
+              </strong>
               <span
                 className={
                   row.kind === 'request' && row.standing === 'ended'
@@ -52,11 +69,7 @@ export function ServiceRows({
                     : 'row-status'
                 }
               >
-                {row.kind === 'request'
-                  ? statusWords(row)
-                  : KNOWN_CASE_STATUS.has(row.status)
-                    ? caseStatusLabel(row.status)
-                    : 'See progress'}
+                {row.kind === 'request' ? statusWords(row) : caseWords(row.status)}
               </span>
               <span className="row-when">{whenText(row)}</span>
               {showHome ? <span className="row-when">{row.home.address}</span> : null}
@@ -65,5 +78,22 @@ export function ServiceRows({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The same words for an open case of the home a diagnosis is started for (the start screen). */
+export function OpenCaseText({
+  item,
+  zone,
+}: {
+  readonly item: { readonly status: string; readonly created_at: string };
+  readonly zone: string | null | undefined;
+}) {
+  return (
+    <span className="row-text">
+      <strong>{caseTitle(item.status)}</strong>
+      <span className="row-status">{caseWords(item.status)}</span>
+      <span className="row-when">Started {formatInstant(item.created_at, zone)}</span>
+    </span>
   );
 }

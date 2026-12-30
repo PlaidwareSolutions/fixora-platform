@@ -217,6 +217,7 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
             payerUserId: owner.userId,
             payeeOrganizationId: company.id,
             assignmentStanding: 'LIVE',
+            assignmentEndedAt: null,
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
@@ -271,7 +272,13 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
     const listed = mine.data.jobs as readonly { work_order_id: string; payouts: unknown }[];
     expect(listed).toHaveLength(jobs.size);
     expect(new Map(listed.map((job) => [job.work_order_id, job.payouts]))).toEqual(jobs);
-    expect(JSON.stringify(mine.data)).not.toMatch(/amount|currency|10995|po_fixture|disput/i);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    expect(
+      JSON.stringify(mine.data).replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+        '<id>',
+      ),
+    ).not.toMatch(/amount|currency|10995|po_fixture|disput/i);
     const all = await report(company.admin, company.id);
     expect(all.status, JSON.stringify(all.body)).toBe(200);
     expect(all.data.payouts).toEqual(rows);

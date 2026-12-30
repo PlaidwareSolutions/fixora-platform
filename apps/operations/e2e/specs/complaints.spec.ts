@@ -5,10 +5,14 @@ import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } f
 import {
   COMPLAINTS_ME,
   ComplaintStub,
+  PROBLEMS_ME,
   complaintId,
+  err,
   meWith,
+  problemId,
   stubComplaint,
   stubIncident,
+  stubProblem,
   workOrderId,
 } from '../complaint-stub';
 
@@ -79,6 +83,8 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
               open_case_count: 2,
               oldest_opened_at: '2026-11-21T10:00:00.000Z',
               my_case_count: 0,
+              untaken_incident_count: 0,
+              newest_untaken_incident_opened_at: null,
             },
           ],
         },
@@ -97,7 +103,7 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   );
   await expect(
     page.getByText(
-      'This page cannot list every open complaint. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list every open complaint. Look them up by work order. Recording one here opens a case in the Complaints and claims queue. No message is sent to anyone.',
     ),
   ).toBeVisible();
   await axe(page);
@@ -111,6 +117,253 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   expect(queueReads.length).toBeGreaterThan(before);
   expect(new Set(queueReads)).toEqual(new Set(['GET']));
   noViolations(cs);
+});
+
+const problems = (page: Page): Locator => page.locator('[data-list="reported-problems"]');
+const problem = (page: Page, n: number): Locator =>
+  problems(page).locator(`[data-record="${problemId(n)}"]`);
+const problemReads = (cs: ComplaintStub) =>
+  cs.requestsTo(/^GET \/api\/v1\/manage\/customer-concerns$/);
+
+test('what customers reported: the full words, oldest first, paged by the server’s cursor', async ({
+  page,
+}) => {
+  const cs = new ComplaintStub();
+  const words =
+    '<b>Not fixed</b>\nThe tap still drips. ' + 'Averylongwordwithoutanyspace'.repeat(12);
+  cs.problems = [
+    stubProblem(1, { statement: words }),
+    stubProblem(2, { work_order_state: 'CUSTOMER_REVIEW' }),
+    stubProblem(3),
+  ];
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  const cards = problems(page).locator('li[data-record]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0).locator('.statement')).toHaveText(words, { useInnerText: true });
+  await expect(cards.nth(0)).toContainText('Work order 00000601');
+  await expect(cards.nth(0)).toContainText('Completed');
+  await expect(cards.nth(0)).toContainText('Reported 21 Nov 2026, 08:00 UTC');
+  await expect(cards.nth(1)).toContainText('Customer review');
+  await expect(page.getByTestId('reported-problems-rule')).toHaveText(
+    'A problem stays on this list until the job itself is closed. Opening a complaint does not take it off, and no message is sent to the customer.',
+  );
+  await axe(page);
+  // a long word stays inside a phone's window
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'the page fits its window',
+  ).toBe(true);
+  await problems(page).getByRole('button', { name: 'Next page' }).click();
+  await expect(problem(page, 3)).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  expect(problemReads(cs).at(-1)?.query).toEqual({ after: problemId(2) });
+  await problems(page).getByRole('button', { name: 'First page' }).click();
+  await expect(cards).toHaveCount(2);
+  expect(posts(cs)).toHaveLength(0);
+  noViolations(cs);
+});
+
+test('a complaint from a reported problem: only the reference is filled in, and the problem stays listed', async ({
+  page,
+}) => {
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1), stubProblem(2)];
+  cs.complaints = [stubComplaint(4, { work_order_id: workOrderId(2), status: 'TRIAGED' })];
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  const form = panel(page, 'complaint-open');
+  const reference = form.getByLabel('Work order reference');
+  const open = (n: number) =>
+    problem(page, n).getByRole('button', {
+      name: `Open a complaint on work order ${workOrderId(n).slice(0, 8)}`,
+    });
+  // what was chosen for another job does not stay with the new one
+  await reference.fill(workOrderId(1));
+  await form.getByLabel('What it is about').selectOption('TECHNICIAN');
+  await form.getByLabel(/Category code/).fill('FIXTURE_RUDE');
+  await open(2).click();
+  await expect(reference).toHaveValue(workOrderId(2));
+  await expect(reference).toBeFocused();
+  await expect(form.getByLabel('What it is about')).toHaveValue('');
+  await expect(form.getByLabel(/Category code/)).toHaveValue('');
+  // the complaint this job already has is shown before another is opened
+  await expect(page.locator('[data-section="complaint-list"] tbody tr')).toHaveCount(1);
+  expect(posts(cs)).toHaveLength(0);
+
+  // while it is being confirmed, no other problem may change the job under the confirmation
+  await form.getByLabel('What it is about').selectOption('WORK_ORDER');
+  await form.getByLabel(/Category code/).fill('FIXTURE_LATE');
+  await form.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(open(1)).toBeDisabled();
+  await expect(problems(page).getByRole('status')).toContainText('Finish or go back');
+  await axe(page);
+  await form.getByRole('button', { name: 'Go back' }).click();
+  await expect(open(1)).toBeEnabled();
+
+  await confirm(page, 'complaint-open');
+  await expect(page.getByTestId('opened-complaint')).toBeVisible();
+  expect(posts(cs).map((r) => r.body)).toEqual([
+    { work_order_id: workOrderId(2), subject_kind: 'WORK_ORDER', category_code: 'FIXTURE_LATE' },
+  ]);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(problem(page, 2)).toBeVisible();
+  // the customer's words were sent nowhere
+  expect(JSON.stringify(cs.requests)).not.toContain('drips');
+  noViolations(cs);
+});
+
+test('what customers reported leaves the screen once the server refuses the read, and stays on a lost answer', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  await expect(problem(page, 1)).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+
+  cs.problemsRefused = err(503, 'DATABASE_UNAVAILABLE');
+  await refresh.click();
+  await expect(problems(page).getByRole('alert')).toBeVisible();
+  await expect(problem(page, 1)).toBeVisible();
+
+  cs.problemsRefused = err(403, 'AUTH_FORBIDDEN');
+  await refresh.click();
+  await expect(problem(page, 1)).toHaveCount(0);
+  await expect(problems(page).getByRole('alert')).toBeVisible();
+  await expect(page.getByText('drips')).toHaveCount(0);
+
+  cs.problemsRefused = undefined;
+  await refresh.click();
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(problems(page).getByRole('alert')).toHaveCount(0);
+
+  // a missing second factor asks for the code in place of the page
+  cs.problemsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await refresh.click();
+  await expect(page.getByRole('button', { name: 'Enter the code' })).toBeVisible();
+  await expect(page.getByText('drips')).toHaveCount(0);
+});
+
+test('words the server refused do not come back when a later read is lost, only when one succeeds', async ({
+  page,
+  context,
+}) => {
+  expectConsoleErrors(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  await expect(problem(page, 1)).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  /** Reads again and waits until the answer is on the screen. */
+  const readAgain = async (): Promise<void> => {
+    const before = problemReads(cs).length;
+    await refresh.click();
+    await expect.poll(() => problemReads(cs).length).toBeGreaterThan(before);
+    await expect(refresh).toBeEnabled();
+  };
+  const gone = async (): Promise<void> => {
+    await expect(problems(page).getByRole('alert')).toBeVisible();
+    await expect(problem(page, 1)).toHaveCount(0);
+    await expect(page.getByText('drips')).toHaveCount(0);
+  };
+
+  cs.problemsRefused = err(403, 'AUTH_FORBIDDEN');
+  await readAgain();
+  await gone();
+
+  for (const lost of [err(503, 'DATABASE_UNAVAILABLE'), err(429, 'RATE_LIMITED')]) {
+    cs.problemsRefused = lost;
+    await readAgain();
+    await gone();
+  }
+
+  // no connection at all: the read never reaches the server
+  await context.setOffline(true);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await gone();
+
+  cs.problemsRefused = undefined;
+  await context.setOffline(false);
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(problems(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a code entered in another tab: "Enter the code" reads the problems again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  cs.problemsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await enter(page, cs, '/ops/complaints', PROBLEMS_ME);
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  await expect(enterCode).toBeVisible();
+  // still refused: the page goes on asking for the code
+  const before = problemReads(cs).length;
+  await enterCode.click();
+  await expect.poll(() => problemReads(cs).length).toBeGreaterThan(before);
+  await expect(enterCode).toBeVisible();
+  // the server now accepts this session
+  cs.problemsRefused = undefined;
+  await enterCode.click();
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(enterCode).toHaveCount(0);
+});
+
+test('a code entered in another tab: the page returns after a refused opening or a refused lookup, with what was typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ComplaintStub();
+  await enter(page, cs, '/ops/complaints');
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  const open = panel(page, 'complaint-open');
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
+  await open.getByLabel('What it is about').selectOption('WORK_ORDER');
+  await open.getByLabel(/Category code/).fill('FIXTURE_LATE');
+  cs.complaintsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await confirm(page, 'complaint-open');
+  await expect(enterCode).toBeVisible();
+  cs.complaintsRefused = undefined;
+  await enterCode.click();
+  await expect(open.getByLabel(/Category code/)).toHaveValue('FIXTURE_LATE');
+  // nothing is sent again by itself
+  expect(posts(cs)).toHaveLength(1);
+
+  cs.complaintsRefused = err(403, 'AUTH_MULTI_FACTOR_REQUIRED');
+  await page.locator('#complaint-lookup').fill(workOrderId(1));
+  await expect(enterCode).toBeVisible();
+  cs.complaintsRefused = undefined;
+  await enterCode.click();
+  await expect(page.getByTestId('complaint-list-empty')).toBeVisible();
+  await expect(enterCode).toHaveCount(0);
+  noViolations(cs);
+});
+
+test('each key on its own: the problems without the key to open, and no read without the key to read', async ({
+  page,
+}) => {
+  const cs = new ComplaintStub();
+  cs.problems = [stubProblem(1)];
+  await enter(
+    page,
+    cs,
+    '/ops/complaints',
+    meWith(['risk.complaint.read', 'work-order.staff-read']),
+  );
+  await expect(problem(page, 1)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open a complaint/ })).toHaveCount(0);
+
+  const without = new ComplaintStub();
+  without.problems = [stubProblem(1)];
+  await enter(page, without, '/ops/complaints', COMPLAINTS_ME);
+  await expect(page.getByTestId('problems-not-yours')).toContainText(
+    'Your account cannot read those reports',
+  );
+  await expect(problems(page)).toHaveCount(0);
+  expect(problemReads(without)).toHaveLength(0);
 });
 
 test('the complaints of a work order: what the server listed, the entries and rule R-1', async ({
@@ -322,7 +575,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   // an incident nobody looked up must not read as one that needs nothing
   await expect(
     page.getByText(
-      'This page cannot list incidents that need attention. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list incidents that need attention. Look them up by work order. Recording one here opens a case in the Safety queue. No message is sent to anyone, so tell the person who must act.',
     ),
   ).toBeVisible();
   await page.locator('#incident-lookup').fill(workOrderId(1));
@@ -334,8 +587,15 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel(/Reason code/).fill('FIXTURE_INJURY');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
-  await confirm(page, 'incident-open');
-  await expect(page.getByTestId('opened-incident')).toBeVisible();
+  // before and after: nobody is told by the system, so the person at the screen must do it
+  await open.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('incident-open-statement')).toContainText(
+    'no message is sent to anyone, so tell the person who must act.',
+  );
+  await open.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.getByTestId('opened-incident')).toContainText(
+    'No message was sent to anyone, so tell the person who must act.',
+  );
   await expect(rows).toHaveCount(2);
   const body = posts(cs)[0]?.body as Record<string, string>;
   expect(Object.keys(body).sort()).toEqual(['occurred_at', 'reason_code', 'work_order_id']);

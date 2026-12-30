@@ -3,15 +3,30 @@ import type { Ref } from 'react';
 
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import { formatAmount } from '../../lib/payment/money';
-import type { AuthorizedScopeView, HoldRaise, PaymentView } from '../../lib/payment/read';
+import type {
+  AuthorizedScopeView,
+  HoldRaise,
+  PaymentView,
+  RefundView,
+} from '../../lib/payment/read';
 import {
-  NOT_FOR_RELEASE,
+  BEING_PREPARED,
+  CHECKING_ALONE_TEXT,
+  DIFFERENCE_COPY,
   type Offer,
+  PAST_COPY,
   RAISE_COPY,
+  RECORDED_HOLD,
   STATUS_COPY,
+  UNFINISHED_COPY,
   copyKey,
+  differenceWords,
+  pastStanding,
+  statusCopy,
+  undecidedObject,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
+import { Placeholder } from '../placeholder';
 
 /**
  * The payment page's presentation (FIX-HO-013 D-4, D-5, D-10, D-15). Everything shown comes from
@@ -29,17 +44,22 @@ const when = (instant: string): string =>
     timeZone: 'UTC',
   }) + ' UTC';
 
-export function NotForRelease() {
+export function DraftWording() {
   return (
-    <p role="note" data-testid="payment-not-for-release">
-      {NOT_FOR_RELEASE}
+    <p className="help">
+      {BEING_PREPARED} <Placeholder status="not-for-release" testId="payment-not-for-release" />
     </p>
   );
 }
 
-function Support() {
+/** `inText`: it stands beside words, so it flows with them (FIX-HO-020). */
+function Support({ inText = false }: { readonly inText?: boolean }) {
   return (
-    <Link href={ROUTES.support} data-testid="payment-support">
+    <Link
+      {...(inText ? { className: 'in-text' } : {})}
+      href={ROUTES.support}
+      data-testid="payment-support"
+    >
       Fixora support can help
     </Link>
   );
@@ -64,7 +84,7 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
               Fixora holds no confirmed price for this work, so there is nothing to authorize yet.
             </p>
           ) : (
-            <dl data-testid="payment-price">
+            <dl className="amounts" data-testid="payment-price">
               {scope.price.lines.map((line) => (
                 <div key={line.kind}>
                   <dt>{LINE_WORDS[line.kind]}</dt>
@@ -85,13 +105,234 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
   );
 }
 
+export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <p data-testid="payment-stale">
+      This may be out of date.{' '}
+      <button className="secondary" type="button" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
+/** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
+function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.completed && refund.completedAt !== null) {
+    return `refunded, ${when(refund.completedAt)}`;
+  }
+  if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
+  return disputed || refund.notPaid === 'CLOSED'
+    ? 'refund did not go through'
+    : 'refund did not go through. Fixora still owes you this money.';
+}
+
+function Refunds({
+  payment: { refunds, state, bankReturn },
+}: {
+  readonly payment: Pick<PaymentView, 'refunds' | 'state' | 'bankReturn'>;
+}) {
+  if (refunds.length === 0) return null;
+  // the bank gave money back, or may have: what is still owed is said beside the charge
+  const byBank = bankReturn !== null && (bankReturn.undecided || bankReturn.amount !== null);
+  return (
+    <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
+      {refunds.map((refund, index) => (
+        <li key={index} data-testid="payment-refund">
+          {formatAmount(refund.amount)} {refundWords(refund, byBank || state === 'DISPUTED')}
+          {/* nothing here says what comes next, so the way to ask stands beside it */}
+          {!refund.completed && refund.notPaid === 'CLOSED' ? (
+            <>
+              . <Support inText />
+            </>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * FIX-COM-005 box 4: what was decided about an unfinished job, why, and how to object, or that the card was
+ * charged although nobody decided it. `standalone`: the page shows no status of this payment beside it, so the
+ * state and the refunds are said here.
+ */
+export function UnfinishedChargeSection({
+  payment,
+  standalone = false,
+}: {
+  readonly payment: PaymentView;
+  readonly standalone?: boolean;
+}) {
+  const charge = payment.unfinishedCharge;
+  const heading = `payment-unfinished-${payment.id}`;
+  const key = copyKey(payment);
+  if (charge === null) return null;
+  const { chargedFor } = charge;
+  const decided = chargedFor !== null;
+  return (
+    <section data-testid="payment-unfinished" aria-labelledby={heading}>
+      <h2 id={heading}>{decided ? UNFINISHED_COPY.title : UNFINISHED_COPY.undecidedTitle}</h2>
+      <p>{decided ? UNFINISHED_COPY.text : UNFINISHED_COPY.undecidedText}</p>
+      <dl className="amounts">
+        <div>
+          <dt>{decided ? UNFINISHED_COPY.amount : UNFINISHED_COPY.undecidedAmount}</dt>
+          <dd data-testid="payment-unfinished-amount">{formatAmount(charge.amount)}</dd>
+        </div>
+        {chargedFor === null ? null : (
+          <div>
+            <dt>{UNFINISHED_COPY.chargedForLabel}</dt>
+            <dd data-testid="payment-unfinished-for">{UNFINISHED_COPY.chargedFor[chargedFor]}</dd>
+          </div>
+        )}
+        <div>
+          <dt>{decided ? UNFINISHED_COPY.decided : UNFINISHED_COPY.undecidedAt}</dt>
+          <dd>{when(charge.decidedAt)}</dd>
+        </div>
+        {payment.bankReturn?.amount ? (
+          <div>
+            <dt>{UNFINISHED_COPY.byBank}</dt>
+            <dd data-testid="payment-bank-return">{formatAmount(payment.bankReturn.amount)}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {standalone ? (
+        <>
+          <p aria-live="polite" data-testid="payment-unfinished-state">
+            {STATUS_COPY[key].title}.
+          </p>
+          <Refunds payment={payment} />
+        </>
+      ) : null}
+      <p data-testid="payment-unfinished-object">
+        {decided ? UNFINISHED_COPY.object : undecidedObject(payment)} <Support inText />
+      </p>
+    </section>
+  );
+}
+
+/**
+ * G-COM-005-16: what was authorized, what was charged and what is owed back, when the two are not the same or an
+ * ended payment was charged. `standalone`: no status of this payment stands beside it, so its state and its
+ * refunds are said here.
+ */
+export function ChargeDifferenceSection({
+  payment,
+  standalone = false,
+}: {
+  readonly payment: PaymentView;
+  readonly standalone?: boolean;
+}) {
+  const words = differenceWords(payment);
+  const { difference, capture } = payment;
+  if (words === null || difference === null || capture === null) return null;
+  const heading = `payment-difference-${payment.id}`;
+  return (
+    <section
+      data-testid="payment-difference"
+      data-reason={difference.reason}
+      aria-labelledby={heading}
+    >
+      <div aria-live="polite">
+        <h2 id={heading}>{words.title}</h2>
+        <p data-testid="payment-difference-text">{words.text}</p>
+      </div>
+      <dl className="amounts">
+        <div>
+          <dt>{DIFFERENCE_COPY.authorized}</dt>
+          <dd data-testid="payment-difference-authorized">{formatAmount(difference.authorized)}</dd>
+        </div>
+        <div>
+          <dt>
+            {DIFFERENCE_COPY.charged}, {when(capture.at)}
+          </dt>
+          <dd data-testid="payment-difference-charged">{formatAmount(capture.amount)}</dd>
+        </div>
+        {difference.owedBack === null ? null : (
+          <div>
+            <dt>{DIFFERENCE_COPY.owedBack}</dt>
+            <dd data-testid="payment-difference-owed">{formatAmount(difference.owedBack)}</dd>
+          </div>
+        )}
+      </dl>
+      {standalone ? (
+        <>
+          <p data-testid="payment-difference-state">{STATUS_COPY[copyKey(payment)].title}.</p>
+          <Refunds payment={payment} />
+        </>
+      ) : null}
+      <p>
+        {DIFFERENCE_COPY.ask} <Support inText />
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The payment of an ended or earlier work order, which has no other place on the page (FIX-COM-005 box 4): what
+ * became of its hold or its charge, in every outcome. When staff record one, this section changes and never goes.
+ */
+export function PastPaymentSection({ payment }: { readonly payment: PaymentView }) {
+  const standing = pastStanding(payment);
+  if (standing === null) return null;
+  if (payment.unfinishedCharge !== null)
+    return <UnfinishedChargeSection payment={payment} standalone />;
+  if (differenceWords(payment) !== null)
+    return <ChargeDifferenceSection payment={payment} standalone />;
+  const heading = `payment-past-${payment.id}`;
+  const status = STATUS_COPY[copyKey(payment)];
+  const { title, text } =
+    standing === 'checking'
+      ? { title: status.title, text: CHECKING_ALONE_TEXT }
+      : standing === 'held' || standing === 'ended'
+        ? PAST_COPY[standing]
+        : status;
+  const hold = standing === 'held' || standing === 'asked' ? payment.holds.at(-1) : undefined;
+  return (
+    <section data-testid="payment-past" data-standing={standing} aria-labelledby={heading}>
+      <div aria-live="polite">
+        <h2 id={heading}>{title}</h2>
+        <p data-testid="payment-past-text">{text}</p>
+      </div>
+      {hold === undefined ? null : (
+        <dl className="amounts">
+          <div>
+            <dt>{RECORDED_HOLD}</dt>
+            <dd data-testid="payment-past-hold">{formatAmount(hold.amount)}</dd>
+          </div>
+        </dl>
+      )}
+      <Charged payment={payment} />
+      <Refunds payment={payment} />
+      <p>
+        <Support />
+      </p>
+    </section>
+  );
+}
+
+function Charged({ payment }: { readonly payment: PaymentView }) {
+  if (payment.capture === null) return null;
+  return (
+    <dl className="amounts" data-testid="payment-capture">
+      <div>
+        <dt>Charged, {when(payment.capture.at)}</dt>
+        <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 /** The server-confirmed status, in its own polite region (a polled change is announced). */
 export function StatusSection({
   payment,
+  owedBeside = false,
   stale,
   onRetry,
 }: {
   readonly payment: PaymentView | null;
+  /** An earlier payment of the same work was charged and is still owed back (G-COM-005-16). */
+  readonly owedBeside?: boolean;
   readonly stale: boolean;
   readonly onRetry: () => void;
 }) {
@@ -103,7 +344,7 @@ export function StatusSection({
           text: 'Fixora holds no payment for this work.',
           support: false,
         }
-      : STATUS_COPY[copyKey(payment)];
+      : statusCopy(payment, owedBeside);
   const raised = payment !== null && payment.holds.length > 1;
   // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
   const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
@@ -116,9 +357,15 @@ export function StatusSection({
         <p data-testid="payment-status-text">{copy.text}</p>
       </div>
       {payment !== null && hold !== undefined ? (
-        <dl data-testid="payment-holds">
+        <dl className="amounts" data-testid="payment-holds">
           <div>
-            <dt>{raised ? 'Held now (the hold was raised)' : 'Held on your card'}</dt>
+            <dt>
+              {key === 'chargeChecking'
+                ? RECORDED_HOLD
+                : raised
+                  ? 'Held now (the hold was raised)'
+                  : 'Held on your card'}
+            </dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
           </div>
           {raised
@@ -131,34 +378,9 @@ export function StatusSection({
             : null}
         </dl>
       ) : null}
-      {payment !== null && payment.capture !== null ? (
-        <dl data-testid="payment-capture">
-          <div>
-            <dt>Charged, {when(payment.capture.at)}</dt>
-            <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
-          </div>
-        </dl>
-      ) : null}
-      {payment !== null && payment.refunds.length > 0 ? (
-        <ul data-testid="payment-refunds" aria-label="Refunds">
-          {payment.refunds.map((refund, index) => (
-            <li key={index} data-testid="payment-refund">
-              {formatAmount(refund.amount)}{' '}
-              {refund.completed && refund.completedAt !== null
-                ? `refunded, ${when(refund.completedAt)}`
-                : 'refund asked; waiting for the card provider'}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {stale ? (
-        <p data-testid="payment-stale">
-          This may be out of date.{' '}
-          <button type="button" onClick={onRetry}>
-            Try again
-          </button>
-        </p>
-      ) : null}
+      {payment === null ? null : <Charged payment={payment} />}
+      {payment === null ? null : <Refunds payment={payment} />}
+      {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (
         <p>
           <Support />
@@ -262,7 +484,7 @@ export type Notice =
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -289,7 +511,9 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           : notice.kind === 'refused'
             ? COMMAND_WORDS.refused
             : notice.kind === 'not_available'
-              ? COMMAND_WORDS.notAvailable
+              ? notice.about === 'company'
+                ? COMMAND_WORDS.companyNotReady
+                : COMMAND_WORDS.notAvailable
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
                 : notice.kind === 'unsettled'
@@ -322,7 +546,7 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           notice.kind === 'refused' ||
           notice.kind === 'entry_unavailable' ||
           notice.kind === 'unsettled' ? (
-            <Support />
+            <Support inText />
           ) : null}
         </p>
       )}
@@ -367,7 +591,13 @@ export function StepUp({
               ? COMMAND_WORDS.raiseStepUp
               : COMMAND_WORDS.stepUp}
       </p>
-      <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
+      <button
+        className="secondary"
+        type="button"
+        data-testid="payment-resend"
+        disabled={busy}
+        onClick={onResend}
+      >
         {step === 'entry'
           ? COMMAND_WORDS.entryReopen
           : step === 'raise'
@@ -380,14 +610,21 @@ export function StepUp({
 
 export function PaymentInactive({ requestId }: { readonly requestId: string }) {
   return (
-    <section data-testid="payment-inactive" aria-labelledby="payment-inactive-heading">
+    <section
+      data-testid="payment-inactive"
+      aria-labelledby="payment-inactive-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-inactive-heading">No payment to show</h2>
       <p>
         Fixora shows the payment for the work here while a technician is assigned to this request.
         The request page shows where it stands.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+        <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
+          Go to your request
+        </Link>
       </p>
     </section>
   );
@@ -395,7 +632,8 @@ export function PaymentInactive({ requestId }: { readonly requestId: string }) {
 
 export function PaymentNoWorkOrder() {
   return (
-    <section data-testid="payment-none" aria-labelledby="payment-none-heading">
+    <section data-testid="payment-none" aria-labelledby="payment-none-heading" className="empty">
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-none-heading">No work to pay for yet</h2>
       <p>Your technician has not started the work order for this visit.</p>
     </section>
@@ -406,9 +644,9 @@ export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section data-testid="payment-unreadable" aria-labelledby="payment-unreadable-heading">
       <h2 id="payment-unreadable-heading">The payment could not be shown</h2>
-      <p>
-        This app could not read what Fixora holds for this payment, so it shows nothing.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>This app could not read what Fixora holds for this payment, so it shows nothing.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Support />
@@ -420,7 +658,12 @@ export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void })
 /** OD-W6-12 placeholder: a production build shows no payment wording and offers nothing. */
 export function PaymentNotOffered() {
   return (
-    <section data-testid="payment-not-offered" aria-labelledby="payment-not-offered-heading">
+    <section
+      data-testid="payment-not-offered"
+      aria-labelledby="payment-not-offered-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-not-offered-heading">Payment is not available in this app yet</h2>
       <p>
         <Support />

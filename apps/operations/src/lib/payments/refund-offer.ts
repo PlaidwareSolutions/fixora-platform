@@ -1,7 +1,8 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText } from './money';
-import type { PaymentIntent } from './offer';
+import { amountText, isNoAmount } from './money';
+import { isNotTaken } from './not-taken';
+import { type PaymentIntent, type PaymentItem, isAboutPayout } from './offer';
 
 /**
  * What a refund that did not go through offers (FIX-OPSW-008, the refund buttons). Only the server
@@ -25,6 +26,8 @@ export type RefundOffer =
       readonly withdraw: boolean;
       /** Ask the provider what it shows about it now. */
       readonly check: boolean;
+      /** It is recorded as paid, and the server asks for the provider's list of refunds to be read again. */
+      readonly list: boolean;
       /** The latest read, which shows it as paid: record that. */
       readonly confirm: NonNullable<PaymentIntent['provider_read']> | undefined;
     };
@@ -33,12 +36,15 @@ const NOTHING: RefundOffer = Object.freeze({ request: undefined });
 
 export function refundOffer(payment: StaffPaymentResponse, refund: Refund): RefundOffer {
   const request = payment.intents.find((intent) => intent.refund_id === refund.id);
+  if (request !== undefined && request.operation_id === payment.refund_list_operation_id) {
+    return { request, again: false, withdraw: false, check: false, list: true, confirm: undefined };
+  }
   // paid, or its request is still open or was applied: nothing here is left to a person
   if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;
   const { status } = request.provider_answer;
   const waiting = refund.failed_at === undefined;
   const read = request.provider_read;
-  const notPaid = status === 'DECLINED' || status === 'NOT_APPLIED';
+  const notPaid = isNotTaken(request) || status === 'DECLINED' || status === 'NOT_APPLIED';
   const paid = read?.found === 'SUCCEEDED' ? read : undefined;
   // a refund that was given up can still turn out to be paid, so it can still be checked
   const check = status !== 'NOT_ASKED' && status !== 'IN_PROGRESS';
@@ -47,6 +53,7 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
     again: waiting && notPaid && paid === undefined,
     withdraw: waiting && status === 'NOT_ASKED',
     check,
+    list: false,
     confirm: check ? paid : undefined,
   };
   return offer.again || offer.withdraw || offer.check ? offer : NOTHING;
@@ -54,23 +61,48 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 
 /**
  * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
- * the one that is about to be sent again, which is left out, as is one that was given up.
+ * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
+ * the provider paid nothing is no second refund either.
  */
 export function alreadyListed({ refunds }: StaffPaymentResponse, again?: Refund): string {
   const others =
     again === undefined
-      ? refunds
-      : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined);
+      ? refunds.filter((r) => r.not_paid === undefined)
+      : refunds.filter(
+          (r) => r.id !== again.id && r.failed_at === undefined && r.not_paid === undefined,
+        );
   return others.length === 0
     ? ''
     : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
 }
 
+/** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
+export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): boolean =>
+  byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
+
+/** The item that says that a refund of this payment is still owed. A request about a payout has a text of its own. */
+export const isOwedRefundItem = (payment: StaffPaymentResponse, item: PaymentItem): boolean =>
+  item.status === 'OPEN' &&
+  item.kind === 'PROVIDER_NOT_APPLIED' &&
+  !isAboutPayout(payment, item) &&
+  !isWithBank(payment) &&
+  payment.refunds.some((refund) => refund.not_paid === 'OWED');
+
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
-export function refundInWords(refund: Refund, at: (instant: string) => string): string {
+export function refundInWords(
+  refund: Refund,
+  at: (instant: string) => string,
+  withBank = false,
+): string {
   if (refund.completed_at !== null) return `refunded ${at(refund.completed_at)}`;
   if (refund.failed_at !== undefined) {
     return `given up ${at(refund.failed_at)}, because it was sent again or withdrawn`;
+  }
+  if (refund.not_paid !== undefined) {
+    if (refund.not_paid === 'OWED' && withBank) return 'did not go through';
+    return refund.not_paid === 'OWED'
+      ? 'did not go through, and the customer still has to get it'
+      : 'did not go through, and a staff member closed it';
   }
   return 'asked for, not known to be refunded';
 }

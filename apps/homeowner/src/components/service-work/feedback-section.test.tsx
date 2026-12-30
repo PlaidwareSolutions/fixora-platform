@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FEEDBACK_QUESTIONS, FEEDBACK_WORDS } from '../../lib/service-work/feedback';
 import { FeedbackView, type FeedbackViewProps, feedbackNotice } from './feedback-section';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const REVIEW = '66666666-6666-4666-8666-666666666666';
@@ -14,6 +15,7 @@ const props = (over: Partial<FeedbackViewProps> = {}): FeedbackViewProps => ({
   onChoose: noop,
   onSend: noop,
   onClear: noop,
+  onReadAgain: noop,
   ...over,
 });
 const html = (over: Partial<FeedbackViewProps> = {}) =>
@@ -38,7 +40,7 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     expect(markup).not.toMatch(/<textarea|type="text"|type="range"|type="number"|\bstars?\b/i);
     expect(markup.match(/<button/g)).toHaveLength(1);
     expect(markup).toContain(FEEDBACK_WORDS.send);
-    expect(markup).toContain(FEEDBACK_WORDS.notForRelease);
+    expect(markup).toContain(PLACEHOLDER);
   });
 
   it('a chosen answer is checked; while sending every control is disabled', () => {
@@ -58,7 +60,7 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     expect(markup).toMatch(
       /type="button"[^>]*data-testid="completion-feedback-problem_fixed-clear"/,
     );
-    expect(markup).toContain(FEEDBACK_WORDS.notForRelease);
+    expect(markup).toContain(PLACEHOLDER);
   });
 
   it('already sent: one line, the answers not repeated and nothing to send', () => {
@@ -71,9 +73,13 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     const sent = html({ read: { kind: 'sent' }, result: { kind: 'sent' } });
     expect(sent.split(FEEDBACK_WORDS.sent)).toHaveLength(2);
     expect(sent).toContain('data-kind="sent"');
-    expect(feedbackNotice({ kind: 'conflict' })).toBe(FEEDBACK_WORDS.conflict);
+    expect(feedbackNotice({ kind: 'conflict' })).toBe(
+      'Nothing new was recorded. This page now shows what Fixora has on record. Check it, then try again.',
+    );
+    expect(feedbackNotice({ kind: 'conflict' }, 'failed')).not.toContain('now shows');
     expect(feedbackNotice({ kind: 'offline' })).toBe(FEEDBACK_WORDS.offline);
     expect(feedbackNotice({ kind: 'refused' })).toBe(FEEDBACK_WORDS.refused);
+    expect(feedbackNotice({ kind: 'empty' })).toBe(FEEDBACK_WORDS.empty);
     expect(feedbackNotice({ kind: 'invalid' })).toBe(FEEDBACK_WORDS.invalid);
     expect(feedbackNotice({ kind: 'step_up' })).toBe(FEEDBACK_WORDS.stepUp);
     expect(feedbackNotice({ kind: 'failed', state: 'unexpected' })).toBeUndefined();

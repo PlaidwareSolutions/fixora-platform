@@ -19,9 +19,9 @@ or event exists (the outbox is written in the same transaction as the business r
 
 | Signal | Where |
 | --- | --- |
-| `GET /health/ready` on the API answers 503 `API_NOT_READY` with `details.checks` naming `database` | the API host; Railway's health check on `fixora-api` |
+| `GET /health/ready` on the API answers 503 `API_NOT_READY` with `details.checks` naming `database` | the API host, asked by hand: Railway asks only while a deployment starts |
 | The worker's `/health/ready` (private port) answers 503 with `database` at `fail` (or `timeout` when PostgreSQL does not answer at all); log `worker not ready` with `checks` `database:fail` | `fixora-worker` logs |
-| Log lines `database ping failed`, `database idle connection failed`, `database connection lost while in use`; on a start, `fixora-api failed to start` or `fixora-worker failed to start` and a restart loop (Railway restarts up to 10 times) | service logs |
+| Log lines `database ping failed`, `database idle connection failed`, `database connection lost while in use`; on a start, `fixora-api failed to start`, `fixora-worker failed to start` or `fixora-ai-worker failed to start` and a restart loop (Railway restarts up to 10 times) | service logs |
 | `outbox dispatch tick failed; the loop continues` and `workflow health sample failed` in the worker | `fixora-worker` logs |
 | Alert | **none yet**: the minimum alerts of OD-W11-22 (readiness failure first) wait for a telemetry sink |
 
@@ -38,7 +38,7 @@ or event exists (the outbox is written in the same transaction as the business r
 ## Steps
 
 1. **Database restarting or briefly unreachable:** wait for Railway to bring it back; the API answers
-   again within its health-check interval, the worker's loops resume on their own.
+   again on its own, and so do the worker's loops.
 2. **Out of disk:** **[owner]** resize the volume in Railway (spend). Never delete rows or tables to
    free space.
 3. **Connections exhausted:** read the services' logs for a loop opening connections; restart only

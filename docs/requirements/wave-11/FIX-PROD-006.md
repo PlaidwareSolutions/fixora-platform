@@ -79,9 +79,9 @@ Set by the plan. Runbooks name the metrics and alerts they rely on; a missing al
 
 ## Acceptance Criteria
 
-- [ ] Every IDS section 57 runbook exists for Production and is indexed with its owner.
-- [ ] Each runbook names its detection signal, its owner-approval steps and its escalation role; the person is named or marked "not named (FD-15)".
-- [ ] No runbook contains a direct table edit, a secret or personal data (review checklist).
+- [x] Every IDS section 57 runbook exists for Production and is indexed with its owner.
+- [x] Each runbook names its detection signal, its owner-approval steps and its escalation role; the person is named or marked "not named (FD-15)".
+- [x] No runbook contains a direct table edit, a secret or personal data (review checklist).
 
 ## Tests
 

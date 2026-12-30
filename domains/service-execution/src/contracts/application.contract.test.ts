@@ -105,7 +105,8 @@ describe('FIX-SVC-002 application entry', () => {
     ]);
     // OD-SVC-003-02: + SERVICE_CLOSE_REASONS_UNCONFIGURED (12 -> 13)
     // FIX-HO-014 Part 2: + SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED (13 -> 14)
-    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(14);
+    // G-SVC-006-1: + SERVICE_MINIMUM_PRICE_NOT_USABLE, SERVICE_PRICE_BELOW_MINIMUM (14 -> 16)
+    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(16);
   });
 
   test('the thirteen permission keys, their resource types and their owner', () => {
@@ -157,7 +158,7 @@ describe('FIX-SVC-002 application entry', () => {
     );
   });
 
-  test('FIX-SVC-004 D-7, D-8 and G-SVC-DEL-1: the worker side is exactly the three consumers, under their registry keys', () => {
+  test('FIX-SVC-004 D-7, D-8 and G-SVC-DEL-1: the worker side is exactly the five consumers, under their registry keys', () => {
     const worker = application.createServiceWorker({ logger: LOGGER, outbox: OUTBOX });
     expect(worker.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [
@@ -173,6 +174,13 @@ describe('FIX-SVC-002 application entry', () => {
       [
         'service-execution.erasure-held-report',
         'fixora.customer_identity.account_erasure_requested',
+        [1],
+      ],
+      // G-FUL-002-1 step 3
+      ['service-execution.work-started', 'fixora.service_execution.work_started', [1]],
+      [
+        'service-execution.visit-cancelled',
+        'fixora.marketplace_fulfillment.appointment_cancelled',
         [1],
       ],
     ]);

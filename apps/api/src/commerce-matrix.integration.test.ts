@@ -170,7 +170,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -541,9 +541,13 @@ describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor ki
     );
     const many = (text: string) => sql(text, [[...ids, ...payoutIds] as unknown as string]);
     return JSON.stringify({
-      // plan D-4: the scripted provider's call count of every method (no denial may call it)
+      // plan D-4: the scripted provider's call count of every method (no denial may call it), but for the
+      // question whether a company's account is active: it moves nothing, and it comes before the
+      // transaction in which the command finds that this staff member belongs to the company (G-COM-002-7)
       providerCalls: Object.fromEntries(
-        Object.entries(fake.scripts).map(([method, script]) => [method, script.callCount]),
+        Object.entries(fake.scripts)
+          .filter(([method]) => method !== 'getPayeeStatus')
+          .map(([method, script]) => [method, script.callCount]),
       ),
       payments,
       children,
@@ -714,6 +718,47 @@ describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor ki
       // never a member of the payee company, as a confirmation: staffPayeeMember is denied
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
     },
+    // FIX-COM-005 box 4: the staff decisions about a kept hold. The job of this payment did not end, so
+    // no hold is kept; a member of the payee company is refused before that
+    {
+      operationId: 'getKeptHoldOptions',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/kept-hold`,
+      allow: { who: [...STAFF_POWER, 'staffStale'], status: 200 },
+    },
+    ...(
+      [
+        ['freeKeptHold', 'release', {}],
+        [
+          'proposeKeptHoldCharge',
+          'charge',
+          {
+            amount: { amount_minor: 100, currency: 'USD' },
+            charged_for: 'WORK',
+            evidence: { kind: 'PHOTO', id: randomUUID() },
+          },
+        ],
+        ['confirmKeptHoldCharge', 'charge/confirm', { decision_id: randomUUID() }],
+        ['withdrawKeptHoldCharge', 'charge/withdraw', { decision_id: randomUUID() }],
+      ] as const
+    ).map(([operationId, step, fields]): Row => ({
+      operationId,
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/kept-hold/${step}`,
+      body: (s) => ({ ...versioned(s), ...fields, reason: 'matrix kept hold' }),
+      allow:
+        'decision_id' in fields
+          ? { who: ['staff'], status: 400, code: 'COMMERCE_REQUEST_INVALID' }
+          : { who: ['staff'], status: 409, code: 'COMMERCE_PRECONDITION_NOT_MET' },
+    })),
     {
       operationId: 'reconcilePayment',
       permission: 'payment.reconcile',
@@ -992,9 +1037,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 33 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 38 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(33);
+    expect(ROWS).toHaveLength(38);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1347,6 +1392,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor ki
           verifier: createTestWebhookVerifier({ secret }),
           database: a().database,
           recorder,
+          payeeChanged: () => Promise.resolve(),
         }),
       ),
       logger,

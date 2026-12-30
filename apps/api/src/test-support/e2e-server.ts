@@ -35,7 +35,9 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  createServiceExecutionVisitWork,
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -62,7 +64,6 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from '../composition/engagement.js';
-import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -101,6 +102,7 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
   createDiagnosisBookingReader,
   createMediaConsentAdapter,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
 import { composeGrowthPorts } from '../composition/growth.js';
@@ -117,6 +119,8 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
+import { createAreaTechniciansAdapter } from '../composition/area-technicians.js';
+import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
@@ -129,8 +133,10 @@ import {
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
+import { composeBusinessSettingRoutes } from '../composition/business-settings.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
@@ -152,6 +158,9 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
+  acceptPlaceholderValues,
+  minimumPriceAlert,
   interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -165,6 +174,7 @@ import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createHomeLearning } from './e2e-home-learning.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { fulfillmentRows, seedActiveTechnicians, seedFulfillmentWorld } from './e2e-fulfillment.js';
+import { visitDayHasCome } from './visit-day.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -173,7 +183,9 @@ import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
+import { createE2ePartner } from './e2e-partner.js';
 import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
+import { SAMPLE_MINIMUM_PRICE, SAMPLE_MINIMUM_PRICE_REASON } from './minimum-price.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -521,6 +533,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     tradeCatalog: createTradeCatalogAdapter(
       createMarketplaceSupplyFacade({ database: decisionDatabase }),
     ),
+    // the production adapter: a reviewer is independent of the case (A-57)
+    propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
     store: storage.store,
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
@@ -603,6 +617,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // history and the technician-confirmed facts), switched through `POST /home/consumers` (off by
   // default: no earlier spec's completed job reaches the home's history)
   const homeLearning = createHomeLearning({ database, outbox, logger });
+  // FIX-VS-012 Part 2a: the scripted partner and the worker's integration lane over it, switched
+  // through `POST /partner/lane` (off by default: no earlier spec's event becomes a delivery)
+  const partner = createE2ePartner({ database, outbox, logger });
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
@@ -613,6 +630,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           ...fulfillmentConsumers,
           ...serviceConsumers,
           ...engagementConsumers,
+          ...partner.consumers(),
         ]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
@@ -779,6 +797,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // the decision pool; displayed to technicians and read by the booking rule. API-only wiring, not
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+    jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+    areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,
@@ -842,6 +863,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const activateVersion = (
     policyName: string,
     values: Record<string, unknown>,
+    reason = 'E2E fixture policy',
   ): Promise<{ readonly id: string; readonly version: number }> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>
@@ -865,7 +887,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.approvePolicyVersion(tx, {
           versionId: created.policy_version_id,
           expectedVersion: validated.version,
-          reason: 'E2E fixture policy',
+          reason,
           environment: 'staging',
           approverIsSoleHolder: false,
           actor: policyApprover,
@@ -876,7 +898,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           environment: 'development' as const,
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
-          reason: 'E2E fixture policy',
+          reason,
           actor: policyApprover,
         }),
       );
@@ -891,6 +913,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
   let completionFixture: { readonly id: string; readonly version: number } | undefined;
+  // G-SVC-006-1 (OD-W6-05): the test server starts with a sample minimum, so the browser tests
+  // meet the rule; its recorded reason says it is a placeholder
+  await activateVersion(
+    'service.minimum-job-price',
+    { ...SAMPLE_MINIMUM_PRICE },
+    SAMPLE_MINIMUM_PRICE_REASON,
+  );
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -950,6 +979,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
     ),
     technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+    trades: createServiceTradeAdapter(fulfillmentSupply),
     // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
     objectStore: storage.store,
     evidenceLimits: {
@@ -962,6 +992,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
     // environment serves (development: served; production would read null, OD-W7-13)
     signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
+    // G-SVC-006-1: as the bootstrap, a sample minimum job price acts outside production
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
+    minimumPriceAlert,
   });
   // FIX-VS-005 Part 2a: the worker side of Service Execution, composed as `fixora-worker` composes it
   // (the outbox sink, the lookups of a Fulfillment instance on the decision pool); its consumers are
@@ -1029,10 +1062,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
-          // FIX-ECO-002: the Ecosystem staff routes, as the bootstrap (no partner adapter)
-          ecosystem: {
-            application: composeEcosystemApplication({ database, logger, outbox }),
-          },
+          // FIX-ECO-002: the Ecosystem staff routes; FIX-VS-012 Part 2a: over the scripted partner
+          ecosystem: { application: partner.application },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-PLAT-010: the feature flag administration, as the bootstrap (no flag declared)
@@ -1040,6 +1071,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             database,
             catalog: composeFlagCatalog([]),
             staffGrants: application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2: the business settings; the contact is read again at every request, so
+          // a browser test sees an activation at once
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: application.staffGrants,
+            environment: IDENTITY.environment,
+            contactTtlMs: 0,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
@@ -1118,6 +1157,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 supply: fulfillmentSupply,
                 completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
               }),
+              // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+              workRecords: createWorkRecordsAdapter({
+                jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+                arrivedVisits: (id) => decisionFulfillmentLookups.arrivedVisitsOfAssignment(id),
+              }),
             }),
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
@@ -1157,6 +1201,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
+            workOfRequests: createServiceExecutionVisitWork({ database: decisionDatabase })
+              .workOfRequests,
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
             diagnosisCase: (caseId, propertyId) =>
@@ -1198,6 +1244,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           trustRisk: {
             application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),
+            activeTrade: (id) => fulfillmentSupply.activeTradeExists(id),
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             overrideScope,
@@ -1294,6 +1341,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           const body = (await readJson(request)) as { outcome?: unknown };
           const done = typeof body.outcome === 'string' && scriptSafety(body.outcome);
           send(response, done ? 204 : 400, {});
+          return;
+        }
+        // G-HO-004-1: asks one more safety question, whose yes is a danger, until told to stop
+        if (request.method === 'POST' && url.pathname === '/diagnosis/safety-question') {
+          const body = (await readJson(request)) as { case_id?: unknown };
+          if (typeof body.case_id === 'string') await diagnosis.safetyQuestion.ask(body.case_id);
+          else diagnosis.safetyQuestion.stop();
+          send(response, 204, {});
           return;
         }
         // FIX-HO-006 D8: one step of the scripted pipeline, by the real commands as the AI worker
@@ -1890,6 +1945,42 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 200, { outcomes: await homeLearning.runRedeliveries() });
           return;
         }
+        // FIX-VS-012 Part 2a: the scripted partner up, holding or down; the lane on or off; and what
+        // the partner was sent
+        if (request.method === 'POST' && url.pathname === '/partner/mode') {
+          const body = (await readJson(request)) as { mode?: unknown };
+          send(response, partner.setMode(body.mode) ? 204 : 400, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/partner/lane') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          await partner.setLane(body.on);
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/partner/state') {
+          send(response, 200, partner.state());
+          return;
+        }
+        // G-FUL-007-1: a visit's days pass in the store (a browser run cannot wait for them)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/visit-day') {
+          const { appointment_id: appointmentId } = (await readJson(request)) as {
+            appointment_id?: unknown;
+          };
+          if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/.test(appointmentId)) {
+            send(response, 400, {});
+            return;
+          }
+          await database.transaction(async (tx) => {
+            await visitDayHasCome((text, values) => tx.query(text, values), appointmentId);
+          });
+          send(response, 200, {});
+          return;
+        }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only
         if (request.method === 'GET' && url.pathname === '/fulfillment/rows') {
           const requestId = url.searchParams.get('request_id') ?? '';
@@ -1956,6 +2047,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         });
       });
       await storage.close();
+      await partner.setLane(false);
       dispatching.abort();
       await dispatchLoop;
       await server.close(1000);

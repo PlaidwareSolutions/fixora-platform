@@ -57,6 +57,12 @@ export function amountText(wire: unknown): string | undefined {
   return places === 0 ? whole : `${whole}.${digits.slice(digits.length - places)}`;
 }
 
+/** An amount as this app shows it: "$1,250.00", and with its code in any other currency. The file keeps the bare text. */
+export const moneyInWords = (amount: string, currency: string): string => {
+  const grouped = amount.replace(/\B(?=(?:\d{3})+(?:\.|$))/g, ',');
+  return currency === 'USD' ? `$${grouped}` : `${grouped} ${currency}`;
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -76,12 +82,100 @@ export interface PayoutRow {
   readonly recordedText: string;
 }
 
+/** FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout. */
+export const UNFINISHED_JOB_WORDS = Object.freeze({
+  NOTHING_CHARGED: 'Nothing was charged to the homeowner',
+  BEING_CHARGED: 'The homeowner is being charged',
+  BEING_CHECKED: 'A person at Fixora is checking the charge',
+  CHARGED: 'The homeowner was charged',
+} as const);
+type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
+
+export interface UnfinishedJobRow {
+  readonly workOrderId: string;
+  readonly outcome: UnfinishedOutcome;
+  /** The exact decimal text of what the homeowner is charged; undefined when nothing is, or it is checked. */
+  readonly amount: string | undefined;
+  readonly currency: string | undefined;
+  /** What the homeowner has back of the charge, with its currency; undefined when nothing. */
+  readonly givenBack: string | undefined;
+  readonly decidedAt: string;
+  readonly decidedText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: UnfinishedJobRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, outcome } = item;
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (typeof outcome !== 'string' || !Object.hasOwn(UNFINISHED_JOB_WORDS, outcome)) {
+      return undefined;
+    }
+    const decidedText = readAtText(item.decided_at);
+    const amount = amountText(item.amount);
+    // an amount stands beside a charge, and only there
+    if (decidedText === undefined || (amount === undefined) !== (item.amount === null)) {
+      return undefined;
+    }
+    const none = outcome === 'NOTHING_CHARGED' || outcome === 'BEING_CHECKED';
+    if (none !== (amount === undefined)) return undefined;
+    // absent: an API older than this app
+    const back = item.given_back ?? null;
+    const backText = amountText(back);
+    if ((backText === undefined) !== (back === null)) return undefined;
+    rows.push(
+      Object.freeze({
+        workOrderId,
+        outcome: outcome as UnfinishedOutcome,
+        amount,
+        currency: amount === undefined ? undefined : (item.amount as { currency: string }).currency,
+        givenBack:
+          backText === undefined
+            ? undefined
+            : moneyInWords(backText, (back as { currency: string }).currency),
+        decidedAt: item.decided_at as string,
+        decidedText,
+      }),
+    );
+  }
+  return Object.freeze(rows);
+}
+
+/** G-COM-005-16: the company's pay for a job waits for a person at Fixora. No amount and no reason is sent. */
+export interface PayWaitingRow {
+  readonly workOrderId: string;
+  readonly since: string;
+  readonly sinceText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readPayWaiting(list: unknown): readonly PayWaitingRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: PayWaitingRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, since } = item;
+    const sinceText = readAtText(since);
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (sinceText === undefined) return undefined;
+    rows.push(Object.freeze({ workOrderId, since: since as string, sinceText }));
+  }
+  return Object.freeze(rows);
+}
+
 export interface PayoutReport {
   readonly contractorId: string;
   readonly asOf: string;
   readonly asOfText: string;
   readonly hasMore: boolean;
   readonly rows: readonly PayoutRow[];
+  readonly unfinishedJobs: readonly UnfinishedJobRow[];
+  readonly payWaiting: readonly PayWaitingRow[];
 }
 
 /**
@@ -95,6 +189,9 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
   const asOfText = readAtText(data.as_of);
   if (asOfText === undefined || typeof data.has_more !== 'boolean') return undefined;
   if (!Array.isArray(data.payouts)) return undefined;
+  const unfinishedJobs = readUnfinishedJobs(data.unfinished_jobs);
+  const payWaiting = readPayWaiting(data.pay_waiting);
+  if (unfinishedJobs === undefined || payWaiting === undefined) return undefined;
   const rows: PayoutRow[] = [];
   for (const item of data.payouts as unknown[]) {
     if (!isRecord(item)) return undefined;
@@ -129,6 +226,8 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
     asOfText,
     hasMore: data.has_more,
     rows: Object.freeze(rows),
+    unfinishedJobs,
+    payWaiting,
   });
 }
 

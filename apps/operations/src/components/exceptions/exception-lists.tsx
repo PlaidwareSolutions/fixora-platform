@@ -17,7 +17,6 @@ import {
   holdsAny,
 } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
-import type { CaseRead } from '../../lib/cases/use-case-data';
 import {
   readEndedAssignments,
   readJobFailures,
@@ -25,19 +24,15 @@ import {
   readRefusedCompletions,
   readUnconfirmedPaths,
 } from '../../lib/exceptions/exceptions-api';
-import {
-  EXCEPTIONS_ROUTE,
-  type ListReader,
-  useExceptionList,
-} from '../../lib/exceptions/use-exception-data';
+import { EXCEPTIONS_ROUTE } from '../../lib/exceptions/use-exception-data';
 import { useShell } from '../../lib/shell-context';
 import { useRefreshTriggers } from '../../lib/use-read';
-import { CaseNotice } from '../cases/case-notice';
 import { OfflineNotice } from '../offline-notice';
 import { readableCode } from '../../lib/words';
-import { Cell, Coded, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { Cell, Coded, Fact, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { shortRef } from '../review/labels';
+import { ListSection, type ListStatus } from './list-section';
 
 /**
  * The service-exception lists (FIX-OPSW-011 Part 2, D-9 to D-12; OD-W5-02 option B): the records the
@@ -53,15 +48,15 @@ const label = (table: Readonly<Record<string, string>>, value: string): string =
 
 export const NEEDS_PERSON_KIND: Readonly<Record<string, string>> = Object.freeze({
   CREATION_NEEDS_PERSON: 'The work order could not be created',
-  VISIT_NOT_REACHED: 'The arrival is no longer on the live appointment',
+  VISIT_NOT_REACHED: 'The technician arrived for a visit that is no longer the planned one',
 });
 
 export const COMPLETION_BASIS: Readonly<Record<string, string>> = Object.freeze({
-  POLICY_NOT_COMPOSED: 'No completion policy is composed',
-  NO_ACTIVE_VERSION: 'No completion policy version is active',
-  POLICY_OUTCOME_NOT_DECIDED: 'The policy did not decide the outcome',
-  DENY_WITHOUT_SHORTFALL: 'The policy refused without naming what is missing',
-  CONDITIONS_INVALID: 'The completion conditions are not valid',
+  POLICY_NOT_COMPOSED: 'The rule for finishing a job is not connected',
+  NO_ACTIVE_VERSION: 'No rule for finishing a job is in force',
+  POLICY_OUTCOME_NOT_DECIDED: 'The rule gave no answer',
+  DENY_WITHOUT_SHORTFALL: 'The rule refused and did not say what is missing',
+  CONDITIONS_INVALID: 'The rule for finishing a job has a mistake in it',
 });
 
 export const PATH_CHOICE: Readonly<Record<string, string>> = Object.freeze({
@@ -85,147 +80,6 @@ const orNone = (value: string | null, none = 'None'): ReactNode =>
 const stateOf = (state: string | null): ReactNode =>
   state === null ? 'None' : <span className="chip">{readableCode(state)}</span>;
 const ref = (id: string | null): ReactNode => (id === null ? 'None' : <code>{shortRef(id)}</code>);
-
-/** What a list tells the page: a read in flight, and a refusal that needs the second factor. */
-export interface ListStatus {
-  readonly busy: boolean;
-  readonly secondFactor?: { readonly reference: string };
-}
-
-interface ListProps<T> {
-  readonly id: string;
-  readonly reader: ListReader<T>;
-  readonly reportName: string;
-  readonly refreshTick: number;
-  readonly count: (data: T) => number;
-  readonly children: (data: T) => ReactNode;
-  readonly onStatus: (id: string, status: ListStatus) => void;
-}
-
-/**
- * One page of one list: its own read from its cursor (review M-1: keyed by the cursor, so a new page
- * starts loading with nothing of the previous page shown or offered), its refusal, and the table.
- */
-function ListPage<T extends { readonly next_after: string | null }>({
-  id,
-  reader,
-  reportName,
-  refreshTick,
-  count,
-  children,
-  onStatus,
-  after,
-  first,
-  onNext,
-  onFirst,
-}: ListProps<T> & {
-  readonly after: string | undefined;
-  readonly first: boolean;
-  readonly onNext: (cursor: string) => void;
-  readonly onFirst: () => void;
-}) {
-  const read: CaseRead<T> = useExceptionList(reader, after, true, reportName);
-  const { state, refresh, busy } = read;
-  const [shownTick] = useState(refreshTick);
-  useEffect(() => {
-    // the page's Refresh; a page mounted after a Refresh has already read once
-    if (refreshTick > shownTick) refresh();
-  }, [refreshTick, shownTick, refresh]);
-
-  const refusal =
-    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor = refusal?.effect === 'second_factor' ? refusal.reference : undefined;
-  useEffect(() => {
-    onStatus(id, {
-      busy,
-      ...(secondFactor === undefined ? {} : { secondFactor: { reference: secondFactor } }),
-    });
-  }, [id, busy, secondFactor, onStatus]);
-
-  // the second factor is asked once, by the page (review L-2)
-  const notice =
-    refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
-  if (state.phase === 'loading') return <Loading>Reading the list.</Loading>;
-  if (state.phase === 'failed') {
-    return (
-      <>
-        {notice}
-        {first ? null : (
-          <p>
-            <button type="button" className="secondary" onClick={onFirst}>
-              First page
-            </button>
-          </p>
-        )}
-      </>
-    );
-  }
-  const next = state.data.next_after;
-  return (
-    <>
-      {notice}
-      {count(state.data) === 0 ? (
-        <p className="nothing" data-testid={`${id}-empty`}>
-          {first ? 'Nothing is waiting on this list.' : 'This page is empty.'}
-        </p>
-      ) : (
-        children(state.data)
-      )}
-      {first && next === null ? null : (
-        <div className="actions">
-          {first ? null : (
-            <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
-              First page
-            </button>
-          )}
-          {next === null ? null : (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                onNext(next);
-              }}
-            >
-              Next page
-            </button>
-          )}
-        </div>
-      )}
-    </>
-  );
-}
-
-/** One list: its title and the cursors of the pages before the one shown (none: the first page). */
-function ListSection<T extends { readonly next_after: string | null }>({
-  title,
-  about,
-  ...props
-}: ListProps<T> & { readonly title: string; readonly about: string }) {
-  const [cursors, setCursors] = useState<readonly string[]>([]);
-  const after = cursors.at(-1);
-  const { id } = props;
-  return (
-    <section className="card check-list" aria-labelledby={`${id}-title`} data-list={id}>
-      <div className="check-list-head">
-        <h2 id={`${id}-title`}>{title}</h2>
-        <p className="help">{about}</p>
-      </div>
-      <ListPage
-        key={after ?? 'first'}
-        {...props}
-        after={after}
-        first={cursors.length === 0}
-        onNext={(cursor) => {
-          setCursors((previous) => (previous.at(-1) === after ? [...previous, cursor] : previous));
-        }}
-        onFirst={() => {
-          setCursors([]);
-        }}
-      />
-    </section>
-  );
-}
 
 export function NeedsPersonTable({ data }: { readonly data: NeedsPersonRecordListResponse }) {
   return (
@@ -289,7 +143,7 @@ export function RejectionPathTable({
 }) {
   return (
     <Records
-      label="List: Rejection paths"
+      label="List: Rejected changes to confirm"
       caption="Oldest choice first"
       columns={['Work order', 'Technician’s choice', 'Chosen', 'Version', 'Can it be confirmed']}
     >
@@ -341,8 +195,8 @@ export function EndedAssignmentTable({
           'State',
           'In this state since',
           'Assignment ended',
-          'End reason',
-          'Recorded path',
+          'Why it ended',
+          'Technician’s choice',
           'Can it be closed',
         ]}
       >
@@ -356,14 +210,36 @@ export function EndedAssignmentTable({
             <Cell label="Assignment ended">
               {r.assignment_ended_at === null ? 'Not known' : <When iso={r.assignment_ended_at} />}
             </Cell>
-            <Cell label="End reason">{orNone(r.assignment_end_reason, 'Not recorded')}</Cell>
-            <Cell label="Recorded path">
+            <Cell label="Why it ended">
+              {r.assignment_end_reason === null
+                ? 'Not known'
+                : readableCode(r.assignment_end_reason)}
+            </Cell>
+            <Cell label="Technician’s choice">
               {r.recorded_path === null ? 'None' : label(PATH_CHOICE, r.recorded_path)}
             </Cell>
-            <Cell label="Can it be closed">{label(CLOSE_STATUS, r.status)}</Cell>
+            <Cell label="Can it be closed">
+              {r.status === 'CLOSABLE' && data.reason_codes === null
+                ? 'Not yet: no close reason is set up'
+                : label(CLOSE_STATUS, r.status)}
+            </Cell>
           </tr>
         ))}
       </Records>
+      {data.work_orders.every((r) => r.assignment_end_reason === null) ? null : (
+        <details className="support" data-testid="ended-support">
+          <summary>Details for support</summary>
+          <dl className="facts">
+            {data.work_orders.map((r) =>
+              r.assignment_end_reason === null ? null : (
+                <Fact key={r.work_order_id} label={`End code, ${shortRef(r.work_order_id)}`}>
+                  <code>{r.assignment_end_reason}</code>
+                </Fact>
+              ),
+            )}
+          </dl>
+        </details>
+      )}
     </>
   );
 }
@@ -450,28 +326,27 @@ export function ExceptionLists() {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: EXCEPTIONS_ROUTE });
   }, [reporter]);
 
+  const readAgain = (): void => {
+    setTick((value) => value + 1);
+  };
+
   return (
     <>
       <PageHead
         title="Service exceptions"
         lead="Records a person must look at. Nothing can be changed on this page."
       >
-        <RefreshButton
-          busy={anyBusy}
-          onRefresh={() => {
-            setTick((value) => value + 1);
-          }}
-        />
+        <RefreshButton busy={anyBusy} onRefresh={readAgain} />
       </PageHead>
       <details className="more">
         <summary>How a record is resolved</summary>
         <p>
-          Each record is resolved through its owning command, from its case where a manual action
-          exists, or through the staff script.
+          Open the case about the record and use its manual actions. Where there is no manual action
+          for it, it is resolved with the staff script.
         </p>
       </details>
       {secondFactor === undefined ? null : (
-        <SecondFactorNeeded reference={secondFactor.reference} />
+        <SecondFactorNeeded reference={secondFactor.reference} onRetry={readAgain} />
       )}
       {offline ? (
         <OfflineNotice>The lists are read again when you are back online.</OfflineNotice>
@@ -481,7 +356,7 @@ export function ExceptionLists() {
           <ListSection
             id="needs-person"
             title="Records a person must resolve"
-            about="Work orders that could not be created and arrivals the live appointment no longer shows."
+            about="A work order could not be created, or the technician arrived for a visit that has changed since."
             reader={readNeedsPerson}
             reportName="needs_person_load_failed"
             refreshTick={tick}
@@ -493,7 +368,7 @@ export function ExceptionLists() {
           <ListSection
             id="refused-completions"
             title="Refused completions"
-            about="Completions refused because no completion condition is configured."
+            about="A technician tried to finish a job and Fixora refused, because the rule for finishing is missing or gave no clear answer."
             reader={readRefusedCompletions}
             reportName="refused_completions_load_failed"
             refreshTick={tick}
@@ -504,8 +379,8 @@ export function ExceptionLists() {
           </ListSection>
           <ListSection
             id="rejection-paths"
-            title="Rejection paths awaiting confirmation"
-            about="After the customer rejected a change, the technician recorded what happens next; a person confirms it."
+            title="Rejected changes to confirm"
+            about="The customer rejected a change to the work. The technician chose what happens next, and a person confirms it."
             reader={readUnconfirmedPaths}
             reportName="rejection_paths_load_failed"
             refreshTick={tick}
@@ -517,7 +392,7 @@ export function ExceptionLists() {
           <ListSection
             id="ended-assignments"
             title="Work orders whose assignment ended"
-            about="Work orders that no other command can move. A staff member independent of the job closes each one, from its case’s manual actions."
+            about="The technician is no longer on the job, so the work order cannot go on. A staff member with no part in the job closes it, from the manual actions of its case."
             reader={readEndedAssignments}
             reportName="ended_assignments_load_failed"
             refreshTick={tick}
@@ -532,7 +407,7 @@ export function ExceptionLists() {
         <ListSection
           id="job-failures"
           title="Job failures"
-          about="Jobs and deliveries that used up their attempts. Nothing here retries or resolves them."
+          about="Background tasks, such as sending a message, that failed every time they were tried. Nothing here tries them again."
           reader={readJobFailures}
           reportName="job_failures_load_failed"
           refreshTick={tick}

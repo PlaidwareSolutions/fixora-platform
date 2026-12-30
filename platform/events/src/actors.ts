@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 48,
+  version: 54,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1266,6 +1266,102 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 48,
       description:
         'The Growth consumer of WORK_COMPLETED (FIX-VS-011 plan F-1, F-3, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later had a job completed. It claims no cause, moves no recipient and publishes no event.',
+    }),
+    // G-OPS-004-8 (plan D-4): version 49, the Operations case intake of a complaint (renumbered at
+    // merge if another change takes 49)
+    Object.freeze({
+      key: 'operations.complaint-opened',
+      actor_id: '5e75f75e-5da6-481d-9d55-68e961ba9255',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 49,
+      description:
+        "The Operations case intake of COMPLAINT_OPENED v1 (Trust & Risk) (G-OPS-004-8, plan D-1, D-4; OD-W8-15 A): opens a COMPLAINT_CLAIM case about the complaint in its kind's queue, or links the signal to the working case of that kind about that complaint; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing of the complaint and reads no other schema.",
+    }),
+    // G-OPS-004-9 (plan D-5): the intake of a recorded incident (version 50, provisional until merge)
+    Object.freeze({
+      key: 'operations.incident-opened',
+      actor_id: 'b97c8ca6-bac8-4284-989a-c93ec04bf1eb',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 50,
+      description:
+        "The Operations case intake of INCIDENT_OPENED v1 (Trust & Risk) (G-OPS-004-9, plan D-1, D-5; owner answer of 2026-12-26): opens a SAFETY case about the incident in its kind's queue, or links the signal to the working case of that kind about that incident; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, sets no severity, decides nothing of the incident and reads no other schema.",
+    }),
+    // G-FUL-002-1 step 3: work that stopped before it was completed (version 51, provisional until merge)
+    Object.freeze({
+      key: 'service-execution.work-started',
+      actor_id: '2f7f4e0c-6f0b-4f7e-9d55-3b7f2f6f5a10',
+      kind: 'consumer',
+      owner: 'service-execution',
+      since: 51,
+      description:
+        'The Service Execution consumer of its own WORK_STARTED (G-FUL-002-1 step 3, D-7): when the assignment of the started work order has ended, publishes WORK_STOPPED_UNFINISHED once for the work order. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
+    }),
+    Object.freeze({
+      key: 'service-execution.visit-cancelled',
+      actor_id: 'fa36ef6c-972c-4b30-a45d-e4c8a6fb3917',
+      kind: 'consumer',
+      owner: 'service-execution',
+      since: 51,
+      description:
+        'The Service Execution consumer of APPOINTMENT_CANCELLED (G-FUL-002-1 step 3, D-7): for a work order of that request whose work had started and whose assignment has ended, publishes WORK_STOPPED_UNFINISHED once, or WORK_COMPLETED_IN_ENDED_VISIT once when the work was completed in the instant in which the visit was ended. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
+    }),
+    Object.freeze({
+      key: 'operations.work-stopped-unfinished',
+      actor_id: 'e47c1b47-f01c-418e-a21b-854f3a6f4f56',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 51,
+      description:
+        "The Operations case intake of WORK_STOPPED_UNFINISHED v1 (Service Execution) (G-FUL-002-1 step 3, D-6): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing about the payment and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.work-completed-in-ended-visit',
+      actor_id: '016a3a8e-1989-48f9-a4be-d0f5c7f85b29',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 51,
+      description:
+        "The Operations case intake of WORK_COMPLETED_IN_ENDED_VISIT v1 (Service Execution) (G-FUL-002-1 step 3, D-9): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order (specification section 5, Part A1). It moves no work order and touches no payment.",
+    }),
+    Object.freeze({
+      key: 'marketplace-fulfillment.privacy-export',
+      actor_id: '96889a02-bfe3-428d-9cc5-6dbb10980ae9',
+      kind: 'consumer',
+      owner: 'FIX-PROD-005',
+      since: 52,
+      description:
+        "The Marketplace Fulfillment consumer of PRIVACY_EXPORT_REQUESTED (FIX-PROD-005 plan section 17, FIX-ID-006 Part C): writes the requester's own requests and their appointments as a private export object; reads only fulfillment rows and Customer & Identity's answer; writes its audit row.",
+    }),
+    Object.freeze({
+      key: 'service-execution.privacy-export',
+      actor_id: 'a08313fd-86d6-467a-be85-f8047551b2a2',
+      kind: 'consumer',
+      owner: 'FIX-PROD-005',
+      since: 52,
+      description:
+        "The Service Execution consumer of PRIVACY_EXPORT_REQUESTED (FIX-PROD-005 plan section 17, FIX-ID-006 Part C): writes the jobs of the requester's own requests and their own problem reports as a private export object; reads only service rows and the answers of Fulfillment and Customer & Identity; writes its audit row.",
+    }),
+    // G-COM-004-1 step 3: version 53
+    Object.freeze({
+      key: 'commerce.release-hold',
+      actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 53,
+      description:
+        'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // G-FUL-002-1, Q7a: the homeowner is told that staff closed the job (version 54)
+    Object.freeze({
+      key: 'engagement.request-closed-before-work',
+      actor_id: 'cfe4c215-e946-41fe-b9dd-df4cfb47bc0f',
+      kind: 'consumer',
+      owner: 'engagement',
+      since: 54,
+      description:
+        "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
     }),
   ]),
 });

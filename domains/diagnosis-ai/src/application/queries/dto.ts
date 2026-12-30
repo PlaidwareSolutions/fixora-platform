@@ -1,4 +1,9 @@
 import type {
+  SafetyAnswerKind,
+  SafetyAnswerValue,
+  SafetyAttention,
+} from '../../domain/value-objects/safety-answers.js';
+import type {
   AIAnalysisAggregate,
   DiagnosticCaseAggregate,
   HumanReview,
@@ -200,10 +205,53 @@ export interface HumanReviewQueueEntry extends HumanReviewResponse {
   readonly reviewer_user_id: string | null;
   readonly safety_escalation_recorded: boolean;
   readonly evidence_returns_used: number;
+  readonly safety_answer_attention: SafetyAttention | null;
 }
 
 export interface HumanReviewQueueResponse {
+  /** The cases with a safety answer that needs a person come first, then the oldest request. */
   readonly reviews: readonly HumanReviewQueueEntry[];
+  /**
+   * G-HO-004-1: every submitted case with a yes to a safety question that no reviewer has taken yet,
+   * counted beyond the limit of the lists. A number and a time only: no case and no answer.
+   */
+  readonly safety_answers: {
+    readonly waiting_count: number;
+    /** How many of them no reviewer can open or route yet. */
+    readonly not_ready_count: number;
+    /** When the newest of them was submitted; `null` when there is none. */
+    readonly newest_submitted_at: string | null;
+  };
+}
+
+/**
+ * The safety questions of a case under review and what was answered (G-HO-004-1), for its reviewer
+ * only: what needs a person first. Nothing here says that a case is safe.
+ */
+export interface SafetyAnswersResponse {
+  readonly diagnostic_case_id: string;
+  /** The question set in force, whose wording `prompt` is. */
+  readonly question_set_id: string;
+  readonly question_set_version: number;
+  readonly answers: readonly {
+    readonly question_key: string;
+    /** `null` for a question the set in force does not hold. */
+    readonly prompt: string | null;
+    /** `statement`: something to confirm, never a danger. `unknown`: not in the set in force. */
+    readonly kind: SafetyAnswerKind;
+    readonly answer: SafetyAnswerValue;
+    /** What it was before a change after the case was first sent; each counts for `attention`. */
+    readonly earlier_answers: readonly SafetyAnswerValue[];
+    /** `YES` or `UNCLEAR` when the answer needs a person; `null` otherwise. */
+    readonly attention: SafetyAttention | null;
+    /** `null` when there is no answer. */
+    readonly answered_at: string | null;
+    /** The set the answer was given under; `null` when that was not recorded, or there is no answer. */
+    readonly answered_under: {
+      readonly question_set_id: string;
+      readonly question_set_version: number;
+    } | null;
+  }[];
 }
 
 /**
@@ -371,6 +419,8 @@ export interface HeldCaseResponse {
   readonly usable_media_count: number;
   /** Uploads still arriving: a written result needs none (A-27). */
   readonly uploads_in_progress_count: number;
+  /** G-HO-004-1: a safety question answered yes, or one with no readable answer. */
+  readonly safety_answer_attention: SafetyAttention | null;
   readonly updated_at: string;
 }
 

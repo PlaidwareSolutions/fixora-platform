@@ -6,9 +6,11 @@ import { useEffect, useRef } from 'react';
 import { Protected } from '../../../components/protected';
 import { StateView } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
-import { TERMS_PLACEHOLDER } from '../../../lib/onboarding';
+import { stateToSay } from '../../../lib/commands';
+import { TERMS_DRAFT, TERMS_PLACEHOLDER } from '../../../lib/onboarding';
 import { ROUTES } from '../../../lib/routes';
 import { useCommand, useLoad } from '../../../lib/use-server';
+import { Placeholder } from '../../../components/placeholder';
 
 function Terms() {
   const { api, reporter } = useServices();
@@ -28,7 +30,7 @@ function Terms() {
   const register = () => {
     registering.current = true;
     void registration
-      .submit((intent) =>
+      .submit({}, (intent) =>
         api.call('registerUser', {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
@@ -63,7 +65,8 @@ function Terms() {
   if (registration.outcome !== undefined && !registration.outcome.ok) {
     return (
       <StateView
-        state={registration.outcome.state}
+        state={stateToSay(registration.outcome)}
+        change
         reference={registration.outcome.failure.correlationId}
         retryAfterMs={registration.outcome.retryAfterMs}
         onRetry={register}
@@ -79,13 +82,16 @@ function Terms() {
       <h1>Terms of service</h1>
       <article aria-label="Terms of service" className="notice">
         <p>
-          <strong>Placeholder — not for release.</strong> The terms of service are being prepared.
-          Version <code>{TERMS_PLACEHOLDER.version}</code>.
+          {TERMS_DRAFT} <Placeholder status="not-for-release" />
+        </p>
+        <p className="help">
+          Version <code data-testid="terms-version">{TERMS_PLACEHOLDER.version}</code>
         </p>
       </article>
       {acceptance.outcome !== undefined && !acceptance.outcome.ok ? (
         <StateView
-          state={acceptance.outcome.state}
+          state={stateToSay(acceptance.outcome)}
+          change
           reference={acceptance.outcome.failure.correlationId}
           retryAfterMs={acceptance.outcome.retryAfterMs}
         />
@@ -95,7 +101,7 @@ function Terms() {
         disabled={acceptance.pending}
         onClick={() => {
           void acceptance
-            .submit((intent) =>
+            .submit({ body: TERMS_PLACEHOLDER }, (intent) =>
               api.call('acceptTerms', {
                 idempotencyKey: intent.idempotencyKey,
                 correlationId: intent.correlationId,

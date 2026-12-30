@@ -48,6 +48,8 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 const POWER_ACTIONS = [
   // FIX-ECO-002 D-3 (OD-W10-13 A): every Ecosystem staff mutation is a power action; the founder's
   // list names none, so the stricter rule applies pending the owner's word (as FIX-ENG-002 D-10)
+  // FIX-MGMT-008 Part 2: as activatePolicyVersion and approvePolicyVersion (OD-W8-24 A)
+  'activateBusinessSettingChange',
   'activateIntegration',
   'activatePolicyVersion',
   // FIX-DIAG-011 D-15: approving an AI rollout activates a governed value (the versions the analysis
@@ -55,6 +57,8 @@ const POWER_ACTIONS = [
   // and registering a version are the first half of the same governed change (OD-W8-24 A, as
   // createMessageTemplateVersion); the founder sees the list grown by five (OD-DIAG-011-03)
   'approveAiRollout',
+  // FIX-MGMT-008 Part 2: as approvePolicyVersion
+  'approveBusinessSettingChange',
   // FIX-PLAT-010 D-10: applying a flag change changes a governed value (OD-W8-24 A), proposed by one
   // staff member and approved by another (founder round 27, OD-W9-18), as approveRoleChange and
   // proposeRoleChange; the founder sees the list grown by two (OD-PLAT-010-01)
@@ -78,9 +82,13 @@ const POWER_ACTIONS = [
   // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
   // need a sign-in within 15 minutes in every environment
   'closeClaim',
+  // G-FUL-002-1, Q7a: staff close a homeowner's job before its work starts, as endVisitUnderWay
+  'closeServiceRequestBeforeWork',
   'closeUserAccount',
   // FIX-ECO-002 D-3
   'configureIntegration',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'confirmKeptHoldCharge',
   // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
   // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
   // person's access, money, eligibility or a governed value; the founder told with the report)
@@ -108,11 +116,15 @@ const POWER_ACTIONS = [
   'degradeIntegration',
   // FIX-ECO-002 D-3
   'disableIntegration',
+  // G-FUL-002-1 step 1: staff end a technician's visit that is under way, as takeOverServiceRequest
+  'endVisitUnderWay',
   // FIX-COM-002 Part 3 (P3-D10; OD-W6-08 option A, as capturePayment): evaluating a payout moves money
   // toward a release, and releasing it pays a company (OD-W6-07 option A: a person releases each)
   'evaluatePayoutEligibility',
   // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
   'executeOpsManualAction',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'freeKeptHold',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
   // FIX-MGMT-009 Part 2 (P2-D2): the successor
@@ -125,6 +137,8 @@ const POWER_ACTIONS = [
   'proposeAiRollout',
   // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)
   'proposeFeatureFlagRollout',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'proposeKeptHoldCharge',
   // FIX-ID-009 D-12 (as approveRoleChange)
   'proposeRoleChange',
   // FIX-INT-005 review M-2 (G-INT-005-3, OD-W8-24 A): a rebuild deletes every fact and value and
@@ -221,6 +235,8 @@ const POWER_ACTIONS = [
   'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
+  // FIX-COM-005 box 4: a staff decision about a kept hold, which frees it or charges it
+  'withdrawKeptHoldCharge',
   // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
   'withdrawUnsentRefund',
 ];

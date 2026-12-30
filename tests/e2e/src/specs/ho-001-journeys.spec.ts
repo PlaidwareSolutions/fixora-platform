@@ -27,6 +27,7 @@ async function signInThroughScreen(page: Page, token: string): Promise<void> {
 /** Registration, terms and household through the screens; returns the household id. */
 async function onboard(page: Page): Promise<string> {
   await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await expect(page.getByTestId('terms-version')).toHaveText('placeholder-1-not-for-release');
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await expect(page).toHaveURL(/\/onboarding\/household$/);
   await page.getByRole('button', { name: 'Create my household' }).click();
@@ -50,7 +51,7 @@ test('AC-03, AC-06, AC-15: first sign-in registers, accepts the placeholder term
   await checkAccessibility();
   await signInThroughScreen(page, principal.token);
   await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
-  await expect(page.getByText('not for release')).toBeVisible();
+  await expect(page.getByText('draft, not the final agreement. (Placeholder)')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0); // no consent control (AC-06)
   await checkAccessibility();
   await page.getByRole('button', { name: 'Accept and continue' }).click();
@@ -68,6 +69,40 @@ test('AC-03, AC-06, AC-15: first sign-in registers, accepts the placeholder term
   expect(apiCalls).toContain('POST /api/v1/me/terms-acceptances');
   expect(apiCalls).toContain('POST /api/v1/households');
   expect(apiCalls.filter((call) => call.includes('consent'))).toEqual([]);
+});
+
+test('a household whose answer is lost and which is then refused: the page says to check first', async ({
+  page,
+}) => {
+  const keys: (string | undefined)[] = [];
+  await signInThroughScreen(page, (await mintPrincipal('homeowner')).token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  await page.route(`${API_ORIGIN}/api/v1/households`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    const [status, code] =
+      keys.length === 1 ? [500, 'INTERNAL_UNEXPECTED'] : [403, 'AUTH_FORBIDDEN'];
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': WEB_ORIGIN },
+      body: JSON.stringify({
+        error: { code, message: 'x', retryable: false, details: {} },
+        meta: { request_id: 'r', correlation_id: 'c' },
+      }),
+    });
+  });
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect(page.locator('[data-state="unexpected"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('[data-state="key_reused"]')).toContainText(
+    'An earlier try may already have gone through.',
+  );
+  await expect(page.getByText('You cannot make this change')).toHaveCount(0);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });
 
 test('AC-04: a returning person goes straight home, and a deep link survives sign-in', async ({

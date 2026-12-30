@@ -39,6 +39,7 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
       appEnv: 'development',
       apiBaseUrl: 'http://127.0.0.1:1',
       authProvider: 'none',
+      labelPhoto: false,
       client: { app: 'homeowner-web', version: 't', buildId: 't' },
       release: { deployedAt: 'unknown', apiContractRange: '>=1.0.0 <2.0.0' },
       serviceWorkerRuntime: false,
@@ -53,7 +54,7 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
       updates: createUpdateController({ report: () => undefined }),
       install: createInstallController({ report: () => undefined }),
     },
-    kept: createKeptReads({ caches: undefined, origin: 'http://localhost' }),
+    kept: createKeptReads({ enabled: true, caches: undefined, origin: 'http://localhost' }),
   } as unknown as AppServices;
   return { services, session, reports };
 }

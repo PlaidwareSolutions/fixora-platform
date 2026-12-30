@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import {
   ACTION_WORDS,
@@ -13,6 +14,8 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
+import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
+import { Placeholder } from '../placeholder';
 
 /**
  * The completion page's two controls (FIX-HO-014 H-6, H-8). Each is offered only when the server's
@@ -36,9 +39,10 @@ export const IDS = Object.freeze({
   notice: 'completion-action-notice',
 });
 
+/** Always beside words, so it flows with them (FIX-HO-020). */
 function Support() {
   return (
-    <Link href={ROUTES.support} data-testid="completion-support">
+    <Link className="in-text" href={ROUTES.support} data-testid="completion-support">
       {SIGNOFF_WORDS.support}
     </Link>
   );
@@ -47,7 +51,11 @@ function Support() {
 export interface SignoffSectionProps {
   /** The server's `can_sign_off` and the OD-W7-13 environment gate, both true. */
   readonly offered: boolean;
+  /** Fixora holds this person's sign-off. */
+  readonly signed: boolean;
   readonly confirming: boolean;
+  /** What the last attempt answered, beside the button that sent it: the page's top is out of sight. */
+  readonly answer?: ReactNode;
   readonly busy: boolean;
   readonly onChoose: () => void;
   readonly onConfirm: () => void;
@@ -56,12 +64,22 @@ export interface SignoffSectionProps {
 
 export function SignoffSection({
   offered,
+  signed,
   confirming,
+  answer,
   busy,
   onChoose,
   onConfirm,
   onBack,
 }: SignoffSectionProps) {
+  if (!offered && signed) {
+    return (
+      <section data-testid="completion-signoff" aria-labelledby="completion-signoff-heading">
+        <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
+        <p data-testid="completion-signoff-signed">{SIGNOFF_WORDS.signed}</p>
+      </section>
+    );
+  }
   if (!offered) {
     return (
       <section data-testid="completion-signoff" aria-labelledby="completion-signoff-heading">
@@ -85,7 +103,7 @@ export function SignoffSection({
       ) : (
         <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-signoff-interim" role="note">
+      <p role="note" data-status="not-for-release" data-testid="completion-signoff-interim">
         {SIGNOFF_INTERIM_LABEL}
       </p>
       <blockquote data-testid="completion-signoff-statement">
@@ -94,7 +112,8 @@ export function SignoffSection({
       {confirming ? (
         <div data-testid="completion-signoff-confirm">
           <p>{SIGNOFF_WORDS.confirmText}</p>
-          <p>
+          {answer}
+          <p className="actions">
             <button
               type="button"
               id={IDS.signoffSend}
@@ -105,6 +124,7 @@ export function SignoffSection({
               {busy ? ACTION_WORDS.sending : SIGNOFF_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-signoff-back"
               disabled={busy}
@@ -144,6 +164,8 @@ export interface ProblemSectionProps {
   readonly draft: string;
   /** The format problem found at the last Review, shown until the text changes. */
   readonly problem: StatementProblem | undefined;
+  /** What the last attempt answered, beside the button that sent it: the page's top is out of sight. */
+  readonly answer?: ReactNode;
   readonly busy: boolean;
   readonly onOpen: () => void;
   readonly onChange: (text: string) => void;
@@ -184,7 +206,7 @@ function ProblemForm({
           aria-labelledby={`${IDS.problemSummary}-heading`}
         >
           <h3 id={`${IDS.problemSummary}-heading`}>{PROBLEM_WORDS.summaryHeading}</h3>
-          <ul>
+          <ul className="entries">
             <li>
               <a href={`#${IDS.problemField}`}>{PROBLEM_WORDS.errors[problem]}</a>
             </li>
@@ -219,7 +241,7 @@ function ProblemForm({
       >
         {PROBLEM_WORDS.counter(count)}
       </p>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           id={IDS.problemReview}
@@ -229,6 +251,7 @@ function ProblemForm({
           {PROBLEM_WORDS.review}
         </button>{' '}
         <button
+          className="secondary"
           type="button"
           data-testid="completion-problem-cancel"
           disabled={busy}
@@ -242,7 +265,7 @@ function ProblemForm({
 }
 
 export function ProblemSection(props: ProblemSectionProps) {
-  const { offered, stage, draft, busy, onOpen, onConfirm, onBack } = props;
+  const { offered, stage, draft, answer, busy, onOpen, onConfirm, onBack } = props;
   if (!offered) {
     return (
       <section data-testid="completion-problem" aria-labelledby="completion-problem-heading">
@@ -266,12 +289,12 @@ export function ProblemSection(props: ProblemSectionProps) {
       ) : (
         <h2 id="completion-problem-heading">{PROBLEM_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-problem-placeholder" role="note">
-        {PROBLEM_WORDS.notForRelease}
-      </p>
       {stage === 'closed' ? (
         <>
-          <p>{PROBLEM_WORDS.explain}</p>
+          <p>
+            {PROBLEM_WORDS.explain}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <p>
             <button
               type="button"
@@ -288,11 +311,15 @@ export function ProblemSection(props: ProblemSectionProps) {
       {stage === 'form' ? <ProblemForm {...props} /> : null}
       {stage === 'confirm' ? (
         <div data-testid="completion-problem-confirm">
-          <p>{PROBLEM_WORDS.confirmText}</p>
+          <p>
+            {PROBLEM_WORDS.confirmText}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <blockquote data-testid="completion-problem-confirm-text">
             <p className="scope-words">{draft}</p>
           </blockquote>
-          <p>
+          {answer}
+          <p className="actions">
             <button
               type="button"
               id={IDS.problemSend}
@@ -303,6 +330,7 @@ export function ProblemSection(props: ProblemSectionProps) {
               {busy ? ACTION_WORDS.sending : PROBLEM_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-problem-back"
               disabled={busy}
@@ -323,7 +351,7 @@ export type ActionNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-export function noticeWords(notice: ActionNotice): string | undefined {
+export function noticeWords(notice: ActionNotice, since: ReadSince = 'landed'): string | undefined {
   if (notice === undefined) return undefined;
   if (notice.kind === 'confirm_closed') return ACTION_WORDS.confirmClosed;
   const { result } = notice;
@@ -331,7 +359,7 @@ export function noticeWords(notice: ActionNotice): string | undefined {
     case 'recorded':
       return ACTION_WORDS.recorded[result.action];
     case 'conflict':
-      return ACTION_WORDS.conflict;
+      return withNewest(ACTION_WORDS.conflict, since, ACTION_WORDS.conflictNext);
     case 'not_approved':
       return ACTION_WORDS.notApproved;
     case 'refused':
@@ -347,8 +375,15 @@ export function noticeWords(notice: ActionNotice): string | undefined {
 }
 
 /** The polite region of the controls' answers; focusable so focus can move to it after an answer. */
-export function ActionNoticeView({ notice }: { readonly notice: ActionNotice }) {
-  const words = noticeWords(notice);
+export function ActionNoticeView({
+  notice,
+  reads = { failed: false, running: false },
+}: {
+  readonly notice: ActionNotice;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
+}) {
+  const since = useReadSince(notice, reads);
+  const words = noticeWords(notice, since);
   const kind =
     notice === undefined ? undefined : notice.kind === 'result' ? notice.result.kind : notice.kind;
   return (

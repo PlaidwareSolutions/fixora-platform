@@ -532,6 +532,67 @@ test('a version conflict reads again and sends nothing until it is confirmed aga
   noViolations(ps);
 });
 
+test('a version conflict: the page says that the record was read again only once a newer read is there', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.payments = [stubPayment(1)];
+  await enter(page, ps, paymentPath(1));
+  await giveReason(page, 'payment-capture');
+  ps.payment(1).version = 4;
+  // the read that follows the answer waits, and then fails
+  let letGo = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/api\/v1\/manage\/payments\/[0-9a-f-]{36}$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await confirm(page, 'payment-capture');
+  await expect(refusal(page)).toContainText('The record is being read again.');
+  await expect(refusal(page)).not.toContainText('check what you see');
+  ps.failAll = { match: /^GET .*\/payments\/[0-9a-f-]{36}$/, answer: UNAVAILABLE };
+  letGo();
+  await expect(refusal(page)).toContainText(
+    'The record could not be read again just now. Refresh before you act.',
+  );
+  await expect(refusal(page)).not.toContainText('check what you see');
+  await axe(page);
+  ps.failAll = undefined;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(refusal(page)).toContainText(
+    'The record was read again; check what you see before you act.',
+  );
+  expect(posts(ps)).toHaveLength(1);
+  noViolations(ps);
+});
+
+test('the open items: a refused close says that they were read again only when they were', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = unmatchedStub();
+  await enter(page, ps, '/ops/payments');
+  await giveReason(page, LOOSE);
+  ps.failAll = {
+    match: /^POST .*\/resolve$/,
+    answer: {
+      status: 409,
+      body: { error: { code: 'VERSION_CONFLICT', message: 'x', retryable: false, details: {} } },
+    },
+  };
+  await confirm(page, LOOSE);
+  await expect(refusal(page)).toContainText('The record was read again');
+  // a later read that fails takes it back
+  ps.failAll = { match: /^GET .*\/reconciliation-items$/, answer: UNAVAILABLE };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(refusal(page)).toContainText('could not be read again just now');
+  await expect(refusal(page)).not.toContainText('was read again');
+  noViolations(ps);
+});
+
 test('a charge without a fresh sign-in asks for it once and resends the same request', async ({
   page,
 }) => {
@@ -605,6 +666,49 @@ test('offline switches every action off, keeps the text and reads again on retur
   noViolations(ps);
 });
 
+test('a hold that is being freed: no charge, the lost answer is asked for; once freed nothing is left to do', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  const { operation_id, amount, asked_at, resolved_at, provider_answer } = stubIntent(1);
+  const hold_release_request = {
+    operation_id,
+    amount,
+    asked_at,
+    resolution: null,
+    resolved_at,
+    reconciliation_item_id: itemId(1),
+    provider_read: null,
+    provider_answer,
+  };
+  ps.payments = [
+    stubPayment(1, {
+      hold_release: 'PENDING',
+      hold_release_request,
+      reconciliation_items: [stubItem(1, { kind: 'PROVIDER_OUTCOME_UNKNOWN' })],
+    }),
+    stubPayment(2, { state: 'CREATED', hold_release: 'RELEASED' }),
+  ];
+  await enter(page, ps, paymentPath(1));
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'The job ended: Fixora asked to free the hold, the outcome is not known yet',
+  );
+  await expect(page.locator('[data-action="payment-capture"]')).toHaveCount(0);
+  await expect(page.locator(`[data-request="${operation_id}"]`)).toContainText(
+    'To free the card hold of $300.00',
+  );
+  await expect(panel(page, `ask-${operation_id}`)).toBeVisible();
+  await axe(page);
+  await page.goto(paymentPath(2));
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'The hold was freed, nothing was charged',
+  );
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await expect(page.getByTestId('charged')).toHaveText('Nothing');
+  expect(posts(ps)).toHaveLength(0);
+  noViolations(ps);
+});
+
 test('a reader sees the record and no action; an unknown payment says so', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = new PaymentStub();
@@ -661,7 +765,7 @@ for (const [name, readAgain] of READ_AGAIN) {
     ps.loseAnswers = 3;
     await enter(page, ps, paymentPath(1));
     await askRefund(page);
-    await expect(refusal(page)).toContainText('its result is not known');
+    await expect(refusal(page)).toContainText('it may have been made');
     const reads = ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length;
     await readAgain(page);
     await expect
@@ -1312,7 +1416,7 @@ test('a release that was made while its answer was lost is found again, and made
   await enter(page, ps, payoutPath(1));
   await giveReason(page, 'payout-release');
   await confirm(page, 'payout-release');
-  await expect(refusal(page)).toContainText('its result is not known');
+  await expect(refusal(page)).toContainText('it may have been sent');
   // the panel was replaced: the focus is on the notice, not lost
   await expect(page.locator('div:focus > [data-refusal]')).toBeVisible();
   await confirm(page, 'payout-ask-again');

@@ -17,6 +17,7 @@ import {
   latestRelease,
   payoutOffer,
   releaseOffer,
+  undecidedReleases,
   waitsForAsker,
 } from '../../lib/payments/offer';
 import {
@@ -71,7 +72,8 @@ interface FormProps {
 
 function evaluated(data: PayoutCommandResponse): string {
   const { eligibility } = data;
-  if (eligibility === undefined) return 'Checked. The payout was read again.';
+  if (eligibility === undefined)
+    return 'Checked. Once this page has been read again, go by what it shows.';
   if (eligibility.eligible) {
     return 'Every condition holds. The payout now waits for a staff member to send it; nothing was sent.';
   }
@@ -285,21 +287,32 @@ const settlesStuck = (request: ReleaseRequest): string =>
 
 const PRESS_REFRESH = ' Press Refresh in a moment.';
 
+/** The same when two people settle a request whose reports contradict each other (G-COM-005-19). */
+const settlesUndecided = (request: ReleaseRequest): string =>
+  request.provider_read?.found === 'FAILED'
+    ? ' If the payout counted as paid by this request, it then counts as failed. The open items of this request are closed under your name. Nothing is sent again by itself: another staff member can ask for that, and the server refuses it from you.'
+    : ' The payout then counts as paid, and the open items of this request are closed under your name.';
+
 function SettleForm({
   context,
   payout,
   request,
   confirm,
+  undecided = false,
 }: FormProps & {
   readonly request: ReleaseRequest;
   /** What is confirmed; undefined asks the provider. */
   readonly confirm: 'answer' | 'read' | undefined;
+  /** Its reports contradict each other: another person confirms. */
+  readonly undecided?: boolean;
 }) {
-  const id = confirm === undefined ? 'payout-ask' : 'payout-confirm';
+  const deed = confirm === undefined ? 'payout-ask' : 'payout-confirm';
+  const id = request === latestRelease(payout) ? deed : `${deed}-${request.operation_id}`;
   const reason = useReason(`${payoutScope(payout.id)}:${id}`);
   const settled = useExceptionReport();
   const found = confirm === undefined ? undefined : releaseInWords(request, confirm);
-  const stuck = isReadable(payout);
+  const stuck = undecided || isReadable(payout);
+  const settles = undecided ? settlesUndecided : settlesStuck;
   return (
     <PaymentCommand
       context={context}
@@ -312,8 +325,8 @@ function SettleForm({
       }
       statement={
         confirm === undefined
-          ? `This asks the provider what happened to the request of ${when(request.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
-          : `${found ?? ANSWER_UNREADABLE} Confirming records it on this payout under your name, as the provider stated it.${stuck ? settlesStuck(request) : ''} It sends nothing to the provider. ${NEEDS_SIGN_IN}`
+          ? `This asks the provider what happened to the request of ${when(request.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, ${undecided ? 'another person' : 'a person'} confirms the answer next. ${NEEDS_SIGN_IN}`
+          : `${found ?? ANSWER_UNREADABLE} Confirming records it on this payout under your name, as the provider stated it.${stuck ? settles(request) : ''} It sends nothing to the provider. ${NEEDS_SIGN_IN}`
       }
       valid={reason.valid && (confirm === undefined || found !== undefined)}
       send={() =>
@@ -375,6 +388,77 @@ function StuckNote({
   );
 }
 
+/**
+ * A request whose reports contradict each other: what is known, and the step that the server offers. The
+ * person who asked does not see the confirmation: the server would refuse it from them.
+ */
+function Undecided({
+  context,
+  payout,
+  request,
+  userId,
+  mayAsk,
+  mayConfirm,
+}: FormProps & {
+  readonly request: ReleaseRequest;
+  readonly userId: string | undefined;
+  readonly mayAsk: boolean;
+  readonly mayConfirm: boolean;
+}) {
+  const read = request.provider_read;
+  const found = request.outcome_step === 'CONFIRM_FOUND' && read !== null;
+  const askedByMe = found && read.read_by_user_id === userId;
+  const versioned = `${request.operation_id}:${String(payout.version)}`;
+  return (
+    <div data-testid="outcome-undecided" data-request={request.operation_id}>
+      <p>
+        The provider’s reports about the request of {when(request.asked_at)} contradict each other.
+        It is not certain whether the company got this money. Two people settle it: one asks the
+        provider, and another one confirms what it shows.{' '}
+        {read === null || found
+          ? ''
+          : read.found === 'NOTHING'
+            ? `Asked at ${when(read.read_at)}, the provider’s records did not settle it. You can ask again later. If it stays so, tell the commerce lead.`
+            : `What it showed at ${when(read.read_at)} can no longer be confirmed here. Ask again.`}
+      </p>
+      {askedByMe ? (
+        <p data-testid="needs-second-person">
+          {releaseInWords(request, 'read')} You asked, so somebody else must confirm this. Give
+          another staff member the address of this page.
+        </p>
+      ) : null}
+      {found && !askedByMe && mayConfirm ? (
+        <SettleForm
+          key={`confirm:${versioned}:${read.id}`}
+          context={context}
+          payout={payout}
+          request={request}
+          confirm="read"
+          undecided
+        />
+      ) : null}
+      {mayAsk ? (
+        <SettleForm
+          key={`ask:${versioned}`}
+          context={context}
+          payout={payout}
+          request={request}
+          confirm={undefined}
+          undecided
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const REQUEST_OUTCOME = {
+  PAID: ' The company got the money from this request.',
+  NOT_PAID: ' The company got no money from this request.',
+} as const;
+// not certain, or an older server that does not say: never read as "not paid"
+const OUTCOME_NOT_KNOWN =
+  ' It is not known yet whether the company got the money from this request.';
+
 const READ_FOUND = {
   PAID: 'the provider showed it paid',
   FAILED: 'the provider showed it failed',
@@ -426,6 +510,9 @@ function Releases({ payout }: { readonly payout: StaffPayoutResponse }) {
               {request.provider_read === null
                 ? ''
                 : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
+              {request.outcome === 'PAID' || request.outcome === 'NOT_PAID'
+                ? REQUEST_OUTCOME[request.outcome]
+                : OUTCOME_NOT_KNOWN}
               {request.reconciliation_item_id === null
                 ? ''
                 : ` Handed to a person: item ${shortRef(request.reconciliation_item_id)}.`}
@@ -447,10 +534,12 @@ function PaymentPart({
     <section className="card" aria-labelledby="its-payment-title" data-section="its-payment">
       <h2 id="its-payment-title">Its payment</h2>
       {state.phase === 'loading' ? <Loading>Reading the payment.</Loading> : null}
-      {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : (
+            <PaymentNotice refusal={state.stale} reads="unsaid" />
+          )}
           <p>{PAYMENT_STATE[state.data.state]}.</p>
           <h3>Its items for a person</h3>
           <ItemList payment={state.data} />
@@ -480,7 +569,10 @@ export function PayoutBody({
   const asker: Asker | undefined = userId === undefined ? undefined : { person: userId, keys };
   const kept = userId === undefined ? undefined : keys.read(userId, payout.id);
   const held = kept !== undefined && stillOpen(kept, payout) ? kept : undefined;
-  const action = payoutOffer(payout.state);
+  const undecided = undecidedReleases(payout);
+  const offered = payoutOffer(payout.state);
+  // the server refuses a new request while it is not certain that no earlier one paid
+  const action = offered === 'retry' && undecided.length > 0 ? undefined : offered;
   const { ask, confirm } = releaseOffer(payout);
   const request = latestRelease(payout);
   const waiting = waitsForAsker(payout);
@@ -502,6 +594,7 @@ export function PayoutBody({
     ...(sameAgain ? (['release'] as const) : []),
     ...(ask ? (['ask'] as const) : []),
     ...(confirm === undefined ? [] : (['confirm'] as const)),
+    ...(undecided.length > 0 ? (['ask', 'confirm'] as const) : []),
   ];
   const versioned = String(payout.version);
   return (
@@ -540,13 +633,13 @@ export function PayoutBody({
         {stuck && !again && request !== undefined ? (
           <StuckNote payout={payout} request={request} />
         ) : null}
-        {handedOver && !sameAgain && !stuck && !again ? (
+        {handedOver && !sameAgain && !stuck && !again && undecided.length === 0 ? (
           <p data-testid="handed-over">
             The request to send this payout was held back or not applied, and it was handed to a
             person. Nothing on this page moves this payout. Tell the commerce lead.
           </p>
         ) : null}
-        {payout.state === 'RELEASED' ? (
+        {payout.state === 'RELEASED' && undecided.length === 0 ? (
           <p data-testid="not-reported">
             The provider took this payout. It has not reported it paid.
           </p>
@@ -571,6 +664,17 @@ export function PayoutBody({
             request={request}
           />
         ) : null}
+        {undecided.map((one) => (
+          <Undecided
+            key={one.operation_id}
+            context={context}
+            payout={payout}
+            request={one}
+            userId={userId}
+            mayAsk={holds('ask')}
+            mayConfirm={holds('confirm')}
+          />
+        ))}
         {confirm !== undefined && request !== undefined && holds('confirm') ? (
           <SettleForm
             key={`confirm:${versioned}:${request.provider_read?.id ?? ''}`}

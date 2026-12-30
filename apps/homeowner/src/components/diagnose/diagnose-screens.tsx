@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { stateToSay } from '../../lib/commands';
 import {
   SECTION_ORDER,
   type Section,
@@ -23,19 +24,14 @@ import { createIntakeFlow, intakeUrl } from '../../lib/diagnose/flow';
 import { createGuard } from '../../lib/diagnose/guard';
 import { type OutcomeView, caseStatusLabel } from '../../lib/diagnose/outcome';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
-import { pickerItems } from '../../lib/property-dashboard/views';
+import { openHomes, pickerItems } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
 import { ResumeCases } from '../status/resume-cases';
 import { StateView, type ViewState } from '../state-view';
-import {
-  OutcomeScreen,
-  PlaceholderMarker,
-  QuestionsView,
-  SentView,
-  StartView,
-} from './diagnose-views';
+import { OutcomeScreen, QuestionsView, SentView, StartView } from './diagnose-views';
+import { CaseState } from './case-state';
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
 
@@ -66,6 +62,7 @@ function FailureView({
   return (
     <StateView
       state={failure.state}
+      change
       reference={failure.failure.correlationId}
       onRetry={failure.mode === 'again' ? onAgain : onDismiss}
       retryAfterMs={failure.retryAfterMs}
@@ -88,7 +85,6 @@ function StartScreen() {
   const flow = useFlow();
   const guard = useRef(createGuard());
   const preselected = useSearchParams().get('property');
-  const linked = preselected !== null && isUuid(preselected) ? preselected : '';
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
@@ -96,7 +92,11 @@ function StartScreen() {
     (correlationId) => api.call('listProperties', { correlationId }),
     'properties',
   );
-  const properties = result.phase === 'success' ? result.data.properties : undefined;
+  const every = result.phase === 'success' ? result.data.properties : undefined;
+  const properties = every === undefined ? undefined : openHomes(every);
+  const archived =
+    every?.some((one) => one.property_id === preselected && one.status === 'ARCHIVED') === true;
+  const linked = preselected !== null && isUuid(preselected) && !archived ? preselected : '';
   const none = properties?.length === 0 && linked === '';
   useEffect(() => {
     // a homeowner with no home is sent to onboarding (Alternative Flows)
@@ -134,7 +134,7 @@ function StartScreen() {
         return;
       }
       setFailure({
-        state: outcome.state,
+        state: stateToSay(outcome),
         failure: outcome.failure,
         mode: 'again',
         action: 'create',
@@ -144,27 +144,35 @@ function StartScreen() {
   };
 
   return (
-    <>
-      <StartView
-        items={shown}
-        selected={selected}
-        onSelect={setChosen}
-        onStart={() => {
-          void start();
-        }}
-        busy={busy}
-      />
-      <FailureView
-        failure={failure}
-        onAgain={() => {
-          void start();
-        }}
-        onDismiss={() => {
-          setFailure(undefined);
-        }}
-      />
-      {selected === '' ? null : <ResumeCases key={selected} propertyId={selected} />}
-    </>
+    <div className="split">
+      <div>
+        <StartView
+          items={shown}
+          selected={selected}
+          onSelect={setChosen}
+          onStart={() => {
+            void start();
+          }}
+          busy={busy}
+        />
+        <FailureView
+          failure={failure}
+          onAgain={() => {
+            void start();
+          }}
+          onDismiss={() => {
+            setFailure(undefined);
+          }}
+        />
+      </div>
+      {selected === '' ? null : (
+        <ResumeCases
+          key={selected}
+          propertyId={selected}
+          zone={properties?.find((one) => one.property_id === selected)?.geography.time_zone}
+        />
+      )}
+    </div>
   );
 }
 
@@ -215,20 +223,29 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     setFailure({ state, failure: cause, mode: 'again', action, retryAfterMs });
   };
 
-  /** The server's safety check; the one place a stop can come from (A-18). */
+  /**
+   * The server's safety check; the one place a stop can come from (A-18). It takes no guard itself:
+   * `proceed` calls it while holding the guard, and a second `run` there would skip the check.
+   */
+  const check = async (notices: NonNullable<typeof set>['outcome_notices']): Promise<void> => {
+    setFailure(undefined);
+    setBusy(true);
+    const checked = await flow.checkSafety(caseId, notices);
+    if (!alive()) return;
+    setBusy(false);
+    if (!checked.ok) {
+      fail(
+        stateToSay(checked.outcome),
+        checked.outcome.failure,
+        'check',
+        checked.outcome.retryAfterMs,
+      );
+      return;
+    }
+    setOutcome(checked.view);
+  };
   const runCheck = async (notices: NonNullable<typeof set>['outcome_notices']): Promise<void> => {
-    await guard.current.run(async () => {
-      setFailure(undefined);
-      setBusy(true);
-      const checked = await flow.checkSafety(caseId, notices);
-      if (!alive()) return;
-      setBusy(false);
-      if (!checked.ok) {
-        fail(checked.outcome.state, checked.outcome.failure, 'check', checked.outcome.retryAfterMs);
-        return;
-      }
-      setOutcome(checked.view);
-    });
+    await guard.current.run(() => check(notices));
   };
 
   // Reloading a draft whose required answers are all saved re-runs the check, so a stop that was
@@ -258,7 +275,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   for (const part of [loadedCase, loadedQuestions]) {
     if (part.result.phase === 'error') {
       return (
-        <StateView
+        <CaseState
           state={part.result.state}
           reference={part.result.failure.correlationId}
           onRetry={() => {
@@ -276,7 +293,6 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   if (outcome !== undefined) {
     return (
       <>
-        <PlaceholderMarker status={set.release_status} />
         <OutcomeScreen
           view={outcome}
           captureHref={outcome.kind === 'stop' ? undefined : ROUTES.diagnoseCapture(caseId)}
@@ -323,7 +339,12 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
       if (result.case !== undefined) setLatest(result.case);
       if (!result.ok) {
         setBusy(false);
-        fail(result.outcome.state, result.outcome.failure, 'proceed', result.outcome.retryAfterMs);
+        fail(
+          stateToSay(result.outcome),
+          result.outcome.failure,
+          'proceed',
+          result.outcome.retryAfterMs,
+        );
         return;
       }
       // what is saved is now the server's; the draft of those keys is dropped
@@ -339,13 +360,12 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
         setStep(SECTION_ORDER[index + 1] ?? 'safety');
         return;
       }
-      await runCheck(set.outcome_notices);
+      await check(set.outcome_notices);
     });
   };
 
   return (
     <>
-      <PlaceholderMarker status={set.release_status} />
       <QuestionsView
         heading={shown === 'intake' ? 'Tell us about the problem' : 'Safety questions'}
         step={index + 1}
@@ -387,7 +407,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
 function IntakeEntry() {
   const caseId = useSearchParams().get('case');
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Answer a few questions" />;
+    return <CaseState state="not_found" pageHeading="Answer a few questions" />;
   return <IntakeScreen caseId={caseId} />;
 }
 

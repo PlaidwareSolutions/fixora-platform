@@ -18,6 +18,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-013 against a STUBBED API origin (plan D-16), for the states a real server is hard to bring
@@ -75,12 +76,36 @@ interface PaymentState {
   requests: ('WAITING' | 'RESOLVED')[];
   /** What the server states about raising the hold (H-5); absent: null. */
   raise?: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING' | undefined;
+  /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */
+  release?: 'PENDING' | 'RELEASED' | undefined;
+  /** What was charged for work that was not completed (FIX-COM-005 box 4); absent: null. */
+  unfinished?: number | undefined;
+  /** Nobody decided that charge: staff recorded what the card provider had charged. */
+  undecidedCharge?: boolean;
+  /** What the bank gave back of a recorded charge, or that nobody knows it yet. */
+  bankReturn?: number | 'undecided';
+  /** `charge_in_doubt`: held, and something said that this hold was charged. */
+  inDoubt?: boolean;
+  /** The recorded charge is not the ordinary one (G-COM-005-16); absent: null. */
+  difference?:
+    | {
+        reason: 'APPROVED_PRICE' | 'OTHER_PAYMENT';
+        authorized: number;
+        owed: number;
+        undecided?: boolean;
+        otherCharged?: boolean;
+      }
+    | undefined;
 }
 
 type Answer = { status: number; code?: string } | 'abort';
 
 interface Stub {
   payment: PaymentState | null;
+  /** Earlier payments of the work that were found charged (`charged_beside`). */
+  beside: PaymentState[];
+  /** The request's state (FIX-COM-005 box 4: its work can end while money was taken). */
+  requestState: string;
   priced: boolean;
   /** What the status read answers: 200, or a refusal. */
   statusAnswer: number;
@@ -134,6 +159,33 @@ function paymentBody(p: PaymentState) {
     currency: 'USD',
     state_changed_at: AT,
     created_at: AT,
+    hold_release: p.release ?? null,
+    unfinished_work_charge:
+      p.unfinished === undefined
+        ? null
+        : {
+            amount: usd(p.unfinished),
+            charged_for: p.undecidedCharge === true ? null : 'WORK_AND_MATERIALS',
+            decided_at: AT,
+          },
+    dispute_return:
+      p.bankReturn === undefined
+        ? null
+        : {
+            undecided: p.bankReturn === 'undecided',
+            amount: usd(p.bankReturn === 'undecided' ? 0 : p.bankReturn),
+          },
+    charge_in_doubt: p.inDoubt ?? false,
+    charge_difference:
+      p.difference === undefined
+        ? null
+        : {
+            reason: p.difference.reason,
+            authorized: usd(p.difference.authorized),
+            owed_back: usd(p.difference.owed),
+            dispute_undecided: p.difference.undecided ?? false,
+            other_payment_charged: p.difference.otherCharged ?? false,
+          },
     authorizations: p.holds.map((minor, i) => ({
       id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${String(i)}`,
       sequence_number: i + 1,
@@ -175,6 +227,8 @@ const created = (id: string): PaymentState => ({
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     payment: null,
+    beside: [],
+    requestState: 'SCHEDULED',
     priced: true,
     statusAnswer: 200,
     create: { status: 201 },
@@ -201,11 +255,13 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answer(route, 200, {
       data: {
         id: REQUEST,
-        state: 'SCHEDULED',
+        state: stub.requestState,
         state_changed_at: AT,
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        property_id: '77777777-7777-4777-8777-777777777777',
+        diagnostic_case_id: '88888888-8888-4888-8888-888888888888',
         current_appointment_id: APPT,
       },
     }),
@@ -261,6 +317,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     await answer(route, 200, {
       data: {
         work_order_id: WO,
+        charged_beside: stub.beside.map((earlier) => earlier.id),
         payment:
           p === null
             ? null
@@ -270,12 +327,14 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                 version: p.version,
                 state_changed_at: AT,
                 hold_raise: p.raise ?? null,
+                hold_release: p.release ?? null,
               },
       },
     });
   });
   await page.route(new RegExp(`${API_ORIGIN}/api/v1/payments/[^/]+$`), async (route) => {
-    const p = stub.payment;
+    const asked = new URL(route.request().url()).pathname.split('/').at(-1);
+    const p = stub.beside.find((earlier) => earlier.id === asked) ?? stub.payment;
     if (p === null) {
       await answer(route, 403, failure(403, 'AUTH_FORBIDDEN'));
       return;
@@ -453,9 +512,7 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
   await expect(page.getByTestId('payment-scope-text')).toHaveText('Clear the condensate line');
   await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
   await expect(page.getByTestId('payment-price-labor')).toHaveText('$125.00');
-  await expect(page.getByTestId('payment-not-for-release')).toHaveText(
-    'Placeholder payment wording, not for release (OD-W6-12).',
-  );
+  await expect(page.getByTestId('payment-not-for-release')).toHaveText('(Placeholder)');
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   await checkAccessibility();
 
@@ -581,8 +638,10 @@ test('AC-3: a decline shows nothing charged, the contact and a new card; the ret
     payment: { ...created(PAY), state: 'AUTH_FAILED', version: 3, requests: ['RESOLVED'] },
   });
   await page.goto(PAGE);
-  await expect(page.getByTestId('payment-status-title')).toHaveText('The card was not authorized');
-  await expect(page.getByTestId('payment-status-text')).toContainText('Nothing was charged');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
+  await expect(page.getByTestId('payment-status-text')).toContainText(
+    'Fixora has recorded no charge',
+  );
   await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');
   await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
   await checkAccessibility();
@@ -806,7 +865,7 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   // meanwhile the server moved (a person or another device); the reconnect re-reads it
   stub.payment = { ...created(PAY), state: 'AUTH_FAILED', version: 3, requests: ['RESOLVED'] };
   await context.setOffline(false);
-  await expect(page.getByTestId('payment-status-title')).toHaveText('The card was not authorized');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
   expect(stub.reads).toBeGreaterThan(reads);
   // the payment changed meanwhile: nothing is left to send, so the kept send is gone
   await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
@@ -855,6 +914,308 @@ test('step 4: later changes come from the server (adjusted, captured, refunded),
   );
   await expect(page.getByTestId('payment-refund')).toContainText('$50.00 refunded');
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('FIX-COM-005 box 4: a charge for work that was not completed is told after the job ended', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'CANCELLED',
+    payment: {
+      ...created(PAY),
+      state: 'CAPTURED',
+      version: 6,
+      holds: [18550],
+      capture: 4050,
+      requests: ['RESOLVED'],
+      unfinished: 4050,
+    },
+  });
+  // the way there from the request, though nobody is on it any more
+  await page.goto(`/diagnose/request?request=${REQUEST}`);
+  await page.getByTestId('service-payment-link').click();
+  const charge = page.getByTestId('payment-unfinished');
+  await expect(charge.getByTestId('payment-unfinished-amount')).toHaveText('$40.50');
+  await expect(charge.getByTestId('payment-unfinished-for')).toHaveText(
+    'Work that was done and materials that were used',
+  );
+  await expect(charge.getByTestId('payment-unfinished-state')).toHaveText('Your card was charged.');
+  await expect(charge).toContainText('If you do not agree with this charge');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  await charge.getByTestId('payment-support').click();
+  await expect(page).toHaveURL(/\/support$/);
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-16: the bank gave the charge of an ended job back: that is said, and no refund is promised', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const charged = {
+    ...created(PAY),
+    state: 'CAPTURED',
+    version: 6,
+    holds: [18550],
+    capture: 18550,
+    requests: ['RESOLVED' as const],
+    unfinished: 18550,
+    undecidedCharge: true,
+  };
+  const stub = await install(page, {
+    requestState: 'CANCELLED',
+    payment: { ...charged, bankReturn: 'undecided' },
+  });
+  await page.goto(`/service/${REQUEST}/payment`);
+  const objection = page.getByTestId('payment-unfinished-object');
+  await expect(objection).toContainText('the outcome is not clear yet');
+  await expect(page.getByTestId('payment-bank-return')).toHaveCount(0);
+  await checkAccessibility();
+  stub.payment = { ...charged, bankReturn: 18550 };
+  await page.reload();
+  await expect(page.getByTestId('payment-bank-return')).toHaveText('$185.50');
+  await expect(objection).toContainText('You have all of this charge back.');
+  await expect(objection).not.toContainText('can refund');
+  await checkAccessibility();
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('FIX-COM-005 box 4: the payment of an ended job stays on the page, whatever a person records', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const asked = {
+    ...created(PAY),
+    state: 'CAPTURE_PENDING',
+    version: 6,
+    holds: [18550],
+    requests: ['RESOLVED' as const],
+  };
+  const stub = await install(page, { requestState: 'CANCELLED', payment: asked });
+  await page.goto(`/service/${REQUEST}/payment`);
+  const past = page.getByTestId('payment-past');
+  await expect(past).toHaveAttribute('data-standing', 'checking');
+  await expect(past.getByRole('heading')).toHaveText('A person at Fixora is checking this payment');
+  const recorded: readonly (readonly [PaymentState, string, string])[] = [
+    [
+      { ...asked, state: 'CAPTURED', version: 7, capture: 12050 },
+      'charge',
+      'Your card was charged',
+    ],
+    [
+      { ...asked, state: 'AUTH_FAILED', version: 7 },
+      'ended',
+      'Your card is no longer held for this work',
+    ],
+    [
+      { ...asked, state: 'CREATED', version: 7, holds: [], release: 'RELEASED' },
+      'ended',
+      'Your card is no longer held for this work',
+    ],
+    [{ ...asked, state: 'AUTHORIZED', version: 7 }, 'held', 'Amount held for work that ended'],
+  ];
+  for (const [payment, standing, title] of recorded) {
+    stub.payment = payment;
+    await page.reload();
+    await expect(past).toHaveAttribute('data-standing', standing);
+    await expect(past.getByRole('heading')).toHaveText(title);
+    await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+    await expect(page.getByTestId('payment-inactive')).toHaveCount(0);
+    if (standing === 'charge') {
+      await expect(past.getByTestId('payment-capture-amount')).toHaveText('$120.50');
+    }
+    await checkAccessibility();
+  }
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-16: charged more than authorized: the three amounts, and the page follows the refund', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const charged: PaymentState = {
+    ...created(PAY),
+    state: 'CAPTURED',
+    version: 5,
+    capture: 20000,
+    requests: ['RESOLVED'],
+    difference: { reason: 'APPROVED_PRICE', authorized: 18550, owed: 1450 },
+  };
+  const stub = await install(page, { payment: charged });
+  await page.goto(PAGE);
+  const difference = page.getByTestId('payment-difference');
+  await expect(difference.getByRole('heading')).toHaveText(
+    'You were charged more than you authorized',
+  );
+  await expect(difference.getByTestId('payment-difference-authorized')).toHaveText('$185.50');
+  await expect(difference.getByTestId('payment-difference-charged')).toHaveText('$200.00');
+  await expect(difference.getByTestId('payment-difference-owed')).toHaveText('$14.50');
+  await checkAccessibility();
+  // asked for, and nobody knows yet whether it was paid: it is still owed
+  const refund = { minor: 1450, completed: false };
+  stub.payment = { ...charged, version: 6, refunds: [refund], requests: ['WAITING'] };
+  await page.reload();
+  await expect(difference.getByTestId('payment-difference-owed')).toHaveText('$14.50');
+  await expect(page.getByTestId('payment-refund')).toContainText('waiting for the card provider');
+  stub.payment = {
+    ...charged,
+    state: 'PARTIALLY_REFUNDED',
+    version: 7,
+    refunds: [{ ...refund, completed: true }],
+    difference: { reason: 'APPROVED_PRICE', authorized: 18550, owed: 0 },
+  };
+  await page.reload();
+  await expect(difference).toContainText(
+    'The amount above what you authorized was given back to you.',
+  );
+  await expect(difference.getByTestId('payment-difference-owed')).toHaveCount(0);
+  // less than authorized: said, and nothing more is asked for
+  stub.payment = {
+    ...charged,
+    capture: 10000,
+    difference: { reason: 'APPROVED_PRICE', authorized: 18550, owed: 0 },
+  };
+  await page.reload();
+  await expect(difference).toContainText('Fixora does not charge the rest by itself.');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-24: held, and something said that the hold was charged: the page no longer says that nothing was charged', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const held: PaymentState = { ...created(PAY), state: 'AUTHORIZED', version: 3, holds: [18550] };
+  const stub = await install(page, { payment: held });
+  await page.goto(PAGE);
+  const section = page.getByTestId('payment-status');
+  await expect(section).toContainText('Nothing has been charged');
+  stub.payment = { ...held, inDoubt: true };
+  await page.reload();
+  await expect(section).toContainText('A person at Fixora is checking this payment');
+  await expect(section).toContainText('Fixora has recorded no charge of your card');
+  await expect(section).not.toContainText('Nothing has been charged');
+  await expect(section).toContainText('Amount held, as Fixora recorded it');
+  await expect(page.getByTestId('payment-raise')).toHaveCount(0);
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-16: an earlier payment of the same work was charged: told beside the current one, and no card is asked for until it is given back', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const earlier: PaymentState = {
+    ...created('99999999-9999-4999-8999-999999999998'),
+    state: 'CAPTURED',
+    version: 5,
+    capture: 18550,
+    requests: ['RESOLVED'],
+    difference: { reason: 'OTHER_PAYMENT', authorized: 18550, owed: 18550 },
+  };
+  const held: PaymentState = {
+    ...created(PAY),
+    state: 'AUTHORIZED',
+    version: 3,
+    holds: [18550],
+    requests: ['RESOLVED'],
+  };
+  const stub = await install(page, { payment: held, beside: [earlier] });
+  await page.goto(PAGE);
+  const difference = page.getByTestId('payment-difference');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Your card is authorized');
+  await expect(page.getByTestId('payment-status-text')).toContainText(
+    'This payment has not been charged. An earlier payment for this work was charged; see below.',
+  );
+  await expect(page.getByTestId('payment-status-text')).not.toContainText(
+    'Nothing has been charged',
+  );
+  await expect(difference).toContainText('All of it is owed back to you');
+  await expect(difference).toContainText('Fixora does not charge your other payment for this work');
+  await expect(difference.getByTestId('payment-difference-owed')).toHaveText('$185.50');
+  await checkAccessibility();
+  // the newer hold ended too: no card is asked for while the earlier charge is owed back
+  stub.payment = { ...held, state: 'AUTH_FAILED', version: 4, holds: [] };
+  await page.reload();
+  await expect(page.getByTestId('payment-status-text')).toContainText(
+    'once all of it was given back',
+  );
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  // the homeowner disputed the earlier charge: nothing is promised while the bank decides
+  const disputed = { reason: 'OTHER_PAYMENT', authorized: 18550, owed: 18550 } as const;
+  stub.beside = [
+    { ...earlier, state: 'DISPUTED', version: 7, difference: { ...disputed, undecided: true } },
+  ];
+  await page.reload();
+  await expect(difference).toContainText('Until it is clear what your bank decided');
+  await expect(difference).not.toContainText('as a refund to your card');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  // the bank gave all of it back: a card can be entered again
+  stub.beside = [
+    { ...earlier, state: 'DISPUTED', version: 8, difference: { ...disputed, owed: 0 } },
+  ];
+  await page.reload();
+  await expect(difference).toContainText('All of it was given back to you.');
+  await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
+  stub.beside = [
+    {
+      ...earlier,
+      state: 'REFUNDED',
+      version: 8,
+      refunds: [{ minor: 18550, completed: true }],
+      difference: { reason: 'OTHER_PAYMENT', authorized: 18550, owed: 0 },
+    },
+  ];
+  await page.reload();
+  await expect(difference).toContainText('All of it was given back to you.');
+  await expect(difference.getByTestId('payment-refund')).toContainText('$185.50 refunded');
+  await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+  // the other payment was charged before the earlier charge was found: nothing says that it was not
+  stub.payment = { ...held, state: 'CAPTURED', version: 5, capture: 18550 };
+  stub.beside = [{ ...earlier, difference: { ...disputed, otherCharged: true } }];
+  await page.reload();
+  await expect(difference).toContainText('All of it is owed back to you');
+  await expect(difference).not.toContainText('does not charge your other payment');
+});
+
+test('while the card provider has not answered, the page names support beside it', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, {
+    payment: {
+      ...created(PAY),
+      state: 'AUTHORIZATION_PENDING',
+      version: 2,
+      requests: ['WAITING'],
+    },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-status-title')).toHaveText(
+    'Waiting for the card provider',
+  );
+  await expect(page.getByTestId('payment-status').getByTestId('payment-support')).toHaveAttribute(
+    'href',
+    '/support',
+  );
 });
 
 test('D-15: the FIX-HO-020 baseline (A1 to A6) on the payment states, at 320 and 1280', async ({
@@ -1227,6 +1588,35 @@ test('Part 2 review MINOR-5: a card taken while the device went offline is kept;
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
 });
 
+test('G-COM-004-1: while the hold of an ended job is freed, and after, the card is never offered again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const held = {
+    ...created(PAY),
+    version: 4,
+    holds: [12500],
+    requests: ['RESOLVED' as const],
+  };
+  const stub = await install(page, {
+    payment: { ...held, state: 'AUTHORIZED', release: 'PENDING' },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await expect(page.getByTestId('payment-raise')).toHaveCount(0);
+  stub.payment = { ...held, version: 5, holds: [], state: 'CREATED', release: 'RELEASED' };
+  await page.reload();
+  await expect(page.locator('main')).toContainText('Fixora holds no authorization from your card');
+  await expect(page.getByTestId('payment-hold-amount')).toHaveCount(0);
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/was charged/);
+  await checkAccessibility();
+  expect(stub.sent).toHaveLength(0);
+});
+
 /** The key of a raise: the payment's id with the version added to its last digits. */
 const RAISE_3 = '99999999-9999-4999-8999-99999999999c';
 const RAISE_4 = '99999999-9999-4999-8999-99999999999d';
@@ -1294,7 +1684,7 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   await page.goto(PAGE);
   await page.getByTestId('payment-raise-ask').click();
   await expect(page.getByTestId('payment-raise-text')).toContainText(
-    'Fixora has no confirmation that the new total is held. Nothing was charged.',
+    'Fixora has no confirmation that the new total is held. This request did not charge your card.',
   );
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
   await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');
@@ -1310,6 +1700,30 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   // the second request is a new one: the first moved the payment's version
   expect(posts(stub, '/adjust-authorization').map((s) => s.key)).toEqual([RAISE_3, RAISE_4]);
   await checkAccessibility();
+});
+
+test('H-5: the provider answers between the two reads of one refresh: the page still reads the decline by itself', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  // the status was read before the answer (WAITING), the payment after it (every request resolved)
+  const stub = await install(page, {
+    payment: toRaise(),
+    afterRaise: { requests: ['RESOLVED', 'RESOLVED'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-ask').click();
+  const raise = page.getByTestId('payment-raise');
+  await expect(raise).toHaveAttribute('data-standing', 'WAITING');
+  stub.payment = {
+    ...toRaise(),
+    version: 4,
+    requests: ['RESOLVED', 'RESOLVED'],
+    raise: 'NOT_RAISED',
+  };
+  await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 15_000 });
+  await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
 });
 
 test('H-5: an offer that is out of date: the refusal is a changed payment, the page reads again and sends nothing more', async ({
@@ -1358,4 +1772,16 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   const all = posts(stub, '/adjust-authorization');
   expect(all).toHaveLength(before + 1);
   expect(new Set(all.map((s) => s.key))).toEqual(new Set([RAISE_3]));
+});
+
+test('text at 200% on the smallest phone: the payment page fits, with one way back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await page.goto(`/service/${REQUEST}/payment`);
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  await expect(page.getByTestId('payment-price')).toBeVisible();
+  expect(await largeTextProblems(page)).toEqual([]);
 });

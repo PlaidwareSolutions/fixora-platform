@@ -31,7 +31,7 @@ test('the home prompts a holder to look, and the page shows every list with the 
   await expect(page.getByRole('heading', { level: 1, name: 'Service exceptions' })).toBeVisible();
   await expect(list(page, 'needs-person').locator('tbody tr')).toHaveCount(2);
   await expect(list(page, 'refused-completions')).toContainText(
-    'No completion policy version is active',
+    'No rule for finishing a job is in force',
   );
   await expect(list(page, 'rejection-paths')).toContainText('Can be confirmed now');
   await expect(
@@ -122,6 +122,37 @@ test('a refusal of one list stays on that list, and Refresh reads it again', asy
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(list(page, 'refused-completions').getByRole('alert')).toHaveCount(0);
   await expect(list(page, 'refused-completions').locator('tbody tr')).toHaveCount(1);
+  expect(es.violations).toEqual([]);
+});
+
+test('an ordinary list refused after it was shown keeps its rows, marked', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const es = new ExceptionsStub();
+  await enter(page, es, ALL, '/ops/exceptions');
+  const refused = list(page, 'refused-completions');
+  await expect(refused.locator('tbody tr')).toHaveCount(1);
+  es.failNext = { match: /refused-completions$/, answer: err(403, 'AUTH_FORBIDDEN') };
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(refused.getByRole('alert')).toBeVisible();
+  await expect(refused.locator('tbody tr')).toHaveCount(1);
+  expect(es.violations).toEqual([]);
+});
+
+test('a code entered in another tab: "Enter the code" reads the lists again', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const es = new ExceptionsStub();
+  es.failNext = {
+    match: /refused-completions$/,
+    answer: err(403, 'AUTH_MULTI_FACTOR_REQUIRED'),
+  };
+  await enter(page, es, ALL, '/ops/exceptions');
+  const enterCode = page.getByRole('button', { name: 'Enter the code' });
+  await expect(enterCode).toBeVisible();
+  await expect(list(page, 'refused-completions').locator('tbody tr')).toHaveCount(0);
+  // the server accepts the next read
+  await enterCode.click();
+  await expect(list(page, 'refused-completions').locator('tbody tr')).toHaveCount(1);
+  await expect(enterCode).toHaveCount(0);
   expect(es.violations).toEqual([]);
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { P, WO2, historyPage, wireEntry } from '../history/fixtures.test-support';
 import { parseHistoryPage } from '../history/read';
@@ -90,6 +90,7 @@ function store(now = NOW) {
   const fake = fakeStorage();
   const rejected: string[] = [];
   const kept = createKeptReads({
+    enabled: true,
     caches: fake.storage,
     origin: ORIGIN,
     now: () => now,
@@ -117,8 +118,8 @@ describe('what is kept (D-2)', () => {
         heading: null,
         items: [
           { label: 'Address', text: '1 Test Lane, Testville, ZZ 00000' },
-          { label: 'Market', text: 'Test Market' },
-          { label: 'Service region', text: 'Test Region' },
+          { label: 'Area', text: 'Test Market' },
+          { label: 'Service area', text: 'Test Region' },
           { label: 'Community', text: 'Test Community' },
         ],
       },
@@ -283,6 +284,7 @@ describe('the store (D-3 to D-5, D-9)', () => {
     expect(rejected).toEqual(['unknown_version', 'malformed']);
 
     const later = createKeptReads({
+      enabled: true,
       caches: storage,
       origin: ORIGIN,
       now: () => NOW + KEEP_AT_MOST_MS,
@@ -308,8 +310,50 @@ describe('the store (D-3 to D-5, D-9)', () => {
     expect(all()).toEqual([]);
   });
 
+  it('T-KR-20 switched off (the ops fallback): what an earlier build kept goes on load, nothing is kept or shown again', async () => {
+    const { kept: earlier, storage, all, stores } = store();
+    await earlier.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    await earlier.keep(keptServiceHistory(P, historyView(), NOW), OWNER, yes);
+    stores.set('someone-else', new FakeCache(stores, 'someone-else'));
+    expect(all()).toHaveLength(2);
+
+    const off = createKeptReads({
+      enabled: false,
+      caches: storage,
+      origin: ORIGIN,
+      now: () => NOW,
+    });
+    await vi.waitFor(() => {
+      expect([...stores.keys()]).toEqual(['someone-else']);
+    });
+    await off.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    expect([...stores.keys()]).toEqual(['someone-else']);
+
+    // an old page that is still open keeps one again: it is not shown, and the next load deletes it
+    await earlier.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    expect(all()).toHaveLength(1);
+    expect(await off.read('property', property.property_id, OWNER)).toBeUndefined();
+    createKeptReads({ enabled: false, caches: storage, origin: ORIGIN, now: () => NOW });
+    await vi.waitFor(() => {
+      expect(all()).toEqual([]);
+    });
+  });
+
+  it('T-KR-21 switched on: a load deletes nothing that is kept', async () => {
+    const { kept, storage, all } = store();
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    const next = createKeptReads({
+      enabled: true,
+      caches: storage,
+      origin: ORIGIN,
+      now: () => NOW,
+    });
+    expect(await next.read('property', property.property_id, OWNER)).toBeDefined();
+    expect(all()).toHaveLength(1);
+  });
+
   it('T-KR-15 without Cache Storage nothing is kept and nothing fails', async () => {
-    const kept = createKeptReads({ caches: undefined, origin: ORIGIN });
+    const kept = createKeptReads({ enabled: true, caches: undefined, origin: ORIGIN });
     await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
     expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
     await kept.forget(property.property_id);
@@ -350,6 +394,7 @@ describe('the store (D-3 to D-5, D-9)', () => {
       delete: () => Promise.reject(new Error('refused')),
     };
     const kept = createKeptReads({
+      enabled: true,
       caches: refusing,
       origin: ORIGIN,
       now: () => NOW,
@@ -362,6 +407,7 @@ describe('the store (D-3 to D-5, D-9)', () => {
     expect(failures).toEqual([]);
 
     const broken = createKeptReads({
+      enabled: true,
       caches: { ...refusing, open: () => Promise.reject(new Error('refused')) },
       origin: ORIGIN,
       onClearFailed: () => failures.push('clear'),

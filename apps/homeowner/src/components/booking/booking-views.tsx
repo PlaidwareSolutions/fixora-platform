@@ -4,15 +4,21 @@ import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
 import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booking/offer';
-import type { Outcome } from '../../lib/booking/request-view';
+import type { OpenRequest } from '../../lib/booking/load';
+import { type ClosedByFixora, type Outcome, outcomeOf } from '../../lib/booking/request-view';
 import type { Refusal } from '../../lib/booking/refusal';
+import { formatInstant } from '../../lib/property-dashboard/time';
 import { ROUTES } from '../../lib/routes';
+import { tradeName } from '../../lib/services/words';
+import type { VisitStage } from '../../lib/tracking/visit-stage';
+import { TryAgain } from '../try-again';
+import { STATE_WORDS } from './booking-entry';
 
 /**
  * The views of the request flow (FIX-HO-008 D4 to D7). The words written here are plain chrome:
  * headings, labels, and what is and is not yet true. Nothing here states a price, an amount, a
  * time a technician will come or the name of one. The server's own commitment wording (OD-W4-08)
- * is shown as it arrived and only when the server sent it. There is no cancel control (OD-W4-10).
+ * is shown as it arrived and only when the server sent it. There is no cancel control here: `CancelRequest` of the tracking flow is it (G-FUL-002-1).
  */
 const day = new Intl.DateTimeFormat('en-US', {
   weekday: 'long',
@@ -67,15 +73,22 @@ export function blockLabel(w: AllowedWindow, zone: string): string {
 /** The first run takes focus only when asked to (`onMount`); every later run (a step change) always does. */
 export const takesFocus = (firstRun: boolean, onMount: boolean): boolean => !firstRun || onMount;
 
-/** Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step. */
-export function useStepFocus(step: string, onMount = false) {
+/**
+ * Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step.
+ * `quiet` is for a step that ends because the person opened something else: the focus belongs there.
+ */
+export function useStepFocus(step: string, onMount = false, quiet = false) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    const focus = takesFocus(first.current, onMount);
+    const firstRun = first.current;
+    const focus = takesFocus(firstRun, onMount);
     first.current = false;
-    if (focus) ref.current?.focus();
-  }, [step, onMount]);
+    // a mount that asks for the focus comes from what the person just did here: it is never quiet
+    if (focus && (firstRun || !quiet)) ref.current?.focus();
+    // the step decides: `onMount` is of the mount alone, and the other thing closing again changes nothing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
   return ref;
 }
 
@@ -87,6 +100,7 @@ export function BookingForm({
   onToggle,
   onReview,
   onBack,
+  returned = false,
   onSend,
   caseId,
 }: {
@@ -97,20 +111,26 @@ export function BookingForm({
   readonly onToggle: (id: string) => void;
   readonly onReview: () => void;
   readonly onBack: () => void;
+  /** The person came back to the form from an answer, so the focus goes to its heading. */
+  readonly returned?: boolean;
   readonly onSend: () => void;
   readonly caseId: string;
 }) {
   const picked = offer.windows.filter((w) => chosen.has(windowId(w)));
   const atLimit = picked.length >= offer.maxWindows;
-  const heading = useStepFocus(step);
+  const heading = useStepFocus(step, returned);
   if (step === 'review') {
     return (
-      <section data-testid="booking-review" aria-labelledby="booking-heading">
+      <section
+        data-testid="booking-review"
+        aria-labelledby="booking-heading"
+        className="card form-page"
+      >
         <h1 id="booking-heading" ref={heading} tabIndex={-1}>
           Check your request
         </h1>
         <h2>Times you are available</h2>
-        <ul data-testid="booking-review-windows">
+        <ul data-testid="booking-review-windows" className="plain-rows">
           {picked.map((w) => (
             <li key={windowId(w)}>{blockLabel(w, offer.timeZone)}</li>
           ))}
@@ -123,7 +143,7 @@ export function BookingForm({
         <p role="status" aria-live="polite" data-testid="booking-sending">
           {sending ? 'Sending your request. Please wait.' : ''}
         </p>
-        <p>
+        <p className="actions">
           <button
             type="button"
             onClick={() => {
@@ -134,7 +154,13 @@ export function BookingForm({
           >
             {sending ? 'Sending' : 'Send request'}
           </button>{' '}
-          <button type="button" onClick={onBack} disabled={sending} data-testid="booking-back">
+          <button
+            className="secondary"
+            type="button"
+            onClick={onBack}
+            disabled={sending}
+            data-testid="booking-back"
+          >
             Change times
           </button>
         </p>
@@ -142,7 +168,11 @@ export function BookingForm({
     );
   }
   return (
-    <section data-testid="booking-choose" aria-labelledby="booking-heading">
+    <section
+      data-testid="booking-choose"
+      aria-labelledby="booking-heading"
+      className="card form-page"
+    >
       <h1 id="booking-heading" ref={heading} tabIndex={-1}>
         Request a technician
       </h1>
@@ -152,9 +182,9 @@ export function BookingForm({
           if (picked.length > 0) onReview();
         }}
       >
-        <fieldset>
+        <fieldset className="windows">
           <legend>When are you available?</legend>
-          <p id="booking-help">
+          <p id="booking-help" className="help">
             Choose up to {offer.maxWindows}. These are the times Fixora can take.
           </p>
           {offer.windows.map((w) => {
@@ -179,7 +209,7 @@ export function BookingForm({
             );
           })}
         </fieldset>
-        <p>
+        <p className="actions">
           <button type="submit" disabled={picked.length === 0} data-testid="booking-review-button">
             Review request
           </button>{' '}
@@ -220,7 +250,9 @@ export function RefusalView({
       data-testid="booking-refused"
       data-kind={refusal.kind}
       aria-labelledby="refusal-heading"
+      className="card form-page stop"
     >
+      <span aria-hidden="true" className="icon-chip" data-icon="alert" />
       <h1 id="refusal-heading" ref={heading} tabIndex={-1}>
         We could not send this request
       </h1>
@@ -228,25 +260,113 @@ export function RefusalView({
       {refusal.alternative === 'waitlist' ? (
         <p data-testid="booking-waitlist-option">
           If Fixora doesn&apos;t serve your area yet, you can{' '}
-          <Link href={ROUTES.waitlist} data-testid="booking-waitlist">
+          <Link className="in-text" href={ROUTES.waitlist} data-testid="booking-waitlist">
             join the waitlist
           </Link>
           .
         </p>
       ) : null}
-      <p>
+      <p className="actions">
         {refusal.alternative === 'choose_again' ? (
           <button type="button" onClick={onChooseAgain} data-testid="booking-choose-again">
             Choose other times
           </button>
         ) : null}
         {refusal.alternative === 'retry' ? (
-          <button type="button" onClick={onRetry} data-testid="booking-retry">
+          <button className="secondary" type="button" onClick={onRetry} data-testid="booking-retry">
             Try again
           </button>
         ) : null}{' '}
-        <Link href={ROUTES.support}>Contact support</Link> ·{' '}
-        <Link href={ROUTES.home}>Back to home</Link>
+        <span className="foot-links">
+          <Link href={ROUTES.support}>Contact support</Link> ·{' '}
+          <Link href={ROUTES.home}>Back to home</Link>
+        </span>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The person has an open request for this problem already, for example one whose answer was lost.
+ * Nothing new was made. To open it comes first; another one is only made when it is asked for.
+ */
+export function OpenRequestView({
+  requests,
+  windows,
+  zone,
+  onAnother,
+  onChooseAgain,
+}: {
+  readonly requests: readonly OpenRequest[];
+  /** The times of the request that was not made. */
+  readonly windows: readonly AllowedWindow[];
+  readonly zone: string;
+  readonly onAnother: () => void;
+  readonly onChooseAgain: () => void;
+}) {
+  const heading = useStepFocus('open', true);
+  const many = requests.length > 1;
+  return (
+    <section
+      role="alert"
+      data-testid="booking-open-request"
+      aria-labelledby="open-request-heading"
+      className="card form-page"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="inbox" />
+      <h1 id="open-request-heading" ref={heading} tabIndex={-1}>
+        {many
+          ? 'You already have requests for this problem'
+          : 'You already have a request for this problem'}
+      </h1>
+      <p>We did not make a new one.</p>
+      <ul className="entries">
+        {requests.map((request, index) => (
+          <li key={request.id}>
+            <p>
+              {many ? `Request ${String(requests.length - index)}: ` : 'Your request: '}
+              {STATE_WORDS[outcomeOf(request.state)]}
+              {request.since === undefined ? '' : `, since ${formatInstant(request.since, zone)}`}
+            </p>
+            <p>
+              <Link
+                href={ROUTES.diagnoseRequest(request.id)}
+                className="button"
+                data-testid="booking-open-it"
+                {...(many
+                  ? { 'aria-label': `Open it: request ${String(requests.length - index)}` }
+                  : {})}
+              >
+                Open it
+              </Link>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <h2>Do you need a second one?</h2>
+      <p>It would be a separate request, with the times you just chose:</p>
+      <ul className="plain-rows">
+        {windows.map((w) => (
+          <li key={windowId(w)}>{blockLabel(w, zone)}</li>
+        ))}
+      </ul>
+      <p className="actions">
+        <button
+          type="button"
+          className="secondary"
+          onClick={onAnother}
+          data-testid="booking-another"
+        >
+          Ask for another one as well
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={onChooseAgain}
+          data-testid="booking-open-choose-again"
+        >
+          Choose other times
+        </button>
       </p>
     </section>
   );
@@ -259,7 +379,8 @@ export function RefusalView({
 export function SentView({ requestId }: { readonly requestId: string }) {
   const heading = useStepFocus('sent', true);
   return (
-    <section data-testid="booking-sent" aria-labelledby="sent-heading">
+    <section data-testid="booking-sent" aria-labelledby="sent-heading" className="card narrow">
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h1 id="sent-heading" ref={heading} tabIndex={-1}>
         Your request was received
       </h1>
@@ -267,7 +388,11 @@ export function SentView({ requestId }: { readonly requestId: string }) {
         No technician is booked yet and no appointment time is confirmed.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="booking-sent-link">
+        <Link
+          href={ROUTES.diagnoseRequest(requestId)}
+          className="button"
+          data-testid="booking-sent-link"
+        >
           See your request
         </Link>
       </p>
@@ -278,10 +403,15 @@ export function SentView({ requestId }: { readonly requestId: string }) {
 /** No offer: nothing to request. A normal page with the way back, never a form. */
 export function NoOfferView({ caseId }: { readonly caseId: string }) {
   return (
-    <section data-testid="booking-no-offer" aria-labelledby="booking-heading">
+    <section
+      data-testid="booking-no-offer"
+      aria-labelledby="booking-heading"
+      className="card narrow"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="calendar" />
       <h1 id="booking-heading">Requests are not available for this result</h1>
       <p>This result cannot be turned into a request.</p>
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.diagnoseResult(caseId)}>Back to your result</Link> ·{' '}
         <Link href={ROUTES.home}>Back to home</Link>
       </p>
@@ -289,7 +419,7 @@ export function NoOfferView({ caseId }: { readonly caseId: string }) {
   );
 }
 
-const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
+const TITLES: Readonly<Record<Outcome, { title: string; text?: string }>> = {
   matching: {
     title: 'Looking for a technician',
     text: 'Your request was received. No technician is booked yet and no appointment time is confirmed.',
@@ -308,11 +438,11 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
   assigned: {
     title: 'A technician is assigned',
-    text: 'A technician has been assigned to your request. The appointment time is not confirmed on this screen.',
+    text: 'Your request now has a technician.',
   },
   scheduled: {
+    // the card of the visit, right below, says when
     title: 'Your appointment is scheduled',
-    text: 'An appointment has been scheduled for your request.',
   },
   neutral: {
     title: 'We could not show this request',
@@ -320,43 +450,116 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
 };
 
+/**
+ * The request itself stays "scheduled" to its end, so what became of the visit gives the heading: its own
+ * card, or the card of the work, says how it stands.
+ */
+const STAGES: Readonly<Record<Exclude<VisitStage, 'planned'>, { title: string; text: string }>> = {
+  begun: { title: "Your technician's visit", text: 'How it stands now is shown below.' },
+  cancelled: {
+    title: 'No visit is planned now',
+    text: 'Your appointment was cancelled. Your request is still open, and your technician can set a new time.',
+  },
+  done: {
+    title: "Your technician's visit is over",
+    text: "What Fixora's record says about it is shown below.",
+  },
+};
+
+/** A request a person at Fixora closed: who did it, and why when the server tells the reason. */
+const CLOSED_BY_FIXORA = {
+  title: 'Fixora closed this request',
+  reasons: {
+    HOMEOWNER_NOT_REACHED: 'We tried to reach you and could not, so a person at Fixora closed it.',
+    HOMEOWNER_ASKED: 'Someone in your household asked us to close it, and a person at Fixora did.',
+  },
+  other: 'A person at Fixora closed it. Contact support if you want to know more.',
+  after: 'Nothing further will happen on it. If you still need help, you can send a new request.',
+} as const;
+
 export function RequestOutcomeView({
   outcome,
+  closedByFixora,
+  tradeCode,
+  home,
+  noVisit = false,
+  visitStage = 'planned',
   stale,
   onRetry,
   notice,
+  focusStep = 'read',
 }: {
   readonly outcome: Outcome;
+  /** Set when the server says that Fixora closed a cancelled request. */
+  readonly closedByFixora?: ClosedByFixora | undefined;
+  /** What the request is about, as the server's code. */
+  readonly tradeCode?: string | undefined;
+  /** The address of the home it is for, once that was read. */
+  readonly home?: string | undefined;
+  /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
+  readonly noVisit?: boolean;
+  /** What became of the visit, as its own card and the card of the work were last read. */
+  readonly visitStage?: VisitStage;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
+  /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
+  readonly focusStep?: string;
 }) {
-  const copy = TITLES[outcome];
+  const copy =
+    outcome === 'cancelled' && closedByFixora !== undefined
+      ? {
+          title: CLOSED_BY_FIXORA.title,
+          text: `${closedByFixora === null ? CLOSED_BY_FIXORA.other : CLOSED_BY_FIXORA.reasons[closedByFixora]} ${CLOSED_BY_FIXORA.after}`,
+        }
+      : outcome === 'scheduled' && visitStage !== 'planned'
+        ? STAGES[visitStage]
+        : TITLES[outcome];
+  const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
-      <h1 id="request-heading">Your request</h1>
-      <div role="status" aria-live="polite">
+      <h1 id="request-heading" ref={heading} tabIndex={-1}>
+        Your request
+      </h1>
+      {/* outside the live region: it is read later and must not repeat the state */}
+      {home === undefined ? null : <p data-testid="request-home">Home: {home}</p>}
+      <div role="status" aria-live="polite" className="card">
+        <span aria-hidden="true" className="icon-chip" data-icon="route" />
+        {tradeCode === undefined ? null : (
+          <p data-testid="request-trade">Service: {tradeName(tradeCode)}</p>
+        )}
         <h2 data-testid="request-title">{copy.title}</h2>
-        <p data-testid="request-text">{copy.text}</p>
+        {copy.text === undefined ? null : <p data-testid="request-text">{copy.text}</p>}
+        {outcome === 'assigned' && noVisit ? (
+          <div data-testid="request-no-visit">
+            <p>No visit time is set for this request yet. Once it is, you will see it here.</p>
+            <p>
+              <Link href={ROUTES.calendar}>Open your calendar</Link>
+            </p>
+          </div>
+        ) : null}
         {stale ? (
-          <p data-testid="request-stale">
-            This may be out of date.{' '}
-            <button type="button" onClick={onRetry}>
-              Try again
-            </button>
+          <p className="notice stale" data-testid="request-stale">
+            This may be out of date. <TryAgain onRetry={onRetry} />
           </p>
         ) : null}
       </div>
       {notice === undefined || notice === null ? null : <p>{notice}</p>}
-      <p>
-        {outcome === 'neutral' ? (
-          <button type="button" onClick={onRetry}>
-            Try again
-          </button>
-        ) : null}{' '}
-        <Link href={ROUTES.support}>Contact support</Link> ·{' '}
-        <Link href={ROUTES.home}>Back to home</Link>
-      </p>
+      {outcome === 'neutral' ? (
+        <p>
+          <TryAgain onRetry={onRetry} />
+        </p>
+      ) : null}
     </section>
+  );
+}
+
+/** The ways on from the request page, after everything the page says about the request. */
+export function RequestFootLinks() {
+  return (
+    <p className="foot-links" data-testid="request-foot">
+      <Link href={ROUTES.support}>Contact support</Link> ·{' '}
+      <Link href={ROUTES.home}>Back to home</Link>
+    </p>
   );
 }

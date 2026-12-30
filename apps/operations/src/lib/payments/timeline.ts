@@ -2,7 +2,7 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText } from './money';
 import { ANSWERED_AS, COMMAND_LABEL, disputeText, itemKind } from './labels';
-import { isAboutPayout } from './offer';
+import { isAboutPayout, requestsOf } from './offer';
 
 /**
  * What happened to a payment, from the times in its own record (FIX-OPSW-008 D-11). Each line says what
@@ -25,7 +25,7 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
       text: `${amountText(hold.amount)} was held on the customer’s card.`,
     });
   }
-  for (const intent of payment.intents) {
+  for (const intent of requestsOf(payment)) {
     entries.push({
       id: `asked-${intent.operation_id}`,
       at: intent.asked_at,
@@ -36,6 +36,31 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
         id: `settled-${intent.operation_id}`,
         at: intent.resolved_at,
         text: `The request to ${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)} ${ANSWERED_AS[intent.resolution]}.`,
+      });
+    }
+  }
+  for (const decision of payment.kept_hold_decisions) {
+    const { charge } = decision;
+    entries.push({
+      id: `decision-${decision.id}`,
+      at: decision.proposed_at,
+      text:
+        charge === null
+          ? 'Staff decided to free the hold without a charge.'
+          : `A charge of ${amountText(charge.amount)} for unfinished work was proposed.`,
+    });
+    if (charge !== null && decision.decided_at !== null) {
+      entries.push({
+        id: `decision-made-${decision.id}`,
+        at: decision.decided_at,
+        text: `The charge of ${amountText(charge.amount)} for unfinished work was confirmed by staff.`,
+      });
+    }
+    if (charge !== null && decision.ended_at !== null) {
+      entries.push({
+        id: `decision-ended-${decision.id}`,
+        at: decision.ended_at,
+        text: `The decision to charge ${amountText(charge.amount)} for unfinished work ended without a charge.`,
       });
     }
   }

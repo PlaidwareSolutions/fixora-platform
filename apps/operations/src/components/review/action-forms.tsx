@@ -1,10 +1,11 @@
 'use client';
 
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
+import type { DraftStore } from '@fixora/staff-shell';
 
 import { useServices } from '../../lib/app-context';
 import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
-import type { Refusal } from '../../lib/review/refusals';
+import { type Refusal, type ReviewStep, reviewRefusal } from '../../lib/review/refusals';
 import {
   type ReviewDeps,
   closeReview,
@@ -12,10 +13,16 @@ import {
   concludeReview,
   startReview,
 } from '../../lib/review/review-api';
-import { REVIEW_COMPLETED_REPORTS, useAction } from '../../lib/review/use-action';
+import {
+  type ActionReportNames,
+  type ActionResult,
+  REVIEW_COMPLETED_REPORTS,
+  useAction,
+} from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
 import { ActionPanel } from './action-panel';
+import { TradeChoice, tradeAnswered, tradeStatement, useBookableTrades } from './trade-choice';
 
 /**
  * The forms of the reviewer commands (FIX-OPSW-005 D3 to D6, D11, D12). Each form is rendered only
@@ -35,44 +42,123 @@ export interface ActionProps {
   readonly onBlock: (refusal: Refusal) => void;
   /** The server's last refusal, shown by the workbench; `undefined` clears it. */
   readonly onNotice: (refusal: Refusal | undefined) => void;
+  readonly onSend: (last: LastSend | undefined) => void;
 }
 
-function useHandlers(props: ActionProps) {
-  return {
-    onRefusal: (refusal: Refusal) => {
-      props.onNotice(refusal);
-      if (refusal.effect === 'second_factor') props.onBlock(refusal);
-      else if (refusal.effect === 'refetch') props.onRefetch();
-    },
-  };
+/** The last command of this page: whether its answer is still awaited, and the same request once more. */
+export interface LastSend {
+  readonly running: boolean;
+  /** Sends the same body under the same key: what was applied is answered, not applied twice. */
+  readonly again: () => void;
+}
+
+/** One command of the page. The workbench knows of it, because the form may be gone when it answers. */
+function useReviewAction(
+  props: ActionProps,
+  names?: ActionReportNames,
+  step: ReviewStep = 'decide',
+) {
+  const action = useAction(names);
+  function run<T>(
+    name: string,
+    call: () => Promise<ActionResult<T>>,
+    { onOk }: { readonly onOk: (data: T, replayed: boolean) => void },
+  ): void {
+    const again = (): void => {
+      props.onNotice(undefined);
+      props.onSend({ running: true, again });
+      void action.run(name, call, {
+        onOk: (data, replayed) => {
+          props.onSend(undefined);
+          onOk(data, replayed);
+        },
+        onRefusal: (answer) => {
+          const refusal = reviewRefusal(answer, step);
+          props.onSend({ running: false, again });
+          props.onNotice(refusal);
+          if (refusal.effect === 'second_factor') props.onBlock(refusal);
+          else if (refusal.effect === 'refetch') props.onRefetch();
+        },
+      });
+    };
+    again();
+  }
+  return { ...action, run };
 }
 
 const scope = (entry: HumanReviewQueueEntry): string => `review-${entry.review_id}`;
+
+/** The text fields of the forms, by the name each is kept under. */
+const TEXT_FIELDS = [
+  'guidance-id',
+  'guidance-version',
+  'code',
+  'scope',
+  'conclude-notes',
+  'send-back-notes',
+  'complete-notes',
+] as const;
+
+/** Whether the person typed something for this review that is still kept. */
+export const hasTyped = (drafts: Pick<DraftStore, 'get'>, reviewId: string): boolean =>
+  TEXT_FIELDS.some((field) => (drafts.get(`review-${reviewId}:${field}`) ?? '').trim() !== '');
 
 const applied = (replayed: boolean): string =>
   replayed ? ' This request had already been applied; nothing was applied twice.' : '';
 
 export function StartAction(props: ActionProps) {
   const { entry, deps } = props;
-  const action = useAction();
-  const handlers = useHandlers(props);
+  const action = useReviewAction(props);
   return (
     <ActionPanel
       id="start"
       title="Start review"
-      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and no operation reassigns a review."
+      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it. Do not start it if you asked for this case or belong to its household: Fixora refuses that, and another reviewer must take it."
       valid
       action={action}
       onConfirm={() => {
-        props.onNotice(undefined);
-        void action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
+        action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
           onOk: () => {
             props.onRefetch();
           },
-          ...handlers,
         });
       }}
     />
+  );
+}
+
+const TAKE_OVER_TITLE = 'Take over from a reviewer who may not review this case';
+
+/**
+ * A review another person started, when that person may not review the case (Diagnosis amendment
+ * A-57). The queue read does not say whether they may, so the panel says the condition and the server
+ * decides: for a reviewer who may, nothing changes and the refusal reads the list again. It is the
+ * start operation, sent on a review under way.
+ */
+export function TakeOverAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useReviewAction(props, undefined, 'take_over');
+  return (
+    <ActionPanel
+      id="take-over"
+      title={TAKE_OVER_TITLE}
+      statement="Fixora now checks whether the reviewer who started this review may review the case. If they may, nothing changes and the review stays with them. If they may not, you become its reviewer, and the change is recorded with both names."
+      valid
+      action={action}
+      onConfirm={() => {
+        action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
+          onOk: () => {
+            props.onRefetch();
+          },
+        });
+      }}
+    >
+      <p>
+        You normally do nothing here: a review stays with the reviewer who started it, also when it
+        takes long. Use this only when that reviewer asked for the case or belongs to its household,
+        so that they may not review it. If they asked you to close the case for safety, do it now.
+      </p>
+    </ActionPanel>
   );
 }
 
@@ -92,8 +178,7 @@ export function closeStatement(heldForPerson: boolean): string {
 
 export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
   const { entry, deps } = props;
-  const action = useAction(REVIEW_COMPLETED_REPORTS);
-  const handlers = useHandlers(props);
+  const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS, 'safety_close');
   const [guidanceId, setGuidanceId] = useDraft(`${scope(entry)}:guidance-id`);
   const [guidanceVersion, setGuidanceVersion] = useDraft(`${scope(entry)}:guidance-version`);
   const version = guidanceVersionOf(guidanceVersion);
@@ -106,8 +191,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
       action={action}
       onConfirm={() => {
         if (version === undefined) return;
-        props.onNotice(undefined);
-        void action.run(
+        action.run(
           'safety_close',
           () =>
             closeReview(deps, entry.review_id, {
@@ -119,7 +203,6 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
             onOk: (data, replayed) => {
               props.onDone(`The case is closed (status ${data.status}).${applied(replayed)}`);
             },
-            ...handlers,
           },
         );
       }}
@@ -152,9 +235,10 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
 export function ConcludeAction(props: ActionProps) {
   const { entry, deps } = props;
   const { settings } = useServices();
-  const action = useAction(REVIEW_COMPLETED_REPORTS);
-  const handlers = useHandlers(props);
+  const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
   const [code, setCode] = useDraft(`${scope(entry)}:code`);
+  const [trade, setTrade] = useDraft(`${scope(entry)}:trade`);
+  const trades = useBookableTrades(deps);
   const [summary, setSummary] = useDraft(`${scope(entry)}:scope`);
   const [notes, setNotes] = useDraft(`${scope(entry)}:conclude-notes`);
   // presentation only: a production composition refuses scope content, and the server decides
@@ -163,17 +247,19 @@ export function ConcludeAction(props: ActionProps) {
     <ActionPanel
       id="conclude"
       title="Write the result"
-      statement="The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. This cannot be undone."
-      valid={CODE_PATTERN.test(code) && notes.length <= MAX_NOTE_LENGTH}
+      statement={`The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. ${tradeStatement(trade)} This cannot be undone.`}
+      valid={
+        CODE_PATTERN.test(code) && tradeAnswered(trades, trade) && notes.length <= MAX_NOTE_LENGTH
+      }
       action={action}
       onConfirm={() => {
-        props.onNotice(undefined);
-        void action.run(
+        action.run(
           'conclude',
           () =>
             concludeReview(deps, entry.review_id, {
               expectedVersion: entry.case_version,
               code,
+              trade,
               scopeSummary: showScope ? summary : '',
               notes,
             }),
@@ -183,7 +269,6 @@ export function ConcludeAction(props: ActionProps) {
                 `The result was recorded (case status ${data.status}).${applied(replayed)}`,
               );
             },
-            ...handlers,
           },
         );
       }}
@@ -209,6 +294,7 @@ export function ConcludeAction(props: ActionProps) {
           }}
         />
       </div>
+      <TradeChoice trades={trades} trade={trade} onChange={setTrade} />
       {showScope ? (
         <>
           <div className="field wide">
@@ -244,8 +330,7 @@ export function ConcludeAction(props: ActionProps) {
 
 export function SendBackAction(props: ActionProps) {
   const { entry, deps } = props;
-  const action = useAction(REVIEW_COMPLETED_REPORTS);
-  const handlers = useHandlers(props);
+  const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
   const [notes, setNotes] = useDraft(`${scope(entry)}:send-back-notes`);
   return (
     <ActionPanel
@@ -255,8 +340,7 @@ export function SendBackAction(props: ActionProps) {
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
-        props.onNotice(undefined);
-        void action.run(
+        action.run(
           'send_back',
           () =>
             completeReview(deps, entry.review_id, {
@@ -268,7 +352,6 @@ export function SendBackAction(props: ActionProps) {
             onOk: (_data, replayed) => {
               props.onDone(`The case was sent back for more evidence.${applied(replayed)}`);
             },
-            ...handlers,
           },
         );
       }}
@@ -297,8 +380,7 @@ export function SendBackAction(props: ActionProps) {
 
 export function CompleteAction(props: ActionProps) {
   const { entry, deps } = props;
-  const action = useAction(REVIEW_COMPLETED_REPORTS);
-  const handlers = useHandlers(props);
+  const action = useReviewAction(props, REVIEW_COMPLETED_REPORTS);
   const [notes, setNotes] = useDraft(`${scope(entry)}:complete-notes`);
   return (
     <ActionPanel
@@ -308,8 +390,7 @@ export function CompleteAction(props: ActionProps) {
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
-        props.onNotice(undefined);
-        void action.run(
+        action.run(
           'complete',
           () =>
             completeReview(deps, entry.review_id, {
@@ -321,7 +402,6 @@ export function CompleteAction(props: ActionProps) {
             onOk: (_data, replayed) => {
               props.onDone(`The review was completed as result ready.${applied(replayed)}`);
             },
-            ...handlers,
           },
         );
       }}

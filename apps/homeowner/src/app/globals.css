@@ -187,14 +187,18 @@ button.secondary {
 /* FIX-HO-020 (accessibility baseline, plan D-2 A3; precedent FIX-TECH-019): touch targets of at least
    44 x 44 CSS px at phone width for the stand-alone links (the header navigation, a link alone in its
    paragraph, list item or table cell), the disclosure summaries and the selects; buttons and inputs already have
-   it above. `:only-child` ignores text nodes, so a link that ends a sentence as its paragraph's only element
-   (the sign-in page's "Create an account" link, the records page's no-homes link) also gets the box and does
-   not wrap across lines; that is cosmetic and kept (plan G-HO-020-6). */
+   it above. `:only-child` ignores text nodes, so a link inside a sentence that is its paragraph's only
+   element says so with `in-text` and flows and wraps like the words around it; `in-text-links.test.ts`
+   finds a link that forgets to (plan G-HO-020-6). Links side by side at the foot of a page or in a row
+   of actions are stand-alone too. */
 header.shell a,
-p > a:only-child,
-li > a:only-child,
-th > a:only-child,
-td > a:only-child {
+p > a:only-child:where(:not(.in-text)),
+li > a:only-child:where(:not(.in-text)),
+th > a:only-child:where(:not(.in-text)),
+td > a:only-child:where(:not(.in-text)),
+dd > a:only-child:where(:not(.in-text)),
+.foot-links > a,
+.actions > a:where(:not(.button, .in-text)) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

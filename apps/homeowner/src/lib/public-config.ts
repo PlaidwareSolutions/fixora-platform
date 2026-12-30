@@ -28,4 +28,11 @@ export const homeownerPublicSection = definePublicSection('homeowner', {
       owner: 'FIX-HO-005',
     })
     .optional(),
+  PUBLIC_LABEL_PHOTO: field
+    .enum(['off', 'on'] as const, {
+      description:
+        'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',
+      owner: 'FIX-HO-023',
+    })
+    .withDefault('off'),
 });

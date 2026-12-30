@@ -10,10 +10,15 @@ import {
   checkStands,
   disputeCheckFinding,
   receivedBefore,
+  returnedByList,
 } from '../../domain/state-machines/dispute-result.js';
+import type { Payment } from '../../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { isNoDisputeAnAnswer, isRefusedDisputeToCheck } from './given-back.js';
+import { tellOfHeldPayouts } from './held-payouts.js';
+import type { PayoutRuntime } from './payout-commands.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -74,7 +79,7 @@ export async function checkPaymentDisputesCommand(
       throw notParticipant();
     }
     requireExpectedVersion(payment.version, input.expectedVersion);
-    if (payment.state !== 'DISPUTED') {
+    if (!(await isToCheck(runtime, tx, payment))) {
       throw new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, {
         details: { reason: 'NOT_DISPUTED' },
       });
@@ -97,6 +102,14 @@ export async function checkPaymentDisputesCommand(
     });
   });
 }
+
+/** A disputed payment, or a charge of which a dispute was reported and refused (G-COM-005-16, G-COM-005-34). */
+const isToCheck = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> =>
+  payment.state === 'DISPUTED' || (await isRefusedDisputeToCheck(runtime, tx, payment));
 
 /** A read the provider did not answer: counted and logged by its stable code, never an id. */
 function reportUnread(runtime: CommerceRuntime, code: string): void {
@@ -123,7 +136,7 @@ function reportUnread(runtime: CommerceRuntime, code: string): void {
  * The finding is made under the payment's lock, as every report is recorded.
  */
 export async function runDisputeCheck(
-  runtime: CommerceRuntime,
+  runtime: PayoutRuntime,
   followUp: DisputeCheckFollowUp,
 ): Promise<DisputeCheckFinding | undefined> {
   const { paymentId, askedByUserId } = followUp;
@@ -131,12 +144,12 @@ export async function runDisputeCheck(
   const database = requireDatabase(runtime);
   const begun = await database.transaction(async (tx) => {
     const payment = await runtime.payments.loadPayment(tx, paymentId);
-    if (payment?.state !== 'DISPUTED') return undefined;
+    if (payment === undefined || !(await isToCheck(runtime, tx, payment))) return undefined;
     if (payment.provider !== providers.provider) {
       throw new TypeError('runDisputeCheck: the providers are not those of the payment');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
-    const startedAt = await runtime.providerEvents.disputeCheckStart(tx);
+    const startedAt = await runtime.providerEvents.providerAskStart(tx);
     return { charges: new Set(captures.map((c) => c.providerReference)), startedAt };
   });
   if (begun === undefined) return undefined;
@@ -165,7 +178,8 @@ export async function runDisputeCheck(
     listed = null;
   }
   return database.transaction(async (tx) => {
-    await runtime.payments.lockPayment(tx, paymentId);
+    const payment = await runtime.payments.lockPayment(tx, paymentId);
+    if (payment === undefined) throw new Error('runDisputeCheck: the payment vanished');
     const reports = await runtime.providerEvents.listDisputeReports(tx, paymentId);
     const known = reports.flatMap((r) =>
       r.providerReference === null ? [] : [r.providerReference],
@@ -183,6 +197,17 @@ export async function runDisputeCheck(
       finding,
       startedAt: begun.startedAt,
       knownReports,
+      returned: returnedByList(
+        payment,
+        listed,
+        finding,
+        begun.charges.size > 0 && (await isNoDisputeAnAnswer(runtime, tx, payment)),
+      ),
+    });
+    // a payout that this answer holds back is shown to a person until it can go
+    await tellOfHeldPayouts(runtime, tx, payment, 'CheckPaymentDisputes', {
+      type: 'user',
+      id: askedByUserId,
     });
     return finding;
   });

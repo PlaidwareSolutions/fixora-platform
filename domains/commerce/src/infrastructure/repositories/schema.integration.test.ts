@@ -47,6 +47,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
+  'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
   'payouts.payee_share_minor': 'non-negative',
   'payouts.processing_fee_minor': 'non-negative',
@@ -55,6 +56,10 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'reconciliation_items.difference_minor': 'signed',
   // FIX-COM-002 (migration 0071): the amount a command asked the provider for
   'provider_call_intents.amount_minor': 'positive',
+  // FIX-COM-005 box 4 (migration 0169): the hold, the most of it that could be charged, and the amount
+  'kept_hold_charges.hold_minor': 'positive',
+  'kept_hold_charges.chargeable_minor': 'positive',
+  'kept_hold_charges.amount_minor': 'positive',
   // FIX-COM-004 Part 2 (migration 0092): the amount a provider reported in a webhook fact
   'provider_event_fact_amounts.amount_minor': 'positive',
   // FIX-COM-002 Part 3 (migration 0117): the payout amount a person's release asked the provider for
@@ -113,6 +118,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_fact_sweep_failures',
         // G-COM-005-5 (migration 0161): what a staff check of a payment's disputes found
         'dispute_checks',
+        // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+        'dispute_check_returns',
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
@@ -122,6 +129,22 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'customer_reference_intents',
         // FIX-COM-002 Part 11 (migration 0146): the asks of a payee's provider account
         'payee_onboarding_intents',
+        // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
+        'check_failures',
+        // FIX-COM-005 box 4 (migration 0169): decisions about a kept hold, and a false report set aside
+        'kept_hold_charges',
+        'kept_hold_decisions',
+        'false_charge_reviews',
+        // FIX-COM-005 box 2 (migration 0172)
+        'refund_checks',
+        // G-COM-002-16 (migration 0173)
+        'not_taken_reads',
+        'not_taken_confirmations',
+        // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
+        'payout_outcome_reviews',
+        // G-COM-002-7: what the provider said about a company's account
+        'payee_status_readings',
+        'payee_status_items',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -190,6 +213,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payout_release_repeats.sequence_number',
         // the call's attempts when a repeat was asked, never an amount
         'payout_release_repeats.after_attempt',
+        // G-COM-002-31 (migration 0162): failures in a row, never an amount
+        'check_failures.failures',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -242,7 +267,11 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     );
     // M-12: the basis is the approved price the authorization of the named scope version holds
     expect(def('platform_fees_approved_price_fkey')).toBe(
-      'FOREIGN KEY (payment_authorization_id, payment_id, currency, scope_version_id, basis_minor) REFERENCES commerce.payment_authorizations(id, payment_id, currency, scope_version_id, amount_minor)',
+      'FOREIGN KEY (approved_price_authorization_id, payment_id, currency, scope_version_id, basis_minor) REFERENCES commerce.payment_authorizations(id, payment_id, currency, scope_version_id, amount_minor)',
+    );
+    // FIX-COM-005 box 4: but for a decided charge, whose basis is exactly the decided amount
+    expect(def('platform_fees_kept_hold_charge_fkey')).toBe(
+      'FOREIGN KEY (kept_hold_charge_id, payment_id, currency, payment_authorization_id, scope_version_id, basis_minor) REFERENCES commerce.kept_hold_charges(id, payment_id, currency, payment_authorization_id, scope_version_id, amount_minor)',
     );
     // D-29: a payout is held to the share and to the processing fee of the same capture
     expect(def('payouts_payee_amount_fkey')).toBe(
@@ -383,7 +412,14 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
     // G-COM-005-9: the repeats of a payout release (0153), CONFIDENTIAL
     // G-COM-005-5: the staff checks of a payment's disputes (0161), CONFIDENTIAL
-    expect(comments).toHaveLength(29);
+    // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
+    // FIX-COM-005 box 4: a kept hold's charge and decision, and the check of a false report (0169), CONFIDENTIAL
+    // G-COM-005-13: the staff checks of an earlier refund (0172), CONFIDENTIAL
+    // G-COM-002-16: a request that never arrived (0173), CONFIDENTIAL
+    // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
+    // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
+    // G-COM-002-7: the answers about a company's account, and the company of an item about one (0179), CONFIDENTIAL
+    expect(comments).toHaveLength(40);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -391,7 +427,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
           row.name === 'reconciliation_item_operations' ||
           row.name === 'provider_event_fact_sweeps' ||
           row.name === 'provider_call_read_attempts' ||
-          row.name === 'provider_event_fact_sweep_failures'
+          row.name === 'provider_event_fact_sweep_failures' ||
+          row.name === 'check_failures'
           ? /^INTERNAL:/
           : /^CONFIDENTIAL:/,
       );
@@ -439,6 +476,18 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
         'payee_onboarding_intents.asked_by_user_id',
+        // FIX-COM-005 box 4 (0169)
+        'kept_hold_decisions.proposed_by_user_id',
+        'kept_hold_decisions.decided_by_user_id',
+        'false_charge_reviews.read_by_user_id',
+        'false_charge_reviews.confirmed_by_user_id',
+        'refund_checks.read_by_user_id',
+        'not_taken_reads.read_by_user_id',
+        'not_taken_confirmations.read_by_user_id',
+        'not_taken_confirmations.confirmed_by_user_id',
+        'payout_outcome_reviews.paid_reference',
+        'payout_outcome_reviews.read_by_user_id',
+        'payout_outcome_reviews.confirmed_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -466,6 +515,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // migration 0175: charged after it had ended, beside the job's one live payment
+        'beside_live',
       ],
       payment_authorizations: [
         'id',
@@ -500,6 +551,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'policy_name',
         'policy_version',
         'computed_at',
+        // FIX-COM-005 box 4 (migration 0169): the decided charge it was taken from; else the price's own hold
+        'kept_hold_charge_id',
+        'approved_price_authorization_id',
         'created_at',
       ],
       payee_amounts: [
@@ -663,6 +717,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'split_policy_name',
         'split_policy_version',
         'split_rate_bps',
+        // FIX-COM-005 box 4 (migration 0169): the staff decision it carries out, and that it was taken back
+        'kept_hold_decision_id',
+        'withdrawn_at',
         'asked_by_user_id',
         'asked_at',
         'resolution',
@@ -734,6 +791,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'known_reports',
         'created_at',
       ],
+      dispute_check_returns: ['check_id', 'currency', 'amount_minor'],
       provider_event_fact_sweep_failures: [
         'provider_event_id',
         'attempt',
@@ -757,6 +815,17 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_payee_reference',
         'recorded_at',
         'created_at',
+      ],
+      // G-COM-002-31 (migration 0162)
+      check_failures: [
+        'id',
+        'check_name',
+        'payout_id',
+        'failures',
+        'last_error_code',
+        'counted_at',
+        'created_at',
+        'updated_at',
       ],
       // G-COM-005-9 (migration 0153)
       payout_release_repeats: [
@@ -790,6 +859,106 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'created_at',
         'updated_at',
+      ],
+      // FIX-COM-005 box 4 (migration 0169): references, codes, instants and the three amounts; the reason is
+      // in the audit record (D-17)
+      kept_hold_charges: [
+        'id',
+        'payment_id',
+        'currency',
+        'payment_authorization_id',
+        'scope_version_id',
+        'hold_minor',
+        'chargeable_minor',
+        'amount_minor',
+        'evidence_kind',
+        'evidence_id',
+        'charged_for',
+        'proposed_audit_id',
+        'created_at',
+      ],
+      kept_hold_decisions: [
+        'id',
+        'payment_id',
+        'outcome',
+        'status',
+        'kept_hold_charge_id',
+        'proposed_by_user_id',
+        'proposed_at',
+        'decided_by_user_id',
+        'decided_at',
+        'one_person_allowed',
+        'ended_at',
+        'created_at',
+        'updated_at',
+      ],
+      refund_checks: [
+        'id',
+        'provider_read_id',
+        'payment_id',
+        'operation_id',
+        'read_by_user_id',
+        'clear',
+        'refunds_shown',
+        'started_at',
+        'created_at',
+      ],
+      not_taken_reads: [
+        'id',
+        'payment_id',
+        'operation_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'hold_gone',
+        'started_at',
+        'created_at',
+      ],
+      not_taken_confirmations: [
+        'operation_id',
+        'read_id',
+        'read_by_user_id',
+        'nothing_taken',
+        'confirmed_by_user_id',
+        'confirmed_at',
+      ],
+      payee_status_readings: [
+        'id',
+        'payee_provider_reference_id',
+        'status',
+        'asked_at',
+        'created_at',
+      ],
+      payee_status_items: [
+        'reconciliation_item_id',
+        'payee_organization_id',
+        'provider',
+        'created_at',
+      ],
+      payout_outcome_reviews: [
+        'provider_read_id',
+        'payout_id',
+        'operation_id',
+        'finding',
+        'paid_reference',
+        'read_at',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
+      ],
+      false_charge_reviews: [
+        'provider_read_id',
+        'payment_id',
+        'operation_id',
+        'read_at',
+        'read_by_user_id',
+        'confirmed_by_user_id',
+        'confirmed_at',
+        'created_at',
+        // migration 0171: whether the provider showed a charge
+        'result',
+        // migration 0175: what the charge is for
+        'job',
       ],
     };
     const byTable = new Map<string, string[]>();

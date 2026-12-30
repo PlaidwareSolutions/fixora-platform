@@ -63,6 +63,7 @@ describe('payment refusals (D-8)', () => {
     'COMMERCE_PAYMENT_METHOD_NOT_READY',
     'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
     'COMMERCE_PAYMENT_ENTRY_HELD',
+    'COMMERCE_PAYEE_NOT_READY',
     'COMMERCE_PAYEE_ALREADY_ONBOARDED',
     'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
     'COMMERCE_LIVE_PAYMENT_EXISTS',
@@ -134,6 +135,8 @@ describe('payment refusals (D-8)', () => {
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
     // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
+    // recording a reported charge names this one itself (G-COM-005-16)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'JOB_UNKNOWN'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -144,7 +147,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(16);
+    expect(applicable).toHaveLength(19);
   });
 
   const bodyOf = (code: string, details: Record<string, string>): string =>
@@ -155,10 +158,22 @@ describe('payment refusals (D-8)', () => {
       /Ask the provider again, then confirm the new answer.*tell the commerce lead/,
     );
   });
+  it('an earlier refund nobody checked: check it first, and never a promise that nothing was paid', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', {
+      precondition: 'EARLIER_REFUND_NOT_CHECKED',
+    });
+    expect(body).toMatch(/Check with the provider.*tell the commerce lead/);
+    expect(body).toContain('may still have paid it');
+  });
   it('a refund reported paid: the way out also where the page has no button to check it', () => {
     const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REFUND_REPORTED_PAID' });
     expect(body).toContain('If there is no such button');
     expect(body).toContain('tell the commerce lead');
+  });
+  it('a decline that is not proven: the way on is the check, and another person who confirms it', () => {
+    const body = bodyOf('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'DECLINE_NOT_PROVEN' });
+    expect(body).toMatch(/Check with the provider.*another staff member confirms.*tried again/);
+    expect(body).not.toContain('cannot be tried again');
   });
   it('a wrong hold that was charged: no asking again, and why the item stays', () => {
     const body = bodyOf('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'CHARGE_REPORTED' });
@@ -188,12 +203,12 @@ describe('payment refusals (D-8)', () => {
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
     expect(paymentCopy(refusal.id).body).toMatch(
-      /payout, charge the card again, or send the refund again/,
+      /payout, charge the card again, or ask for or send a refund/,
     );
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
     );
   });
 
@@ -207,6 +222,16 @@ describe('payment refusals (D-8)', () => {
       ).reasons,
     ).toEqual(['CLAIM_OPEN', 'SIGNOFF_MISSING']);
   });
+});
+
+it('an earlier request that may never be answered: staff are not told to wait or to try again (G-COM-005-26)', () => {
+  const refusal = paymentRefusalOf(
+    api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'EARLIER_REQUEST_UNDECIDED' }),
+  );
+  const { body } = paymentCopy(refusal.id);
+  expect(body).toContain('may never answer it; pressing again does not change that');
+  expect(body).toContain('tell the commerce lead');
+  expect(body).not.toMatch(/wait for|try again/i);
 });
 
 describe('a refusal about a lost record (section 4c)', () => {
@@ -298,6 +323,7 @@ describe('a refusal of a new setup address (G-COM-002-11 a)', () => {
 
   it.each([
     ['COMMERCE_PAYEE_SETUP_FINISHED', 409, /finished its setup.*needs no setup address/],
+    ['COMMERCE_PAYEE_PAYOUTS_NOT_HELD', 409, /setup is finished.*waits for Fixora.*commerce lead/],
     ['COMMERCE_PAYEE_NOT_ONBOARDED', 409, /has no account/],
     ['COMMERCE_PAYEE_ONBOARDING_HELD', 409, /open item.*payments page/],
     ['COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE', 503, /gave no setup address.*again/],
@@ -364,6 +390,42 @@ describe('when a request is answered for good (D-15)', () => {
     expect(
       paymentRefusalOf({ kind, correlationId: 'corr-1' } as unknown as ApiFailure).settled,
     ).toBe(false);
+  });
+});
+
+describe('an answer to a payment step that cannot be read', () => {
+  const unread = [
+    { kind: 'malformed', status: 200, correlationId: 'corr-1' } as const,
+    api('SOMETHING_NEW', {}, 500),
+  ];
+  const noAnswer = [
+    ...unread,
+    { kind: 'timeout', correlationId: 'corr-1' } as const,
+    { kind: 'network', correlationId: 'corr-1' } as const,
+    api('DATABASE_UNAVAILABLE', {}, 503),
+  ];
+  it('is not known, never refused, and never invites a second payment; the record is read again', () => {
+    for (const failure of unread) {
+      const refusal = paymentRefusalOf(failure);
+      expect(refusal).toMatchObject({ id: 'unconfirmed', effect: 'refetch', settled: false });
+    }
+    for (const failure of noAnswer) {
+      const { title, body } = refusalCopy(paymentRefusalOf(failure));
+      expect(`${title} ${body}`).not.toMatch(
+        /refused|Nothing was|applied once|try again|send(s|ing)? it again/i,
+      );
+      expect(body).toContain('do not ask for it a second time');
+      expect(body).toContain('tell the commerce lead with the reference below');
+    }
+  });
+  it('of a kept refund or payout says that it may have been made', () => {
+    for (const failure of noAnswer) {
+      for (const earlier of ['refund', 'payout'] as const) {
+        const { body } = refusalCopy({ ...paymentRefusalOf(failure), earlier });
+        expect(body).toMatch(/still has no answer: it may have been (made|sent)/);
+        expect(body).not.toContain('What you typed');
+      }
+    }
   });
 });
 

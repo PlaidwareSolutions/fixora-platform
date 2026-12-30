@@ -16,6 +16,7 @@ import {
   readBoundStatus,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readChargeRefunds,
   readPayeeStatus,
 } from './reads.js';
 import {
@@ -39,7 +40,7 @@ describe('the scripted fake of both ports', () => {
   test('it carries every method of both ports and the scripted provider label', () => {
     const fake = createScriptedPaymentProvider();
     expect(PAYMENT_PORT_METHODS).toEqual([...PAYMENT_GATEWAY_METHODS, ...PAYOUT_PROVIDER_METHODS]);
-    expect(PAYMENT_PORT_METHODS).toHaveLength(16);
+    expect(PAYMENT_PORT_METHODS).toHaveLength(17);
     for (const method of PAYMENT_GATEWAY_METHODS)
       expect(typeof fake.gateway[method]).toBe('function');
     for (const method of PAYOUT_PROVIDER_METHODS)
@@ -208,10 +209,52 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
     ).toBe('ACTIVE');
   });
 
+  test('G-COM-005-13: a list of refunds is taken only whole, well formed and with each refund once', async () => {
+    const fake = createScriptedPaymentProvider();
+    const query = { captureReference: 'acct_1/pi_1' };
+    const paid = {
+      providerReference: 'acct_1/re_1',
+      status: 'SUCCEEDED',
+      amount: money(500n, 'USD'),
+    };
+    fake.scripts.listRefunds.script(
+      succeed({ complete: true, refunds: [{ ...paid, extra: 'dropped' }] }),
+      succeed({ complete: false, refunds: [paid] }),
+    );
+    expect(await readChargeRefunds(fake.providers, query, CONTEXT)).toEqual({
+      complete: true,
+      refunds: [paid],
+    });
+    expect(await readChargeRefunds(fake.providers, query, CONTEXT)).toEqual({ complete: false });
+    expect(fake.sentInputs('listRefunds')).toEqual([query, query]);
+    for (const answer of [
+      {},
+      { complete: true },
+      { complete: 'yes', refunds: [paid] },
+      { complete: true, refunds: [paid, paid] },
+      { complete: true, refunds: [{ ...paid, status: 'succeeded' }] },
+      { complete: true, refunds: [{ ...paid, amount: null }] },
+      { complete: true, refunds: [{ status: 'SUCCEEDED', amount: paid.amount }] },
+    ]) {
+      fake.scripts.listRefunds.script(succeed(answer));
+      await expect(readChargeRefunds(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+        code: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
+    fake.scripts.listRefunds.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listRefunds'));
+    await expect(readChargeRefunds(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+    });
+    await expect(readChargeRefunds(fake.providers, {} as never, CONTEXT)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+  });
+
   test('G-COM-005-5: a list of disputes is taken only whole, well formed and with each dispute once', async () => {
     const fake = createScriptedPaymentProvider();
     const query = { disputedReference: 'acct_1/pi_1' };
-    const won = { providerReference: 'acct_1/dp_1', standing: 'WON' };
+    const amount = money(700n, 'USD');
+    const won = { providerReference: 'acct_1/dp_1', standing: 'WON', amount };
     fake.scripts.listDisputes.script(
       succeed({ complete: true, disputes: [{ ...won, extra: 'dropped' }] }),
       succeed({ complete: false, disputes: [won] }),
@@ -228,7 +271,11 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
       { complete: 'yes', disputes: [won] },
       { complete: true, disputes: [won, won] },
       { complete: true, disputes: [{ ...won, standing: 'won' }] },
-      { complete: true, disputes: [{ standing: 'WON' }] },
+      { complete: true, disputes: [{ standing: 'WON', amount }] },
+      // how much is disputed is part of the answer: it says what the bank gave back
+      { complete: true, disputes: [{ ...won, amount: undefined }] },
+      { complete: true, disputes: [{ ...won, amount: 700 }] },
+      { complete: true, disputes: [{ ...won, amount: money(0n, 'USD') }] },
     ]) {
       fake.scripts.listDisputes.script(succeed(answer));
       await expect(readChargeDisputes(fake.providers, query, CONTEXT)).rejects.toMatchObject({

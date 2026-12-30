@@ -15,7 +15,7 @@ import { ROUTES } from '../../lib/routes';
  * hide the action). Both come from Fulfillment's routes, never from the result response. The client
  * never infers eligibility: no offer, or a failed read, shows no action.
  */
-const STATE_WORDS: Readonly<Record<Outcome, string>> = {
+export const STATE_WORDS: Readonly<Record<Outcome, string>> = {
   matching: 'looking for a technician',
   manual: 'waiting for a person at Fixora',
   none: 'no technician available',
@@ -36,7 +36,7 @@ export function BookingEntryView({
     <>
       {read.offer === undefined ? null : (
         <p>
-          <Link href={ROUTES.diagnoseBook(caseId)} data-testid="booking-entry">
+          <Link href={ROUTES.diagnoseBook(caseId)} className="button" data-testid="booking-entry">
             Request a technician
           </Link>
         </p>
@@ -44,10 +44,14 @@ export function BookingEntryView({
       {read.requests.length === 0 ? null : (
         <div data-testid="booking-requests">
           <h3>Your requests for this result</h3>
-          <ul>
+          <ul className="entries">
             {read.requests.map((request, index) => (
               <li key={request.id}>
-                <Link href={ROUTES.diagnoseRequest(request.id)} data-testid="booking-request-link">
+                <Link
+                  className="in-text"
+                  href={ROUTES.diagnoseRequest(request.id)}
+                  data-testid="booking-request-link"
+                >
                   Request {read.requests.length - index}
                 </Link>
                 : {STATE_WORDS[outcomeOf(request.state)]}

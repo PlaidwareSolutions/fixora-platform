@@ -32,6 +32,7 @@ const props = (over: Partial<PreferenceListProps> = {}): PreferenceListProps => 
   onChoose: noop,
   onConfirm: noop,
   onBack: noop,
+  onReadAgain: noop,
   ...over,
 });
 
@@ -126,7 +127,9 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
 
   it('nothing offered, stale and per-choice failures are shown as such', () => {
     expect(byTestId(PreferenceList(props({ choices: [] })), 'preferences-none')).toHaveLength(1);
-    expect(byTestId(PreferenceList(props({ stale: true })), 'preferences-stale')).toHaveLength(1);
+    expect(renderToStaticMarkup(<PreferenceList {...props({ stale: true })} />)).toContain(
+      'data-testid="preferences-stale"',
+    );
     const html = renderToStaticMarkup(
       <PreferenceList
         {...props({ failures: new Map([['in_app:marketing', { state: 'offline' as const }]]) })}
@@ -139,6 +142,7 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
     const html = renderToStaticMarkup(
       <PreferenceNoticeRegion
         notice={{ kind: 'recorded', topic: 'service_updates', enabled: false }}
+        reads={{ failed: false, running: false }}
       />,
     );
     expect(html).toContain('aria-live="polite"');
@@ -148,5 +152,15 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
       'nothing was sent',
     );
     expect(preferenceNoticeWords(undefined)).toBe('');
+    // only a read that worked is called the newest
+    for (const kind of ['conflict', 'refused', 'unreadable_answer', 'unconfirmed'] as const) {
+      expect(preferenceNoticeWords({ kind }), kind).toContain('This page now shows');
+      const notRead = preferenceNoticeWords({ kind }, 'failed');
+      expect(notRead, kind).toContain('could not be read just now');
+      expect(notRead, kind).not.toContain('now shows');
+      expect(preferenceNoticeWords({ kind }, 'running'), kind).toMatch(
+        /\. Reading the newest details\.$/,
+      );
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -335,6 +336,29 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(html).toContain('the total of the price');
     expect(html).toContain('Your amounts are kept below.');
     expect(html).toContain('value="100"');
+  });
+
+  it('G-SVC-006-1: a price below the minimum says why, with the amount, and keeps the form filled', () => {
+    const view = (placeholder: boolean) =>
+      render(
+        ready(),
+        { text: 'Words', price: { labor: '49.99', materials: '' } },
+        {
+          kind: 'settled',
+          settled: {
+            kind: 'confirm_below_minimum',
+            minimum: money(5000n, 'USD'),
+            placeholder,
+          },
+        },
+      );
+    const html = view(true);
+    expect(html).toContain('This price is too low for this job');
+    expect(html).toContain('The lowest total Fixora accepts for this job is $50.00.');
+    expect(html).toContain('change the price and send it again. (Placeholder)');
+    expect(html).toContain('value="49.99"');
+    // an approved amount carries no mark
+    expect(view(false)).not.toContain('send it again. (Placeholder)');
   });
 
   it('a refusal claims no reason', () => {

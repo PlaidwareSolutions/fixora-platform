@@ -25,6 +25,7 @@ import {
   manualDispatchRequiredEvent,
   matchCandidatesGeneratedEvent,
   matchingStartedEvent,
+  serviceRequestClosedBeforeWorkEvent,
   serviceRequestedEvent,
   technicianArrivedEvent,
   technicianAssignedEvent,
@@ -71,6 +72,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'ServiceRequest:markUnfulfilled': NO_EVENT,
   // FIX-FUL-008 (GAP-2): the takeover is a move into MANUAL_DISPATCH, announced like every other one
   'ServiceRequest:takeOverAssignment': 'MANUAL_DISPATCH_REQUIRED',
+  // G-FUL-002-1, Q7a: Engagement tells the homeowner
+  'ServiceRequest:closeRequestBeforeWork': 'REQUEST_CLOSED_BEFORE_WORK',
   'JobOffer:sendOffer': 'JOB_OFFERED',
   'JobOffer:acceptOffer': 'JOB_ACCEPTED',
   'JobOffer:declineOffer': 'JOB_DECLINED',
@@ -83,6 +86,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Appointment:rescheduleAppointment': 'APPOINTMENT_RESCHEDULED',
   'Appointment:cancelAppointment': 'APPOINTMENT_CANCELLED',
   'Appointment:markNoShow': NO_EVENT,
+  // G-FUL-002-1 step 1: a visit staff ended is a cancelled visit, announced like every other one
+  'Appointment:endVisitUnderWay': 'APPOINTMENT_CANCELLED',
   'Assignment:endAssignment': NO_EVENT,
 });
 
@@ -134,6 +139,14 @@ async function eventOf(
         const ended = await readers.assignments.loadLastEndedAssignment(tx, request.id);
         if (ended === undefined) throw missing(record, 'ended assignment');
         return manualDispatchRequiredEvent(context, request, reason, ended);
+      }
+      case 'REQUEST_CLOSED_BEFORE_WORK': {
+        const decision = (await readers.decisions.listDecisions(tx, request.id)).findLast(
+          (d) => d.decisionCode === 'REQUEST_CANCELLED',
+        );
+        const reason = decision?.reasonCodes[0];
+        if (reason === undefined) throw missing(record, 'closing decision');
+        return serviceRequestClosedBeforeWorkEvent(context, request, reason);
       }
       default:
         throw new TypeError(`${key}: no builder for ${announced}`);

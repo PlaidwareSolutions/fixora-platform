@@ -1,5 +1,7 @@
 import { type Page, expect } from '@playwright/test';
 
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
+
 import {
   STAFF_ME,
   TOTP_CODE,
@@ -72,10 +74,14 @@ test('AC-3: nothing Fixora writes holds a secret, a session or the permission li
   const bearers = stubs.meAuthorizations.map((header) => header.replace(/^Bearer /, ''));
   const stored = [...signedIn.local, ...signedIn.session].map(([k, v]) => `${k}=${v}`).join('\n');
   const haystacks = { stored, urls: urls.join('\n'), logs: logs.join('\n') };
-  for (const needle of [...permissions, TOTP_SECRET, ...TOTP_RECOVERY, TOTP_CODE]) {
+  for (const needle of [...permissions, TOTP_SECRET, ...TOTP_RECOVERY]) {
     for (const [where, text] of Object.entries(haystacks)) {
       expect(text.includes(needle), `${needle} found in ${where}`).toBe(false);
     }
+  }
+  // a random id can hold the same six digits by chance, so random ids are taken out first
+  for (const [where, text] of Object.entries(haystacks)) {
+    expect(withoutRandomIds(text).includes(TOTP_CODE), `the code found in ${where}`).toBe(false);
   }
   // the bearer reaches the API in the authorization header only: never a URL or the console
   for (const bearer of bearers) {

@@ -1,4 +1,4 @@
-import { ConfigError, loadServerConfig } from '@fixora/platform-config';
+import { APP_ENVIRONMENTS, ConfigError, loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -20,7 +20,7 @@ const complete = {
 };
 
 describe('the api configuration section', () => {
-  test('declares three required integer settings and one defaulted log level owned by FIX-API-001, three optional stream settings owned by FIX-API-006 and the required origin list owned by FIX-SEC-002, none secret', () => {
+  test('declares three required integer settings and one defaulted log level owned by FIX-API-001, three optional stream settings owned by FIX-API-006 the required origin list owned by FIX-SEC-002 and the switch of OD-W4-09, none secret', () => {
     expect(apiSection.name).toBe('api');
     expect(Object.keys(apiSection.fields)).toEqual([
       'PORT',
@@ -40,6 +40,7 @@ describe('the api configuration section', () => {
       'SUPPLY_EVIDENCE_MAX_SIZE_BYTES',
       'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES',
       'SERVICE_EVIDENCE_MAX_SIZE_BYTES',
+      'TECHNICIAN_CUSTOMER_DISCLOSURE',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -84,7 +85,8 @@ describe('the api configuration section', () => {
         key !== 'ORGANIZATION_INVITATION_LIFETIME_MS' &&
         !key.startsWith('DIAGNOSIS_MEDIA_') &&
         !key.startsWith('SUPPLY_EVIDENCE_') &&
-        !key.startsWith('SERVICE_EVIDENCE_')
+        !key.startsWith('SERVICE_EVIDENCE_') &&
+        key !== 'TECHNICIAN_CUSTOMER_DISCLOSURE'
       )
         expect(field.spec.owner).toBe('FIX-API-001');
     }
@@ -113,6 +115,7 @@ describe('the api configuration section', () => {
       mediaLimits: null,
       evidenceLimits: null,
       workOrderEvidenceLimits: null,
+      technicianCustomerDisclosure: false,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({
@@ -139,6 +142,8 @@ describe('the api configuration section', () => {
       'PORT fraction': { ...complete, PORT: '80.5' },
       API_BODY_LIMIT_BYTES: { ...complete, API_BODY_LIMIT_BYTES: '1023' },
       API_REQUEST_TIMEOUT_MS: { ...complete, API_REQUEST_TIMEOUT_MS: '99' },
+      // half of the platform's longest lease: Commerce waits for that lease before it frees a hold
+      'API_REQUEST_TIMEOUT_MS above': { ...complete, API_REQUEST_TIMEOUT_MS: '300001' },
       API_LOG_LEVEL: { ...complete, API_LOG_LEVEL: 'verbose' },
       API_CORS_ALLOWED_ORIGINS: Object.fromEntries(
         Object.entries(complete).filter(([key]) => key !== 'API_CORS_ALLOWED_ORIGINS'),
@@ -248,6 +253,54 @@ describe('the api configuration section', () => {
     expect([...load('https://localhost:3000', 'staging').origins]).toEqual([
       'https://localhost:3000',
     ]);
+  });
+});
+
+describe('the switch of the address for the assigned technician (OD-W4-09)', () => {
+  const KEY = 'TECHNICIAN_CUSTOMER_DISCLOSURE';
+  const settingOf = (value: string | undefined, environment: string) => {
+    const { config } = loadServerConfig({
+      source: {
+        ...complete,
+        APP_ENV: environment,
+        ...(value === undefined ? {} : { [KEY]: value }),
+      },
+      sections: [apiSection],
+    });
+    return apiSettingsFrom(config.api, config.runtime.APP_ENV).technicianCustomerDisclosure;
+  };
+
+  test('it is off unless a deployment says test-data, in every environment', () => {
+    for (const environment of APP_ENVIRONMENTS) {
+      expect(settingOf(undefined, environment), environment).toBe(false);
+      expect(settingOf('off', environment), environment).toBe(false);
+    }
+    const { spec } = apiSection.fields.TECHNICIAN_CUSTOMER_DISCLOSURE;
+    expect([spec.presence, spec.defaultValue, spec.owner]).toEqual([
+      'default',
+      'off',
+      'FIX-TECH-004',
+    ]);
+  });
+
+  test('test-data starts in Development and Staging only; anywhere else the start is refused, naming the key', () => {
+    const accepted = APP_ENVIRONMENTS.filter((environment) => {
+      try {
+        return settingOf('test-data', environment);
+      } catch (error) {
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as TypeError).message).toContain(KEY);
+        return false;
+      }
+    });
+    expect(accepted).toEqual(['development', 'staging']);
+    expect(() => settingOf('test-data', 'production')).toThrow(TypeError);
+  });
+
+  test('an unknown word is refused, never read as off or on', () => {
+    for (const word of ['on', 'true', 'test', 'TEST-DATA']) {
+      expect(() => settingOf(word, 'development'), word).toThrow(ConfigError);
+    }
   });
 });
 

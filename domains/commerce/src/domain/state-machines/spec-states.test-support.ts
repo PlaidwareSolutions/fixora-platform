@@ -108,7 +108,10 @@ export function amendmentCommands(): string[] {
   const names = new Set<string>();
   for (const part of read(SPEC).split(/^(?=# )/m)) {
     if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(part)) continue;
-    for (const match of part.matchAll(/\*\*Section 7: `([A-Za-z]+)`/g)) names.add(match[1] ?? '');
+    for (const match of part.matchAll(
+      /\*\*Section 7(?:: |, Command contract\.\*\* )`([A-Za-z]+)`/g,
+    ))
+      names.add(match[1] ?? '');
   }
   return [...names];
 }

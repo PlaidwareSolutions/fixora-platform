@@ -47,9 +47,11 @@ describe('the plan tables and the code', () => {
   });
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {
-    expect(SERVICE_REQUEST_TRANSITIONS).toHaveLength(18);
+    // G-FUL-002-1, Q7a: +1 (closeRequestBeforeWork from MANUAL_DISPATCH)
+    expect(SERVICE_REQUEST_TRANSITIONS).toHaveLength(19);
     expect(JOB_OFFER_TRANSITIONS).toHaveLength(6);
-    expect(APPOINTMENT_TRANSITIONS).toHaveLength(13);
+    // G-FUL-002-1 step 1: +2 (endVisitUnderWay from EN_ROUTE and ARRIVED)
+    expect(APPOINTMENT_TRANSITIONS).toHaveLength(15);
     expect(ASSIGNMENT_TRANSITIONS).toHaveLength(1);
   });
 });

@@ -1,6 +1,7 @@
-import type { FactResponse, PropertyResponse } from '@fixora/api-client';
+import type { FactResponse, PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
 
-import { attributeLabel } from './fact-detail';
+import { currentSystemCategory } from '../onboarding-property/equipment';
+import { categoryLabel } from './fact-detail';
 import { presentFact } from './provenance';
 
 /** View models of the picker, the dashboard summary and the failure reports (FIX-HO-003 D2, D9). */
@@ -33,9 +34,9 @@ export interface GeographyRow {
 /** The names the server returned, each only when known; nothing is inferred from a postal code. */
 export function geographyRows(geography: PropertyResponse['geography']): readonly GeographyRow[] {
   const rows: GeographyRow[] = [];
-  if (geography.market_name !== null) rows.push({ term: 'Market', value: geography.market_name });
+  if (geography.market_name !== null) rows.push({ term: 'Area', value: geography.market_name });
   if (geography.service_region_name !== null) {
-    rows.push({ term: 'Service region', value: geography.service_region_name });
+    rows.push({ term: 'Service area', value: geography.service_region_name });
   }
   if (geography.community_name !== null) {
     rows.push({ term: 'Community', value: geography.community_name });
@@ -55,6 +56,11 @@ export function pickerItems(properties: readonly PropertyResponse[]): readonly P
     address: addressLine(property.address),
     status: propertyStatusLabel(property.status),
   }));
+}
+
+/** The homes a new diagnosis can be about: the server refuses one for an archived home. */
+export function openHomes(properties: readonly PropertyResponse[]): readonly PropertyResponse[] {
+  return properties.filter((property) => property.status !== 'ARCHIVED');
 }
 
 export type DashboardChoice =
@@ -110,9 +116,9 @@ export interface FactGroup {
   readonly facts: readonly FactResponse[];
 }
 
-/** The twin's current facts grouped by what they are about, headings from the server's own names. */
+/** The twin's current facts grouped by what they are about, headings by the current category. */
 export function groupFacts(twin: {
-  readonly systems: readonly { readonly system_id: string; readonly category_key: string }[];
+  readonly systems: PropertyTwinResponse['systems'];
   readonly equipment: readonly { readonly equipment_id: string; readonly category_key: string }[];
   readonly facts: readonly FactResponse[];
 }): readonly FactGroup[] {
@@ -124,12 +130,15 @@ export function groupFacts(twin: {
       (fact) => fact.subject.system_id === system.system_id && fact.subject.type === 'system',
     );
     if (facts.length > 0)
-      groups.push({ heading: `System: ${attributeLabel(system.category_key)}`, facts });
+      groups.push({
+        heading: `System: ${categoryLabel(currentSystemCategory(twin, system.system_id))}`,
+        facts,
+      });
   }
   for (const item of twin.equipment) {
     const facts = twin.facts.filter((fact) => fact.subject.equipment_id === item.equipment_id);
     if (facts.length > 0)
-      groups.push({ heading: `Equipment: ${attributeLabel(item.category_key)}`, facts });
+      groups.push({ heading: `Equipment: ${categoryLabel(item.category_key)}`, facts });
   }
   return groups;
 }

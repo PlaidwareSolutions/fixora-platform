@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CREDENTIAL_REVIEW_PERMISSION,
+  INCIDENT_READ_PERMISSION,
   OPS_CASE_ASSIGN_PERMISSION,
   OPS_CASE_CLOSE_PERMISSION,
   OPS_CASE_ESCALATE_PERMISSION,
@@ -24,6 +25,7 @@ import {
   CaseAssignments,
   CaseEscalations,
   CaseNotes,
+  CaseUrgency,
 } from './case-workspace';
 
 /**
@@ -297,7 +299,7 @@ describe('the forms (D-2)', () => {
     const options = [...markup.matchAll(/<option value="([0-9a-f-]+)"/g)].map((m) => m[1]);
     expect(options).toEqual([ME, THIRD]);
     expect(markup).toContain(`>${staffLabel(MINE, ME)}</option>`);
-    expect(staffLabel(MINE, ME)).toBe('11111111 (you): ops_agent');
+    expect(staffLabel(MINE, ME)).toBe('11111111 (you): Ops agent');
   });
 
   it('a failed staff read leaves the picker empty and says why', () => {
@@ -352,7 +354,9 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markup).toContain('data-testid="case-state">Escalated<');
     expect(markup).toContain('data-testid="case-assignee">11111111 (you)<');
     expect(markup.match(/<tr role="row"><td/g)).toHaveLength(2);
-    expect(markup).toContain('Safety concern (<code>SAFETY_CONCERN</code>)');
+    expect(markup).toContain('<li>Safety concern, by ');
+    // the code is among the details for support, folded away
+    expect(markup.split('<details')[1]).toContain('<code>SAFETY_CONCERN</code>');
     expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
     expect(markup).not.toContain('<img');
     expect(markup).not.toContain(view.case.subject_id);
@@ -371,7 +375,7 @@ describe('the case as answered (D-1, D-7)', () => {
       },
     };
     expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
-      `<a data-testid="claim-link" href="/ops/claims/${claim}">Open the claim workbench</a>`,
+      `<a data-testid="claim-link" href="/ops/claims/${claim}">Open the claim</a>`,
     );
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('claim-link');
   });
@@ -389,11 +393,59 @@ describe('the case as answered (D-1, D-7)', () => {
       },
     };
     expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
-      `<a data-testid="complaint-link" href="/ops/complaints/${complaintId}">Open the complaint workbench</a>`,
+      `<a data-testid="complaint-link" href="/ops/complaints/${complaintId}">Open the complaint</a>`,
     );
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain(
       'complaint-link',
     );
+  });
+
+  it('links an INCIDENT case to its incident, a route and no call (G-OPS-004-9)', () => {
+    const incidentId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910201';
+    const base = viewOf('OPEN');
+    const view: OpsCaseViewResponse = {
+      ...base,
+      case: { ...base.case, case_kind: 'SAFETY', subject_type: 'INCIDENT', subject_id: incidentId },
+    };
+    const facts = (permissions: readonly string[], shown = view): string =>
+      markupOf(<CaseDetails view={shown} userId={ME} />, { permissions }).markup;
+    const reader = facts([...ALL, INCIDENT_READ_PERMISSION]);
+    expect(reader).toContain(
+      `<a data-testid="incident-link" href="/ops/incidents/${incidentId}">Open the incident</a>`,
+    );
+    expect(reader).not.toContain('incident-no-access');
+    // an operations agent may assign the case, not open the incident (G-OPS-004-10 D-12)
+    const agent = facts(ALL);
+    expect(agent).toContain(
+      'Your account cannot open this incident. Under &#x27;Assign to a staff member&#x27;, choose a person marked Platform admin, and tell them yourself: no message is sent.',
+    );
+    // the words are the ones on the form and in its list
+    expect(staffLabel(member(OTHER, 'platform_admin'), ME)).toMatch(/: Platform admin$/);
+    // only where the form is there: not without the key to assign or to read staff, nor once it ended
+    for (const missing of [OPS_CASE_ASSIGN_PERMISSION, STAFF_USER_READ_PERMISSION]) {
+      const without = facts(ALL.filter((key) => key !== missing));
+      expect(without, missing).not.toContain('incident-');
+    }
+    for (const state of ['RESOLVED', 'CLOSED'] as const) {
+      expect(facts(ALL, { ...view, case: { ...view.case, state } }), state).not.toContain(
+        'incident-',
+      );
+    }
+    expect(agent).not.toContain('incident-link');
+    expect(facts(ALL, base)).not.toContain('incident-');
+  });
+
+  it('marks a case about an open incident in words, and no other case (G-OPS-004-10 D-1)', () => {
+    const about = (subject_type: string, state: CaseState): string => {
+      const base = viewOf(state);
+      return markupOf(<CaseUrgency view={{ ...base, case: { ...base.case, subject_type } }} />)
+        .markup;
+    };
+    for (const state of STATES) {
+      const ended = state === 'RESOLVED' || state === 'CLOSED';
+      expect(about('INCIDENT', state).includes('Urgent: incident'), state).toBe(!ended);
+      expect(about('WORK_ORDER', state), state).toBe('');
+    }
   });
 
   it('links a PAYMENT and a PAYOUT case to its own page, a route and no call (FIX-OPSW-008 D-1)', () => {
@@ -412,6 +464,13 @@ describe('the case as answered (D-1, D-7)', () => {
       );
     }
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('payment-link');
+  });
+
+  it('a case that was never escalated says so among its facts, without a section of its own', () => {
+    const { markup } = markupOf(<CaseDetails view={viewOf('OPEN')} userId={ME} />);
+    expect(markup).toContain('<dt>Escalated</dt><dd>No</dd>');
+    expect(markup).not.toContain('data-section="escalations"');
+    expect(markup).not.toMatch(/G-OPS/);
   });
 
   it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {

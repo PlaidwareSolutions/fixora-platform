@@ -31,6 +31,7 @@ import {
   seedContractorAdmin,
   setFulfillmentConsumers,
   test,
+  visitDayHasCome,
 } from '../harness/index.js';
 
 /**
@@ -246,7 +247,21 @@ test.describe
     await block.getByTestId('booking-window').check();
     await home.getByTestId('booking-review-button').click();
     await expect(home.getByTestId('booking-review-windows')).toHaveText(label);
+    // every earlier request of this journey is still open: the server names them all, makes nothing,
+    // and makes another one only after the homeowner asked for it
+    const earlier = Object.values(requests);
     await home.getByTestId('booking-send').click();
+    if (earlier.length > 0) {
+      const open = home.getByTestId('booking-open-request');
+      await expect(open.getByTestId('booking-open-it')).toHaveCount(earlier.length);
+      const links = await open
+        .getByTestId('booking-open-it')
+        .evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+      expect([...links].sort()).toEqual(
+        earlier.map((id) => `/diagnose/request?request=${id}`).sort(),
+      );
+      await open.getByTestId('booking-another').click();
+    }
     await expect(home).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
     await expect(home.getByTestId('request-outcome')).toHaveAttribute('data-outcome', 'matching');
     await expect(home.getByTestId('request-title')).toHaveText('Looking for a technician');
@@ -331,7 +346,10 @@ test.describe
     outcome: 'scheduled' | 'enroute' | 'arrived',
     title: string,
   ) => {
-    await homeownerSees(requestId, 'scheduled', 'Your appointment is scheduled');
+    // once the visit is under way the page above its card no longer calls it scheduled
+    const pageTitle =
+      outcome === 'scheduled' ? 'Your appointment is scheduled' : "Your technician's visit";
+    await homeownerSees(requestId, 'scheduled', pageTitle);
     const card = home.getByTestId('appointment');
     await expect(card).toHaveAttribute('data-outcome', outcome);
     await expect(card.getByRole('heading', { level: 2 })).toHaveText(title);
@@ -683,6 +701,21 @@ test.describe
 
     // phase 8: arrived before en route is refused; then on the way and arrived from the buttons
     const page = technician.page;
+    // G-FUL-007-1: days before the visit "on the way" is not offered, and a press made anyway is refused
+    await expect(page.getByTestId('appointment-actions')).toBeVisible();
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
+    const daysBefore = await api(
+      technician.person,
+      'POST',
+      `/technician/appointments/${appointmentId}/en-route`,
+      {},
+    );
+    expect([daysBefore.status, daysBefore.body.error?.code]).toEqual([
+      409,
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+    ]);
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
     await expect(page.getByTestId('arrived')).toHaveCount(0);
     const early = await api(
@@ -887,6 +920,8 @@ test.describe
     await acceptOnScreen(technician, offer, 'T');
     const appointmentId = await setVisitTime(technician, t, 'T');
     const page = technician.page;
+    await visitDayHasCome(appointmentId);
+    await page.reload();
     await expect(page.getByTestId('en-route')).toBeVisible();
 
     // the suspension, a real staff decision; the worker's consumers flag the visit

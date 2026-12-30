@@ -16,11 +16,15 @@ import {
   type PaymentState,
   type PayoutState,
   callOffer,
+  isUnsentRefund,
   canClose,
   isAboutPayout,
   paymentOffer,
   payoutOffer,
   releaseOffer,
+  undecidedReleases,
+  requestsOf,
+  stateOf,
   waitsForAsker,
 } from './offer';
 
@@ -80,6 +84,42 @@ describe('what a state offers', () => {
   });
 });
 
+describe('a hold that is being freed (G-COM-004-1 step 3)', () => {
+  const request = {
+    operation_id: 'freed',
+    amount: { amount_minor: 30000, currency: 'USD' as const },
+    asked_at: '2026-12-25T12:00:00.000Z',
+    resolution: null,
+    resolved_at: null,
+    reconciliation_item_id: 'item',
+    provider_read: null,
+    provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  } as const;
+  const freeing = payment({
+    state: 'AUTHORIZED',
+    hold_release: 'PENDING',
+    hold_release_request: request,
+  });
+
+  it('offers no charge, although the published state still says that money is held', () => {
+    expect(stateOf(freeing)).toBe('VOID_PENDING');
+    expect(paymentOffer(stateOf(freeing))).toBeUndefined();
+    const freed = payment({ state: 'CREATED', hold_release: 'RELEASED' });
+    expect(stateOf(freed)).toBe('VOIDED');
+    expect(paymentOffer(stateOf(freed))).toBeUndefined();
+    expect(stateOf(payment({ state: 'AUTHORIZED' }))).toBe('AUTHORIZED');
+  });
+
+  it('shows the request, and an item about it is not closed while it is open', () => {
+    expect(requestsOf(freeing).map((r) => [r.operation_id, r.command])).toEqual([
+      ['freed', 'ReleaseAuthorization'],
+    ]);
+    const about = item({ id: 'item', status: 'OPEN' });
+    expect(isAboutPayout(freeing, about)).toBe(false);
+    expect(canClose(freeing, about)).toBe(false);
+  });
+});
+
 describe('an open request to the provider', () => {
   const answer = (
     status: Parameters<typeof callOffer>[1]['status'],
@@ -108,12 +148,30 @@ describe('an open request to the provider', () => {
   });
 });
 
+describe('a refund that was not sent yet', () => {
+  const held = {
+    ...intent({ command: 'RefundPayment', resolution: null, reconciliation_item_id: 'item' }),
+    provider_answer: { status: 'NOT_ASKED' as const, amount: null, needs_confirmation: false },
+  };
+
+  it('can be ordered to be sent, once a person has an item about it', () => {
+    expect(isUnsentRefund(held)).toBe(true);
+    expect(isUnsentRefund({ ...held, reconciliation_item_id: null })).toBe(false);
+    expect(isUnsentRefund({ ...held, resolution: 'RECONCILIATION' })).toBe(false);
+    expect(isUnsentRefund({ ...held, command: 'CapturePayment' })).toBe(false);
+    expect(
+      isUnsentRefund({ ...held, provider_answer: { ...held.provider_answer, status: 'UNKNOWN' } }),
+    ).toBe(false);
+  });
+});
+
 describe('a payout’s request', () => {
   const PENDING = { status: 'PENDING', amount: null, needs_confirmation: false } as const;
   const read = (found: 'PAID' | 'FAILED' | 'NOTHING') => ({
     id: 'r',
     found,
     read_at: '2026-12-20T13:00:00.000Z',
+    read_by_user_id: null,
   });
 
   it('RELEASED and not reported: ask, and confirm what a read found', () => {
@@ -156,6 +214,25 @@ describe('a payout’s request', () => {
       ask: false,
       confirm: undefined,
     });
+  });
+
+  it('contradicting reports: each such request is named, and the newest one loses its other offer', () => {
+    const first = release({ resolution: 'RECONCILIATION', outcome_step: 'ASK_PROVIDER' });
+    const last = release({ resolution: 'APPLIED', provider_answer: PENDING });
+    const both = (newest: typeof last) =>
+      payout({ state: 'RELEASED', release_requests: [first, newest] });
+    expect(undecidedReleases(both(last))).toEqual([first]);
+    expect(releaseOffer(both(last))).toEqual({ ask: true, confirm: undefined });
+    const contradicted = {
+      ...last,
+      provider_read: read('PAID'),
+      outcome_step: 'CONFIRM_FOUND' as const,
+    };
+    expect(undecidedReleases(both(contradicted))).toEqual([first, contradicted]);
+    expect(releaseOffer(both(contradicted))).toEqual({ ask: false, confirm: undefined });
+    // an API older than this screen leaves the field out
+    const older = { ...last, outcome_step: undefined } as unknown as typeof last;
+    expect(undecidedReleases(both(older))).toEqual([first]);
   });
 
   it('a stuck payout is asked about or confirmed exactly as the server says', () => {
@@ -295,7 +372,8 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
   const about = itemKind('SWEEP_ADVANCE_FAILED', true);
   expect(about.label).toBe('Fixora could not finish something about a payout');
   expect(about.before).toMatch(/names this item, the money may already have left/);
-  expect(about.before).toContain('If none names it, Fixora could not check');
+  expect(about.before).toContain('If none names it, look at the check of the disputes');
+  expect(about.before).toContain('Otherwise Fixora could not check');
   expect(about.before).toContain('Never pay the company outside Fixora');
   expect(beforeClosing(item({ kind: 'SWEEP_ADVANCE_FAILED' }), true)).toBe(about.before);
   expect(itemKind('SWEEP_ADVANCE_FAILED').before).not.toBe(about.before);

@@ -251,5 +251,39 @@ export function draftFromPrice(price: PriceWire): PriceDraft {
 export const isEmptyPriceDraft = (draft: PriceDraft): boolean =>
   draft.labor.trim() === '' && draft.materials.trim() === '';
 
+/**
+ * G-SVC-006-1: the lowest total Fixora accepts, as a refusal named it (`details.minimum` and
+ * `details.placeholder` of `SERVICE_PRICE_BELOW_MINIMUM`). The amount is the server's, never this
+ * app's; one it cannot read is `null` and is not shown.
+ */
+export interface MinimumPriceRefusal {
+  readonly minimum: Money | null;
+  /** The amount in force is only a sample. */
+  readonly placeholder: boolean;
+}
+
+export function readMinimumRefusal(details: unknown): MinimumPriceRefusal {
+  if (!isRecord(details)) return { minimum: null, placeholder: false };
+  let minimum: Money | null = null;
+  try {
+    const read = fromWire(details.minimum);
+    if (isPositive(read)) minimum = read;
+  } catch {
+    // an amount this app cannot read is not shown; the refusal itself still is
+  }
+  return Object.freeze({ minimum, placeholder: details.placeholder === true });
+}
+
+/** What the person reads under a price that is too low. Nothing was saved; the amounts are kept. */
+export function belowMinimumWords({ minimum, placeholder }: MinimumPriceRefusal): string {
+  const lowest =
+    minimum === null
+      ? 'It is below the lowest total Fixora accepts for this job.'
+      : `The lowest total Fixora accepts for this job is ${formatAmount(minimum)}.`;
+  return `${lowest} Nothing was saved. Your words and amounts are kept below; change the price and send it again.${
+    placeholder ? ' (Placeholder)' : ''
+  }`;
+}
+
 /** Review MINOR-4 (plan D-10): whether a refusal named the price, and its title. */
 export const PRICE_REFUSED_TITLE = 'Fixora did not accept this price';

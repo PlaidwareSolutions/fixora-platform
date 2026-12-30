@@ -18,10 +18,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
 import { activatePolicyVersion } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * G-COM-002-21 and G-COM-002-22 (OD-COM-004-01): a payment may be created, held and charged through
@@ -402,6 +404,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       requireCustomerSignoff: false,
       reviewPeriodSeconds: 0,
     });
+    await activatePolicyVersion(a(), 'service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicyVersion(a(), 'service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -472,18 +475,55 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     await noPaymentOf(earlier);
   }, 60_000);
 
-  const cancel = async (job: Job) =>
-    ok(
-      await post(
-        'cancelServiceRequest',
-        `/service-requests/${job.requestId}/cancel`,
-        owner.principal,
-        { reason_code: 'NO_LONGER_NEEDED' },
-      ),
-    );
+  /** A priced job whose visit is still to come, so staff may take it over and the homeowner may cancel it. */
+  const jobToCome = async (): Promise<Job> => {
+    const requestId = await newRequest();
+    return pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
+  };
 
-  test('a cancelled job is refused; a homeowner who cancels after the work was completed can still pay for it', async () => {
-    const cancelled = await pricedJob(await newRequest(), first);
+  const askToCancel = (job: Job, key?: string) =>
+    post(
+      'cancelServiceRequest',
+      `/service-requests/${job.requestId}/cancel`,
+      owner.principal,
+      { reason_code: 'NO_LONGER_NEEDED' },
+      key,
+    );
+  const cancel = async (job: Job) => ok(await askToCancel(job));
+
+  test('G-FUL-002-1: a homeowner cannot cancel in the middle of the work or after it, so the work done is held and charged', async () => {
+    const job = await pricedJob(await newRequest(), first);
+    const heldId = await holdOn(job, 'pi_cancel_mid_work');
+    const refusedNow = async () => {
+      const refused = await askToCancel(job);
+      expect([refused.status, refused.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
+    };
+    await refusedNow();
+    expect(await endOf(job)).toEqual({ ended: false, end_reason: null });
+    await complete(job);
+    await refusedNow();
+    expect(await endOf(job)).toEqual({ ended: true, end_reason: 'WORK_COMPLETED' });
+    await chargeFor(heldId, 'pi_cancel_mid_work');
+  }, 60_000);
+
+  test('G-FUL-002-1: the same key sent again: an accepted cancellation is answered from the store, a refused one is refused again', async () => {
+    const key = randomUUID();
+    const job = await jobToCome();
+    const done = ok(await askToCancel(job, key));
+    const again = await askToCancel(job, key);
+    expect([again.status, again.headers.get('idempotency-replayed')]).toEqual([200, 'true']);
+    expect(again.data).toEqual(done.data);
+    const underWay = await pricedJob(await newRequest(), first);
+    const refusedKey = randomUUID();
+    for (let n = 0; n < 2; n += 1) {
+      const refused = await askToCancel(underWay, refusedKey);
+      expect([refused.status, refused.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
+    }
+    expect(await endOf(underWay)).toEqual({ ended: false, end_reason: null });
+  }, 60_000);
+
+  test('a job cancelled before the technician sets out is refused; a completed one that was cancelled before the rule of G-FUL-002-1 can still be paid', async () => {
+    const cancelled = await jobToCome();
     await cancel(cancelled);
     expect(await endOf(cancelled)).toEqual({ ended: true, end_reason: 'REQUEST_CANCELLED' });
     const refused = await createPayment(cancelled);
@@ -492,11 +532,112 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
 
     const done = await pricedJob(await newRequest(), first);
     await complete(done);
-    await cancel(done);
+    await cancelledDuringTheVisit(sql, done.requestId, () => askToCancel(done));
     expect(await endOf(done)).toEqual({ ended: true, end_reason: 'WORK_COMPLETED' });
     const id = await holdOn(done, 'pi_cancelled_after');
     expect(await payeeOf(id)).toBe(first.company.id);
     await chargeFor(id, 'pi_cancelled_after');
+  }, 60_000);
+
+  test('Q7a and the homeowner cancelling the whole request: the check of the holds frees both, and never one whose work had started', async () => {
+    const requestVersion = async (job: Job) =>
+      (
+        await sql<{ version: number }>(
+          'SELECT version FROM fulfillment.service_requests WHERE id = $1',
+          [job.requestId],
+        )
+      )[0]?.version;
+    const manage = async (operationId: string, job: Job, path: string, body: object) =>
+      ok(
+        await post(
+          operationId,
+          `/manage/service-requests/${job.requestId}${path}`,
+          staff.principal,
+          body,
+        ),
+      );
+    /** Staff close the request before its work, as the homeowner asked. */
+    const closeBeforeWork = async (job: Job) => {
+      await manage('recordHomeownerContact', job, '/homeowner-contacts', {
+        channel: 'PHONE',
+        outcome: 'ASKED_TO_CLOSE',
+      });
+      await manage('closeServiceRequestBeforeWork', job, '/close-before-work', {
+        expected_version: await requestVersion(job),
+        reason_code: 'HOMEOWNER_ASKED',
+      });
+    };
+
+    const cancelled = await jobToCome();
+    const cancelledHold = await holdOn(cancelled, 'pi_end_cancelled');
+    await cancel(cancelled);
+    expect(await endOf(cancelled)).toEqual({ ended: true, end_reason: 'REQUEST_CANCELLED' });
+
+    const closed = await jobToCome();
+    const closedHold = await holdOn(closed, 'pi_end_closed');
+    await takeOver(closed);
+    await closeBeforeWork(closed);
+
+    const running = await holdOn(await jobToCome(), 'pi_end_running');
+
+    // the work had started: the job ends too, and its hold stays for a person
+    const started = await pricedJob(await newRequest(), first);
+    const startedHold = await holdOn(started, 'pi_end_started');
+    await onJob(started, 'startWork', '/start');
+    await manage('endVisitUnderWay', started, '/end-visit', {
+      expected_version: await requestVersion(started),
+      next_step: 'REPLACE',
+      reason_code: 'CUSTOMER_REQUEST',
+      work_started_seen: true,
+    });
+    await cancel(started);
+
+    const released = (providerReference: string) =>
+      succeed({
+        status: 'SUCCEEDED' as const,
+        providerReference,
+        amount: money(12_550n, 'USD'),
+        occurredAt: new Date(),
+        holdAlreadyEnded: false,
+      });
+    const check = () =>
+      runWithContext({ correlation_id: randomUUID() }, async () => {
+        const commerce = a().commerce;
+        if (commerce === undefined) throw new Error('commerce is not composed');
+        await commerce.application.jobs.releaseHolds();
+      });
+    const states = async () => {
+      const rows = await sql<{ id: string; state: string }>(
+        'SELECT id::text AS id, state FROM commerce.payments',
+      );
+      return [cancelledHold, closedHold, running, startedHold].map(
+        (id) => rows.find((row) => row.id === id)?.state,
+      );
+    };
+    // a start may still be on its way: moments after the end nothing is freed
+    await check();
+    expect(await states()).toEqual(Array(4).fill('AUTHORIZED'));
+
+    // an hour passes; the guard that keeps these times fixed is off for this transaction only
+    await runWithContext({ correlation_id: randomUUID() }, () =>
+      a().database.transaction(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          "UPDATE fulfillment.assignments SET assigned_at = assigned_at - interval '1 hour', ended_at = ended_at - interval '1 hour' WHERE id = ANY($1::uuid[])",
+          [[cancelled, closed, started].map((job) => job.assignmentId)],
+        );
+      }),
+    );
+    for (const reference of ['pi_end_cancelled', 'pi_end_closed']) {
+      fake.scripts.releaseAuthorization.script(released(reference));
+    }
+    await check();
+    expect(await states()).toEqual(['VOIDED', 'VOIDED', 'AUTHORIZED', 'AUTHORIZED']);
+    expect(
+      await sql('SELECT kind FROM commerce.reconciliation_items WHERE payment_id = $1', [
+        startedHold,
+      ]),
+    ).toEqual([{ kind: 'HOLD_NOT_RELEASED' }]);
   }, 60_000);
 
   test('the same request repeated with its key after the takeover answers what was stored and creates no second payment', async () => {
@@ -513,11 +654,6 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
     ).toHaveLength(1);
   }, 60_000);
 
-  /** A priced job whose visit is still to come, so staff may take it over. */
-  const jobToCome = async (): Promise<Job> => {
-    const requestId = await newRequest();
-    return pricedJob(requestId, first, await assign(requestId, first, 'SCHEDULED'));
-  };
   const refusal = {
     status: 409,
     code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
@@ -582,15 +718,16 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
   );
 
   test.each([
-    ['the homeowner cancels', 'cancel', 'REQUEST_CANCELLED'],
+    ['the homeowner has cancelled (before the rule of G-FUL-002-1)', 'cancel', 'REQUEST_CANCELLED'],
     ['staff take the job over', 'takeover', 'STAFF_TAKEOVER'],
   ])(
     'G-COM-002-22: the work is completed and %s before Fulfillment has heard of it: the company is still paid, and the late completion changes nothing',
     async (_, end, reason) => {
       const endJob = async (job: Job) => {
         await finishWork(job);
-        if (end === 'cancel') await cancel(job);
-        else {
+        if (end === 'cancel') {
+          await cancelledDuringTheVisit(sql, job.requestId, () => askToCancel(job));
+        } else {
           // a takeover refuses a visit under way; one marked missed no longer is (by SQL)
           await sql(
             "UPDATE fulfillment.appointments SET state = 'NO_SHOW' WHERE assignment_id = $1",

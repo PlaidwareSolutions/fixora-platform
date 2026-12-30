@@ -13,9 +13,10 @@ import { shortRef } from '../review/labels';
 import { ClaimActionForm, type ClaimContext } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS, EVIDENCE_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One claim's workbench (FIX-OPSW-009 D-3 to D-10): the Trust & Risk record, its evidence references
@@ -117,12 +118,12 @@ export function ClaimBody({
                 ))}
               </ul>
             )}
-            <p className="hint">References only; the records stay with their owners.</p>
+            <p className="hint">Only the references are kept here, not the records themselves.</p>
           </section>
           <section className="card" aria-labelledby="steps-title" data-section="steps">
             <h2 id="steps-title">Steps</h2>
             {steps.length === 0 ? (
-              <p className="nothing-yet">No step after opening yet.</p>
+              <p className="nothing-yet">Nothing has changed since the claim was opened.</p>
             ) : (
               <ol className="timeline">
                 {steps.map((s) => (
@@ -176,9 +177,9 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
   const deps = useClaimDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/claims' });
@@ -186,11 +187,8 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: ClaimContext | undefined =
     deps === undefined
@@ -203,7 +201,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -241,12 +239,21 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the claim.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ClaimNotice refusal={state.stale} />
+        <ClaimNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           <ClaimBody data={state.data} context={context} notice={notice} />
         </ShellContext.Provider>
       ) : null}

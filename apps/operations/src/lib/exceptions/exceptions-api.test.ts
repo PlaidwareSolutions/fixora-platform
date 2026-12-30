@@ -9,6 +9,7 @@ import {
   readJobFailures,
   readNeedsPerson,
   readRefusedCompletions,
+  readReportedProblems,
   readUnconfirmedPaths,
 } from './exceptions-api';
 
@@ -60,6 +61,11 @@ async function setup(responses: Response[]) {
 }
 
 const LISTS = [
+  {
+    read: readReportedProblems,
+    path: 'customer-concerns',
+    empty: { concerns: [], next_after: null },
+  },
   { read: readNeedsPerson, path: 'needs-person-records', empty: { records: [], next_after: null } },
   {
     read: readRefusedCompletions,

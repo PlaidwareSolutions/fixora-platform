@@ -2,10 +2,12 @@ import { CASE_ADMIN_ME, CASE_ID, CaseStub, auditRow, timelineEntry } from './cas
 import { CLAIMS_ME, ClaimStub, claimId, stubClaim } from './claim-stub';
 import {
   COMPLAINTS_ME,
+  PROBLEMS_ME,
   ComplaintStub,
   complaintId,
   incidentId,
   stubComplaint,
+  stubProblem,
   stubIncident,
   workOrderId,
 } from './complaint-stub';
@@ -192,6 +194,7 @@ const complaints = (filled: boolean) => (): Handler => {
   const stub = new ComplaintStub();
   if (filled) {
     stub.complaints = [stubComplaint(1)];
+    stub.problems = [stubProblem(1)];
     stub.incidents = [stubIncident(1)];
   }
   return stub.handler;
@@ -242,6 +245,13 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: queues(QUEUE_CASES),
     ready: '[data-testid="queue-table"]',
     read: { match: /^\/api\/v1\/manage\/ops\/queues$/, report: 'queue_list_load_failed' },
+    otherReads: [
+      {
+        match: /^\/api\/v1\/manage\/diagnostic-reviews$/,
+        report: 'review_count_load_failed',
+        admission: 1,
+      },
+    ],
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
     noAction: 'it shows counts and links',
     recordText: [{ sent: '2026-11-11', shown: '11 Nov 2026' }],
@@ -322,8 +332,14 @@ export const SCREENS: readonly ScreenRow[] = [
       report: 'review_load_failed',
       admission: 1,
     },
+    otherReads: [{ match: /\/safety-answers$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="not-in-queue"]' },
     recordText: ['00000201', { sent: '2026-11-01', shown: '1 Nov 2026' }],
+    // the read of the answers of this case (G-HO-004-1)
+    recordLink: {
+      text: '00000201',
+      path: `/api/v1/manage/diagnostics/${caseId(1)}/safety-answers`,
+    },
   },
   {
     page: '/ops/credentials',
@@ -413,7 +429,7 @@ export const SCREENS: readonly ScreenRow[] = [
     checkedFields: ['open-request'],
     recordText: [
       { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
-      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible technician was found' },
     ],
   },
   {
@@ -432,7 +448,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ],
     recordText: [
       { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
-      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible technician was found' },
       '00000501',
     ],
   },
@@ -492,12 +508,13 @@ export const SCREENS: readonly ScreenRow[] = [
     opened: 'queue_opened',
     path: '/ops/complaints',
     heading: 'Complaints',
-    me: COMPLAINTS_ME,
+    me: PROBLEMS_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: complaints(true),
     type: { field: '#complaint-lookup', text: workOrderId(1) },
     ready: '[data-section="complaint-list"] tbody tr',
     read: { match: /\/manage\/complaints$/, report: 'complaint_load_failed' },
+    otherReads: [{ match: /\/customer-concerns$/, report: 'reported_problems_load_failed' }],
     empty: { handler: complaints(false), marker: '[data-testid="complaint-list-empty"]' },
     checkedFields: [
       'complaint-category',
@@ -510,7 +527,10 @@ export const SCREENS: readonly ScreenRow[] = [
       { field: '#complaint-subject', text: 'WORK_ORDER' },
       { field: '#complaint-category', text: 'FIXTURE_LATE' },
     ],
-    recordText: [{ sent: 'FIXTURE_LATE', shown: 'Fixture late' }],
+    recordText: [
+      { sent: 'FIXTURE_LATE', shown: 'Fixture late' },
+      'The tap still drips after visit 1.',
+    ],
   },
   {
     page: '/ops/complaints/[complaintId]',

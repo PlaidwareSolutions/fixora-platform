@@ -8,7 +8,7 @@ import {
   runCommand,
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
-import type { DraftStore } from '@fixora/staff-shell';
+import { type DraftStore, repeatable } from '@fixora/staff-shell';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
@@ -87,8 +87,37 @@ export async function submit<T, R extends Refusal<string>>(
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
   if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
+  else deps.drafts.recordFailure(scope, outcome.failure);
   return { ok: false, refusal: refusalOf(outcome.failure) };
 }
+
+/** The commands sent with `submitRepeatable`: what the screen says of a replay is `CARRIED_OUT_BEFORE`. */
+export const REPEATABLE: ReadonlySet<string> = new Set([
+  'assignRole',
+  'proposeRoleChange',
+  'proposeFeatureFlagRollout',
+  'draftBusinessSettingChange',
+  'proposeAiRollout',
+  'grantPartnerEntitlementV2',
+]);
+
+/**
+ * `submit` for a command the server refuses while what it made is in force (a role, an open proposal,
+ * an entitlement): its key is not kept after a lost answer (`repeatable`). `settled` is that refusal;
+ * `about` is what the command acts on and asks for, without its reason and the version it was based on.
+ */
+export const submitRepeatable = <T, R extends Refusal<string>>(
+  deps: CommandDeps,
+  refusalOf: RefusalOf<R>,
+  settled: (failure: ApiFailure) => boolean,
+  scope: string,
+  about: unknown,
+  body: unknown,
+  send: (intent: Intent) => Promise<ApiResult<T>>,
+): Promise<CommandResult<T, R>> =>
+  repeatable(deps.drafts, { scope, about, settled }, send, (watched) =>
+    submit(deps, refusalOf, scope, body, watched),
+  );
 
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,

@@ -117,3 +117,63 @@ test('no longer disputed: refused in words, and the page reads again', async ({ 
   await expect(panel(page)).toHaveCount(0);
   expect(ps.violations).toEqual([]);
 });
+
+test('a dispute that Fixora could not record, of a charge that staff recorded: no refund before the check, then only of what is left', async ({
+  page,
+}) => {
+  const ps = await enter(page);
+  const payment = ps.payment(1);
+  payment.state = 'CAPTURED';
+  payment.unfinished_work_charge = {
+    amount: usd(30000),
+    charged_for: null,
+    decided_at: '2026-12-20T11:00:00.000Z',
+  };
+  payment.recorded_charge = true;
+  payment.dispute_return = { undecided: true, amount: usd(0) };
+  payment.reconciliation_items = [];
+  ps.disputesShown = 'LOST';
+  ps.bankGaveBack = usd(700);
+  await page.reload();
+  const refund = page.locator('[data-action="payment-refund"]');
+  await expect(page.getByTestId('bank-return')).toContainText('No refund can be sent until it is');
+  await expect(panel(page)).toHaveCount(1);
+  await expect(refund).toHaveCount(0);
+  await review(page);
+  await expect(page.getByTestId(`${ID}-statement`)).toContainText(
+    'Whoever asks cannot ask for a refund of this charge afterwards',
+  );
+  await confirm(page);
+  await expect(page.getByTestId('bank-return')).toHaveText('$7.00');
+  await expect(result(page)).toContainText('What the bank gave back counts as given back');
+  await expect(refund).toHaveCount(1);
+  await expect(panel(page)).toHaveCount(0);
+  await axe(page);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a dispute of a partly refunded payment that Fixora could not record: the provider shows none, so the rest can be refunded', async ({
+  page,
+}) => {
+  const ps = await enter(page);
+  const payment = ps.payment(1);
+  payment.state = 'PARTIALLY_REFUNDED';
+  payment.dispute_return = { undecided: true, amount: usd(0) };
+  payment.reconciliation_items = [];
+  ps.disputesShown = 'MISSING_DISPUTE';
+  ps.bankGaveBack = usd(0);
+  await page.reload();
+  const refund = page.locator('[data-action="payment-refund"]');
+  await expect(page.getByTestId('bank-return')).toContainText('No refund can be sent until it is');
+  await expect(refund).toHaveCount(0);
+  await review(page);
+  const statement = page.getByTestId(`${ID}-statement`);
+  await expect(statement).toContainText('Whoever asks cannot send this payment’s payout');
+  await expect(statement).toContainText('cannot ask for a refund of this charge afterwards');
+  await confirm(page);
+  await expect(result(page)).toContainText('The provider shows no dispute of this charge');
+  await expect(refund).toHaveCount(1);
+  await expect(panel(page)).toHaveCount(0);
+  await axe(page);
+  expect(ps.violations).toEqual([]);
+});

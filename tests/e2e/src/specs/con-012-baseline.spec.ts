@@ -91,6 +91,17 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       ],
     });
   }
+  // FIX-MGMT-008 Part 2: the example support contact, so the support page is on screen with one
+  if (path === '/support-contact') {
+    return ok({
+      support_contact: {
+        phone: '+12025550142',
+        email: 'support@fixora.example',
+        hours: 'Monday to Friday, 8 am to 6 pm Central',
+        placeholder: true,
+      },
+    });
+  }
   if (path === `/contractors/${ORG}`) {
     return ok({ id: ORG, legal_name: 'Acme Plumbing & Heating Contractors LLC', version: 1 });
   }
@@ -179,6 +190,8 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       as_of: '2026-12-01T14:05:00.000Z',
       has_more: false,
       payouts: [row(1, 'HOLD'), row(2, 'PAID')],
+      unfinished_jobs: [],
+      pay_waiting: [],
     });
   }
   if (path === `/contractors/${ORG}/service-zone-options`) {
@@ -384,7 +397,17 @@ const SCREENS: readonly Screen[] = [
     signedIn: false,
     ready: heading(/./),
   },
-  { name: 'dashboard', path: '/dashboard', signedIn: true, ready: heading(/./) },
+  {
+    name: 'dashboard',
+    path: '/dashboard',
+    signedIn: true,
+    ready: async (page) => {
+      await heading(/./)(page);
+      await expect(page.getByTestId('to-do')).not.toHaveAttribute('data-phase', 'loading');
+    },
+    // the license that was not accepted and the technician who is not active yet
+    marker: { selector: '[data-testid="to-do-item"]', min: 2 },
+  },
   { name: 'profile', path: '/profile', signedIn: true, ready: heading(/./) },
   { name: 'team', path: '/team', signedIn: true, ready: heading(/./) },
   {
@@ -413,6 +436,7 @@ const SCREENS: readonly Screen[] = [
     marker: { selector: 'ul[aria-label="Credentials"] > li', min: 2 },
   },
   { name: 'insurance', path: '/insurance', signedIn: true, ready: heading(/./) },
+  { name: 'support', path: '/support', signedIn: true, ready: heading('Support') },
   {
     name: 'job report',
     path: '/jobs',

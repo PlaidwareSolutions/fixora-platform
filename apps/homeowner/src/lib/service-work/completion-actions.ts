@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { INTERIM_LABEL } from '../records/words';
 import type { ClientSettings } from '../settings';
 import { codePoints } from '../text-bound';
@@ -105,7 +106,7 @@ export type ActionResult =
   | { readonly kind: 'step_up' }
   /** 422 `SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED` (OD-W7-13): this composition serves no statement. */
   | { readonly kind: 'not_approved' }
-  /** 403: refused, with no reason (the server states none). */
+  /** 403: refused, with no reason (the server states none), and no earlier try is left open. */
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the body (a statement outside its bound). */
   | { readonly kind: 'invalid' }
@@ -120,7 +121,8 @@ export function settleAction(
   if (outcome.ok) return { kind: 'recorded', action, correlationId: outcome.intent.correlationId };
   const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
   if (code === 'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED') return { kind: 'not_approved' };
-  switch (outcome.state) {
+  const state = stateToSay(outcome);
+  switch (state) {
     case 'session_expired':
       return { kind: 'step_up' };
     case 'conflict':
@@ -132,7 +134,7 @@ export function settleAction(
     case 'offline':
       return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      return { kind: 'failed', state, reference: outcome.failure.correlationId };
   }
 }
 
@@ -175,7 +177,7 @@ export const SIGNOFF_INTERIM_LABEL = INTERIM_LABEL;
 /**
  * The sign-off wording. The statement is OD-W7-07 option A's meaning ("the work was completed as
  * described", founder round 19) as INTERIM wording pending counsel (OD-W7-13): test environments
- * only, labelled. The rest is presentation, marked not for release with the statement.
+ * only, labelled. The rest is presentation, a draft as the statement is.
  */
 export const SIGNOFF_WORDS = Object.freeze({
   heading: 'Sign-off',
@@ -187,13 +189,14 @@ export const SIGNOFF_WORDS = Object.freeze({
     'Fixora records that you signed off with the statement above. This cannot be undone in this app.',
   confirm: 'Yes, sign off',
   notOffered: 'This app does not offer you a sign-off now.',
+  // the server states no time of the sign-off, so none is shown
+  signed: 'Your sign-off on this work is recorded.',
   support: 'Fixora support can help',
 });
 
-/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Placeholder wording, not for release. */
+/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Draft wording. */
 export const PROBLEM_WORDS = Object.freeze({
   heading: 'Report a problem',
-  notForRelease: 'Placeholder text, not for release.',
   explain:
     'Tell Fixora what is wrong with the completed work. A person at Fixora reads what you send.',
   open: 'Report a problem',
@@ -224,8 +227,9 @@ export const ACTION_WORDS = Object.freeze({
     signoff: 'Fixora recorded your sign-off.',
     concern: 'Fixora recorded what you sent. A person at Fixora reads it.',
   }),
-  conflict:
-    'Nothing was recorded. The work changed in the meantime, so this page now shows what Fixora holds. Check it, then try again.',
+  /** Followed by what the page shows since (`withNewest`), and then by `conflictNext`. */
+  conflict: 'Nothing was recorded. The work changed in the meantime.',
+  conflictNext: 'Check it, then try again.',
   confirmClosed:
     'The work changed before you confirmed, so nothing was sent. Check the page, then try again.',
   notApproved: 'Sign-off is not available in this app yet. Nothing was recorded.',

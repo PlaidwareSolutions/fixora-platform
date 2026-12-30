@@ -5,6 +5,7 @@ import {
   DISCONNECTED,
   type MeAnswer,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   stub,
   test,
@@ -142,7 +143,7 @@ test('a claim from open to closed through every step (AC-1): each request is wha
 
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its reference').fill(incidentId(1));
+  await evidence.getByLabel('Reference of that record').fill(incidentId(1));
   await confirm(page, 'claim-evidence');
   await decided(page, 'evidence reference is recorded');
   await expect(status(page)).toHaveText('Gathering evidence');
@@ -298,6 +299,33 @@ test('a decision without a fresh sign-in asks for it and sends once after, with 
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('In its remediation step');
+  const record = cs.find(claimId(1));
+  if (record !== undefined) record.version = 6;
+  cs.failNext = {
+    match: /^\/api\/v1\/manage\/claims\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'claim-close');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText(
+    'What is shown could not be read again just now. Refresh before you act.',
+  );
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict: the claim is read again and nothing is resent until confirmed again', async ({
   page,
 }) => {
@@ -345,11 +373,38 @@ test('nothing is sent before Confirm, and offline switches actions off', async (
   noViolations(cs);
 });
 
+test('a version conflict on a slow connection: read again is said only of a newer read, and offline does not take it back', async ({
+  page,
+}) => {
+  expectConsoleErrors(DISCONNECTED);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REMEDIATION', version: 5 })];
+  await enter(page, cs, workbench(1));
+  await expect(status(page)).toHaveText('In its remediation step');
+  const record = cs.find(claimId(1));
+  if (record !== undefined) record.version = 6;
+  const letGo = await holdReads(page, `/manage/claims/${claimId(1)}`);
+  await confirm(page, 'claim-close');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('This changed since you opened it');
+  await expect(said).toContainText('What is shown is being read again.');
+  await expect(said).not.toContainText(/was read again|Check what you see/);
+  letGo();
+  await expect(said).toContainText('What is shown was read again. Check what you see');
+  await page.context().setOffline(true);
+  await expect(page.getByText('Actions are switched off')).toBeVisible();
+  await expect(said).toContainText('What is shown was read again.');
+});
+
 test('an unknown claim says so, from the server’s code', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const cs = new ClaimStub();
   await enter(page, cs, workbench(9));
-  await expect(page.locator('[data-refusal="claim_not_found"]')).toBeVisible();
+  const unknown = page.locator('[data-refusal="claim_not_found"]');
+  await expect(unknown).toContainText('Check the claim reference.');
+  // the read itself was refused: nothing was read again
+  await expect(unknown).not.toContainText('read again');
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   await axe(page);
   noViolations(cs);
@@ -369,6 +424,52 @@ test('open a claim with no incident: incident_id is null and the list shows the 
   expect(posts(cs).map((r) => r.body)).toEqual([
     { work_order_id: workOrderId(2), incident_id: null },
   ]);
+  noViolations(cs);
+});
+
+test('a claim whose answer was lost and that was closed since: the page says closed, and only confirming again opens a new one', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.workOrders.set(workOrderId(2), []);
+  const stubs = await stub(page, CLAIMS_ME);
+  let lost = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return lost && request.method === 'POST'
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  await page.goto('/ops/claims');
+  await signInWithEmailCode(page);
+  await panel(page, 'claim-open').getByLabel('Work order reference').fill(workOrderId(2));
+  await confirm(page, 'claim-open');
+  // the list was read again by itself: the claim is on it
+  const rows = page.locator('[data-section="claim-list"] tbody tr');
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  lost = false;
+  const first = cs.claims[0];
+  if (first === undefined) throw new Error('no claim was opened');
+  first.status = 'CLOSED';
+  await confirm(page, 'claim-open');
+  const opened = page.getByTestId('opened-claim');
+  await expect(opened).toContainText('No new claim was opened');
+  await expect(opened).toContainText('It is read as: Closed.');
+  await expect(rows).toHaveCount(0);
+  expect(cs.claims).toHaveLength(1);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(1);
+  await axe(page);
+
+  await confirm(page, 'claim-open');
+  await expect(opened).toContainText('Open the new claim');
+  await expect(opened).not.toContainText('No new claim');
+  await expect(rows).toHaveCount(1);
+  expect(cs.claims.map((c) => c.status)).toEqual(['CLOSED', 'OPEN']);
   noViolations(cs);
 });
 
@@ -424,10 +525,10 @@ test('an unknown incident reference is refused with its own text', async ({ page
   await enter(page, cs, workbench(1));
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its reference').fill(incidentId(9));
+  await evidence.getByLabel('Reference of that record').fill(incidentId(9));
   await confirm(page, 'claim-evidence');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'evidence_reference_unknown');
   await expect(refusal(page)).toContainText('no record of that kind');
-  await expect(evidence.getByLabel('Its reference')).toHaveValue(incidentId(9));
+  await expect(evidence.getByLabel('Reference of that record')).toHaveValue(incidentId(9));
   noViolations(cs);
 });

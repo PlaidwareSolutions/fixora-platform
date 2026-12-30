@@ -1,10 +1,11 @@
-import { toWire } from '@fixora/money';
+import { compare, sum, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import {
   COMMERCE_PRODUCER,
   type CommerceEventIdentity,
   PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_AUTHORIZED,
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
@@ -19,6 +20,7 @@ import {
   PAYOUT_HELD,
   PAYOUT_RELEASED,
   type PaymentAuthorizationFailedPayloadV1,
+  type PaymentAuthorizationVoidedPayloadV1,
   type PayoutEventPayloadV1,
   type PaymentAuthorizedPayloadV1,
   type PaymentCaptureFailedPayloadV1,
@@ -38,6 +40,7 @@ import type {
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { capturedAmount, latestHold } from '../../domain/state-machines/payment-operations.js';
 import type {
   CommerceEventActor,
   CommerceFact,
@@ -83,7 +86,22 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   // G-COM-002-2: the provider was not reached or did not take the request. Nobody declined the card, so
   // no PAYMENT_AUTHORIZATION_FAILED (a fraud signal); the reconciliation item announces it to a person
   'Payment:endUntakenAuthorization': NO_EVENT,
+  // G-COM-005-14: the hold ended before it was charged; as above, nobody declined the card
+  'Payment:endUnchargedPayment': NO_EVENT,
+  // G-COM-004-1 step 3 (ADR-0023): the ask is no fact yet; its end is announced
+  'Payment:requestAuthorizationRelease': NO_EVENT,
+  'Payment:withdrawReleaseToHold': NO_EVENT,
+  'Payment:withdrawReleaseToCharge': NO_EVENT,
+  'Payment:confirmAuthorizationRelease': PAYMENT_AUTHORIZATION_VOIDED,
+  'Payment:endRefusedRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
+  // FIX-COM-005 box 4: a charge that the provider reported and a person confirmed is a charge
+  'Payment:confirmReportedCharge': Object.freeze({
+    by: BY_FACT,
+    fact: 'CAPTURE_CONFIRMED' as const,
+  }),
+  // nothing was charged and the hold stands as before
+  'Payment:withdrawKeptHoldCharge': NO_EVENT,
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
   'Payment:openDispute': Object.freeze({ by: BY_FACT, fact: 'DISPUTE_OPENED' as const }),
@@ -100,6 +118,9 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payout:confirmPayoutPaid': PAYOUT_PAID,
   // FIX-COM-002 Part 10: a released payout the provider reports failed
   'Payout:failReleasedPayout': PAYOUT_FAILED,
+  // FIX-COM-005 box 4: two people confirmed at the provider that what was announced before is not so
+  'Payout:failPaidPayout': PAYOUT_FAILED,
+  'Payout:confirmFailedPayoutPaid': PAYOUT_PAID,
 });
 
 /** The event each fact announces. */
@@ -307,11 +328,8 @@ async function eventOfFact(
           ...payload,
         });
       }
-      if (
-        refund.status !== 'COMPLETED' ||
-        refund.completedAt === null ||
-        (payment.state !== 'PARTIALLY_REFUNDED' && payment.state !== 'REFUNDED')
-      ) {
+      const refunded = await refundedStateOf(readers, tx, payment);
+      if (refund.status !== 'COMPLETED' || refund.completedAt === null || refunded === undefined) {
         throw missing('completed refund');
       }
       const payload: RefundCompletedPayloadV1 = {
@@ -319,13 +337,33 @@ async function eventOfFact(
         work_order_id: payment.workOrderId,
         refund_id: refund.id,
         amount: toWire(refund.amount),
-        payment_state: payment.state,
+        payment_state: refunded,
       };
       return envelope(REFUND_COMPLETED, paymentAggregate(payment), actor, refund.completedAt, {
         ...payload,
       });
     }
   }
+}
+
+/**
+ * What `REFUND_COMPLETED` tells about the payment. A recorded charge that was disputed too stays `DISPUTED` after
+ * its refund (G-COM-005-16); the event then tells how much of the charge was refunded, by the same rule.
+ */
+async function refundedStateOf(
+  readers: SinkReaders,
+  tx: Transaction,
+  payment: Payment,
+): Promise<RefundCompletedPayloadV1['payment_state'] | undefined> {
+  if (payment.state === 'PARTIALLY_REFUNDED' || payment.state === 'REFUNDED') return payment.state;
+  if (payment.state !== 'DISPUTED') return undefined;
+  const refunds = await readers.payments.listRefunds(tx, payment.id);
+  const back = sum(
+    payment.currency,
+    refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount),
+  );
+  const captured = capturedAmount(payment, await readers.payments.listCaptures(tx, payment.id));
+  return compare(back, captured) >= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
 }
 
 /** The state each payout event announces (FIX-COM-002 Part 3, P3-D9). */
@@ -364,6 +402,18 @@ async function eventOfRecord(
       payout.stateChangedAt,
       payload,
     );
+  }
+  if (identity === PAYMENT_AUTHORIZATION_VOIDED) {
+    const payment = await paymentOf(readers, tx, record.aggregateId);
+    const hold = latestHold(await readers.payments.listAuthorizations(tx, payment.id));
+    if (payment.state !== 'VOIDED' || hold === undefined) throw missing('released hold');
+    const payload: PaymentAuthorizationVoidedPayloadV1 = {
+      payment_id: payment.id,
+      work_order_id: payment.workOrderId,
+      amount: toWire(hold.amount),
+      payment_state: 'VOIDED',
+    };
+    return envelope(identity, paymentAggregate(payment), actor, payment.stateChangedAt, payload);
   }
   if (identity !== PAYMENT_AUTHORIZATION_FAILED) {
     throw new TypeError(`commerce outbox writer: no builder for ${identity.constant}`);

@@ -35,7 +35,6 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
-import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
@@ -52,6 +51,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seedPayeeReference,
 } from './application.test-support.js';
 
 /**
@@ -305,12 +305,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         eventId: randomUUID(),
         occurredAt: new Date(world.now.getTime() - 3_600_000),
       });
-      await payeeReferenceRepository.recordPayeeReference(tx, {
-        payeeOrganizationId: payment.payeeOrganizationId,
-        provider: fake.providers.provider,
-        providerPayeeReference: `acct_${payment.payeeOrganizationId.slice(0, 8)}`,
-        recordedAt: world.now,
-      });
+      await seedPayeeReference(tx, payment, fake.providers.provider);
       return payout;
     });
     world.policies.set(RULE, { version: 1, values: TEST_RULE });
@@ -504,7 +499,15 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       ).toEqual([]);
       // the retry path a replayed request takes (`afterReplay`, review round 2 A) asks nothing and
       // opens no second item; a call the provider did not take is re-sent only by a person's READ
-      await asked.advance({ noResend: true });
+      const again = await asked.advance({ noResend: true });
+      if (ITEM_KIND[code] === 'PROVIDER_OUTCOME_UNKNOWN') {
+        // still unclear and with a person, never reported as merely waiting for its answer
+        expect(again).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
+          reconciliationItemId: items[0]?.id,
+        });
+      }
       expect(fake.scripts[method].callCount).toBe(calls + 1);
       expect(await itemsOf(asked)).toHaveLength(1);
       await settled();

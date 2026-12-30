@@ -1,3 +1,5 @@
+import { isUnresolved } from '@fixora/platform-policy';
+
 /**
  * The deployment environment rules of founder round 25 (2026-11-28; FIX-RISK-009 plan section 12,
  * R25-1). Two rules are relaxed in Development and Staging only:
@@ -27,9 +29,15 @@ function isTestString(value: unknown): boolean {
 /**
  * True when a policy version value, or any entry of a list value, begins with `TEST_` (review of
  * pull request #494: after leading white space and in any letter case, so ` TEST_X` and `test_x`
- * count too).
+ * count too). G-SVC-006-1: so does a version that marks itself a sample with `placeholder: true` (the
+ * minimum job price), so a placeholder is neither approved nor activated in Production. In a policy
+ * that has that mark, a value that waits for a decision (`unresolved`) is a placeholder too. In every
+ * other policy it is not: those commands fail closed on it, and it may be in force in Production
+ * (ADR-0010; the gauge `trust_risk.policy.placeholder_active` counts such versions).
  */
 export function holdsTestValue(conditions: Readonly<Record<string, unknown>>): boolean {
+  if (conditions.placeholder === true) return true;
+  if ('placeholder' in conditions && Object.values(conditions).some(isUnresolved)) return true;
   return Object.values(conditions).some((value) =>
     Array.isArray(value) ? value.some(isTestString) : isTestString(value),
   );

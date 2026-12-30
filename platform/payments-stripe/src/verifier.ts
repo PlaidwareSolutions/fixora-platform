@@ -5,6 +5,7 @@ import {
   type PaymentDisputeStage,
   type PaymentFactSubject,
   acknowledgedOnlyPayload,
+  payeeChangedPayload,
 } from '@fixora/platform-payments';
 import {
   type VerifiedWebhook,
@@ -55,10 +56,13 @@ import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
  *   `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt, answers 2xx and
  *   changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
  *
+ * - `account.updated` (G-COM-002-7) names the account that changed and nothing else: Commerce then asks
+ *   Stripe itself whether the company can be paid. What the event says about the account is dropped.
  * - What was done outside Fixora is told to a person and changes nothing (SC-6, amendment 2026-12-25):
  *   money taken back from the contractor's bank, by a person on the dashboard or by Stripe itself for a
  *   balance below zero, and a card hold cancelled on the dashboard. They carry no amount, which the port
- *   reads as an unclear fact, so no rule can apply them.
+ *   reads as an unclear fact, so no rule can apply them. The same for a report of a hold whose intent does
+ *   not wait for its charge (any status but `requires_capture`).
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
@@ -77,6 +81,7 @@ const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
 
 /** The event types the endpoint subscribes to (SC-6), and only these. */
 export const STRIPE_MAPPED_EVENT_TYPES = Object.freeze([
+  'account.updated',
   'payment_intent.amount_capturable_updated',
   'payment_intent.payment_failed',
   'payment_intent.succeeded',
@@ -184,14 +189,21 @@ function closedStage(status: unknown): PaymentDisputeStage {
 }
 
 /** SC-6: the event's payload in the shape `readPaymentWebhook` reads, or a refusal. */
-/** An event acknowledged and not applied (G-COM-006-3): its reason only. */
-type Acknowledged = ReturnType<typeof acknowledgedOnlyPayload>;
+/** An event acknowledged and not applied (G-COM-006-3): its reason only; or a changed account, its id only. */
+type Acknowledged =
+  ReturnType<typeof acknowledgedOnlyPayload> | ReturnType<typeof payeeChangedPayload>;
 
 function normalise(event: Record<string, unknown>, account: string): Normalised | Acknowledged {
   const type = event.type;
   const data = event.data;
   const object = isRecord(data) ? data.object : undefined;
   if (!isRecord(object)) throw invalid();
+  if (type === 'account.updated') {
+    // G-COM-002-7: a reason to ask Stripe about the account, never a statement about it. No key is
+    // looked at: Fixora's own requests for a company's sign-up change its account too
+    if (object.object !== 'account' || object.id !== account) throw invalid();
+    return payeeChangedPayload(account);
+  }
   const request = event.request;
   const echoed = parseEchoedKey(isRecord(request) ? request.idempotency_key : null);
   if (echoed === undefined) throw invalid();
@@ -250,7 +262,9 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
         raise ? 'AUTHORIZATION_ADJUSTMENT' : 'AUTHORIZATION',
         'CONFIRMED',
         reference(['pi']),
-        amountOf('amount_capturable'),
+        // held only while it waits for its charge. With any other status, also one Fixora has no rule
+        // for, no amount is passed on, so no rule can apply it and a person looks
+        object.status === 'requires_capture' ? amountOf('amount_capturable') : null,
         operationId,
       );
     }

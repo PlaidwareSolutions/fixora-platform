@@ -196,6 +196,18 @@ describe('FIX-HO-013 D-8, D-9, D-10: every answer, settled from the server only'
       expect(settleCommand(await run(failure(status, code))), code).toEqual({
         kind: 'not_available',
       });
+    // G-COM-002-7: not the card and not the work, and a person at Fixora knows
+    expect(settleCommand(await run(failure(409, 'COMMERCE_PAYEE_NOT_READY')))).toEqual({
+      kind: 'not_available',
+      about: 'company',
+    });
+    for (const said of [
+      'Nothing was charged',
+      'the work itself is not affected',
+      'The reason is not your card',
+      'A person at Fixora has been told',
+    ])
+      expect(COMMAND_WORDS.companyNotReady).toContain(said);
     expect(settleCommand(await run(failure(403, 'AUTH_FORBIDDEN')))).toEqual({ kind: 'refused' });
     const stale = await signedIn();
     const outcome = await submitCommand({
@@ -255,6 +267,8 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     scope: null,
     payment,
     raise: null,
+    earlier: [],
+    beside: [],
   });
 
   it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
@@ -303,6 +317,7 @@ describe('FIX-HO-013 Part 2, P2-2: the card-entry request', () => {
       [409, 'COMMERCE_PAYMENT_ENTRY_HELD', 'not_available'],
       [409, 'COMMERCE_PAYMENT_METHOD_NOT_READY', 'not_available'],
       [409, 'COMMERCE_PARTIES_UNAVAILABLE', 'not_available'],
+      [409, 'COMMERCE_PAYEE_NOT_READY', 'not_available'],
       [409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE', 'conflict'],
       [403, 'AUTHZ_FORBIDDEN', 'refused'],
       [401, 'AUTH_RECENT_SIGN_IN_REQUIRED', 'step_up'],
@@ -319,6 +334,11 @@ describe('FIX-HO-013 Part 2, P2-2: the card-entry request', () => {
       failure(503, 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
     ]);
     expect(await attemptEntry(deps, target)).toEqual({ kind: 'try_again', reference: C });
+  });
+
+  it('the company cannot be paid yet: the card entry says so (G-COM-002-7)', async () => {
+    const { deps } = await book([failure(409, 'COMMERCE_PAYEE_NOT_READY')]);
+    expect(await attemptEntry(deps, target)).toEqual({ kind: 'not_available', about: 'company' });
   });
 
   it('a lost answer is "try again", never a payment result: the request authorizes nothing', async () => {
@@ -400,6 +420,8 @@ describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
       scope: null,
       payment: { ...answer.view, version },
       raise: null,
+      earlier: [],
+      beside: [],
     });
     expect(stillUnsettled(at(2), { step: 'raise', target })).toBe(true);
     expect(stillUnsettled(at(3), { step: 'raise', target })).toBe(false);

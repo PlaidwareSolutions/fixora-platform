@@ -1,13 +1,20 @@
+import { randomUUID } from 'node:crypto';
+
 import type { AppEnvironment } from '@fixora/platform-config';
+import { getContext } from '@fixora/platform-observability';
+import { readOpenJobFailures, recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   COMPLETION_EVIDENCE_POLICY_NAME,
+  MINIMUM_JOB_PRICE_POLICY_NAME,
   PROVISIONAL_CLOSE_REASONS,
   type FulfillmentContextLookups,
+  type MinimumPriceAlertPort,
   type ServicePolicyPort,
   type ServicePropertyAccessPort,
   type ServiceTechnicianPort,
+  type ServiceTradePort,
   composeServiceApplication,
   createServiceFulfillmentPort,
 } from '@fixora/domain-service-execution/application';
@@ -97,15 +104,70 @@ export function interimSignoffStatementVersion(appEnv: AppEnvironment): string |
 }
 
 /**
+ * G-SVC-006-1 (OD-W6-05; the interim-wording precedent above): a policy version marked as a
+ * placeholder, such as a sample minimum job price, may act everywhere except in production.
+ */
+export const acceptPlaceholderValues = (appEnv: AppEnvironment): boolean => appEnv !== 'production';
+
+/** What staff read on the list of failed jobs when a placeholder is in the way of a minimum price. */
+export const MINIMUM_PRICE_ALERT = Object.freeze({
+  jobType: 'service-minimum-price-placeholder',
+  code: 'SERVICE_MINIMUM_PRICE_PLACEHOLDER_ACTIVE',
+});
+
+/** One record per policy version; the staff read shows only a uuid as a record's id. */
+const MINIMUM_PRICE_ALERT_ID = '00000000-0000-4000-8061-';
+export const minimumPriceAlertId = (version: number): string =>
+  `${MINIMUM_PRICE_ALERT_ID}${String(version).padStart(12, '0')}`;
+
+/** What one read of the open failures may return; a record beyond it only stays open longer. */
+const OPEN_FAILURES_READ = 1_000;
+
+/**
+ * G-SVC-006-1: the alert over `platform.job_failures`, which staff read in the Operations app (the
+ * G-COM-002-31 precedent). It names the first work order priced past the placeholder, never an amount.
+ */
+export const minimumPriceAlert: MinimumPriceAlertPort = Object.freeze<MinimumPriceAlertPort>({
+  openVersions: async (tx) =>
+    (await readOpenJobFailures(tx, { limit: OPEN_FAILURES_READ }))
+      .filter((failure) => failure.job_type === MINIMUM_PRICE_ALERT.jobType)
+      .map((failure) => Number(failure.job_id.slice(MINIMUM_PRICE_ALERT_ID.length))),
+  open: (tx, alert) =>
+    recordJobFailure(tx, {
+      jobType: MINIMUM_PRICE_ALERT.jobType,
+      jobId: minimumPriceAlertId(alert.version),
+      entityType: 'WorkOrder',
+      entityId: alert.workOrderId,
+      code: MINIMUM_PRICE_ALERT.code,
+      attemptCount: 1,
+      failedAt: alert.at,
+      correlationId: getContext()?.correlation_id ?? randomUUID(),
+    }),
+  close: (tx, version) =>
+    resolveJobFailure(tx, MINIMUM_PRICE_ALERT.jobType, minimumPriceAlertId(version)),
+});
+
+/** The trade of a job by its code, from Supply (C-10): retired ones included, so an old job keeps its trade. */
+export function createServiceTradeAdapter(
+  supply: Pick<MarketplaceSupplyFacade, 'tradeIdOfCode'>,
+): ServiceTradePort {
+  return Object.freeze({ tradeId: (tradeCode: string) => supply.tradeIdOfCode(tradeCode) });
+}
+
+/**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the
  * one synchronous command, `previewPolicy` the unrecorded evaluation of a read (FIX-TECH-012 D-3),
  * `readDecidedPolicyValues` reads the values of the version a decision
  * named (allowlisted: `SERVICE_DECIDED_VALUE_POLICIES`). The FIX-FUL-002 adapter's shape.
  */
 export function createServicePolicyAdapter(
-  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues' | 'previewPolicy'>,
+  facade: Pick<
+    TrustRiskFacade,
+    'evaluatePolicy' | 'readDecidedPolicyValues' | 'listActivePolicyValues' | 'previewPolicy'
+  >,
 ): ServicePolicyPort {
   return Object.freeze({
+    activeValues: (policyName: string) => facade.listActivePolicyValues({ policyName }),
     // FIX-TECH-012 D-3: the read's statement previews the policy; nothing is recorded (PE-22)
     preview: (request: Parameters<NonNullable<ServicePolicyPort['preview']>>[0]) =>
       facade.previewPolicy({
@@ -136,4 +198,5 @@ export function createServicePolicyAdapter(
 /** The policies whose decided values Service Execution may read through Trust & Risk. */
 export const SERVICE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
   COMPLETION_EVIDENCE_POLICY_NAME,
+  MINIMUM_JOB_PRICE_POLICY_NAME,
 ]);

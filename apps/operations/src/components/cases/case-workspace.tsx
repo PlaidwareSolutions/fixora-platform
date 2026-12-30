@@ -21,12 +21,15 @@ import {
   useStaff,
   useTimeline,
 } from '../../lib/cases/use-case-data';
+import { INCIDENT_READ_PERMISSION } from '../../lib/access';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { isUrgent } from '../../lib/queues/urgent';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
+import { UrgentMark } from '../queues/incident-notice';
 import { shortRef, when } from '../review/labels';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
@@ -67,6 +70,7 @@ interface DetailsProps {
 
 /** What the case is about and who holds it. */
 export function CaseFacts({ view, userId }: DetailsProps) {
+  const { permissions } = useShell();
   const c = view.case;
   return (
     <section className="card" aria-labelledby="case-title" data-section="case">
@@ -86,7 +90,7 @@ export function CaseFacts({ view, userId }: DetailsProps) {
                 href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
                 data-testid="claim-link"
               >
-                Open the claim workbench
+                Open the claim
               </Link>
             </>
           ) : null}
@@ -98,8 +102,32 @@ export function CaseFacts({ view, userId }: DetailsProps) {
                 href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
                 data-testid="complaint-link"
               >
-                Open the complaint workbench
+                Open the complaint
               </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'INCIDENT' && permissions?.includes(INCIDENT_READ_PERMISSION) ? (
+            // G-OPS-004-9: a route, no call; the incident page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
+                data-testid="incident-link"
+              >
+                Open the incident
+              </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'INCIDENT' &&
+          !permissions?.includes(INCIDENT_READ_PERMISSION) &&
+          caseOffer(view, permissions ?? [], userId).assign ? (
+            // D-12: said only beside the form it names, in the words of that form and its list
+            <>
+              {' '}
+              <span data-testid="incident-no-access">
+                Your account cannot open this incident. Under &apos;Assign to a staff member&apos;,
+                choose a person marked Platform admin, and tell them yourself: no message is sent.
+              </span>
             </>
           ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
@@ -126,14 +154,32 @@ export function CaseFacts({ view, userId }: DetailsProps) {
         <Fact label="Last change">
           <When iso={c.state_changed_at} />
         </Fact>
-        <Fact label="Version">{c.version}</Fact>
+        {view.escalations.length === 0 ? <Fact label="Escalated">No</Fact> : null}
       </dl>
+      <details className="support" data-testid="case-support">
+        <summary>Details for support</summary>
+        <dl className="facts">
+          <Fact label="Version">{c.version}</Fact>
+          <Fact label="State code">
+            <code>{c.state}</code>
+          </Fact>
+          <Fact label="Kind code">
+            <code>{c.case_kind}</code>
+          </Fact>
+          {view.escalations.map((e) => (
+            <Fact key={e.id} label="Escalation code">
+              <code>{e.reason_code}</code>
+            </Fact>
+          ))}
+        </dl>
+      </details>
       {c.state === 'ASSIGNED' ||
       c.state === 'IN_PROGRESS' ||
       c.state === 'WAITING_EXTERNAL' ||
       c.state === 'WAITING_CUSTOMER' ? (
         <p className="hint" data-testid="no-work-moves">
-          Starting work, waiting and resuming cannot be recorded here yet (G-OPSW-010-1).
+          Starting work, waiting and resuming cannot be recorded here yet. Use an internal note to
+          say where the case stands.
         </p>
       ) : null}
     </section>
@@ -169,23 +215,20 @@ export function CaseAssignments({ view, userId }: DetailsProps) {
   );
 }
 
-/** Why it was escalated: read before anything is done with the case. */
+/** Why it was escalated: read before anything is done with the case. Without one, the facts say so. */
 export function CaseEscalations({ view, userId }: DetailsProps) {
+  if (view.escalations.length === 0) return null;
   return (
     <section className="card" aria-labelledby="escalations-title" data-section="escalations">
       <h2 id="escalations-title">Escalations</h2>
-      {view.escalations.length === 0 ? (
-        <p className="nothing-yet">The case has not been escalated.</p>
-      ) : (
-        <ul className="plain-rows">
-          {view.escalations.map((e) => (
-            <li key={e.id}>
-              {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
-              {personLabel(e.escalated_by_user_id, userId)}, <When iso={e.escalated_at} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="plain-rows">
+        {view.escalations.map((e) => (
+          <li key={e.id}>
+            {reasonLabel(e.reason_code)}, by {personLabel(e.escalated_by_user_id, userId)},{' '}
+            <When iso={e.escalated_at} />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -253,6 +296,15 @@ export function CaseActions({
       {offer.close ? <CloseForm context={context} /> : null}
     </section>
   );
+}
+
+/** Under the page head: the case is about an open incident (G-OPS-004-10 D-1). */
+export function CaseUrgency({ view }: { readonly view: OpsCaseViewResponse }) {
+  return isUrgent(view.case) ? (
+    <p className="urgent-line">
+      <UrgentMark />
+    </p>
+  ) : null;
 }
 
 export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
@@ -327,12 +379,12 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             }
           },
         };
-  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
-  const actionsOff =
+  const readFailed =
+    state.phase === 'failed' ||
     (state.phase === 'ready' && state.stale !== undefined) ||
-    (actions.state.phase === 'ready' && actions.state.stale !== undefined) ||
-    offline ||
-    busy;
+    (actions.state.phase === 'ready' && actions.state.stale !== undefined);
+  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
+  const actionsOff = readFailed || offline || busy;
 
   return (
     <>
@@ -357,6 +409,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           }}
         />
       </PageHead>
+      {view === undefined ? null : <CaseUrgency view={view} />}
       {offline ? (
         <OfflineNotice>
           Every action is switched off; the case is read again when you are back online. What you
@@ -364,13 +417,15 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <CaseNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <CaseNotice refusal={notice} reads={{ failed: readFailed, running: busy }} />
+      )}
       {state.phase === 'loading' ? <Loading>Reading the case.</Loading> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} reads="unsaid" /> : null}
       {view === undefined ? null : (
         <>
           {state.phase === 'ready' && state.stale !== undefined ? (
-            <CaseNotice refusal={state.stale} />
+            <CaseNotice refusal={state.stale} reads="unsaid" />
           ) : null}
           <div className="bench">
             <div className="bench-facts">
@@ -382,7 +437,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
               <CaseEscalations view={view} userId={shell.userId} />
               <CaseNotes view={view} userId={shell.userId} />
               <ShellContext.Provider
-                value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}
+                value={{ ...shell, staleLists: actionsOff, readFailed, readingAgain: busy }}
               >
                 {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
                 confirmation started on what was read before is dropped and never sent at the new

@@ -12,11 +12,17 @@ export interface Failure {
   readonly retryAfterMs?: number | undefined;
 }
 
+/** What is left of a failure once the person has settled the conflict it told of. */
+export const withoutConflict = <F extends Failure>(failure: F | undefined): F | undefined =>
+  failure?.state === 'conflict' ? undefined : failure;
+
 export interface OutState {
   readonly consentChecked: boolean;
   readonly consentGranted: boolean;
   readonly joined: boolean;
   readonly joinFailure: Failure | undefined;
+  /** An answer said "joined" and the server's state does not say so. */
+  readonly joinUnconfirmed: boolean;
   readonly createFailure: Failure | undefined;
   /** The area opened while the person was on the waitlist offer (HOME_WAITLIST_AREA_SERVED). */
   readonly areaServed: boolean;
@@ -27,6 +33,7 @@ export const INITIAL_OUT_STATE: OutState = Object.freeze({
   consentGranted: false,
   joined: false,
   joinFailure: undefined,
+  joinUnconfirmed: false,
   createFailure: undefined,
   areaServed: false,
 });

@@ -9,6 +9,7 @@ import type {
   PromptVersionRegistrationResponse,
   RuleVersionRegistrationResponse,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -16,6 +17,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { costWords } from './cost';
 import { type Evidence, ofSet } from './evidence';
@@ -172,6 +174,12 @@ export type AiProposal =
   | { readonly kind: 'rollout'; readonly set: VersionSet; readonly evidenceReference: string }
   | { readonly kind: 'rollback'; readonly toRolloutId: string };
 
+const versionIdsOf = (set: VersionSet) => [
+  set.model_version_id,
+  set.prompt_version_id,
+  set.rule_version_id,
+];
+
 /**
  * A proposal against the active rollout the screen read (D-9): `expected_active_rollout_id` is
  * always sent, `null` when none was active, so a set that moved since is refused and read again.
@@ -199,8 +207,14 @@ export function proposeAiRollout(
           expected_active_rollout_id: activeRolloutId,
           reason,
         };
-  return submit(deps, aiRefusalOf, `${AI_SCOPE}:propose:${proposal.kind}`, body, (intent) =>
-    deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    aiRefusalOf,
+    refusedWith('DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'),
+    `${AI_SCOPE}:propose:${proposal.kind}`,
+    proposal.kind === 'rollout' ? versionIdsOf(proposal.set) : proposal.toRolloutId,
+    body,
+    (intent) => deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
   );
 }
 

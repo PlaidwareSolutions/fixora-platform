@@ -72,7 +72,10 @@ import {
 } from '../application/queries/compliance-requirements.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createPreviewPolicy } from '../application/queries/preview-policy.js';
-import { readDecidedPolicyValues } from '../application/queries/decided-policy-values.js';
+import {
+  listActivePolicyValues,
+  readDecidedPolicyValues,
+} from '../application/queries/decided-policy-values.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
@@ -248,6 +251,14 @@ export interface DecidedPolicyValuesFacadeResult {
   readonly values: Readonly<Record<string, number | boolean | string | readonly string[]>>;
 }
 
+/** A version in force (G-SVC-006-1); `values` is `null` while one of them waits for a decision. */
+export interface ActivePolicyValuesFacadeResult {
+  readonly policyVersion: string;
+  readonly values: DecidedPolicyValuesFacadeResult['values'] | null;
+  /** How far the version is narrowed: levels of geography (0 to 4), and whether to one trade. */
+  readonly scope: { readonly levels: number; readonly trade: boolean };
+}
+
 /** The Trust & Risk operations other domains call (ADR-0011). */
 export interface TrustRiskFacade {
   /**
@@ -259,6 +270,13 @@ export interface TrustRiskFacade {
   readDecidedPolicyValues(
     request: DecidedPolicyValuesFacadeRequest,
   ): Promise<DecidedPolicyValuesFacadeResult>;
+  /**
+   * Every version in force of an allowlisted policy, whatever its area (G-SVC-006-1). Read only. It
+   * says which versions exist; which one applies is `evaluatePolicy`'s answer alone.
+   */
+  listActivePolicyValues(
+    request: Pick<DecidedPolicyValuesFacadeRequest, 'policyName'>,
+  ): Promise<readonly ActivePolicyValuesFacadeResult[]>;
   evaluatePolicy(request: EvaluatePolicyFacadeRequest): Promise<PolicyDecisionFacadeResult>;
   /**
    * `previewPolicy` (FIX-RISK-002 D10, hand-off H-12, first exposed by FIX-FUL-007): the evaluation of
@@ -286,7 +304,7 @@ export interface TrustRiskFacadeDeps {
   readonly serviceVersion: string;
   /** The evaluation clock; the system clock by default. */
   readonly clock?: () => Date;
-  /** The policy names `readDecidedPolicyValues` may read; none by default (every read is refused). */
+  /** The policy names `readDecidedPolicyValues` and `listActivePolicyValues` may read; none by default (every read is refused). */
   readonly decidedValuesPolicies?: readonly string[];
   /** Test-only: a registry replacing `SYSTEM_ACTORS`. Production compositions pass none. */
   readonly systemActors?: {
@@ -325,6 +343,10 @@ export function createTrustRiskFacade(deps: TrustRiskFacadeDeps): TrustRiskFacad
   return Object.freeze({
     readDecidedPolicyValues: (request: DecidedPolicyValuesFacadeRequest) =>
       database.transaction((tx) => readDecidedPolicyValues(tx, request, decidedValuesPolicies)),
+    listActivePolicyValues: (request: Pick<DecidedPolicyValuesFacadeRequest, 'policyName'>) =>
+      database.transaction((tx) =>
+        listActivePolicyValues(tx, request, deps.clock?.() ?? new Date(), decidedValuesPolicies),
+      ),
     evaluatePolicy: (request: EvaluatePolicyFacadeRequest) => evaluate.evaluate(database, request),
     previewPolicy: (request: PreviewPolicyFacadeRequest) =>
       database.transaction((tx) => preview.handle(tx, request)),
@@ -392,3 +414,5 @@ export function createPolicyEffectiveDateJob(options: PolicyEffectiveDateJobOpti
     settings: options.settings,
   });
 }
+// FIX-COM-005 box 4: the same rule of founder round 25, for the staff decision to charge a kept hold
+export { relaxesProductionRules } from '../domain/value-objects/deployment-environment.js';

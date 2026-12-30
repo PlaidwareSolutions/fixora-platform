@@ -7,6 +7,7 @@ import {
 } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 
 /**
@@ -147,17 +148,20 @@ export type FeedbackResult =
   | { readonly kind: 'conflict' }
   /** The session ended: sign in, then send again. */
   | { readonly kind: 'step_up' }
-  /** 403: refused, with no reason (the server states none). */
+  /** 403: refused, with no reason (the server states none), and no earlier try is left open. */
   | { readonly kind: 'refused' }
   /** 400: the server did not accept the answers. */
   | { readonly kind: 'invalid' }
+  /** No question was answered: nothing was sent (the page's own check). */
+  | { readonly kind: 'empty' }
   /** No connection: either nothing was sent, or the answer was lost; never shown as sent. */
   | { readonly kind: 'offline' }
   | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
 
 export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult {
   if (outcome.ok) return { kind: 'sent', correlationId: outcome.intent.correlationId };
-  switch (outcome.state) {
+  const state = stateToSay(outcome);
+  switch (state) {
     case 'session_expired':
       return { kind: 'step_up' };
     case 'conflict':
@@ -169,7 +173,7 @@ export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult
     case 'offline':
       return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      return { kind: 'failed', state, reference: outcome.failure.correlationId };
   }
 }
 
@@ -213,10 +217,9 @@ export async function sendFeedback(
 export const keepsFeedback = (result: FeedbackResult): boolean =>
   result.kind === 'step_up' || result.kind === 'offline' || result.kind === 'failed';
 
-/** Everything but the five questions and their answers: presentation, not for release. */
+/** Everything but the five questions and their answers: presentation, a draft. */
 export const FEEDBACK_WORDS = Object.freeze({
   heading: 'Feedback to Fixora',
-  notForRelease: 'Placeholder text, not for release.',
   explain:
     'Optional. Answer any of these questions. Only Fixora sees your answers; they are not published or shown to the technician.',
   send: 'Send feedback',
@@ -224,9 +227,13 @@ export const FEEDBACK_WORDS = Object.freeze({
   clear: 'Clear this answer',
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
-  conflict:
-    'Nothing new was recorded. This page now shows what Fixora holds. Check it, then try again.',
+  reading: 'This changed in the meantime. Reading it again.',
+  /** Followed by what the page shows since (`withNewest`), and then by `conflictNext`. */
+  conflict: 'Nothing new was recorded.',
+  conflictNext: 'Check it, then try again.',
+  readAgain: 'Try again',
   refused: 'You do not have access to do this. Nothing was recorded.',
+  empty: 'Choose an answer to at least one question first. Nothing was sent.',
   invalid: 'Fixora did not accept these answers. Check them and try again.',
   offline:
     'This needs a connection, and Fixora has not confirmed it. Connect, then send again; it is never recorded twice.',

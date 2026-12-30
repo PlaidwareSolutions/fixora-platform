@@ -18,6 +18,7 @@ import {
   InboxItemView,
   InboxList,
   type InboxListProps,
+  InboxNoticeRegion,
   noticeWords,
 } from './inbox-view';
 import { NotificationsLinkView } from './notifications-link';
@@ -30,6 +31,7 @@ const items = (...raw: Record<string, unknown>[]): readonly InboxItem[] => {
 };
 const props = (over: Partial<InboxListProps> = {}): InboxListProps => ({
   items: [],
+  onReadAgain: noop,
   hasOlder: false,
   olderShown: false,
   stale: false,
@@ -200,22 +202,57 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
     expect(html).toContain(`<h2 id="notice-${N1}" tabindex="-1">`);
   });
 
+  it('a refused "Open" is not called a change that is not allowed; a refused "Mark as read" is', () => {
+    const say = (change?: boolean) =>
+      renderToStaticMarkup(
+        <InboxList
+          {...props({
+            items: items(inboxItem(N2)),
+            failures: new Map([
+              [N2, { state: 'forbidden', ...(change === undefined ? {} : { change }) }],
+            ]),
+          })}
+        />,
+      );
+    expect(say()).toContain('You do not have access');
+    expect(say()).not.toContain('You cannot make this change');
+    expect(say(true)).toContain('You cannot make this change');
+  });
+
   it('a failure is shown beside the notice it is about', () => {
     const html = renderToStaticMarkup(
       <InboxList
         {...props({
           items: items(inboxItem(N1), inboxItem(N2)),
-          failures: new Map([[N2, { state: 'forbidden' }]]),
+          failures: new Map([[N2, { state: 'forbidden', change: true }]]),
         })}
       />,
     );
-    expect(html.indexOf('You do not have access')).toBeGreaterThan(html.indexOf(`data-id="${N2}"`));
+    expect(html.indexOf('You cannot make this change')).toBeGreaterThan(
+      html.indexOf(`data-id="${N2}"`),
+    );
   });
 
   it('the outcome words come from the server answer kinds only', () => {
     expect(noticeWords(undefined)).toBe('');
     expect(noticeWords({ kind: 'read', id: N1 })).toMatch(/recorded this notice as read/);
     expect(noticeWords({ kind: 'conflict' })).toMatch(/nothing was recorded/);
+    for (const kind of ['conflict', 'unreadable_answer'] as const) {
+      expect(noticeWords({ kind })).toContain('now shows');
+      expect(noticeWords({ kind }, 'failed')).toMatch(/could not be read just now/);
+      expect(noticeWords({ kind }, 'failed')).not.toContain('now shows');
+    }
+  });
+
+  it('that the list is being read is said once, also when a second notice is refused meanwhile', () => {
+    const region = (notice: Parameters<typeof noticeWords>[0]) =>
+      renderToStaticMarkup(
+        <InboxNoticeRegion notice={notice} rereading reads={{ failed: false, running: true }} />,
+      );
+    expect(region({ kind: 'conflict' })).toContain('Reading the newest details.');
+    expect(region({ kind: 'conflict' })).not.toContain('Reading your list again.');
+    for (const notice of [undefined, { kind: 'read', id: N1 }] as const)
+      expect(region(notice)).toContain('Reading your list again.');
   });
 });
 

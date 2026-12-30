@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import type {
   ClientState,
   CurrentUserContextResponse,
@@ -22,6 +23,7 @@ import { SignOutButton } from '../sign-out-button';
 import { type Part, StaleParts, isStale } from '../stale-parts';
 import { AppearanceChoice } from './appearance-choice';
 import { RowIcon, type RowIconName } from './row-icon';
+import { TryAgain } from '../try-again';
 
 /**
  * The Account page of the founder's mobile design, with this platform's own rows. No name, email or
@@ -59,12 +61,13 @@ function FailedRow({
   readonly state: ClientState;
   readonly onRetry: () => void;
 }) {
+  const about = useId();
   return (
     <div className="row" role="alert" data-state={state}>
-      <span className="row-text">{text}</span>
-      <button type="button" className="secondary" onClick={onRetry}>
-        Try again
-      </button>
+      <span className="row-text" id={about}>
+        {text}
+      </span>
+      <TryAgain inRegion onRetry={onRetry} about={about} />
     </div>
   );
 }
@@ -229,6 +232,9 @@ function Account() {
         </div>
         <div>
           <div className="menu-rows">
+            <Row href={ROUTES.calendar} icon="calendar">
+              Calendar
+            </Row>
             <AppearanceChoice />
             <Row href={ROUTES.accountPreferences} icon="bell">
               Notification choices
@@ -246,6 +252,9 @@ function Account() {
                 {RECORD_WORDS.navLabel}
               </Row>
             ) : null}
+            <Row href={ROUTES.welcome} icon="route">
+              How Fixora works
+            </Row>
             <Row href={ROUTES.support} icon="support">
               Support
             </Row>

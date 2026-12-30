@@ -113,6 +113,7 @@ const BECAUSE: Readonly<Record<string, Readonly<Record<string, string>>>> = Obje
     'extra-parameter': 'The version holds a parameter the policy does not declare.',
     'wrong-kind': 'A value is not of the kind the policy declares.',
     'other-policy': 'The values belong to another policy.',
+    'value-not-allowed': 'The policy does not allow one of the values.',
   },
   window_invalid: {
     'back-dated': 'Its start is in the past, and a version is never back-dated.',
@@ -258,8 +259,8 @@ const OWN_COPY: Readonly<Record<PolicyRefusalId, RefusalCopy>> = Object.freeze({
     body: 'Nothing was changed. What you typed is kept.',
   },
   test_values: {
-    title: 'A version with test values cannot be approved or activated here',
-    body: 'Nothing was changed. A version holding test values may be approved and activated in Development and Staging only.',
+    title: 'A version with test or placeholder values cannot be approved or activated here',
+    body: 'Nothing was changed. A version holding test values, or marked as a placeholder, may be approved and activated in Development and Staging only.',
   },
   context_invalid: {
     title: 'The context does not match the policy',
@@ -297,7 +298,7 @@ export const SCOPE_REASON_TEXT: Readonly<Record<ScopeReason, string>> = Object.f
   'malformed-state': 'The state must be an ISO 3166-2 code such as US-TX.',
   'state-outside-country': 'The state does not belong to that country.',
   'malformed-identifier': 'The market or region identifier is not valid.',
-  'trade-not-supported': 'A trade cannot be a policy scope.',
+  'trade-not-supported': 'This policy cannot be set for one trade.',
   'unknown-level': 'That is not a scope the service accepts.',
-  'unknown-node': 'No market or region with that identifier exists.',
+  'unknown-node': 'No market, region or active trade with that identifier exists.',
 });

@@ -9,9 +9,11 @@ import type {
   NewProviderCallIntent,
   Payment,
   ProviderCallIntent,
+  Refund,
 } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYEE_NOT_READY,
   COMMERCE_PAYMENT_METHOD_NOT_READY,
   COMMERCE_POLICY_NOT_CONFIGURED,
 } from '../../domain/errors/commerce-application-errors.js';
@@ -31,10 +33,16 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
+import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
+import { endOpenDecision } from './kept-hold-end.js';
+import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
+import { isPayeeActive } from './payee-status.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -157,6 +165,11 @@ export async function createPaymentCommand(
     if (parties.payeeOrganizationId === null) throw new AppError(COMMERCE_PARTIES_UNAVAILABLE);
     const providers = requireProviders(runtime);
     const existing = await runtime.payments.listPaymentsForWorkOrder(tx, workOrderId);
+    // G-COM-005-16: a charge beside the live payment is given back whole before another card is asked for
+    const givenBack: string[] = [];
+    for (const beside of existing.filter((p) => p.besideLive)) {
+      if (await isGivenBack(runtime, tx, beside)) givenBack.push(beside.id);
+    }
     const prepared = preparePayment(
       {
         id: runtime.newId(),
@@ -167,6 +180,7 @@ export async function createPaymentCommand(
         currency: price.amount.currency,
       },
       existing,
+      new Set(givenBack),
     );
     // G-COM-002-14: the earlier payment ended, but its hold may still be made
     await requireNoEarlierRequest(runtime, tx, 'authorize', { workOrderId });
@@ -244,6 +258,11 @@ export async function authorizePaymentCommand(
     }
     const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
     await requireNoEarlierRequest(runtime, tx, 'authorize', payment);
+    // G-COM-002-7: before anything is saved, so the payment stays CREATED and the payer can try again.
+    // `askBeforeFirstHold` asked the provider and told a person; only a FIRST hold is stopped here
+    if ((await isPayeeActive(runtime, tx, payment)) !== true) {
+      throw new AppError(COMMERCE_PAYEE_NOT_READY);
+    }
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
@@ -359,7 +378,7 @@ export async function decidePolicy(
 }
 
 /** OD-W6-05: the rate of the active fee policy version, or "not configured"; never a default. */
-async function feePolicyOf(
+export async function feePolicyOf(
   runtime: CommerceRuntime,
   payment: Payment,
   actor: UserActor,
@@ -404,6 +423,12 @@ export async function capturePaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
     const fee = await feePolicyOf(runtime, payment, actor);
+    // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+    // G-COM-005-24: this hold was said to be charged. A report locks the payment too: it is seen here, or
+    // comes after this ask, and then the claim of the call sees it
+    await runtime.payments.lockPayment(tx, paymentId);
+    if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {
@@ -414,6 +439,8 @@ export async function capturePaymentCommand(
       amount: held?.amount ?? price.amount,
     });
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // the work was completed, so the agreed price is charged and no decision about the hold is needed
+    await endOpenDecision(runtime, tx, paymentId);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: name,
@@ -491,6 +518,7 @@ export async function retryDeclinedCaptureCommand(
     if (payment === undefined) throw new Error(`${name}: the payment vanished`);
     // an ask added since the list was read moved the version (its command saved the payment)
     requireExpectedVersion(payment.version, input.expectedVersion);
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = retryDeclinedCapture(payment, {
@@ -510,9 +538,12 @@ export async function retryDeclinedCaptureCommand(
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-    const closed = items.filter((i) => i.status === 'OPEN');
+    // the one that says that the hold stays is not about the charge: it stays until the card was charged
+    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // a decided charge that was declined, or a newer proposal: nobody is told that amount any more
+    await endOpenDecision(runtime, tx, paymentId);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: 'CapturePayment',
@@ -549,7 +580,7 @@ export interface RefundPaymentInput extends PaymentCommandInput {
   readonly reason: unknown;
 }
 
-function wireAmount(value: unknown, field: string): Money {
+export function wireAmount(value: unknown, field: string): Money {
   try {
     return fromWire(value);
   } catch (error) {
@@ -580,10 +611,14 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
-    // G-COM-005-2: no refund leaves a DISPUTED payment, and this one is about to be: the provider
-    // reported its dispute before the capture was recorded, and the sweep has not joined it yet
-    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+    // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment, but for a recorded charge whose disputes
+    // have ended (`returnedOf`). This one does not read so, but
+    // the provider reported a dispute of it, and that waits to be joined or for a person
+    if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
+    }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
@@ -596,8 +631,25 @@ export async function refundPaymentCommand(
       refunds: refunds.filter((refund) => !tookNothing.has(refund.id)),
       amount,
       requestedAt: now,
+      ...(await returnedOf(runtime, tx, payment)),
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
+    await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
+    const covered = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      // by itself, or together with later refunds that are paid or on their way
+      (owed) =>
+        refunds
+          .filter(
+            (r) =>
+              r.requestedAt > owed.requestedAt && r.status !== 'FAILED' && !tookNothing.has(r.id),
+          )
+          .reduce((sum, r) => sum + r.amount.amountMinor, amount.amountMinor) >=
+        owed.amount.amountMinor,
+      actor.userId,
+    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),
@@ -630,10 +682,36 @@ export async function refundPaymentCommand(
         ...(tookNothing.size === 0
           ? {}
           : { refunds_that_took_nothing: [...tookNothing].join(',') }),
+        ...(covered.length === 0 ? {} : { closed_reconciliation_item_ids: covered.join(',') }),
       },
     });
     return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });
   });
+}
+
+/**
+ * Closes the items that say that a refund is still owed because its request never arrived (`confirmNotTaken`),
+ * once a refund that covers it is asked for. The new one has items of its own.
+ */
+export async function closeOwedRefundItems(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  isCovered: (refund: Refund) => boolean,
+  userId: string,
+): Promise<readonly string[]> {
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const closed: string[] = [];
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    const refund = refunds.find((r) => r.id === intent.refundId);
+    if (intent.notTakenAt === null || refund === undefined || !isCovered(refund)) continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId)) {
+      if (item.status !== 'OPEN' || item.kind !== 'PROVIDER_NOT_APPLIED') continue;
+      await closeItem(runtime, tx, item.id, userId);
+      closed.push(item.id);
+    }
+  }
+  return Object.freeze(closed);
 }
 
 /** Re-exported for the composition's typing of every command's records. */

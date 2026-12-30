@@ -13,6 +13,7 @@ import {
   UNRESOLVED_POLICY,
   asWorker,
   assignReviewer,
+  confirmSafetyStatements,
   escalatedCase,
   mediaProcessingCase,
   registerVersions,
@@ -697,12 +698,17 @@ describe('FIX-DIAG-005: the safety close and the held case over HTTP', () => {
       body: { property_id: f().propertyId },
     });
     const caseId = String(made.data.diagnostic_case_id);
+    await confirmSafetyStatements(a(), caseId);
     await a().call({
       operationId: 'recordIntakeAnswer',
       method: 'POST',
       path: `/api/v1/diagnostics/${caseId}/intake-answers`,
       principal: owner,
-      body: { expected_version: made.data.version, question_key: 'noise', answer: ANSWER },
+      body: {
+        expected_version: made.data.version,
+        question_key: 'placeholder_issue_description',
+        answer: ANSWER,
+      },
     });
     const asked = await a().call({
       operationId: 'requestMediaUpload',

@@ -65,7 +65,8 @@ export const ELIGIBILITY_BLOCK_CLEARED = Object.freeze({
 /**
  * An incident was opened by a staff member (FIX-RISK-007 decision D-11; Trust & Risk specification
  * section 9; OD-W5-14). One event per new incident, appended in the transaction that stores it; a
- * replay appends none. No consumer exists and nothing follows automatically.
+ * replay appends none. Operations reads it for the case timeline and opens a staff case about the
+ * incident (G-OPS-004-9); nothing else follows automatically.
  */
 export const INCIDENT_OPENED = Object.freeze({
   constant: 'INCIDENT_OPENED',
@@ -76,7 +77,8 @@ export const INCIDENT_OPENED = Object.freeze({
 /**
  * A complaint was opened by a staff member (FIX-RISK-008 decision D-14; Trust & Risk specification
  * section 9; OD-W6-15 placeholder). One event per new complaint, appended in the transaction that
- * stores it; a replay appends none. No consumer exists and nothing follows automatically.
+ * stores it; a replay appends none. Operations opens a case for staff from it (G-OPS-004-8); nothing
+ * follows for the technician, the contractor or a payout.
  */
 export const COMPLAINT_OPENED = Object.freeze({
   constant: 'COMPLAINT_OPENED',
@@ -150,6 +152,8 @@ export interface PolicyVersionScopePayload {
   readonly state: string | null;
   readonly market: string | null;
   readonly service_region: string | null;
+  /** C-10: present only when the version is for one trade; absent: every trade. */
+  readonly trade?: string;
 }
 
 /** The version at the same exact scope whose open window the activation closed. */

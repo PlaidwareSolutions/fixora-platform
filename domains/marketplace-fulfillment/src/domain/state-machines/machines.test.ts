@@ -7,6 +7,7 @@ import {
 } from '../value-objects/vocabulary.js';
 import {
   cancelAppointment,
+  endVisitUnderWay,
   confirmAppointment,
   markNoShow,
   markTechnicianArrived,
@@ -50,6 +51,7 @@ import {
   escalateToManualDispatch,
   markUnfulfilled,
   startMatching,
+  closeRequestBeforeWork,
   takeOverAssignment,
 } from './service-request-operations.js';
 import { specificationStates } from './spec-states.test-support.js';
@@ -189,6 +191,7 @@ const driveRequest: Record<ServiceRequestOperation, (s: ServiceRequestState) => 
     cancelRequest: (s) => cancelRequest(ctxRequest(s)).change,
     markUnfulfilled: (s) => markUnfulfilled(ctxRequest(s)).change,
     takeOverAssignment: (s) => takeOverAssignment(ctxRequest(s)).change,
+    closeRequestBeforeWork: (s) => closeRequestBeforeWork(ctxRequest(s)).change,
   };
 
 const sentOffer = (s: JobOfferState) =>
@@ -239,6 +242,7 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
       actor: { kind: 'TECHNICIAN', technicianId: TECH_A },
       assignment: assignment(),
       now: NOW,
+      zone: null,
     }).change,
   markTechnicianArrived: (s) =>
     markTechnicianArrived(appointment(s), {
@@ -255,6 +259,8 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
     }).superseded.change,
   cancelAppointment: (s) =>
     cancelAppointment(appointment(s), { request: request('SCHEDULED'), now: NOW }).change,
+  endVisitUnderWay: (s) =>
+    endVisitUnderWay(appointment(s), { request: request('SCHEDULED'), now: NOW }).change,
   markNoShow: (s) =>
     markNoShow(appointment(s), { request: request('SCHEDULED'), now: MUCH_LATER }).change,
 };

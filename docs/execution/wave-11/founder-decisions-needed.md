@@ -171,6 +171,10 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-09 Incident ownership, support hours and paging (founder register FD-15; owner; possible spend) — **Must ask** (Pre-pilot round, L7)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Support is designed as AI-first, with a person for safety, disputes and financial exceptions in every case. The idea of 2026-12-26 is now a design direction, not a requirement. Supplier, channel, hours, people and wording stay open (C-18, C-19).
+
+**Answered in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff on the staff screens and opens a case. An AI agent that answers customers first is an idea, not a decision. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** every question below. Nobody is paged by an incident (G-OPS-004-10).
+
 - **Question.** During the pilot, who is the escalation owner for each runbook, in which hours is Fixora supported, who is woken up for what, and through which tool?
 - **Why.** FD-15 is "Required before pilot" and OPEN (`COFOUNDER_DEVELOPMENT_PROGRESS.md:159`). Founder round 23 (OD-W8-05 option B) kept Wave 8 to case age only and left the FD-15 values (support hours, escalation roster, incident ownership, response targets) to before the pilot, so they land in Wave 11. FIX-PROD-006's title includes "escalation ownership". Every interim fallback so far is "a named engineer" with the audited staff script (OD-W5-02, OD-W6-08, OD-W7-19). A paging tool is a vendor.
 - **Blocks.** FIX-PROD-006's escalation column; FIX-PROD-007's operations line. Not the runbooks' steps.
@@ -305,6 +309,14 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** B before the first Production promotion.
 - **Placeholder (fails closed).** A: no Production release happens before OD-W11-15 is answered, and that answer names the person who deploys.
 
+### G-DEP-008-3 The Production file would deploy every commit by itself (lead item; raised by the FIX-DEP-008 plan, D-7)
+
+- **Kind.** Lead decides (engineering), before the first `apply` on Production.
+- **Background.** Production is to release one commit at a time, after the owner's recorded approval (FIX-DEP-008 D-1). `deploy/railway/production.json` connects each service to `main` with "wait for the checks", as Development and Staging do, and the rule `RAILWAY_SOURCE` asks for exactly that. Applied as it is, every green commit on `main` would go to Production without an approval.
+- **Options.** (A) In Production no service follows a branch; a release deploys the approved commit by name, and the rule asks for that. (B) Keep it and rely on people.
+- **Engineering recommendation.** A, with FIX-DEP-003 Part 2, where it can be tried on the real project.
+- **Placeholder (fails closed).** Production does not exist, and `apply` refuses its file while the owner's values are open.
+
 ### G-PROD-006-1 to 4 Gaps the incident runbooks name (lead items; raised by the FIX-PROD-006 plan, section 3)
 
 - **Question.** Four tools or signals the runbooks rely on do not exist: (1) a Production target for the audited staff script; (2) a route or script to re-drive a parked consumer job (`retryParked`); (3) a failed-notification gauge; (4) an authentication log line or metric.
@@ -340,6 +352,14 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Placeholder (nothing changes).** The text stays. Erasure stays switched off for real people.
 
 **Added 2026-12-25 (review of the FIX-OPSW-007 availability record).** Since the part-owner's decision of that day, the audit record of a change to a technician's working times also keeps the times before and after. After an erasure they stay beside the anonymous account id. FD-14 statement 3 speaks of internal ids only, and somebody who knows the schedule could match a pattern of times to a person. The rows stay as they are; counsel is asked about these times together with FD-14 F-3. Erasure is still switched off for real people, so nothing waits for this today.
+
+### G-PROD-005-3 What a person's copy of their data must hold (owner, counsel to confirm; raised by the FIX-PROD-005 drill, Part 2)
+
+- **Question.** The content of the copy was approved in November 2026 as it was built then (OD-W2-08). It holds the account, consents, contact addresses, messages, the waitlist, and a list of diagnosis cases and files. Not in it are requests and appointments, the job and its reports, payments, complaints and claims, the answers and transcripts of a diagnosis, and a technician's own company records. Some of these were built later. Others already existed and were not included: 21 of the 48 open tables are older than the copy, among them the requests, the answers and transcripts, and the company records. Which of them belong in it?
+- **Options.** (A) Every record about the person that the person can already see in an app, one section per area, never another person's details. (B) A, and also the internal records about the person, such as findings and audit rows. (C) Leave the copy as it is and say in it what it does not hold.
+- **Engineering recommendation.** A, one area at a time, each with its own review. Staff notes stay with counsel (OD-W8-07), and the home's shared records follow the household rule (FIX-ID-006 plan, C10).
+- **Placeholder (nothing changes).** The copy stays as it is. The drill keeps the list of what it holds and fails when that changes (`apps/worker/src/test-support/privacy-drill-copy.ts`). **Production:** it does not exist yet. Its configuration already holds the copy's settings, and only the file storage is missing. As written, the programs would refuse to start; adding the storage would switch the copy on. So this question needs its answer before Production gets file storage.
+- **Decided 2026-12-28, first area (recommended option, confirmed by the part-owner on 2026-12-28).** The copy also holds the person's requests, jobs and own problem reports. Somebody whose account is closed gets only what they wrote themselves. Built in FIX-PROD-005 Part 3 (`docs/implementation/FIX-PROD-005-plan.md`, section 17). **Not decided by this:** the other areas (each stays out until its own change and review), any retention time, any legal wording, and what counsel still has to confirm.
 
 ### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
 

@@ -27,14 +27,15 @@ describe('readDecidedPolicyValues', () => {
   let admin: DatabaseTestAdmin | undefined;
   const view = observed();
   const declared = createDeclaredPolicies([
-    { definition: technicianCompliancePolicy, contextSchema },
+    { definition: technicianCompliancePolicy, contextSchema, tradeScopes: true },
   ]);
   const db = (): Database => {
     if (database === undefined) throw new Error('database not initialised');
     return database;
   };
-  const facade = (allow: readonly string[]) =>
+  const facade = (allow: readonly string[], clock?: () => Date) =>
     createTrustRiskFacade({
+      ...(clock === undefined ? {} : { clock }),
       database: db(),
       declared,
       logger: view.logger,
@@ -62,14 +63,26 @@ describe('readDecidedPolicyValues', () => {
     }
   });
 
-  async function draftWalk(until: 'DRAFT' | 'ACTIVE'): Promise<void> {
+  async function draftWalk(
+    until: 'DRAFT' | 'ACTIVE',
+    geography?: Record<string, string>,
+    fields: Record<string, unknown> = {},
+    trade?: string,
+  ): Promise<void> {
     const ops = operations(view, { declared });
     const creator = newUser();
     let version = await inRequest(db(), (tx) =>
       ops.create.handle(tx, {
         policyName: POLICY,
-        scope: {},
-        values: { requiredCredentialCodes: ['FIXTURE_CODE'], requiredSkillIds: [randomUUID()] },
+        scope: {
+          ...(geography === undefined ? {} : { geography }),
+          ...(trade === undefined ? {} : { trade }),
+        },
+        values: {
+          requiredCredentialCodes: ['FIXTURE_CODE'],
+          requiredSkillIds: [randomUUID()],
+          ...fields,
+        },
         actor: creator,
       }),
     );
@@ -179,5 +192,34 @@ describe('readDecidedPolicyValues', () => {
       code: 'POLICY_UNRESOLVED',
     });
     expect(await counts()).toEqual(before);
+  });
+
+  test('G-SVC-006-1: the versions in force are listed with their values, a version that waits for a decision with none, and only for an allowlisted policy', async () => {
+    const list = (allow: readonly string[], clock?: () => Date) =>
+      facade(allow, clock).listActivePolicyValues({ policyName: POLICY });
+    await expect(list([])).rejects.toMatchObject({ code: 'POLICY_UNRESOLVED' });
+    // the first test's draft and the version just retired are not in force
+    await expect(list([POLICY])).resolves.toEqual([]);
+    const waits = { kind: 'unresolved', decision: 'OD-W3-02' };
+    await draftWalk('ACTIVE', { country: 'CA' }, { requiredCredentialCodes: waits });
+    const [only, ...others] = await list([POLICY]);
+    expect(others).toEqual([]);
+    expect(only?.values).toBeNull();
+    expect(only?.policyVersion).toMatch(/^v[1-9]\d*$/);
+    await draftWalk('ACTIVE', { country: 'US' });
+    const both = await list([POLICY]);
+    expect(both.map((v) => v.values?.requiredCredentialCodes ?? null)).toEqual([
+      null,
+      ['FIXTURE_CODE'],
+    ]);
+    // C-10: how far each is narrowed, by level of area and by trade
+    await draftWalk('ACTIVE', { country: 'US', state: 'US-TX' }, {}, randomUUID());
+    expect((await list([POLICY])).map((v) => v.scope)).toEqual([
+      { levels: 1, trade: false },
+      { levels: 1, trade: false },
+      { levels: 2, trade: true },
+    ]);
+    // before the windows open nothing is in force
+    await expect(list([POLICY], () => new Date('2020-01-01T00:00:00Z'))).resolves.toEqual([]);
   });
 });

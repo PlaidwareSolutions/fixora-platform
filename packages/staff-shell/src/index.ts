@@ -19,6 +19,16 @@ export { gate } from './gate.js';
 export type { GateOutcome, RetryKind, ScreenState } from './gate.js';
 export { createDraftStore } from './drafts.js';
 export type { DraftStore } from './drafts.js';
+export {
+  CARRIED_OUT_BEFORE,
+  type EarlierUnknown,
+  refusedWith,
+  repeatable,
+  withEarlier,
+  type ReadSince,
+  withReadAgain,
+} from './repeatable.js';
+export { type ScreenReads, useReadSince } from './read-since.js';
 export { createNoticeStore } from './notices.js';
 export type { NoticeName, NoticeStore } from './notices.js';
 export { consoleSink, createReporter, silentSink } from './reporting.js';
@@ -43,4 +53,5 @@ export { AccessGate, GateView } from './access-gate.js';
 export { SecondFactor } from './second-factor.js';
 export { SignInForm } from './sign-in-form.js';
 export { SignOutButton } from './sign-out-button.js';
+export { PageTitle } from './page-title.js';
 export { StateView } from './state-view.js';

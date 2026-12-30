@@ -1,7 +1,11 @@
 'use client';
 
+import Link from 'next/link';
+import { type ReactNode, useState } from 'react';
+
 import { ROLE_LABEL, ROLE_NOTE, type OrgView, offersSection } from '../lib/org-context';
 import { ROUTES } from '../lib/routes';
+import { focusOnMount } from './page';
 import { StateView } from './state-view';
 import { Tile } from './tile';
 import { WorkPicture } from './work-picture';
@@ -28,9 +32,14 @@ const GROUPS = [
         href: ROUTES.technicians,
         icon: 'team',
         title: 'Technicians',
-        note: 'Your team and their progress',
+        note: 'Who does the jobs, and who is ready',
       },
-      { href: ROUTES.team, icon: 'key', title: 'Team and roles', note: 'Who can do what here' },
+      {
+        href: ROUTES.team,
+        icon: 'key',
+        title: 'Team and roles',
+        note: 'Who can use Fixora for your company',
+      },
     ],
   },
   {
@@ -52,7 +61,7 @@ const GROUPS = [
         href: ROUTES.credentials,
         icon: 'badge',
         title: 'Credentials',
-        note: 'Licences and certificates',
+        note: 'Licenses and certificates',
       },
       { href: ROUTES.insurance, icon: 'shield', title: 'Insurance', note: 'Your policies' },
     ],
@@ -63,10 +72,14 @@ const GROUPS = [
 export function OrganizationView({
   view,
   retry,
+  children,
 }: {
   readonly view: OrgView;
   readonly retry: () => void;
+  /** What stands between the company's name and the ways on: the dashboard's to-do list. */
+  readonly children?: ReactNode;
 }) {
+  const [checked, setChecked] = useState(false);
   switch (view.phase) {
     case 'signed_out':
     case 'loading':
@@ -83,22 +96,41 @@ export function OrganizationView({
       return (
         <section aria-labelledby="no-org-heading" className="empty" data-state="no_organization">
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
-          <h1 id="no-org-heading">No organization yet</h1>
+          <h1 id="no-org-heading">You are not part of a company yet</h1>
           <p>
-            Your account is not part of a service company on Fixora, so there is nothing to show
-            here. If you expected to see a company, ask your company administrator to invite you, or
-            contact Fixora support.
+            There is nothing to show until your account belongs to a service company on Fixora. Ask
+            your company administrator to invite you, or{' '}
+            <Link href={ROUTES.support}>contact Fixora support</Link>.
           </p>
+          <p className="actions">
+            <button
+              ref={checked ? focusOnMount : undefined}
+              type="button"
+              className="secondary"
+              aria-describedby={checked ? 'no-org-still' : undefined}
+              onClick={() => {
+                setChecked(true);
+                retry();
+              }}
+            >
+              Check again
+            </button>
+          </p>
+          {checked ? (
+            <p id="no-org-still" data-testid="no-org-still">
+              We checked again. You are still not part of a company.
+            </p>
+          ) : null}
         </section>
       );
     case 'ambiguous':
       return (
         <section aria-labelledby="ambiguous-heading" className="empty" data-state="ambiguous">
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
-          <h1 id="ambiguous-heading">We could not choose your organization</h1>
+          <h1 id="ambiguous-heading">We could not tell which company to show</h1>
           <p>
-            Your account appears to belong to more than one service company, which this app does not
-            support yet. Nothing is shown. Contact Fixora support.
+            Your account belongs to more than one service company, and this app can show only one.
+            <Link href={ROUTES.support}>Contact Fixora support</Link> for help.
           </p>
         </section>
       );
@@ -115,6 +147,7 @@ export function OrganizationView({
             </div>
             <WorkPicture />
           </div>
+          {children}
           <div className="board">
             {GROUPS.map((group) => {
               const sections = group.sections.filter((section) =>

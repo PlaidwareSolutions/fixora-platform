@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
+  OPERATIONS_ORIGIN,
   WEB_ORIGIN,
   activateCompletionFixture,
   activateFulfillmentPolicies,
@@ -21,6 +22,7 @@ import {
   retireCompletionFixture,
   retireSchedulingFixture,
   seedVisit,
+  startStaffProvider,
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
@@ -382,7 +384,7 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
         'getServiceOutcome',
       ),
     ).toMatchObject({ can_sign_off: false, can_report_problem: true });
-    await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+    await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
     await checkAccessibility();
     const signoffs = sent.filter((p) => p.endsWith('/signoff'));
     expect(signoffs).toHaveLength(2);
@@ -464,5 +466,44 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
     ).toMatchObject({ state: 'COMPLETED', version: version + 1 });
     // the refused send and the accepted one carried the same text
     expect(sent.filter((p) => p.endsWith('/concerns')).length).toBeGreaterThanOrEqual(2);
+
+    // the person at Fixora reads it: the real Operations screen over the same routes (plan section 13)
+    const provider = await startStaffProvider();
+    try {
+      const account = provider.accountOf(staff);
+      await page.goto(`${OPERATIONS_ORIGIN}/ops/complaints`);
+      await page.getByLabel('Work email').fill(account.email);
+      await page.getByRole('button', { name: 'Email me a code' }).click();
+      await page.getByLabel('The code we emailed you').fill(account.code);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      const list = page.locator('[data-list="reported-problems"]');
+      const entry = list.locator('li[data-record]', { hasText: STATEMENT });
+      await expect(list.locator('li[data-record]').first()).toBeVisible();
+      // oldest first: it is on the last page
+      const next = list.getByRole('button', { name: 'Next page' });
+      while ((await next.count()) > 0) {
+        const first = await list.locator('li[data-record]').first().getAttribute('data-record');
+        await next.click();
+        await expect(list.locator(`[data-record="${first ?? ''}"]`)).toHaveCount(0);
+        await expect(list.locator('li[data-record]').first()).toBeVisible();
+      }
+      await expect(entry).toHaveCount(1);
+      await expect(entry).toContainText(`Work order ${v.workOrderId.slice(0, 8)}`);
+      await expect(entry).toContainText('Completed');
+      // the staff app sends through its own origin, so its requests are watched here
+      const commands: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'GET' && request.url().includes('/manage/')) {
+          commands.push(`${request.method()} ${request.url()}`);
+        }
+      });
+      await entry.getByRole('button', { name: /^Open a complaint on work order / }).click();
+      await expect(page.locator('#complaint-work-order')).toHaveValue(v.workOrderId);
+      await expect(page.getByTestId('complaint-list-empty')).toBeVisible();
+      // reading and filling the form changed nothing on the server
+      expect(commands).toEqual([]);
+    } finally {
+      await provider.close();
+    }
   });
 });

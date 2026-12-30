@@ -44,6 +44,38 @@ export const COMPLAINTS_ME = meWith([
   'risk.incident.read',
   'risk.incident.open',
 ]);
+/** The same person, who may also read what homeowners reported (`work-order.staff-read`). */
+export const PROBLEMS_ME = meWith([
+  'risk.complaint.read',
+  'risk.complaint.open',
+  'work-order.staff-read',
+]);
+
+/** One homeowner's statement as Service Execution's staff read answers it. */
+export interface StubProblem {
+  concern_id: string;
+  work_order_id: string;
+  service_request_id: string;
+  work_order_state: 'COMPLETED' | 'CUSTOMER_REVIEW';
+  work_order_version_read: number;
+  statement: string;
+  reported_at: string;
+}
+
+export const problemId = (n: number): string => uuid(900 + n);
+
+export function stubProblem(n: number, overrides: Partial<StubProblem> = {}): StubProblem {
+  return {
+    concern_id: problemId(n),
+    work_order_id: workOrderId(n),
+    service_request_id: serviceRequestId(n),
+    work_order_state: 'COMPLETED',
+    work_order_version_read: 7,
+    statement: `The tap still drips after visit ${String(n)}.`,
+    reported_at: `2026-11-2${String(n)}T08:00:00.000Z`,
+    ...overrides,
+  };
+}
 
 export type Status =
   'OPEN' | 'TRIAGED' | 'INVESTIGATING' | 'RESOLUTION_PENDING' | 'RESOLVED' | 'CLOSED';
@@ -81,7 +113,7 @@ export interface Recorded {
   readonly body: unknown;
 }
 
-const err = (status: number, code: string): ApiAnswer => ({
+export const err = (status: number, code: string): ApiAnswer => ({
   status,
   body: {
     error: { code, message: 'SERVER PROSE THAT MUST NOT BE SHOWN', retryable: false, details: {} },
@@ -143,6 +175,12 @@ export function stubIncident(n: number, overrides: Partial<StubIncident> = {}): 
 export class ComplaintStub {
   complaints: StubComplaint[] = [];
   incidents: StubIncident[] = [];
+  /** What homeowners reported, oldest first, answered two a page. */
+  problems: StubProblem[] = [];
+  /** The next answer to the read of the problems, instead of the list. */
+  problemsRefused: ApiAnswer | undefined;
+  /** The answer to every read or opening of a complaint, instead of the usual one. */
+  complaintsRefused: ApiAnswer | undefined;
   /** Work orders Service Execution knows. */
   workOrders = new Set<string>([workOrderId(1), workOrderId(2)]);
   /** The approved category codes in force (null: no active version, OD-W6-15 placeholder). */
@@ -172,6 +210,9 @@ export class ComplaintStub {
     if (!/^Bearer [A-Za-z0-9._-]+$/.test(request.headers.authorization ?? '')) {
       this.violations.push(`${method} ${path}: no bearer credential`);
     }
+    if (path === '/api/v1/manage/customer-concerns' && method === 'GET') {
+      return this.problemPage(request.query);
+    }
     if (
       !path.startsWith('/api/v1/manage/complaints') &&
       !path.startsWith('/api/v1/manage/incidents')
@@ -179,8 +220,25 @@ export class ComplaintStub {
       this.violations.push(`${method} ${path}: not a complaint or incident route`);
       return undefined;
     }
+    if (this.complaintsRefused !== undefined && path === '/api/v1/manage/complaints') {
+      return this.complaintsRefused;
+    }
     return method === 'GET' ? this.read(request) : this.write(request, key);
   };
+
+  private problemPage(query: Readonly<Record<string, string>>): ApiAnswer {
+    if (this.problemsRefused !== undefined) return this.problemsRefused;
+    const { after, ...rest } = query;
+    if (Object.keys(rest).length > 0 || (after !== undefined && !UUID.test(after))) {
+      this.violations.push(`customer-concerns: query ${JSON.stringify(query)}`);
+      return err(400, 'SERVICE_REQUEST_INVALID');
+    }
+    const from =
+      after === undefined ? 0 : this.problems.findIndex((p) => p.concern_id === after) + 1;
+    const page = this.problems.slice(from, from + 2);
+    const more = this.problems.length > from + page.length;
+    return ok({ concerns: page, next_after: more ? page.at(-1)?.concern_id : null });
+  }
 
   // reads -------------------------------------------------------------------------------------------
 

@@ -31,6 +31,8 @@ const identity = (constant: string, version = 1): CommerceEventIdentity =>
 export const PAYMENT_CREATED = identity('PAYMENT_CREATED');
 export const PAYMENT_AUTHORIZED = identity('PAYMENT_AUTHORIZED');
 export const PAYMENT_AUTHORIZATION_FAILED = identity('PAYMENT_AUTHORIZATION_FAILED');
+// G-COM-004-1 step 3 (ADR-0023): the whole hold of an ended job is gone; nothing was charged
+export const PAYMENT_AUTHORIZATION_VOIDED = identity('PAYMENT_AUTHORIZATION_VOIDED');
 export const PAYMENT_CAPTURED = identity('PAYMENT_CAPTURED');
 export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
@@ -54,6 +56,7 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYMENT_CREATED,
   PAYMENT_AUTHORIZED,
   PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
   REFUND_REQUESTED,
@@ -98,6 +101,14 @@ export interface PaymentAuthorizationFailedPayloadV1 {
   readonly payment_id: string;
   readonly work_order_id: string;
   readonly payment_state: 'AUTH_FAILED';
+}
+
+export interface PaymentAuthorizationVoidedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  /** What the card held, raises included. No fee is taken from it. */
+  readonly amount: WireAmount;
+  readonly payment_state: 'VOIDED';
 }
 
 export interface PaymentCapturedPayloadV1 {
@@ -182,6 +193,8 @@ export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
   CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
   CLAIM_CLOSED: 'fixora.trust_risk.claim_closed',
   ELIGIBILITY_BLOCK_CREATED: 'fixora.trust_risk.eligibility_block_created',
+  /** G-COM-004-1 step 3 (ADR-0023 RH-3): the hold of the cancelled job is freed. */
+  WORK_ORDER_CANCELLED: 'fixora.service_execution.work_order_cancelled',
   /** G-COM-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run. */
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
 } as const);

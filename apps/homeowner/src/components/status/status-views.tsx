@@ -6,6 +6,7 @@ import { intakeUrl } from '../../lib/diagnose/flow';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
 import { ResultLink } from '../result/result-link';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the progress screen (FIX-HO-006 D6, D10). **Every title and sentence about a step,
@@ -19,11 +20,8 @@ type Status = AnalysisStatusResponse;
 /** Kept data through a retryable failure, never presented as current (AC-06). */
 export function StaleNotice({ onRetry }: { readonly onRetry: () => void }) {
   return (
-    <p data-testid="status-stale">
-      This may be out of date.{' '}
-      <button type="button" onClick={onRetry}>
-        Try again
-      </button>
+    <p data-testid="status-stale" className="stale">
+      This may be out of date. <TryAgain inRegion onRetry={onRetry} />
     </p>
   );
 }
@@ -34,13 +32,13 @@ function Links({ caseId, step }: { readonly caseId: string; readonly step: strin
     <p>
       {/* plain anchors: the capture path's camera permission belongs to the loaded document (HO-005 N-1) */}
       {action === 'capture' ? (
-        <a href={ROUTES.diagnoseCapture(caseId)} data-testid="status-action">
+        <a href={ROUTES.diagnoseCapture(caseId)} className="button" data-testid="status-action">
           Add more evidence
         </a>
       ) : null}
       {action === 'result' ? <ResultLink caseId={caseId} /> : null}
       {action === 'questions' ? (
-        <a href={intakeUrl(caseId)} data-testid="status-action">
+        <a href={intakeUrl(caseId)} className="button" data-testid="status-action">
           Continue your case
         </a>
       ) : null}
@@ -74,7 +72,10 @@ function StuckAndTurnaround({ data }: { readonly data: Status }) {
     <>
       {data.stuck && data.stuck_notice !== null ? (
         <p data-testid="status-stuck">
-          {data.stuck_notice} <Link href={ROUTES.support}>Get help</Link>
+          {data.stuck_notice}{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            Get help
+          </Link>
         </p>
       ) : null}
       {data.turnaround_notice === null ? null : (
@@ -93,12 +94,14 @@ export function StopView({ data }: { readonly data: Status }) {
   return (
     <section
       ref={ref}
+      className="card narrow stop"
       role="alert"
       tabIndex={-1}
       data-testid="status-stop"
       data-step={data.step}
       aria-labelledby="status-stop-title"
     >
+      <span className="icon-chip" data-icon="alert" aria-hidden="true" />
       <h1 id="status-stop-title" data-testid="status-title">
         {data.notice.title}
       </h1>
@@ -113,14 +116,12 @@ export function StopView({ data }: { readonly data: Status }) {
 
 export function NeutralView({ onRetry }: { readonly onRetry: () => void }) {
   return (
-    <section data-testid="status-neutral">
+    <section className="card narrow" data-testid="status-neutral">
+      <span className="icon-chip" data-icon="help" aria-hidden="true" />
       <h1>Progress</h1>
-      <p>We could not show where this case is.</p>
-      <p>
-        <button type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Get help</Link>
+      <p>We could not show your progress.</p>
+      <p className="actions">
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Get help</Link>
       </p>
     </section>
   );
@@ -143,7 +144,12 @@ export function StatusView({
   if (view.kind === 'stop') return <StopView data={data} />;
   if (view.kind === 'neutral') return <NeutralView onRetry={onRetry} />;
   return (
-    <section data-testid="status-page" data-kind={view.kind}>
+    <section className="card narrow" data-testid="status-page" data-kind={view.kind}>
+      <span
+        className="icon-chip"
+        data-icon={view.action === 'result' ? 'check' : 'sync'}
+        aria-hidden="true"
+      />
       <h1>Progress</h1>
       <LiveRegion data={data}>
         {stale ? <StaleNotice onRetry={onRetry} /> : null}
@@ -154,18 +160,23 @@ export function StatusView({
       </LiveRegion>
       <Links caseId={caseId} step={data.step} />
       {view.polls ? (
-        <p>
+        <p className="actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={onRetry}
+            data-testid="status-refresh"
+          >
+            Refresh
+          </button>
           {updatedAt === undefined ? null : (
-            <span data-testid="status-updated">
+            <span className="help" data-testid="status-updated">
               Last updated {updatedAt.toLocaleTimeString()}.{' '}
             </span>
           )}
-          <button type="button" onClick={onRetry} data-testid="status-refresh">
-            Refresh
-          </button>
         </p>
       ) : null}
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.home}>Back to home</Link>
         {' · '}
         <Link href={ROUTES.support}>Get help</Link>

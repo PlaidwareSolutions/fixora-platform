@@ -43,7 +43,7 @@ import {
 function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const { api } = useServices();
   const status = useSessionStatus();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, reading } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceChange(api, requestId, correlationId, signal),
     `service-scope-change:${requestId}`,
   );
@@ -75,6 +75,13 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
     !busy &&
     !confirmHolds(confirming, view);
   const open = closed ? undefined : confirming?.answer;
+
+  // an answer is said at the top of the page, a screen above the button that sent it
+  const outcome = useRef<HTMLDivElement>(null);
+  const [answers, setAnswers] = useState(0);
+  useEffect(() => {
+    if (answers > 0) outcome.current?.focus();
+  }, [answers]);
 
   // focus moves to the confirm state when it opens, and back to the answer's button when it closes
   useEffect(() => {
@@ -158,6 +165,7 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
     const result = settleDecision(outcome, chosen);
     sending.current = false;
     setBusy(false);
+    setAnswers((count) => count + 1);
     if (result.kind === 'step_up') {
       // ADR-0014: the confirm state stays open for the same change; the person confirms again
       setStepUp(true);
@@ -186,20 +194,24 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
 
   return (
     <>
-      {stepUp && status === 'session_expired' ? <DecisionStepUp /> : null}
-      <DecisionNotice
-        notice={
-          closed
-            ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
-            : noticeFor(notice, pendingId)
-        }
-      />
-      {failure === undefined ? null : (
-        <StateView
-          state={failure.state}
-          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
+      <div ref={outcome} tabIndex={-1} data-testid="change-answer">
+        {stepUp && status === 'session_expired' ? <DecisionStepUp /> : null}
+        <DecisionNotice
+          notice={
+            closed
+              ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
+              : noticeFor(notice, pendingId)
+          }
+          reads={{ failed: state.stale || data.kind === 'unreadable', running: reading }}
         />
-      )}
+        {failure === undefined ? null : (
+          <StateView
+            state={failure.state}
+            change
+            {...(failure.reference === undefined ? {} : { reference: failure.reference })}
+          />
+        )}
+      </div>
       {data.kind === 'inactive' ? <ChangeInactive requestId={requestId} /> : null}
       {data.kind === 'none' ? <ChangeNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <ChangeUnreadable onRetry={retry} /> : null}
@@ -223,12 +235,11 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       ) : null}
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.serviceScope(requestId)} data-testid="change-scope-link">
-          See the scope of work
+          See the work
         </Link>{' '}
-        · <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        · <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
   );
@@ -239,7 +250,12 @@ export function ServiceScopeChangePage({ requestId }: { readonly requestId: stri
     <Protected>
       <h1>Change to the scope of work</h1>
       {isUuid(requestId) ? (
-        <ScopeChangeScreen key={requestId} requestId={requestId} />
+        <>
+          <ScopeChangeScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

@@ -37,14 +37,14 @@ async function enter(
   ds: DispatchStub,
   path: string,
   me: MeAnswer = DISPATCHER_ME,
-): Promise<{ logs: string[] }> {
+): Promise<{ logs: string[]; stubs: Awaited<ReturnType<typeof stub>> }> {
   const logs: string[] = [];
   page.on('console', (message) => logs.push(message.text()));
   const stubs = await stub(page, me);
   stubs.handler = ds.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
-  return { logs };
+  return { logs, stubs };
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -106,7 +106,7 @@ test('the open exceptions: what the server listed, with the navigation entry and
   const rows = page.locator('[data-section="dispatch-list"] tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Waiting for a person (manual dispatch)');
-  await expect(rows.nth(0)).toContainText('No eligible candidate');
+  await expect(rows.nth(0)).toContainText('No eligible technician was found');
   await expect(rows.nth(2)).toContainText('Assigned technician unavailable');
   await axe(page);
   await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
@@ -117,6 +117,36 @@ test('the open exceptions: what the server listed, with the navigation entry and
   for (const read of ds.requests) expect(read.authorization).toMatch(/^Bearer /);
   expect(posts(ds)).toHaveLength(0);
   noViolations(ds);
+});
+
+test('a request whose booked times are over: the list and the request say so', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'MANUAL_DISPATCH', reason: 'NO_WINDOWS' })];
+  await enter(page, ds, '/ops/dispatch');
+  await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toContainText(
+    'The booked times are over or missing',
+  );
+  await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'The booked times are over or missing',
+  );
+  noViolations(ds);
+});
+
+test('a full list says that more may be waiting; a shorter one does not', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = Array.from({ length: 49 }, (_, i) =>
+    serviceRequest(i + 1, { state: 'MANUAL_DISPATCH', reason: 'NO_ELIGIBLE_CANDIDATE' }),
+  );
+  await enter(page, ds, '/ops/dispatch');
+  const rows = page.locator('[data-section="dispatch-list"] tbody tr');
+  await expect(rows).toHaveCount(49);
+  await expect(page.getByTestId('dispatch-list-full')).toHaveCount(0);
+  ds.serviceRequests.push(serviceRequest(50, { state: 'MANUAL_DISPATCH', reason: null }));
+  await page.getByRole('button', { name: /refresh/i }).click();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('dispatch-list-full')).toContainText('more may be waiting');
+  await axe(page);
 });
 
 test('an empty list says so and does not suggest a fault', async ({ page }) => {
@@ -140,7 +170,7 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   ds.workOrders.set(requestId(1), [{ id: workOrderId(1), state: 'CANCELLED', version: 3 }]);
   await enter(page, ds, workbench(1));
   await expect(page.getByTestId('request-state')).toHaveText('Created, matching not started');
-  await expect(page.getByTestId('work-orders')).toContainText('CANCELLED');
+  await expect(page.getByTestId('work-orders')).toContainText('Cancelled');
   await expect(page.getByTestId('r1-notice')).toBeVisible();
   await axe(page);
 
@@ -149,8 +179,8 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   // a matching request is in no list: the workbench reads the request itself (G-OPSW-006-2)
   await expect(page.getByTestId('request-state')).toHaveText('Matching');
   await confirm(page, 'generate-candidates');
-  await decided(page, 'Candidates generated');
-  await decided(page, '2 admitted');
+  await decided(page, 'Candidates listed');
+  await decided(page, '2 candidates can be offered the job');
   await expect(page.locator('[data-section="candidates"] tbody tr')).toHaveCount(2);
   await confirm(page, 'offer');
   await decided(page, 'An offer was sent');
@@ -161,14 +191,12 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
-  await expect(page.getByTestId('request-reason')).toHaveText(
-    'No eligible technician NO_ELIGIBLE_TECHNICIAN',
-  );
+  await expect(page.getByTestId('request-reason')).toHaveText('No eligible technician');
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
   await confirm(page, 'assign');
-  await decided(page, `Technician ${technicianId(2).slice(0, 8)} is assigned`);
+  await decided(page, `Technician ${technicianId(2).slice(0, 8)} was assigned`);
   // the assigned request is in no list, and the workbench reads its new state and version: the
   // takeover a person may decide on is offered (G-OPSW-006-2)
   await expect(page.getByTestId('request-state')).toHaveText('Assigned');
@@ -229,7 +257,17 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
   expect(posts(ds)).toHaveLength(0);
   await takeOver.getByRole('button', { name: /^Confirm: / }).click();
   await decided(page, 'taken over');
-  await decided(page, '1 visit(s) cancelled');
+  await decided(page, '1 visit cancelled');
+  // the technician just taken off is marked and is not the first choice for the next assign
+  await expect(page.locator(`[data-candidate="${technicianId(1)}"]`)).toContainText(
+    'Taken off this request',
+  );
+  await expect(page.locator(`[data-candidate="${technicianId(2)}"]`)).not.toContainText(
+    'Taken off this request',
+  );
+  await expect(panel(page, 'assign').getByLabel('Technician', { exact: true })).toHaveValue(
+    technicianId(2),
+  );
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
@@ -237,12 +275,87 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
   await confirm(page, 'assign');
-  await decided(page, 'is assigned');
+  await decided(page, 'was assigned');
   expect(posts(ds).map((r) => r.body)).toEqual([
     { expected_version: 7, reason_code: 'TECHNICIAN_UNAVAILABLE' },
     { assignee_technician_id: technicianId(2) },
   ]);
   expect(ds.find(requestId(1))?.assignment?.technician_id).toBe(technicianId(2));
+
+  // the second one is taken off too: the choice made for them is not kept, and both are marked
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await confirm(page, 'take-over');
+  await decided(page, 'taken over');
+  await expect(
+    page.locator('[data-candidate]').filter({ hasText: 'Taken off this request' }),
+  ).toHaveCount(2);
+  await expect(panel(page, 'assign').getByLabel('Technician', { exact: true })).toHaveValue(
+    'other',
+  );
+  noViolations(ds);
+});
+
+test('assigned here, taken over here: the page agrees with itself, without a visit named that never was', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER', candidates: [] }),
+  ];
+  await enter(page, ds, workbench(1));
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'Staff took the request over from its technician',
+  );
+  const short = technicianId(1).slice(0, 8);
+  await panel(page, 'assign').getByLabel('Technician reference').fill(technicianId(1));
+  await confirm(page, 'assign');
+  await decided(page, `Technician ${short} was assigned.`);
+  const who = page.getByTestId('assignment-not-shown');
+  await expect(who).toContainText(`Technician ${short} has this request.`);
+  await expect(who).not.toContainText('cannot show which technician');
+  await expect(page.getByTestId('not-ranked')).toContainText('assigned this technician by hand');
+  // another person changes the request, and no visit was booked: the page no longer claims it
+  const record = ds.find(requestId(1));
+  if (record !== undefined) {
+    record.version += 1;
+    record.visits = [];
+  }
+  await page.getByRole('button', { name: /refresh/i }).click();
+  await expect(who).toContainText(`Technician ${short} was assigned here, and the request has`);
+  await expect(who).not.toContainText('has this request.');
+
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await confirm(page, 'take-over');
+  await decided(page, 'taken over from its technician. Assign');
+  await expect(page.locator('main')).not.toContainText(/visits? cancelled/);
+  const row = page.locator(`[data-candidate="${technicianId(1)}"]`);
+  await expect(row).toContainText('Taken off this request');
+  // nobody else is listed, so nobody is chosen; the same technician can still be chosen on purpose
+  const choice = panel(page, 'assign').getByLabel('Technician', { exact: true });
+  await expect(choice).toHaveValue('other');
+  await expect(choice.locator('option').first()).toContainText('taken off this request');
+  // the reference typed for them is not kept either, so nothing can be confirmed by a quick press
+  const assign = panel(page, 'assign');
+  await expect(assign.getByLabel('Technician reference')).toHaveValue('');
+  await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+  // typed again on purpose, the statement says who it is
+  await assign.getByLabel('Technician reference').fill(technicianId(1));
+  await assign.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('assign-statement')).toContainText(
+    `technician ${short}, who was taken off this request, to the request`,
+  );
+  await assign.getByRole('button', { name: 'Go back' }).click();
+  await axe(page);
+  // the server says so too: a new visit to the page still marks them, and chooses nobody
+  await page.reload();
+  await expect(row).toContainText('Taken off this request');
+  await expect(choice).toHaveValue('other');
+  await expect(choice.locator('option').first()).toContainText('taken off this request');
+  // assigned again on purpose, the mark is gone
+  await choice.selectOption(technicianId(1));
+  await confirm(page, 'assign');
+  await decided(page, `Technician ${short} was assigned.`);
+  await expect(row).not.toContainText('Taken off');
   noViolations(ds);
 });
 
@@ -282,6 +395,31 @@ test('a takeover without a fresh sign-in (AC-2): the server’s refusal asks for
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
   await axe(page);
   noViolations(ds);
+});
+
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 7 })];
+  await enter(page, ds, workbench(1));
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
+  const record = ds.find(requestId(1));
+  if (record !== undefined) record.version = 8;
+  ds.failNext = {
+    match: /^\/api\/v1\/manage\/service-requests\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'take-over');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
 });
 
 test('a version conflict (AC-3): the request is read again and its current state shown; nothing is resent until the dispatcher confirms again', async ({
@@ -328,11 +466,216 @@ test('a visit under way: the takeover is refused, nothing changes, and the scree
   await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'visit_under_way');
-  await expect(refusal(page)).toContainText('record it for your lead');
+  await expect(refusal(page)).toContainText('ask your lead to run it');
   await expect(refusal(page)).not.toContainText('SERVER PROSE');
   expect(ds.find(requestId(1))?.state).toBe('SCHEDULED');
   await axe(page);
   noViolations(ds);
+});
+
+const works = (n: number, over: Partial<DispatchStub['areaTechnicians'][number]> = {}) => ({
+  technician_id: technicianId(n),
+  company_name: `Fixture Company ${String(n)}`,
+  eligible_now: 'YES' as const,
+  reason_codes: [],
+  ...over,
+});
+
+test('nobody to offer the job to: a technician is chosen from the list, page by page, and assigned', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.selfTechnicianId = technicianId(40);
+  ds.areaTechnicians = [
+    works(1, { eligible_now: 'NO', reason_codes: ['ZONE'] }),
+    works(2, { eligible_now: 'UNKNOWN' }),
+    works(40),
+    ...Array.from({ length: 20 }, (_, i) => works(i + 3)),
+  ];
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  const rows = assign.locator('[data-technician]');
+  await expect(assign).toBeVisible();
+  // each page is put on record, so nothing is read before a person asks
+  expect(ds.requestsTo(/\/technicians$/)).toEqual([]);
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(rows.nth(0)).toContainText('No: does not work in this area');
+  await expect(rows.nth(0).getByRole('button')).toHaveCount(0);
+  await expect(rows.nth(1)).toContainText('Not known right now');
+  await axe(page);
+  // the end of the first page is gone meanwhile: the list starts again
+  ds.areaTechnicians = ds.areaTechnicians.filter((t) => t.technician_id !== technicianId(20));
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  await expect(assign.locator(`[data-technician="${technicianId(20)}"]`)).toHaveCount(0);
+  await expect(rows).toHaveCount(20);
+  await expect(rows.nth(0)).toBeFocused();
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  await expect(rows).toHaveCount(21);
+  // that was the last page, so the button is gone: the reader goes on at the first new row
+  await expect(assign.getByRole('button', { name: 'Show more technicians' })).toHaveCount(0);
+  await expect(rows.nth(20)).toBeFocused();
+  // the reader's own technician record is on no page
+  await expect(assign.locator(`[data-technician="${technicianId(40)}"]`)).toHaveCount(0);
+  await assign
+    .getByRole('button', {
+      name: `Choose technician ${technicianId(22).slice(0, 8)} of Fixture Company 22`,
+    })
+    .click();
+  await expect(assign.getByLabel('Technician reference')).toHaveValue(technicianId(22));
+  // the long list makes way for the choice, which has the focus; it can be opened again unread
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByTestId('technician-chosen')).toBeFocused();
+  await expect(page.getByTestId('technician-chosen')).toHaveText(
+    `Chosen: technician ${technicianId(22).slice(0, 8)} of Fixture Company 22.`,
+  );
+  const reads = ds.requestsTo(/\/technicians$/).length;
+  await assign.getByRole('button', { name: 'Choose someone else' }).click();
+  await expect(rows.nth(20)).toContainText('Chosen');
+  await expect(rows.nth(20)).toBeFocused();
+  expect(ds.requestsTo(/\/technicians$/)).toHaveLength(reads);
+  await assign.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('assign-statement')).toContainText(
+    `This assigns technician ${technicianId(22).slice(0, 8)} of Fixture Company 22 to the request`,
+  );
+  await assign.getByRole('button', { name: /^Confirm: / }).click();
+  await decided(page, `Technician ${technicianId(22).slice(0, 8)} was assigned.`);
+  expect(posts(ds).map((r) => r.body)).toEqual([{ assignee_technician_id: technicianId(22) }]);
+  noViolations(ds);
+  expectConsoleErrors(REFUSED_STATUS);
+});
+
+test('on a phone every answer is on the screen: the list that failed, the refusal and what was done', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.areaTechnicians = Array.from({ length: 21 }, (_, i) => works(i + 1));
+  ds.ineligible.add(technicianId(20));
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(page.getByTestId('technicians-count')).toHaveText(
+    'Listed so far: 20. Can take the job now: 20.',
+  );
+  ds.failNext = {
+    match: /technicians$/,
+    times: 9,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await assign.getByRole('button', { name: 'Show more technicians' }).click();
+  await expect(refusal(page)).toBeInViewport({ timeout: 30_000 });
+  ds.failNext = undefined;
+  await assign
+    .getByRole('button', { name: `Choose technician ${technicianId(20).slice(0, 8)} of` })
+    .click();
+  await expect(page.getByTestId('technician-chosen')).toBeInViewport();
+  await expect(refusal(page)).toHaveCount(0);
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
+  await expect(refusal(page)).toBeInViewport();
+  await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeFocused();
+  await expect(assign.getByLabel('Technician reference')).toHaveValue(technicianId(20));
+  await axe(page);
+  // opened again, the list says of the one just refused what Fixora said, and does not offer them
+  await assign.getByRole('button', { name: 'Choose someone else' }).click();
+  const refused = assign.locator(`[data-technician="${technicianId(20)}"]`);
+  await expect(refused).toContainText('No:');
+  await expect(refused.getByRole('button')).toHaveCount(0);
+  await assign
+    .getByRole('button', { name: `Choose technician ${technicianId(3).slice(0, 8)} of` })
+    .click();
+  // the refusal was about somebody else
+  await expect(refusal(page)).toHaveCount(0);
+  await confirm(page, 'assign');
+  await decided(page, 'was assigned');
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(page.getByTestId('done')).toBeInViewport();
+  await expect(page.locator(':focus')).toContainText('was assigned');
+  noViolations(ds);
+});
+
+test('nobody can take the job: the page says why and what to do, and the list read again offers whoever can', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  const nobody = page.getByTestId('technicians-nobody');
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(page.getByTestId('technicians-none')).toBeVisible();
+  await expect(nobody).toContainText('tell your lead');
+  await expect(nobody.getByRole('listitem')).toHaveCount(0);
+  ds.areaTechnicians = [
+    works(1, { eligible_now: 'NO', reason_codes: ['AVAILABILITY'] }),
+    works(2, { eligible_now: 'NO', reason_codes: ['AVAILABILITY', 'CREDENTIAL'] }),
+  ];
+  const again = assign.getByRole('button', { name: 'Read the list again' });
+  await again.click();
+  await expect(nobody.getByRole('listitem')).toHaveText([
+    'has not set any times to work (2)',
+    'a required document is missing or out of date (1)',
+  ]);
+  await expect(nobody).toBeInViewport();
+  await axe(page);
+  ds.areaTechnicians = [works(1), works(2, { eligible_now: 'NO', reason_codes: ['CREDENTIAL'] })];
+  await again.click();
+  await expect(nobody).toHaveCount(0);
+  await expect(assign.getByRole('button', { name: /^Choose technician/ })).toHaveCount(1);
+  noViolations(ds);
+});
+
+test('on a phone a refused assignment is on the screen, and goes when another reference is typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  ds.areaTechnicians = Array.from({ length: 20 }, (_, i) => works(i + 1));
+  ds.ineligible.add(technicianId(30));
+  await enter(page, ds, workbench(1));
+  const assign = panel(page, 'assign');
+  // the list is open, and someone who is not on it is assigned by their reference, far below its top
+  await assign.getByRole('button', { name: 'Show technicians for this job' }).click();
+  await expect(assign.locator('[data-technician]')).toHaveCount(20);
+  const reference = assign.getByLabel('Technician reference');
+  await reference.fill(technicianId(30));
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
+  await expect(refusal(page)).toBeInViewport();
+  await reference.fill(technicianId(31));
+  await expect(refusal(page)).toHaveCount(0);
+  noViolations(ds);
+});
+
+test('the technician list for a request somebody else dealt with: it is read again and nobody is shown', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  const request = serviceRequest(1);
+  ds.serviceRequests = [request];
+  ds.areaTechnicians = [works(1)];
+  await enter(page, ds, workbench(1));
+  await expect(panel(page, 'assign')).toBeVisible();
+  request.state = 'ASSIGNED';
+  request.version += 1;
+  await panel(page, 'assign')
+    .getByRole('button', { name: 'Show technicians for this job' })
+    .click();
+  await expect(refusal(page)).toContainText('no longer in the state this action needs');
+  await expect(page.getByTestId('request-state')).toContainText('Assigned');
+  await expect(panel(page, 'assign')).toHaveCount(0);
+  noViolations(ds);
+  expectConsoleErrors(REFUSED_STATUS);
 });
 
 test('assign refusals: yourself, and a technician the eligibility check refuses; another technician by identifier', async ({
@@ -355,11 +698,13 @@ test('assign refusals: yourself, and a technician the eligibility check refuses;
   await assign.getByLabel('Technician reference').fill(technicianId(3));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
-  await expect(refusal(page).getByTestId('refusal-reasons')).toContainText('FIXTURE_NOT_ELIGIBLE');
+  await expect(refusal(page).getByTestId('refusal-reasons')).toHaveText('Fixture not eligible');
+  // the code stays with the support reference
+  await expect(refusal(page)).toContainText('(FIXTURE_NOT_ELIGIBLE)');
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
   await assign.getByLabel('Technician reference').fill(technicianId(4));
   await confirm(page, 'assign');
-  await decided(page, 'is assigned');
+  await decided(page, 'was assigned');
   expect(ds.requestsTo(/\/assign$/).map((r) => r.body)).toEqual([
     { assignee_technician_id: technicianId(1) },
     { assignee_technician_id: technicianId(3) },
@@ -503,7 +848,7 @@ test('the takeover a person decides on (AC-1): a request the list does not hold 
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
   await confirm(page, 'assign');
-  await decided(page, 'is assigned');
+  await decided(page, 'was assigned');
   expect(posts(ds).map((r) => r.body)).toEqual([
     { expected_version: 4, reason_code: 'CUSTOMER_REQUEST' },
     { assignee_technician_id: technicianId(2) },
@@ -591,6 +936,82 @@ test('review I-1: after a command only the server’s newest read counts: what a
   await expect(page.getByTestId('request-version')).toHaveText(String(record?.version));
   await expect(panel(page, 'assign')).toHaveCount(0);
   await expect(panel(page, 'take-over')).toBeVisible();
+  noViolations(ds);
+});
+
+type Stubs = Awaited<ReturnType<typeof stub>>;
+
+/** The server carries the command out and its answer never arrives, for as long as `on` is true. */
+function loseAnswers(ds: DispatchStub, stubs: Stubs, end: string): { on: boolean } {
+  const net = { on: true };
+  stubs.handler = (request) => {
+    const answer = ds.handler(request);
+    return net.on && request.path.endsWith(end)
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  return net;
+}
+
+test('an offer whose answer was lost, with no policy active since: pressing again is the same request, and the offer stays', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'OFFERING',
+      reason: null,
+      version: 2,
+      candidates: [stubCandidate(1), stubCandidate(2)],
+    }),
+  ];
+  const { stubs } = await enter(page, ds, workbench(1));
+  const net = loseAnswers(ds, stubs, '/offer');
+  await confirm(page, 'offer');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  expect(ds.find(requestId(1))?.liveOffer).toBe(true);
+  net.on = false;
+  ds.policyActive = false;
+  await expect(panel(page, 'offer').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'offer');
+  await decided(page, 'This request had already been carried out');
+  await expect(page.getByTestId('request-state')).not.toContainText('manual dispatch');
+  expect(ds.find(requestId(1))).toMatchObject({ liveOffer: true, state: 'OFFERING' });
+  expect(new Set(posts(ds).map((r) => r.key)).size).toBe(1);
+  await axe(page);
+  noViolations(ds);
+});
+
+test('an assignment refused after one without an answer: the instruction stays, and it is said of this try only', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', candidates: [stubCandidate(1)] }),
+  ];
+  await enter(page, ds, workbench(1));
+  const refuse = (status: number, code: string, times: number): void => {
+    ds.failNext = {
+      match: /\/assign$/,
+      times,
+      answer: { status, body: { error: { code, message: 'x', retryable: false, details: {} } } },
+    };
+  };
+  refuse(500, 'INTERNAL_ERROR', 20);
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  refuse(422, 'FULFILLMENT_NOT_ELIGIBLE', 1);
+  await expect(panel(page, 'assign').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'assign');
+  const said = page.locator('[data-refusal="not_eligible"]');
+  await expect(said).toContainText(
+    'The reasons it named are listed below. Nothing was changed. This answer is about this try only: an earlier try had no clear answer',
+  );
   noViolations(ds);
 });
 

@@ -47,6 +47,7 @@ import {
   eligibilityFactsOf,
   releaseRuleOf,
 } from './payout-commands.js';
+import { type PayeeAt, askPayeeStatusInTime, tellOfPayee } from './payee-status.js';
 import {
   isLaterAttemptTurnedDown,
   isRepeatSent,
@@ -54,15 +55,16 @@ import {
   repeatRefusal,
 } from './payout-repeat.js';
 import { earlierRequestsRefuse, lockReleaseRequests } from './payout-start-again.js';
-import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
+import { type PayoutReadWay, readWayOf } from './payout-outcome.js';
+import { openSilenceItem } from './payout-silence.js';
 import {
   closeRepeatedItem,
   isStuck,
   openItemOfRelease,
   payoutFailureInDoubt,
   resolveApplied,
-  stuckBasis,
 } from './payout-stuck.js';
+import { closedItemHoldingPayout, refundsThatMayTakeMoney } from './refund-unpaid.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -483,11 +485,21 @@ async function prepare(
   };
 }
 
-/** Trust & Risk gave no answer: it may answer the next time it is asked. */
+/** Trust & Risk or the provider gave no answer: no reason to say that the payout may not go. */
 const UNANSWERED: ReadonlySet<EligibilityReason> = new Set([
   'CLAIM_STATUS_UNKNOWN',
   'RISK_HOLD_UNKNOWN',
+  'PAYEE_STATUS_UNKNOWN',
 ]);
+
+/** The company a release request pays. */
+async function payeeOfRequest(runtime: PayoutRuntime, operationId: string): Promise<PayeeAt> {
+  const intent = await requireDatabase(runtime).transaction((tx) =>
+    runtime.releaseIntents.loadReleaseIntent(tx, operationId),
+  );
+  if (intent === undefined) throw new Error('payout advance: the intent vanished');
+  return intent;
+}
 
 /** The request about to be sent, as the check of the earlier ones reads it. */
 const askedFor = (intent: PayoutReleaseIntent) => ({
@@ -508,6 +520,12 @@ const askedFor = (intent: PayoutReleaseIntent) => ({
  * The close re-reads the call record under the intent's lock, and the send's claim re-checks the
  * intent under the same lock, so two overlapping advances never close an intent whose call was sent
  * (FIX-COM-002 P3-7, `callRecordedSince` and `intentStillOpen` in `advance.ts`).
+ * G-COM-002-7: the provider is asked about the company's account at this very moment, and only this answer
+ * counts: a stored one, however recent, lets no payout go. One that is not active also tells a person
+ * about the company. Without an answer a request that was never tried ends too, unlike after an
+ * unanswered claim or risk read: nothing was sent, and only a request that ended can be started again by
+ * staff (`StartPayoutAgain`), with every check. Left open, it would wait for the one person who released
+ * it. A request that was tried before is never ended for a missing answer, but for a repeat, as before.
  */
 async function withholdIfNotEligible(
   runtime: PayoutRuntime,
@@ -519,7 +537,10 @@ async function withholdIfNotEligible(
   const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
   if (!sends) return undefined;
   let state: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNKNOWN';
+  let payeeStops = false;
   try {
+    // only this answer counts: one that takes too long is no answer, and a stored one is never used
+    const asked = await askPayeeStatusInTime(runtime, await payeeOfRequest(runtime, operationId));
     state = await database.transaction(async (tx) => {
       const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
       if (intent === undefined) throw new Error('payout advance: the intent vanished');
@@ -530,16 +551,19 @@ async function withholdIfNotEligible(
         type: 'user',
         userId: intent.repeat?.askedByUserId ?? intent.askedByUserId,
       });
-      const facts = await eligibilityFactsOf(runtime, tx, payout);
+      const facts = Object.freeze({
+        ...(await eligibilityFactsOf(runtime, tx, payout)),
+        payeeActive: asked === 'UNANSWERED' ? null : asked === 'ACTIVE',
+      });
       const { eligible, reasons } = evaluatePayoutEligibility(payout, facts, rule, runtime.clock());
+      payeeStops = reasons.includes('PAYEE_NOT_ACTIVE');
       // the order matters: what is known refuses for good, before an unanswered read may wait.
       // 1. a known reason
       if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
-      // release; asked again later, the same person is still refused, so an open claim or risk
+      // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
-      const { reconciliation } = runtime;
-      if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
+      if (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId)) {
         return 'NOT_ELIGIBLE';
       }
       const { repeat } = intent;
@@ -556,8 +580,12 @@ async function withholdIfNotEligible(
       if ((await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined) {
         return 'NOT_ELIGIBLE';
       }
-      // 4. G-COM-004-3: only reads that gave no answer are left
-      return eligible ? 'ELIGIBLE' : 'UNKNOWN';
+      if (eligible) return 'ELIGIBLE';
+      // 4. G-COM-002-7: the provider gave no answer about the company. The request ends only when no call
+      // of it was ever recorded, so nothing can have been sent; the close looks again under its lock
+      if (recorded === undefined && reasons.includes('PAYEE_STATUS_UNKNOWN')) return 'NOT_ELIGIBLE';
+      // 5. G-COM-004-3: only reads that gave no answer are left
+      return 'UNKNOWN';
     });
   } catch {
     state = 'UNKNOWN';
@@ -574,12 +602,26 @@ async function withholdIfNotEligible(
     if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    if (payeeStops) await tellOfPayee(runtime, tx, payout, 'ReleasePayout', actor);
     return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
       // a repeat never waits and goes out later by itself: a person asks again (G-COM-005-9)
       resolve: state === 'NOT_ELIGIBLE' || intent.repeat !== null,
       actor,
     });
   });
+}
+
+/** The claim's check of the refunds, under the payment's lock (after the requests', as everywhere). */
+async function refundTakesPart(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+): Promise<boolean> {
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  const payment =
+    payout === undefined ? undefined : await runtime.payments.lockPayment(tx, payout.paymentId);
+  if (payment === undefined) throw new Error('payout advance: the payout names no payment');
+  return (await refundsThatMayTakeMoney(runtime, tx, payment)).length > 0;
 }
 
 /**
@@ -702,6 +744,12 @@ async function advanceInContext(
         ) {
           throw new SendWithheld();
         }
+        // G-COM-005-28: a refund left out because it took nothing may be reported as paid at any moment.
+        // Such a report, a read and a new refund lock the payment before they are recorded: each is seen
+        // here, or comes after the claim
+        if (intent !== undefined && (await refundTakesPart(runtime, tx, intent.payoutId))) {
+          throw new SendWithheld();
+        }
       },
     }).catch(answerWithheld);
     if (isWithheld(outcome)) {
@@ -719,7 +767,8 @@ async function advanceInContext(
 
 /**
  * A person's READ of a payout the provider accepted and never reported on (G-COM-002-10; ADR-0019
- * PC-5, amendment 2026-12-24), or of a stuck one whose answers disagree (G-COM-005-9): the provider's record of exactly that payout, read outside any
+ * PC-5, amendment 2026-12-24), of a stuck one whose answers disagree (G-COM-005-9), or of a request whose
+ * reports contradict each other (G-COM-005-19; the read is kept under this person's id): the provider's record of exactly that payout, read outside any
  * transaction and kept beside the call record. Nothing moves: a finding waits for `CONFIRM`, with
  * the item a person already holds or one opened here. `undefined` when the payout is not one that
  * may be asked about; the ordinary READ then answers.
@@ -731,21 +780,33 @@ async function askAboutSilentPayout(
   actor: CommerceEventActor,
 ): Promise<AdvanceOutcome | undefined> {
   const database = requireDatabase(runtime);
-  const load = async (tx: Transaction, lock: boolean) => {
+  const load = async (
+    tx: Transaction,
+    lock: boolean,
+  ): Promise<
+    | {
+        readonly intent: PayoutReleaseIntent;
+        readonly payout: Payout;
+        readonly about: PayoutReadWay;
+      }
+    | undefined
+  > => {
     const intent = lock
       ? await runtime.releaseIntents.lockReleaseIntent(tx, operationId)
       : await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
     if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
-    const basis = await stuckBasis(runtime, tx, payout, intent);
-    if (basis !== undefined) return { intent, payout, basis };
-    return (await mayAskAboutPayout(runtime, tx, payout, intent))
-      ? { intent, payout, basis }
-      : undefined;
+    const about = await readWayOf(runtime, tx, payout, intent);
+    return about === undefined ? undefined : { intent, payout, about };
   };
-  const about = await database.transaction((tx) => load(tx, false));
-  if (about === undefined) return undefined;
+  const found = await database.transaction((tx) => load(tx, false));
+  if (found === undefined) return undefined;
+  const { about } = found;
+  const reader = actor.type === 'user' ? actor.id : undefined;
+  if (about.way === 'OUTCOME' && reader === undefined) {
+    throw new TypeError('advancePayoutRelease: this read needs the person who asked');
+  }
   const context = {
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
@@ -753,7 +814,19 @@ async function askAboutSilentPayout(
   const read =
     about.basis === undefined
       ? await readSilentPayout(database, providers, operationId, context)
-      : await readStuckPayout(database, providers, operationId, about.basis, context);
+      : await readStuckPayout(database, providers, operationId, about.basis, context, (tx, kept) =>
+          about.way === 'OUTCOME' && reader !== undefined
+            ? runtime.payoutReviews.recordRead(tx, {
+                providerReadId: kept.id,
+                payoutId: found.payout.id,
+                operationId,
+                finding: kept.finding,
+                paidReference: kept.paidReference,
+                readAt: kept.readAt,
+                readByUserId: reader,
+              })
+            : Promise.resolve(),
+        );
   if (read.kind === 'NOT_ACCEPTED') return undefined;
   if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
   if (about.basis !== undefined && read.shownNotFailed) {
@@ -773,7 +846,7 @@ async function askAboutSilentPayout(
     // a report applied while the provider was read: nothing is left to confirm
     if (release === undefined) return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
     const itemId =
-      (release.basis === undefined
+      (release.about.basis === undefined
         ? await openSilenceItem(runtime, tx, release.intent)
         : await openItemOfRelease(runtime, tx, operationId)) ??
       (await openItemForRelease(runtime, tx, release, 'CONFIRMATION_REQUIRED', { actor }));

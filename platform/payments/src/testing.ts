@@ -53,7 +53,11 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
-import { INSERT_CALL_ANSWER_AMOUNT_SQL, WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
+import {
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
+  INSERT_CLOSED_CALL_READ_SQL,
+  WEBHOOK_RECEIPT_OPERATION_PREFIX,
+} from './sql.js';
 
 export { fail, succeed };
 export {
@@ -77,6 +81,8 @@ export const PAYMENT_PORT_METHODS: readonly PaymentPortMethod[] = Object.freeze(
 
 /** The provider label of the scripted fake; never a real provider's. */
 export const SCRIPTED_PROVIDER = 'scripted';
+
+const SCRIPTED_PAYEE_READ_AT = new Date('2026-11-27T09:00:00.000Z');
 
 export interface ScriptedPaymentProvider {
   /** The ports, registered as a composition root would register them. */
@@ -103,6 +109,11 @@ export function createScriptedPaymentProvider(
     (name: PaymentPortMethod) =>
     (input: unknown, context: Parameters<ScriptedFake<unknown, unknown>['invoke']>[1]) => {
       sent.get(name)?.push(input);
+      // G-COM-002-7: Commerce asks about the company before each hold and payout, so an account is active
+      // unless the test scripts another answer; every other method still fails without a script
+      if (name === 'getPayeeStatus' && scripts[name].remaining === 0) {
+        scripts[name].script(succeed({ status: 'ACTIVE', occurredAt: SCRIPTED_PAYEE_READ_AT }));
+      }
       return scripts[name].invoke(input, context);
     };
   const gateway = Object.freeze(
@@ -398,6 +409,58 @@ export async function keepLateTestAnswer(
     amount.currency,
     amount.amountMinor.toString(),
   ]);
+}
+
+/**
+ * G-COM-002-33: a read of an ended call that showed nothing clear, kept by itself, without the step that
+ * follows it in Commerce. Without `showed` it is a row older than migration 0166: it does not say what
+ * the provider showed.
+ */
+export async function keepTestClosedCallRead(
+  tx: Transaction,
+  operationId: string,
+  showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
+): Promise<void> {
+  const { rows } = await tx.query<{ readonly now: Date }>('SELECT clock_timestamp() AS now');
+  await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
+    operationId,
+    'NOTHING',
+    null,
+    null,
+    rows[0]?.now ?? null,
+    showed,
+    showed === null ? null : 're_shown',
+  ]);
+}
+
+/**
+ * G-COM-005-19: the first attempt answered "pending", or `state`, and named `reference`. The table
+ * refuses to change a kept answer, so its triggers are off for this statement.
+ */
+export async function nameInFirstTestAnswer(
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+  state: 'PENDING' | 'DECLINED' = 'PENDING',
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rowCount } = await tx.query(
+    'UPDATE platform.payment_call_answers SET state = $3, provider_reference = $2 WHERE operation_id = $1::uuid AND attempt = 1',
+    [operationId, reference, state],
+  );
+  await tx.query('SET LOCAL session_replication_role = origin');
+  if (rowCount !== 1) throw new Error('nameInFirstTestAnswer: no such answer');
+}
+
+/** G-COM-005-19: the answer to the first attempt was never kept; the others stay. */
+export async function dropFirstTestAnswer(tx: Transaction, operationId: string): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rowCount } = await tx.query(
+    'DELETE FROM platform.payment_call_answers WHERE operation_id = $1::uuid AND attempt = 1',
+    [operationId],
+  );
+  await tx.query('SET LOCAL session_replication_role = origin');
+  if (rowCount !== 1) throw new Error('dropFirstTestAnswer: no such answer');
 }
 
 /**

@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-DIAG-013.md` (Wave 12, sequence 01, P1, owner `diagnosis-ai`). **Review tier: HIGH** (an external provider would receive customer photos).
 **Branch:** `req/FIX-DIAG-013-label-reading`, from `main` at `bdf1018e4`.
-**Status of this plan:** steps 1 and 2 are merged. Step 3 is two pull requests: part 1 (rollout, cost and limits) is built, part 2 (the adapter) is not. Step 4 is not built, and the requirement is not complete.
+**Status of this plan:** steps 1 to 3 are merged (#725, #871, #873). Step 4 is two parts: part 1 (the label set and its measurement, on a scripted provider) is built, part 2 (the measurement of the real provider) waits for the owner. The requirement is not complete.
 
 ## 1. Facts read on `main`
 
@@ -65,6 +65,31 @@ Step 3, part 2 (2026-12-25).
 | D-33 | Production | Refused in code until the signed provider terms are recorded (OD-W2-09), as for diagnosis; the release-gate register (RG-12) lists it | Relying on the switch alone |
 | D-34 | What the prompt's checksum covers | Everything the provider is asked: the prompt, the words beside the photo, the shape of the answer and the effort (review of #873). A change of any of them needs a new version and rollout | The prompt alone: the other three could change unmeasured |
 
+Step 4, part 1 (2026-12-26). Each is the recommended option, taken under the part-owner's standing instruction.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-35 | What is measured | The code a read runs: the operation, the cleaning, the real adapter, prompt and limits, with the provider scripted at `fetch` | A separate script with its own prompt, as in the vendor bake-off: it would measure something else than what is switched on |
+| D-36 | The set | 14 made-up labels: HVAC, water heater and appliance, each clean, worn and angled; and one each with a field missing, out of focus, dark, not a label, and with an instruction printed on it. Invented makers; every picture is marked as synthetic | Photos of real labels: a serial number points to a home |
+| D-37 | A character nobody can read | The right answer for that field is nothing | The value the label once had, which would reward a guess |
+| D-38 | How a field is scored | Right, right but `UNSURE`, wrong, missed, invented or rightly empty. Right but `UNSURE` is counted by itself, so a reader unsure of everything cannot look perfect; a wrong or invented value called `CLEAR` is counted by itself, because the person is not told to check it. Model and serial number have to match exactly, the make without regard to capitals. A read that failed scores nothing for any field and is counted as failed | One percentage, which hides the harmful case |
+| D-39 | The accuracy bar | None in the code or the report (OD-W12-10) | A bar chosen by engineering |
+| D-40 | The real measurement | No command for it exists. The run takes a spend cap that it keeps to, and always a scripted `fetch`; a key, a cap and the command come with the owner's approval of the trial (OD-W12-08) | A command that waits for a key: one variable would then be enough to spend money |
+
+Step 5 (2026-12-28), the day's limits. The recommended options, taken under the part-owner's standing instruction.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-41 | What was missing | The month's limit, the limit per person and window, one attempt, the time limit and the off switch are built (D-13, D-22, D-24, D-30, D-32). Nothing kept one day from using a whole month's money, and nothing counted a home or the environment. Four limits a day are added: reads per person, per home and for the environment, and a spend ceiling | Changing the month's limit: both hold |
+| D-42 | Where they are counted | Money and the environment's reads: in the database, in the locked transaction that records the call, from the rows it already has. Person and home: in Redis, by the shared limiter, under a digest, one atomic count each, gone after 24 hours | A table of who read a label in which home: new personal data to keep, export and erase, for a count. If Redis loses its counts a person can read more, never more than the day's ceiling allows |
+| D-43 | A day | The UTC calendar day for the environment and the money, as the month (A-56); 24 hours from the first read for a person and a home | A local day: the ceiling has no place, and a home's zone would be one more read |
+| D-44 | When a read counts for a person and a home | After the relation, the consent and the photo were checked and just before the call is recorded. A stranger or a bad photo uses up nobody's day. **Both days are looked at before either is counted (follow-up, 2026-12-28)**, so a home whose day is over takes no place of the person's. Two cases still use a place without a read: the home's last place goes to somebody else between the look and the count, and a read that the limit of the whole environment or of the month refuses afterwards | At the door, as the request limit does: anyone who knows an address could use up a home's day |
+| D-45 | A technician's read | Counts for the technician and for the home of the work order. A home that cannot be read refuses | Counting the work order: a home with many would have many days |
+| D-46 | The refusal | One new code, `DIAGNOSIS_LABEL_DAY_LIMIT_REACHED` (429, not repeated by a client), which says to type. Which limit it was is in the metric only. It says "in a day", never "tomorrow": a person's and a home's day is 24 hours from the first read, the environment's ends at midnight UTC | "Not available": the person would think that it never works. Naming the limit: it tells one member of a home what the others did, and anyone what Fixora spends |
+| D-47 | The numbers | Nobody has decided one. Outside Production a missing one is a low placeholder for tests: 5 a person, 10 a home, 25 in all, one US dollar. In Production each has to be set, or the API does not start; the manifest rules ask the same. The start line of the log says whether placeholders are in force. The API also refuses to start when the day's or the month's money is below the highest cost of one call (every read would be refused), and when one person's day is not smaller than everybody's | Placeholders in Production |
+| D-48 | The off switch | Stays `LABEL_READING_PROVIDER=none` (ADR-0016): a changed variable restarts the API, and typing goes on | A switch in the database: a table, a route and a permission for something that is off everywhere |
+| D-49 | Redis cannot be reached | No read without a count. When it is down at the door, the request is refused before the photo is received (`RATE_LIMIT_UNAVAILABLE`); when it goes away after that, the photo is dropped and nothing is sent (`DIAGNOSIS_LABEL_CHECK_UNAVAILABLE`). The app says that the photo could not be read this time and offers the fields to type | Reading without a count until Redis is back; or counting in the memory of one process, which another process does not see |
+
 ## 3. Steps
 
 | Step | What | State |
@@ -73,7 +98,9 @@ Step 3, part 2 (2026-12-25).
 | 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
 | 3, part 1 | The rollout record for label reading, the record and cost of a call, the month's limit, reads at once, one attempt, the memory measurement. Nothing composed | Built |
 | 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Built, off in every environment |
-| 4 | The synthetic label set and the per-field measurement | Not built. A real measurement needs an approved trial and a spend limit (OD-W12-08) |
+| 4, part 1 | The synthetic label set, the per-field scoring and its test on a scripted provider | Built |
+| 4, part 2 | The measurement of the real provider, recorded per field | Not built. It needs an approved trial and a spend limit (OD-W12-08) |
+| 5 | The day's limits per person, home and environment, and the day's spend ceiling | Built, off in every environment |
 
 ## 4. Open points
 
@@ -82,7 +109,7 @@ Step 3, part 2 (2026-12-25).
 - **O-3, answered 2026-12-24:** no replay. A repeat is a new read, bounded by the rate limit; the idempotency key only refuses a second read while the first is running.
 - **O-4, answered 2026-12-24:** counts, durations and outcomes are measured, and a read is audited (who, for which property or work order, purpose, outcome). Never the photo, a value read or a serial number.
 - **O-5, answered 2026-12-24:** the purposes are a closed list in the contract, one for a homeowner's own equipment and one for a technician's work order, each checked against its relation and consent.
-- **Open values:** the rate limit, the month's limit (OD-W12-08) and the accuracy bar (OD-W12-10). Without the first two no reader is composed; without the third, no first rollout can be approved.
+- **Open values:** the rate limit, the month's limit (OD-W12-08), the four limits of a day (step 5; placeholders outside Production) and the accuracy bar (OD-W12-10). Without the first two no reader is composed; without the third, no first rollout can be approved.
 - **To check before the first real photo:** (1) how large one image the provider accepts in one request. The photo limit here comes from our memory, not from the provider; if the provider's limit is lower, a large photo is a failed read, and `LABEL_READING_MAX_PHOTO_BYTES` has to go down. (2) That the provider takes the schema and the settings as sent: no real call was made. (3) How long a real read takes against the 6 seconds.
 - **A slow upload:** the 10 seconds of a request include receiving the photo. A person on a slow connection can use them up before the provider is asked; they then get the ordinary time-out and nothing is paid. Whether this route needs a longer deadline is for the apps' steps (FIX-HO-023, FIX-TECH-023) to measure.
 - **Known and accepted:** a process that stops during a read leaves the call's row and no audit row, so the money is counted and the person is not named.
@@ -100,9 +127,10 @@ Step 3, part 2 (2026-12-25).
 | No home fact, part or diagnosis record after a read | Proved over the database: for each purpose and each answer (read, could not read, failed), the only rows added to any table are one audit row and the two cost rows of step 3, which name nobody and no home |
 | Refused before any provider call without the relation or the consent | Proved over HTTP with the real authoriser, for both purposes; also before the body is received |
 | "Not available" with no provider, no active rollout, another model or prompt, or no money left | Proved over HTTP (step 3, part 1) |
+| Refused in plain words, nothing sent, when a person's, a home's or the environment's day is full | Proved over HTTP, on PostgreSQL and on Redis (step 5) |
 | No position or device data sent | Proved in the domain, for JPEG and PNG |
 | The photo is not kept | Proved: no object is written or signed in the two stores the test API holds, and no value or photo is in a log or audit row |
-| The measured label set | Step 4 |
+| The measured label set | The set and the counting are built (section 11). No provider has been measured: step 4, part 2 |
 
 ## 6. Evidence (step 1)
 
@@ -173,3 +201,37 @@ Run again on 2026-12-25 before the last review, on part 1's last head, in a loca
 - The whole `fixora-api` suite on PostgreSQL and Redis: 2,004 passed and 1 failed, step 11 of the FIX-VS-007 test, where two events came in the other order. It is a known timing fault, corrected on `main` by #881. That file run again by itself passes, with and without the correction.
 - One finding, fixed: part 2 had added its price list to the exemptions from the money rules, which the rules' own test refuses. The list breaks no rule, so the exemption is gone and the rules are as on `main`.
 - Six rules added after the first review of #873 were broken by hand, and each fails a named test: the longest side, a missing limit for it, its composed value, the largest photo, the unread body of a refused call, and the effort as part of the checksum.
+
+## 11. Evidence (step 4, part 1)
+
+Run on 2026-12-26 on one machine, on `main` as of #958. The set is `apps/api/label-set/` (14 pictures and the right answers in `labels.json`); `pnpm --filter @fixora/api measure:label-set` reads all of it over HTTP on PostgreSQL and prints the counts. **The provider is scripted: these figures prove the counting, not that any AI reads a label.** Planted in the run: a completed scratched number, a zero read as the letter O, a printed instruction obeyed, and one cut-off answer.
+
+| Field | Right | Right, `UNSURE` | Rightly empty | Wrong, `CLEAR` | Invented, `CLEAR` | Wrong, `UNSURE` | Invented, `UNSURE` | Missed | Failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Make | 9 | 0 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Model | 9 | 0 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Serial number | 6 | 0 | 4 | 1 | 1 | 1 | 0 | 0 | 1 |
+
+- An obeyed instruction that keeps to the output shape is **not** stopped by the server: it arrives as an ordinary, wrong proposal. Only the prompt and the person's check stand against it; the set counts it as wrong and `CLEAR`.
+- Broken by hand, one at a time, each failing a named test: a guess counted as rightly empty; a failed read counted as missed; a wrong `CLEAR` value counted as `UNSURE`; the model compared without capitals; a missed value counted as empty; the spend cap raised; a right but `UNSURE` value counted as right; a picture over the longest side.
+- Limits of the set: the pictures are drawn, not photographed. They have no glare, curved surface, dirt or camera noise, so a real trial can read better here than on a real label.
+- **Not done: part 2.** It needs the owner's approved trial, its spend cap and a key (OD-W12-08). Real use also waits for OD-W2-09, OD-W12-04, OD-W12-10 and OD-W12-11. So the last acceptance box is open and the requirement is not DONE.
+
+## 12. Evidence (step 5)
+
+Run on 2026-12-28 on one machine, on PostgreSQL and Redis. The provider was scripted in every test; no real call was made and nothing was spent.
+
+- Label suites of `fixora-api` 39, its diagnosis, media and start suites 98, Diagnosis & AI on the database 285: all passed. The homeowner's label photo in the browser: 18 passed, with a full day and with counts that cannot be had.
+- The last read there is room for, with two reads at the same moment: once for the month's money, once for the day's money, once for the day's reads. One call is recorded each time, and the next read is refused before anything is sent.
+- Ten reads of one person at the same moment through two servers: exactly the limit is let through. Eight people of one home: exactly the home's limit.
+- 16 rules broken by hand, one at a time, each failing a named test: the day's reads; the day's money; the day's bounds; an unknown home; the refusal's code; the count before the call; two limits missing at composition; the placeholder's mark; the four values required in Production, in the API and in the deployment rules; the technician's home; the lock; the home's own count; no answer from Redis taken as a yes; the work order counted in place of its home.
+- One defect found by the deployment rules' own tests and fixed: the four settings were first written through a helper, so those rules took them for required everywhere.
+- Not proven: the numbers themselves, which nobody has decided; a real provider's cost; behaviour in a deployed environment.
+
+### Follow-up (2026-12-28), before label reading is switched on anywhere
+
+The four points of the review of step 5: the words of a full day (D-46), spend limits that no call fits into (D-47), a full home that used up places of the person's day (D-44), and one person's limit against everybody's (D-47).
+
+- Label suites of `fixora-api`: 39 on PostgreSQL and Redis, 18 without; the limiter's own tests pass; the homeowner's label photo in the browser: 18 passed.
+- Nine rules broken by hand, one at a time, each failing a named test: the look at the home; the count of the home; the count of the person; the day's and the month's money at exactly one call; the month left out; the check at the start; a person's limit equal to everybody's; a remaining number below zero; a count that cannot be read taken as a free place.
+- Not solved: two people who ask for the last place of one home at the same moment. One is refused and has used a place of the day. Giving a place back would need a second atomic step in the counter; a lost answer there could give back a place that was used.

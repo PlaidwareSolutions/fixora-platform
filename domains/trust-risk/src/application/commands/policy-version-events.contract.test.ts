@@ -179,6 +179,20 @@ describe('FIX-RISK-004 AC-01: the producer builds valid events from real aggrega
     });
   });
 
+  test('C-10: a version for one trade says so, and one for every trade has no such key', () => {
+    const trade = '7a1f0c52-9a0b-4c3d-8e2f-000000000001';
+    const { version, record } = activation(PolicyScope.create({ trade }));
+    const stored = assertValidEvent(
+      contracts,
+      envelopeOf(policyVersionActivatedEvent(version, record)),
+    );
+    expect(stored.payload).toMatchObject({ scope: { country: null, trade } });
+    const every = activation(PolicyScope.create({}));
+    expect(
+      policyVersionActivatedEvent(every.version, every.record).payload.scope,
+    ).not.toHaveProperty('trade');
+  });
+
   test('an activation that closed its predecessor names it', () => {
     const predecessor = versionIn('ACTIVE', { scope: US_SCOPE, effectiveFrom: day(-30) });
     const version = versionIn('APPROVED', { scope: US_SCOPE, versionNumber: 2 });

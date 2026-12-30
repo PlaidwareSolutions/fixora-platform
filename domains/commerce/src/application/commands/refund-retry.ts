@@ -9,13 +9,16 @@ import { closeItem } from './advance.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
+  closeOwedRefundItems,
   decidePolicy,
   recordIntent,
   respond,
 } from './payment-commands.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { reasonText } from './reason-text.js';
-import { intentOfRefund, readRefundStanding } from './refund-attempts.js';
+import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
+import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -75,9 +78,12 @@ export async function retryDeclinedRefundCommand(
       throw new Error(`${name}: the payment or its request vanished`);
     }
     requireExpectedVersion(payment.version, input.expectedVersion);
-    // G-COM-005-2, as RefundPayment: a dispute was reported and is not joined to the payment yet
-    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+    // G-COM-005-2, G-COM-002-26, as RefundPayment: a dispute was reported and nobody dealt with it
+    if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
+    }
+    if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
+      throw precondition('SECOND_PERSON_NEEDED');
     }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
@@ -94,17 +100,26 @@ export async function retryDeclinedRefundCommand(
         userId: actor.userId,
       }),
       requestedAt: runtime.clock(),
+      ...(await returnedOf(runtime, tx, payment)),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a
     // refund sent twice would pass it. The rule above, "sent exactly once", already refuses that case
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
+    await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
     const item =
       declined.reconciliationItemId === null
         ? undefined
         : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
     const closed = item?.status === 'OPEN' ? item.id : null;
     if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    const owed = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      (refund) => refund.id === refundId,
+      actor.userId,
+    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const failed = await runtime.payments.failRefund(tx, paymentId, saved.version, asked.failure);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, failed.rootVersion, {
@@ -132,7 +147,7 @@ export async function retryDeclinedRefundCommand(
         refund_id: refund.id,
         retried_operation_id: declined.operationId,
         failed_refund_id: refundId,
-        closed_reconciliation_item_id: closed,
+        closed_reconciliation_item_id: closed ?? owed[0] ?? null,
         refund_policy_name: REFUND_POLICY_NAME,
         refund_policy_version: decided.policyVersion,
       },

@@ -441,6 +441,11 @@ events:
   owner: marketplace-fulfillment
   version: 1
   classification: business_fact
+- constant: REQUEST_CLOSED_BEFORE_WORK
+  event_type: fixora.marketplace_fulfillment.request_closed_before_work
+  owner: marketplace-fulfillment
+  version: 1
+  classification: business_fact
 - constant: WORK_ORDER_CREATED
   event_type: fixora.service_execution.work_order_created
   owner: service-execution
@@ -540,6 +545,16 @@ events:
   owner: service-execution
   version: 1
   classification: business_fact
+- constant: WORK_STOPPED_UNFINISHED
+  event_type: fixora.service_execution.work_stopped_unfinished
+  owner: service-execution
+  version: 1
+  classification: business_fact
+- constant: WORK_COMPLETED_IN_ENDED_VISIT
+  event_type: fixora.service_execution.work_completed_in_ended_visit
+  owner: service-execution
+  version: 1
+  classification: business_fact
 - constant: PAYMENT_CREATED
   event_type: fixora.commerce.payment_created
   owner: commerce
@@ -552,6 +567,11 @@ events:
   classification: business_fact
 - constant: PAYMENT_AUTHORIZATION_FAILED
   event_type: fixora.commerce.payment_authorization_failed
+  owner: commerce
+  version: 1
+  classification: business_fact
+- constant: PAYMENT_AUTHORIZATION_VOIDED
+  event_type: fixora.commerce.payment_authorization_voided
   owner: commerce
   version: 1
   classification: business_fact

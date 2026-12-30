@@ -32,6 +32,8 @@ import {
 } from './test-support/identity-api.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-008 Part 1 (plan `docs/implementation/FIX-VS-008-plan.md`): the server-side proof of the
@@ -843,6 +845,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await visitDayHasCome(sql, appointmentId);
     for (const [what, operationId, suffix] of [
       ['en route', 'markTechnicianEnRoute', 'en-route'],
       ['arrived', 'markTechnicianArrived', 'arrived'],
@@ -1074,6 +1077,8 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
     });
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder (OD-W6-05), so the journey meets the rule
+    await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,

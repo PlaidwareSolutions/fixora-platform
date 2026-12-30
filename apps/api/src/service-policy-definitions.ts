@@ -1,6 +1,9 @@
 import {
   completionEvidenceContextSchema,
   completionEvidencePolicy,
+  minimumJobPriceContextSchema,
+  minimumJobPricePolicy,
+  wrongMinimumJobPriceValues,
 } from '@fixora/domain-service-execution/application';
 import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 
@@ -13,4 +16,13 @@ import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
  */
 export const SERVICE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: completionEvidencePolicy, contextSchema: completionEvidenceContextSchema },
+  // G-SVC-006-1 (OD-W6-05): with no active version no price is accepted
+  // C-10: the price check passes the trade of the job, so a version may be for one trade
+  {
+    definition: minimumJobPricePolicy,
+    contextSchema: minimumJobPriceContextSchema,
+    tradeScopes: true,
+    // FIX-MGMT-008: a minimum of zero or less is never validated, approved or activated
+    wrongValues: wrongMinimumJobPriceValues,
+  },
 ]);

@@ -20,7 +20,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
 import {
@@ -41,9 +41,10 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
-import { wasRefundReported } from './refund-attempts.js';
+import { wasRefundReported } from './refund-record.js';
 
 /**
  * FIX-COM-005, "A declined refund may be sent again" (OD-COM-003-03; plan F-1 to F-10), on a real
@@ -54,6 +55,8 @@ const ANSWERED = new Date('2026-11-27T09:59:58.000Z');
 const REPORTED = new Date('2026-11-27T09:59:59.000Z');
 const OTHER_STAFF = randomUUID();
 const ROUNDS = 12;
+// each round seeds a paid job of its own: a race takes 12 to 24 s in CI, and more on a slow machine
+vi.setConfig({ testTimeout: 120_000 });
 const FIFTY = usd(5_000n);
 
 const answer = (
@@ -156,6 +159,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
 
   async function askRefund(paid: Paid, amount: Money = FIFTY): Promise<Asked> {
     const { version } = await paymentOf(paid.paymentId);
+    await inTx((tx) => seenUnpaid(tx, paid.paymentId));
     const asked = await inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -183,6 +187,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     over: { actor?: string; reason?: unknown; version?: number; refundId?: string } = {},
   ) {
     const version = over.version ?? (await paymentOf(of.paymentId)).version;
+    await inTx((tx) => seenUnpaid(tx, of.paymentId));
     return inTx((tx) =>
       app.commands.retryDeclinedRefund(tx, {
         actor: person(over.actor ?? STAFF),
@@ -421,6 +426,22 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
     });
 
+    test('the same, but the new one was tried and not taken: it is closed, for it may never be sent', async () => {
+      const first = await rejected();
+      const second = await retried(first);
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(second.ask);
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ resolved: true });
+      expect(fake.scripts.refund.callCount).toBe(2);
+      // G-COM-002-29, not solved: 50 was paid, and the closed 50 counts as well, for good
+      await closeItems(first.paymentId);
+      expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await expect(askRefund(first, usd(2_549n))).resolves.toBeDefined();
+    });
+
     test('rejected at a second attempt: the first one may have paid, so it is not proven', async () => {
       const of = await askRefund(await captured());
       fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
@@ -433,7 +454,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
           actor: person(STAFF),
           paymentId: of.paymentId,
           operationId: of.ask.operationId,
-          action: 'READ',
+          action: 'SEND_AGAIN',
           reason: 'send it again',
           expectedVersion: version,
         }),
@@ -570,7 +591,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
             actor: person(STAFF),
             paymentId: asked.paymentId,
             operationId: asked.ask.operationId,
-            action: 'READ',
+            action: 'SEND_AGAIN',
             reason: 'send it again',
             expectedVersion: version,
           }),
@@ -633,6 +654,8 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
         expect(await report(asked, 'CONFIRMED', { onlyReference: reference })).toMatchObject({
           disposition: 'HELD',
         });
+        // the report names no request yet, so an earlier refund is looked at again before this one goes
+        await inTx((tx) => seenUnpaid(tx, asked.paymentId));
         await decline(asked, reference);
         return reference;
       };
@@ -1008,6 +1031,24 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(told.map((item) => item.status)).toEqual(['OPEN']);
     });
 
+    test('the second one withdrawn, or being withdrawn: the first, reported as paid, is not sent again either', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { first, second } = await stopped();
+        const calls = fake.scripts.refund.callCount;
+        const { version } = await paymentOf(first.paymentId);
+        const [withdrawn, again] = await Promise.allSettled([
+          withdraw(second, { version }),
+          retry(first, { version }),
+        ]);
+        expect([withdrawn.status, again.status]).toEqual(['fulfilled', 'rejected']);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        // nor after a person closed what is still open about it
+        await closeItems(first.paymentId, OTHER_STAFF);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        expect(fake.scripts.refund.callCount).toBe(calls);
+      }
+    });
+
     test('never by the payer or a member of the company, never without a reason or on an old version', async () => {
       const { second } = await stopped();
       const member = randomUUID();
@@ -1110,6 +1151,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
         const { version } = await paymentOf(first.paymentId);
         // even rounds: together too much; odd rounds: both would fit, but both name the same version
         const other = round % 2 === 0 ? usd(7_551n) : usd(1_000n);
+        await inTx((tx) => seenUnpaid(tx, first.paymentId));
         const results = await Promise.allSettled([
           retry(first, { version }),
           inTx((tx) =>

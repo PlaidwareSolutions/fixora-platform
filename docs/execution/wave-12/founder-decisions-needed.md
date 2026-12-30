@@ -59,6 +59,8 @@ Nothing here blocks the start of label reading (FIX-DIAG-013).
 
 ### OD-W12-06 The consent for voice input
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). **Option A at rule level:** voice input needs a separate, explicit, revocable consent, and a way without voice stays. Counsel's wording is open, so the consent still cannot be granted and voice stays off (C-17).
+
 - **Kind.** Must ask, with counsel.
 - **Background.** `audio_narration` was written for the diagnosis video, and technicians have no voice consent.
 - **Options.** (A) A new, separate consent for voice input, for homeowners and technicians. (B) Widen `audio_narration` to cover dictation, with a matching technician consent.
@@ -77,6 +79,7 @@ Nothing here blocks the start of label reading (FIX-DIAG-013).
 
 - **Kind.** Must ask: spend.
 - **Background.** The $50 monthly AI ceiling (OD-W2-12) was set for diagnosis.
+- **Added 2026-12-28 (FIX-DIAG-013 step 5).** A limit for one day stands beside the month's, so one bad day cannot use a month's money. It needs a value too. Until then tests use 1 US dollar and 25 reads a day in all (Placeholder), and Production does not start without decided values.
 - **Options.** (A) Share that ceiling. (B) A separate ceiling for each use.
 - **Engineering recommendation.** None: a value is the owner's.
 - **Placeholder (fails closed).** No real provider call outside an approved trial.
@@ -101,6 +104,8 @@ Nothing here blocks the start of label reading (FIX-DIAG-013).
 
 - **Kind.** Must ask, before a real provider is switched on (raised by FIX-DIAG-013 step 3, 2026-12-25).
 - **Background.** Each read costs money. The month's limit (OD-W12-08) stops the total; a limit per person stops one account from using it all. The two values are configuration without a default.
+- **Added 2026-12-28 (FIX-DIAG-013 step 5).** Reads are also counted for a day, for one person and for one home. Until somebody decides, tests use 5 for a person and 10 for a home (Placeholder), and Production does not start without decided values.
+- **How the limits work together (2026-12-28).** The placeholder of one US dollar a day covers only about 14 reads at the highest cost of one. Three accounts with 5 reads each could then use up the day for everybody. The day's money and the reads per person are decided together. The API does not start when one person may have as many reads as everybody together.
 - **Options.** (A) A number of reads and a window, set by the owner after the first trial. (B) The same, set before it.
 - **Engineering recommendation.** B: a number is needed before the first real read, and it can be changed later.
 - **Placeholder (fails closed).** With a provider named and no number, `fixora-api` does not start.

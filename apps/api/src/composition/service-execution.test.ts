@@ -11,6 +11,7 @@ import {
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
   INTERIM_SIGNOFF_STATEMENT_VERSION,
+  acceptPlaceholderValues,
   interimSignoffStatementVersion,
 } from './service-execution.js';
 
@@ -51,6 +52,8 @@ describe('the Service Execution composition', () => {
                 requesterUserId: ID(7),
                 serviceRegionId: null,
                 postalCode: '77406',
+                tradeCode: 'PLUMBING',
+                geographyScope: { geography: { country: 'US', state: 'US-TX' } },
               }
             : undefined,
         ),
@@ -67,14 +70,36 @@ describe('the Service Execution composition', () => {
       liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
     });
     expect(await port.assignment(ID(9))).toBeNull();
-    // only the three facts the domain needs: no case, area or postal code crosses
+    // only the facts the domain needs: no case or postal code crosses; the area is the policy scope
     expect(await port.request(ID(2))).toEqual({
       serviceRequestId: ID(2),
       propertyId: ID(5),
       requesterUserId: ID(7),
+      // G-SVC-006-1: a minimum price of the job's area applies to the job
+      geography: { country: 'US', state: 'US-TX' },
+      // C-10: so does one of its trade
+      tradeCode: 'PLUMBING',
     });
     expect(await port.request(ID(9))).toBeNull();
   });
+
+  test.each([null, {}, { geography: {} }, { geography: { country: 1 } }, { geography: 'US' }])(
+    'G-SVC-006-1: a stored scope of %j is an unknown area, never an empty one',
+    async (geographyScope) => {
+      const port = createServiceFulfillmentAdapter({
+        assignmentContext: () => Promise.resolve(undefined),
+        requestFacts: () =>
+          Promise.resolve({
+            id: ID(2),
+            propertyId: ID(5),
+            requesterUserId: ID(7),
+            geographyScope: geographyScope,
+            tradeCode: 'PLUMBING',
+          }),
+      });
+      expect(await port.request(ID(2))).toMatchObject({ geography: null });
+    },
+  );
 
   test('the technician adapter keeps id, contractor and status only; a failure propagates', async () => {
     const port = createServiceTechnicianAdapter({
@@ -150,6 +175,8 @@ describe('the Service Execution composition', () => {
     const deps = service.slice(0, service.indexOf('});'));
     expect(deps).toMatch(/propertyAccess: createServicePropertyAccessAdapter\(identityFacade\),/);
     expect(deps).toMatch(/closeReasons: PROVISIONAL_CLOSE_REASONS,/);
+    // C-10: without the trade of the job a minimum for one trade refuses every price
+    expect(deps).toMatch(/trades: createServiceTradeAdapter\(fulfillmentSupply\),/);
     expect(source).toMatch(
       /const identityFacade = createCustomerIdentityFacade\(\{ database: decisionDatabase \}\);/,
     );
@@ -163,5 +190,14 @@ describe('the Service Execution composition', () => {
     const list = await PROVISIONAL_CLOSE_REASONS.current();
     expect(list?.codes).toHaveLength(5);
     expect(list?.listVersion).toContain('provisional');
+  });
+
+  test('G-SVC-006-1: a placeholder minimum price is accepted everywhere but in production, and the API passes the answer of its own environment', () => {
+    expect(acceptPlaceholderValues('production')).toBe(false);
+    expect(acceptPlaceholderValues('development')).toBe(true);
+    expect(acceptPlaceholderValues('staging')).toBe(true);
+    expect(readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8')).toMatch(
+      /acceptPlaceholderValues: acceptPlaceholderValues\(config\.runtime\.APP_ENV\),\n\s+minimumPriceAlert,/,
+    );
   });
 });

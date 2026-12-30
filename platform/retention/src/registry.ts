@@ -739,6 +739,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What the payment provider showed when a staff member asked for every dispute of a payment: the staff member's internal id, a closed code and instants (append only).",
   ),
+  // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+  commerceRecord(
+    'commerce-dispute-check-return',
+    'commerce.dispute_check_returns',
+    'CONFIDENTIAL',
+    'What the bank gave back in all, as the payment provider showed it when a staff member asked for every dispute of a payment (append only).',
+  ),
   // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(
@@ -773,6 +780,68 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce.payee_onboarding_intents',
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
+  ),
+  // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
+  commerceRecord(
+    'commerce-check-failure',
+    'commerce.check_failures',
+    'INTERNAL',
+    'How often in a row a scheduled check of payments or of one payout failed: a check name, a payout id, a number, a stable code and instants only (no row deleted).',
+  ),
+  // FIX-COM-005 box 4 (migration 0169): the ways out for a payment that no command could move
+  commerceRecord(
+    'commerce-kept-hold-charge',
+    'commerce.kept_hold_charges',
+    'CONFIDENTIAL',
+    'The amount staff decided to charge of the card hold of a job that ended unfinished: the hold, the limit, the amount and the id of the job record that shows the work (append only).',
+  ),
+  commerceRecord(
+    'commerce-kept-hold-decision',
+    'commerce.kept_hold_decisions',
+    'CONFIDENTIAL',
+    'What staff decided about such a hold: freed or charged, who proposed, who confirmed and when. Ids, codes and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-false-charge-review',
+    'commerce.false_charge_reviews',
+    'CONFIDENTIAL',
+    'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-check',
+    'commerce.refund_checks',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-read',
+    'commerce.not_taken_reads',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked whether a request with an unknown outcome ever arrived: who asked, when, and yes or no. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-confirmation',
+    'commerce.not_taken_confirmations',
+    'CONFIDENTIAL',
+    'The second staff member who confirmed that a request never arrived at the payment provider, by which read, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payout-outcome-review',
+    'commerce.payout_outcome_reviews',
+    'CONFIDENTIAL',
+    'Which staff member read at the provider what became of a payout whose reports contradict each other, what it showed, and who confirmed it: ids, codes and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payee-status-reading',
+    'commerce.payee_status_readings',
+    'CONFIDENTIAL',
+    'What the payment provider answered about the account of a payee company, and when it was asked: ids, one status word and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payee-status-item',
+    'commerce.payee_status_items',
+    'CONFIDENTIAL',
+    'Which payee company an item about its account status concerns: ids, the provider key and an instant only (no row deleted).',
   ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
@@ -1024,6 +1093,16 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-call-answer-amount',
         'platform.payment_call_answer_amounts',
         'The amount the payment provider own answer to one attempt of a money call named (G-COM-005-13).',
+      ],
+      [
+        'payment-closed-call-charge',
+        'platform.payment_closed_call_charges',
+        'The amount the payment provider showed as charged when a staff member asked about a card hold (FIX-COM-005 box 4).',
+      ],
+      [
+        'payment-closed-call-fee',
+        'platform.payment_closed_call_fees',
+        'The platform fee the payment provider showed on a charge when a staff member asked about it (G-COM-005-21).',
       ],
       [
         'payment-closed-call-read',
@@ -1756,7 +1835,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   fulfillmentRecord(
     'fulfillment-decision',
     'fulfillment.fulfillment_decisions',
-    'INTERNAL',
+    'CONFIDENTIAL',
     'Versioned policy decisions of a request (append only).',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),

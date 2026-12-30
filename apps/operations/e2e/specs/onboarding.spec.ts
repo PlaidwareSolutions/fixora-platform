@@ -197,7 +197,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
   const placed = cs.blocks[0]?.eligibility_block_id ?? '';
   const clear = panel(page, `clear-${placed}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/^Your reason/).fill('checked');
   await confirm(page, `clear-${placed}`);
   await done(page).toContainText('is cleared');
@@ -424,6 +424,95 @@ test('a staff block needs a fresh sign-in: the reason is kept and the same reque
   await confirm(page, 'place-block-company');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'block_already_active');
   expect(cs.blocks).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});
+
+/** The command runs and its answers are lost while `lost` is true; every other request is answered. */
+async function losingBlockAnswers(page: Page, cs: CredentialStub) {
+  const stubs = await enter(page, cs, COMPANY);
+  const net = { lost: true };
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return net.lost && request.method === 'POST' && request.path.endsWith('/eligibility-blocks')
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  await page.getByLabel(/^Your reason for blocking the company/).fill(REASON);
+  await confirm(page, 'place-block-company');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  net.lost = false;
+}
+
+/** Another staff member clears the block, somewhere else. */
+function clearedElsewhere(cs: CredentialStub): void {
+  const block = cs.blocks[0];
+  if (block === undefined) throw new Error('no block was placed');
+  block.status = 'CLEARED';
+  block.clear_reason_code = 'MANUAL_STAFF_CLEAR';
+  block.cleared_at = new Date().toISOString();
+}
+
+test('a staff block whose answer was lost and that was cleared since: confirming again places one, and it is there', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  await losingBlockAnswers(page, cs);
+  // the page was read again by itself: the block that was placed is on it
+  await expect(page.getByTestId('blocks-company').locator('[data-block]')).toHaveCount(1);
+  clearedElsewhere(cs);
+  await confirm(page, 'place-block-company');
+  await done(page).toContainText('is placed on the company');
+  expect(cs.blocks.map((b) => b.status)).toEqual(['CLEARED', 'ACTIVE']);
+  const placed = cs.blocks[1]?.eligibility_block_id ?? '';
+  await expect(page.locator(`[data-block="${placed}"] .chip`)).toHaveText('Active');
+  expect(cs.violations).toEqual([]);
+});
+
+test('a staff block whose answer was lost and that is still active: confirming again places no second one and says why', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  await losingBlockAnswers(page, cs);
+  await confirm(page, 'place-block-company');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'block_already_active');
+  expect(cs.blocks).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a staff block cleared while the same press was tried again is not placed again, and the page does not say it is placed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const cs = new CredentialStub();
+  const stubs = await enter(page, cs, COMPANY);
+  let first = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    if (!first || request.method !== 'POST') return answer;
+    first = false;
+    clearedElsewhere(cs);
+    return {
+      status: 503,
+      body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+    };
+  };
+  await page.getByLabel(/^Your reason for blocking the company/).fill(REASON);
+  await confirm(page, 'place-block-company');
+  await done(page).toContainText('go by what it shows', { timeout: 30_000 });
+  await done(page).not.toContainText('is placed');
+  await expect(page.getByTestId('blocks-company').locator('.chip')).toHaveText('Cleared');
+  const sent = cs.requestsTo(/^POST .*\/eligibility-blocks$/);
+  expect(sent.length).toBeGreaterThan(1);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(cs.blocks.map((b) => b.status)).toEqual(['CLEARED']);
+  await expectAccessible(page, 'a replayed block');
   expect(cs.violations).toEqual([]);
 });
 

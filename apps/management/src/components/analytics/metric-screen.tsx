@@ -1,6 +1,6 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
+import { PageTitle, StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -13,6 +13,7 @@ import {
   kindWords,
   metricKeyOf,
   metricWords,
+  ownMetricWords,
   minimumText,
   nextVersion,
   sourceWords,
@@ -51,6 +52,7 @@ export function MetricRoute({ raw }: { readonly raw: string }) {
     return (
       <section className="empty">
         <span className="icon-chip" data-icon="search" aria-hidden="true" />
+        <PageTitle name="That is not a metric link" />
         <h1>That is not a metric link</h1>
         <p>The address may be mistyped or cut short.</p>
         <div className="actions">
@@ -125,7 +127,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
       <ScreenHead
         back={{ href: ROUTE, label: 'All analytics' }}
         kind={entry === undefined ? undefined : 'Metric'}
-        title={entry === undefined ? 'Metric' : metricWords(entry.metric_key)}
+        // known at the move where it can be: that is when a screen reader is told the page's name
+        title={
+          entry === undefined
+            ? (ownMetricWords(metricKey) ?? 'Metric')
+            : metricWords(entry.metric_key)
+        }
         code={entry?.metric_key}
         lead="What it counts, its figures by period and by service region."
         again={{ what: 'the metric', onClick: refresh, disabled: reading }}
@@ -136,7 +143,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
           )
         }
       />
-      {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AnalyticsOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the metric.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
@@ -224,8 +236,8 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
               <section aria-labelledby="metric-regions">
                 <h2 id="metric-regions">By service region</h2>
                 <p className="help">
-                  A service region is the finest place a figure exists for. There is none per
-                  postcode, community or address.
+                  A service region is the finest place a figure exists for. There is none per ZIP
+                  code, community or address.
                 </p>
                 <ValueTable
                   testId="regions"

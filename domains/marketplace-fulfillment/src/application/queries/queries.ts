@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import { regionZoneOf } from '../commands/region-zone.js';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
   type HomeownerAppointmentDto,
@@ -18,7 +18,12 @@ import {
   toTechnicianAssignmentDto,
   toTechnicianOfferDto,
 } from '../../domain/aggregates/dto.js';
-import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import type {
+  Appointment,
+  Assignment,
+  FulfillmentDecision,
+  ServiceRequest,
+} from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
   isLiveAppointment,
@@ -29,10 +34,16 @@ import {
   type VisitAction,
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
+import { isTimeZone } from '../../domain/state-machines/booking-blocks.js';
+import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
+import {
+  type HomeownerContactDto,
+  homeownerContacts,
+} from '../commands/close-before-work-commands.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
-import { CANCEL_REASONS_PROVISIONAL } from '../commands/request-commands.js';
+import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
   actorNotPermitted,
@@ -52,34 +63,88 @@ import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit
 /**
  * The Part A queries (FIX-FUL-002 plan section 4): purpose-built DTOs, never rows. Authorization is
  * the route's (ADR-0011 S5): each query here assumes the caller was already permitted for the
- * resource. No query returns an address, a name, a contact, a requester or a diagnostic case id:
+ * resource. No query returns an address, a name, a contact or a requester, and only the household's own
+ * `getServiceRequest` names the home and the diagnostic case:
  * technician-facing fields are area level only until OD-W4-09 is decided.
  */
 
 const ASSIGNED_STATES: readonly ServiceRequestState[] = ['ASSIGNED', 'SCHEDULED'];
-const CREATED_STATES: readonly ServiceRequestState[] = ['CREATED'];
-/** The terminal marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
+/**
+ * Where a request marked `JOB_FAILED` is listed for the marker: not placed, and in no other source of the
+ * list. `MANUAL_DISPATCH` is always listed, and `OFFERING` whenever no offer is live.
+ */
+const MARKED_STATES: readonly ServiceRequestState[] = ['CREATED', 'MATCHING'];
+/** The marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
 const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
 
-/** A page bound for list queries (input hygiene, not a business value). */
+/**
+ * A page bound for list queries (input hygiene, not a business value). The dispatch list of the operations
+ * app says when its page is full and holds the same number (`dispatch-list.tsx`): change both.
+ */
 export const LIST_LIMIT = 50;
 
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
  * CURRENT appointment id (FIX-FUL-007 D-6; closes FIX-HO-009 H-1), so the homeowner's card is found
- * from the request and follows a replacement made by either side.
+ * from the request and follows a replacement made by either side. With a `viewer`, also whether THIS
+ * person may cancel the whole request now (G-FUL-002-1 step 1b): only the one who made it, asked of the
+ * command's own rule.
  */
 export async function getServiceRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   id: string,
+  viewer?: ServiceRequestViewer,
 ): Promise<HomeownerServiceRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(id, 'id'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   return toHomeownerServiceRequestDto(
     found,
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
+    viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
+    await closedByStaff(runtime, tx, found),
   );
+}
+
+/**
+ * Whether a person at Fixora closed the request, and why when it was closed before the work (Q7a). The
+ * reason of an ended visit is the staff's own word and is not told.
+ */
+async function closedByStaff(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+): Promise<{ readonly reasonCode: string | null } | undefined> {
+  if (request.state !== 'CANCELLED') return undefined;
+  const closing = (await runtime.decisions.listDecisions(tx, request.id)).findLast(
+    (one) => one.decisionCode === 'REQUEST_CANCELLED',
+  );
+  if (closing?.reasonCodes.includes('CLOSED_BY_STAFF') !== true) return undefined;
+  const told = STAFF_CLOSE_REASONS.find((reason) => closing.reasonCodes.includes(reason));
+  return { reasonCode: told ?? null };
+}
+
+export interface ServiceRequestViewer {
+  readonly userId: string;
+  /** The caller holds the permission of the cancel route on this request. */
+  readonly mayCancel: boolean;
+}
+
+async function cancelReasonsFor(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+  viewer: ServiceRequestViewer,
+): Promise<readonly string[]> {
+  if (!viewer.mayCancel || request.requesterUserId !== readId(viewer.userId, 'userId')) return [];
+  const visits = await runtime.appointments.listAppointmentsForRequest(tx, request.id);
+  try {
+    homeownerCancellation(request, visits);
+  } catch (error) {
+    if (isAppError(error)) return [];
+    throw error;
+  }
+  return CANCEL_REASONS_PROVISIONAL;
 }
 
 export interface MatchCandidateDto {
@@ -88,6 +153,8 @@ export interface MatchCandidateDto {
   readonly eligibility_result: string;
   readonly rank: number | null;
   readonly withdrawn: boolean;
+  /** The technician's latest assignment to this request was ended by a staff takeover. */
+  readonly assignment_ended_by_takeover: boolean;
 }
 
 /** Staff only: who was admitted and in what order. Never shown to a homeowner or a technician. */
@@ -101,6 +168,7 @@ export async function getMatchCandidates(
     throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   }
   const candidates = await runtime.candidates.listCandidates(tx, id);
+  const takenOff = await runtime.assignments.listTechniciansTakenOff(tx, id);
   return Object.freeze(
     candidates.map((c) =>
       Object.freeze({
@@ -109,6 +177,7 @@ export async function getMatchCandidates(
         eligibility_result: c.eligibilityResult,
         rank: c.rank,
         withdrawn: c.withdrawnAt !== null,
+        assignment_ended_by_takeover: takenOff.has(c.technicianId),
       }),
     ),
   );
@@ -164,13 +233,35 @@ export interface DispatchExceptionDto {
   readonly version: number;
 }
 
+/**
+ * The decisions a reason is read from. "The assigned technician is not available" is about one
+ * assignment: it counts only while that assignment is live, the rule `listAssignedRequestsFlagged`
+ * reads the list by. A record written while the request was being taken over says nothing any more.
+ */
+async function currentDecisions(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+): Promise<readonly FulfillmentDecision[]> {
+  const decisions = await runtime.decisions.listDecisions(tx, requestId);
+  if (!decisions.some((d) => d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE)) return decisions;
+  const live = await runtime.assignments.loadActiveAssignment(tx, requestId);
+  return decisions.filter((d) => {
+    if (d.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE) return true;
+    if (live === undefined) return false;
+    return (
+      d.technicianId === live.technicianId && d.evaluatedAt.getTime() >= live.assignedAt.getTime()
+    );
+  });
+}
+
 /** The one mapping of a request to the staff dispatch view, the rule for `reason` included. */
 async function dispatchView(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<DispatchExceptionDto> {
-  const decisions = await runtime.decisions.listDecisions(tx, request.id);
+  const decisions = await currentDecisions(runtime, tx, request.id);
   // the decision that sent it to a person, else the latest (equal times are possible)
   const latest =
     decisions.findLast(
@@ -190,8 +281,9 @@ async function dispatchView(
 
 /**
  * `ListOpenDispatchExceptions` (the read the audited script of OD-W4-01 uses): requests that
- * automation could not place, oldest first. `MANUAL_DISPATCH` requests, and `OFFERING` requests
- * with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
+ * automation could not place, oldest first, at most `LIST_LIMIT`. One a job gave up on in `CREATED` has
+ * its place before the others: it is in no job, so this page is all that shows it.
+ * `MANUAL_DISPATCH` requests, and `OFFERING` requests with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
  * No age threshold is invented: the state change time is returned, the reader decides.
  */
 export async function listOpenDispatchExceptions(
@@ -203,30 +295,38 @@ export async function listOpenDispatchExceptions(
   ];
   // FIX-FUL-004 D-9: an assigned request whose technician was suspended or blocked is a third source;
   // the machines have no way out of ASSIGNED (A-9), so a person decides and the list shows it
-  const flagged = [
-    ...(await runtime.jobs.listAssignedRequestsFlagged(tx, {
-      states: ASSIGNED_STATES,
-      decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
-      limit: LIST_LIMIT,
-    })),
-    // a request no state edge can send to a person (CREATED) that a job failed past its limit on
-    ...(await runtime.jobs.listRequestsWithDecision(tx, {
-      states: CREATED_STATES,
-      decisionCode: JOB_FAILED_REASON_CODE,
-      limit: LIST_LIMIT,
-    })),
-  ];
-  for (const stub of flagged) {
+  const assigned = await runtime.jobs.listAssignedRequestsFlagged(tx, {
+    states: ASSIGNED_STATES,
+    decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
+    limit: LIST_LIMIT,
+  });
+  // a request a job failed past its limit on and could not send to a person. Read per state: the ones in
+  // `CREATED` are in no job, so others must not take their place in this read either
+  const marked = [];
+  for (const state of MARKED_STATES) {
+    marked.push(
+      ...(await runtime.jobs.listRequestsWithDecision(tx, {
+        states: [state],
+        decisionCode: JOB_FAILED_REASON_CODE,
+        limit: LIST_LIMIT,
+      })),
+    );
+  }
+  for (const stub of [...assigned, ...marked]) {
     const request = await runtime.requests.loadServiceRequest(tx, stub.id);
     if (request !== undefined && !requests.some((r) => r.id === request.id)) requests.push(request);
   }
-  requests.sort(
-    (a, b) =>
-      a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const inNoJob = new Set(marked.filter((stub) => stub.state === 'CREATED').map((stub) => stub.id));
+  const byAge = (a: ServiceRequest, b: ServiceRequest): number =>
+    a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  // the page is cut after those were given their place, then shown oldest first
+  const page = requests
+    .sort((a, b) => Number(inNoJob.has(b.id)) - Number(inNoJob.has(a.id)) || byAge(a, b))
+    .slice(0, LIST_LIMIT)
+    .sort(byAge);
   const result: DispatchExceptionDto[] = [];
-  for (const request of requests.slice(0, LIST_LIMIT)) {
+  for (const request of page) {
     result.push(await dispatchView(runtime, tx, request));
   }
   return Object.freeze(result);
@@ -235,16 +335,24 @@ export async function listOpenDispatchExceptions(
 /**
  * `GetDispatchRequest` (FIX-OPSW-006, closes G-OPSW-006-2): one request in any state, so a person can
  * act on one the open exceptions do not list (an `ASSIGNED` request whose technician is still active,
- * or one past the first page). It returns what the list returns and decides nothing.
+ * or one past the first page). It returns what the list returns, and the tries to reach the homeowner
+ * (G-FUL-002-1, Q7a); it decides nothing.
  */
+export interface DispatchRequestDto extends DispatchExceptionDto {
+  readonly homeowner_contacts: readonly HomeownerContactDto[];
+}
+
 export async function getDispatchRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   requestId: string,
-): Promise<DispatchExceptionDto> {
+): Promise<DispatchRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(requestId, 'requestId'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
-  return dispatchView(runtime, tx, found);
+  return Object.freeze({
+    ...(await dispatchView(runtime, tx, found)),
+    homeowner_contacts: await homeownerContacts(runtime, tx, found.id),
+  });
 }
 
 // Part B: the technician's and the appointment's reads ------------------------------------------
@@ -514,21 +622,23 @@ export async function technicianAppointmentView(
   standing: AssigneeStanding,
   zones?: RegionTimeZonePort,
 ): Promise<TechnicianAppointmentDto> {
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
+  const { request } = gathered.visit;
+  const byRegion = await timeZonesByRegion(zones, [request.serviceRegionId]);
+  const zone =
+    request.serviceRegionId === null ? null : (byRegion.get(request.serviceRegionId) ?? null);
   const allowed = await visitAllowance(
     runtime,
     gathered.visit,
     { side: 'TECHNICIAN', isParty: true, permitted, standing },
     gathered.reschedule,
+    isTimeZone(zone) ? zone : null,
   );
-  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
-  // stated here (review m1): no screen reads it from this read, and asking it would need a second
-  // preview beside the allowance's
-  const { request } = gathered.visit;
-  const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
   return Object.freeze({
     ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
-    time_zone:
-      request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
+    time_zone: zone,
   });
 }
 

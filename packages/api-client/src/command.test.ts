@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ApiResult } from './client.js';
-import { runCommand } from './command.js';
+import { mayBeCarriedOut, runCommand } from './command.js';
+import { isOutcomeUnknown } from './failure.js';
 import type { Intent } from './ids.js';
 
 const C = '22222222-2222-4222-8222-222222222222';
@@ -192,6 +193,28 @@ describe('runCommand', () => {
   });
 });
 
+describe('runCommand and a request that was not sent', () => {
+  const notSent: ApiResult<never> = {
+    ok: false,
+    failure: { kind: 'aborted', correlationId: C, notSent: true },
+  };
+  const unknownAfter = async (...answers: ApiResult<never>[]): Promise<boolean> => {
+    const outcome = await runCommand<never>(() => Promise.resolve(answers.shift() ?? notSent), {
+      sleep: noSleep,
+    });
+    if (outcome.ok) throw new Error('expected a failure');
+    expect(outcome.state).toBe('aborted');
+    return isOutcomeUnknown(outcome.failure);
+  };
+
+  it('was not carried out, unless an earlier attempt of the run may have been', async () => {
+    expect(await unknownAfter(notSent)).toBe(false);
+    expect(await unknownAfter(failure(429, 'RATE_LIMITED'), notSent)).toBe(false);
+    const timeout = { kind: 'timeout', correlationId: C } as const;
+    expect(await unknownAfter({ ok: false, failure: timeout }, notSent)).toBe(true);
+  });
+});
+
 describe('runCommand bound to the person it was started for (G-CMD-RETRY-PERSON-1)', () => {
   const unavailable = (): ApiResult<never> => failure(503, 'SERVICE_UNAVAILABLE');
 
@@ -257,5 +280,50 @@ describe('runCommand bound to the person it was started for (G-CMD-RETRY-PERSON-
     });
     expect(asked).toBe(0);
     expect(!outcome.ok && outcome.state).toBe('unavailable');
+  });
+});
+
+describe('mayBeCarriedOut', () => {
+  const lost: ApiResult<never> = { ok: false, failure: { kind: 'network', correlationId: C } };
+  const run = (answers: ApiResult<never>[], options: Parameters<typeof runCommand>[1] = {}) =>
+    runCommand(() => Promise.resolve(answers.shift() ?? lost), { sleep: noSleep, ...options });
+
+  it.each([
+    [403, 'AUTH_FORBIDDEN', 'forbidden'],
+    [429, 'RATE_LIMITED', 'rate_limited'],
+  ])(
+    'a lost answer and then a %i: the refusal is the last answer, the first try stays open',
+    async (status, code, state) => {
+      const refused = failure(status, code);
+      const outcome = await run([lost, refused, refused]);
+      expect(outcome).toMatchObject({ ok: false, state, unclear: true });
+      expect(mayBeCarriedOut(outcome)).toBe(true);
+      // refused from the start, nothing was carried out, and the outcome has no new field
+      const only = await run([refused, refused, refused]);
+      expect(mayBeCarriedOut(only)).toBe(false);
+      expect(only).not.toHaveProperty('unclear');
+    },
+  );
+
+  it('carries over to the next press with the same key, however often, and to no other key', async () => {
+    const refused = failure(403, 'AUTH_FORBIDDEN');
+    const first = await run([lost, refused]);
+    const second = await run([refused], { intent: first.intent, earlier: first });
+    const third = await run([refused], { intent: second.intent, earlier: second });
+    expect([second, third].map(mayBeCarriedOut)).toEqual([true, true]);
+    expect(third.intent).toBe(first.intent);
+    expect(mayBeCarriedOut(await run([refused], { earlier: first }))).toBe(false);
+  });
+
+  it('is never said of a success, nor of a run that ended before anything was sent', async () => {
+    const ok = await runCommand(() =>
+      Promise.resolve({ ok: true, status: 200, data: 1, replayed: false, correlationId: C }),
+    );
+    expect(mayBeCarriedOut(ok)).toBe(false);
+    const notSent: ApiResult<never> = {
+      ok: false,
+      failure: { kind: 'aborted', notSent: true, correlationId: C },
+    };
+    expect(mayBeCarriedOut(await run([notSent]))).toBe(false);
   });
 });

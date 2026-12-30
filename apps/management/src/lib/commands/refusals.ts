@@ -1,4 +1,4 @@
-import { type ApiFailure, classifyFailure } from '@fixora/api-client';
+import { type ApiFailure, classifyFailure, isOutcomeUnknown } from '@fixora/api-client';
 
 import { MULTI_FACTOR_CODE, RECENT_SIGN_IN_CODE, SESSION_TOO_OLD_CODE } from '../access';
 
@@ -29,6 +29,7 @@ export type BaseRefusalId =
   | 'key_reused'
   | 'not_found'
   | 'invalid'
+  | 'unconfirmed'
   | 'refused';
 
 export type RefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
@@ -38,6 +39,12 @@ export interface Refusal<Id extends string = BaseRefusalId> {
   readonly effect: RefusalEffect;
   /** The support reference: the correlation identifier of the call. */
   readonly reference: string;
+  /** An earlier press had no clear answer: "nothing was changed" is not said alone (`withEarlier`). */
+  readonly earlierUnknown?: true;
+  /** It says what is in force, and an earlier press without a clear answer may have made that. */
+  readonly earlierSettled?: true;
+  /** Why, in plain words from a closed set of `details`; no server prose. */
+  readonly because?: string;
 }
 
 export interface Mapped<Id extends string> {
@@ -81,12 +88,30 @@ export function refusalWith<Id extends string>(
     if (mapped !== undefined) return { id: mapped.id, effect: mapped.effect, reference };
   }
   const byState = BY_STATE[classifyFailure(failure)];
+  // an answer that cannot be read, or a server error, is no refusal: the write may have been made
+  if (byState === undefined && isOutcomeUnknown(failure)) {
+    return { id: 'unconfirmed', effect: 'retry', reference };
+  }
   return { ...(byState ?? { id: 'refused' as const, effect: 'keep' as const }), reference };
 }
 
 export interface RefusalCopy {
   readonly title: string;
   readonly body: string;
+}
+
+/** The refusals that leave open whether a command was carried out; a read has no such question. */
+const OPEN_FOR_A_COMMAND: ReadonlySet<string> = new Set(['unavailable', 'timeout', 'unconfirmed']);
+
+/** What a refusal says when nothing was being changed: the page, a lookup or a preview was read. */
+export function readRefusalCopy(id: string, copy: RefusalCopy): RefusalCopy {
+  if (!OPEN_FOR_A_COMMAND.has(id) || copy.body !== BASE_REFUSAL_COPY[id as BaseRefusalId].body) {
+    return copy;
+  }
+  return {
+    ...copy,
+    body: 'This could not be shown. Try again in a moment. If it keeps happening, contact your administrator with the reference below.',
+  };
 }
 
 /** Plain functional text for the base refusals. */
@@ -121,7 +146,7 @@ export const BASE_REFUSAL_COPY: Readonly<Record<BaseRefusalId, RefusalCopy>> = O
   },
   unavailable: {
     title: 'Fixora is temporarily unavailable',
-    body: 'If you were sending something, its result is not known: try again, and the same request is sent again, so it is applied once. What you typed is kept.',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept.',
   },
   offline: {
     title: 'You are offline',
@@ -129,7 +154,7 @@ export const BASE_REFUSAL_COPY: Readonly<Record<BaseRefusalId, RefusalCopy>> = O
   },
   timeout: {
     title: 'This is taking too long',
-    body: 'Try again. The same request is sent again, so it is applied once. What you typed is kept.',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept.',
   },
   rate_limited: {
     title: 'Too many attempts',
@@ -154,6 +179,10 @@ export const BASE_REFUSAL_COPY: Readonly<Record<BaseRefusalId, RefusalCopy>> = O
   invalid: {
     title: 'The server did not accept what was sent',
     body: 'Check the fields. What you typed is kept.',
+  },
+  unconfirmed: {
+    title: 'Fixora did not answer as expected',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept. If it keeps happening, contact your administrator with the reference below.',
   },
   refused: {
     title: 'The server refused this',

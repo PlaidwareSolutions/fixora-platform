@@ -6,9 +6,11 @@ import type {
   OrganizationInvitationResponse,
   TechnicianResponse,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
+import { stateToSay } from '../lib/commands';
 import {
   INITIAL_INVITE,
   type Failure,
@@ -50,10 +52,9 @@ export function CreatePanel({
   return (
     <div className="card narrow">
       <h2>A link you share yourself</h2>
-      <p>Fixora does not email the link.</p>
+      <p>Fixora does not email the link. You copy it and send it yourself.</p>
       <p className="caution" data-testid="do-not-send-yet">
-        Technician sign-in is not open in the live environments yet, so do not send this link to
-        anyone yet.
+        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
       </p>
       <p className="actions">
         <button type="button" disabled={working} onClick={onCreate}>
@@ -88,13 +89,15 @@ export function LinkPanel({
     >
       <h2 id="link-heading">Your one-time invitation link</h2>
       <p className="caution" role="alert" data-testid="acceptance-unavailable">
-        Technician sign-in is not open in the live environments yet, so do not send this link to
-        anyone yet.
+        Technicians cannot sign in to Fixora yet, so do not send this link to anyone yet.
       </p>
       <p role="note">
         This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
         has it can join your company as a technician until it expires on{' '}
         {minuteText(Date.parse(expiresAt))}.
+      </p>
+      <p data-testid="own-link">
+        You made this link, so you cannot use it yourself. It works for somebody else.
       </p>
       <label htmlFor="invitation-link">Invitation link</label>
       <div className="copy-field">
@@ -170,12 +173,13 @@ function FailureView({
     <>
       <StateView
         state={failure.state}
+        change
         {...(failure.reference === undefined ? {} : { reference: failure.reference })}
         onRetry={onRetry}
       />
       {failure.step === 'invite' ? (
         <p className="help">
-          The technician slot is already created; trying again does not create another.
+          The technician is already on your list. Trying again does not create another.
         </p>
       ) : null}
     </>
@@ -183,7 +187,7 @@ function FailureView({
 }
 
 function stateOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): Failure['state'] {
-  return outcome.state;
+  return stateToSay(outcome);
 }
 
 function referenceOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): string {
@@ -203,14 +207,14 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
   /** Call 2: the invitation. The link leaves the answer here, before the hook can keep it. */
   async function createInvitation(): Promise<void> {
     let link: string | undefined;
-    const outcome = await invite.submit(async (intent) => {
+    const request = { params: { organizationId }, body: { role_keys: INVITE_ROLE_KEYS } };
+    const outcome = await invite.submit(request, async (intent) => {
       const answer: ApiResult<OrganizationInvitationResponse> = await api.call(
         'inviteToOrganization',
         {
-          params: { organizationId },
+          ...request,
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
-          body: { role_keys: INVITE_ROLE_KEYS },
         },
       );
       if (!answer.ok) return answer;
@@ -246,9 +250,10 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
     setCopied(false);
     setCopyFailed(false);
     if (!state.slotCreated) {
-      const created = await slot.submit((intent) =>
+      const request = { params: { contractorId: organizationId } };
+      const created = await slot.submit(request, (intent) =>
         api.call('inviteTechnician', {
-          params: { contractorId: organizationId },
+          ...request,
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),
@@ -267,9 +272,10 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
 
   async function recreate(invitationId: string): Promise<void> {
     dispatch({ type: 'started' });
-    const cancelled = await revoke.submit((intent) =>
+    const request = { params: { organizationId, invitationId } };
+    const cancelled = await revoke.submit(request, (intent) =>
       api.call('revokeOrganizationInvitation', {
-        params: { organizationId, invitationId },
+        ...request,
         idempotencyKey: intent.idempotencyKey,
         correlationId: intent.correlationId,
       }),
@@ -307,7 +313,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
         title="Invite a technician"
-        lead="This adds a technician to your company and gives you a one-time link."
+        lead="This adds a technician to your company and gives you a link for them to join."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
         <CreatePanel working={view.kind === 'working'} onCreate={() => void start()} />
@@ -341,8 +347,11 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         <section className="empty" role="status" data-testid="invitation-done">
           <span className="icon-chip" data-icon="check" aria-hidden="true" />
           <h2>Invitation created</h2>
-          <p>The link is no longer shown. The technician appears on the roster as invited.</p>
+          <p>The link is no longer shown. The technician is on your list as Invited.</p>
           <p className="actions">
+            <Link href={ROUTES.technicians} className="button">
+              See your technicians
+            </Link>
             <button
               type="button"
               className="secondary"

@@ -14,6 +14,8 @@ import type {
 
 export const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const MAX_NOTE_LENGTH = 4000;
+/** The reviewer's own answer "no trade fits". Lower case, so it can never be a trade's code. */
+export const NO_TRADE = 'none';
 
 export const versionBody = (expectedVersion: number): ReviewVersionRequest => ({
   expected_version: expectedVersion,
@@ -46,12 +48,14 @@ export function closeBody(
 export function concludeBody(
   expectedVersion: number,
   recommendationCode: string,
+  trade: string,
   scopeSummary: string,
   notes: string,
 ): ConcludeHeldCaseRequest {
   return {
     expected_version: expectedVersion,
     recommendation_code: recommendationCode,
+    ...(trade === NO_TRADE ? {} : { trade_code: trade }),
     ...(scopeSummary === '' ? {} : { scope_content: { summary: scopeSummary } }),
     ...(notes === '' ? {} : { notes }),
   };

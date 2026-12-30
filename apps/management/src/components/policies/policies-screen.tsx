@@ -44,6 +44,7 @@ function byArea(policies: readonly PolicySummary[]): readonly [string, readonly 
   return [...areas];
 }
 
+/** The list knows which versions were activated, not their dates: it never says that one applies now. */
 function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
   const closed = notAuthorableReason(policy);
   return (
@@ -58,10 +59,12 @@ function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
         </span>
       </div>
       {policy.active_versions.length === 0 ? (
-        <span className="chip">None in force</span>
+        <span className="chip">No active version</span>
       ) : (
-        <span className="chip" data-tone="good">
-          In force: {policy.active_versions.join(', ')}
+        <span className="chip">
+          {policy.active_versions.length === 1
+            ? `Activated: ${policy.active_versions.join(', ')}`
+            : `${String(policy.active_versions.length)} versions activated`}
         </span>
       )}
     </li>
@@ -87,7 +90,7 @@ export function PoliciesScreen() {
     <>
       <ScreenHead
         title="Policies"
-        lead="The rules the service follows, and the version of each that is in force."
+        lead="The rules the service follows. Open one to see which version applies now."
         again={{ what: 'the policies', onClick: refresh, disabled: reading }}
         aboutTitle="How a policy changes"
         about={

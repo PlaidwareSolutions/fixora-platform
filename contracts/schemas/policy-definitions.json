@@ -318,6 +318,50 @@
         "outcomeCodes": "string-list"
       },
       "reasons": ["OUTCOME_LIST_PUBLISHED", "OUTCOME_LIST_EMPTY", "OUTCOME_LIST_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "sha256": "49614f83ffbe2639da73a77ac2e6d4c39cd07b640309129448f6c3269d066d2e"
+        }
+      ],
+      "name": "service.minimum-job-price",
+      "owner": "service-execution",
+      "parameters": {
+        "currency": "string",
+        "minimumAmountMinor": "integer",
+        "placeholder": "boolean"
+      },
+      "reasons": [
+        "MINIMUM_SET",
+        "PLACEHOLDER_MINIMUM_SET",
+        "PLACEHOLDER_NOT_FOR_RELEASE",
+        "VALUES_INVALID"
+      ]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "sha256": "c32387bbba907999222c04e513a6d0bf25def3dd39594a83d1617b560e9a2cad"
+        }
+      ],
+      "name": "fulfillment.unreached-homeowner",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "minimumAttempts": "integer",
+        "minimumMinutesBetween": "integer",
+        "minimumHoursSinceFirst": "integer",
+        "placeholder": "boolean"
+      },
+      "reasons": [
+        "ATTEMPTS_ENOUGH",
+        "ATTEMPTS_TOO_FEW",
+        "FIRST_ATTEMPT_TOO_RECENT",
+        "PLACEHOLDER_NOT_FOR_RELEASE",
+        "VALUES_INVALID"
+      ]
     }
   ]
 }

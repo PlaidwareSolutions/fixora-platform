@@ -2,15 +2,17 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText, readAmount } from '../../lib/payments/money';
-import { type ReadOffer, readInWords } from '../../lib/payments/read-offer';
+import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
+import { type ReadOffer, readInWords, reportedInWords } from '../../lib/payments/read-offer';
+import { useShell } from '../../lib/shell-context';
 import { when } from '../review/labels';
 import type { PaymentContext } from './payment-forms';
 import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
 
 /**
  * A charge that may have been made after all, and a hold made for another amount than asked
- * (FIX-OPSW-008; G-COM-005-12, G-COM-005-15): read at the provider, then confirmed.
+ * (FIX-OPSW-008; G-COM-005-12, G-COM-005-15), or a hold that ran out before its charge (G-COM-005-14):
+ * read at the provider, then confirmed.
  */
 interface ReadProps {
   readonly context: PaymentContext;
@@ -18,13 +20,31 @@ interface ReadProps {
   readonly offer: ReadOffer;
 }
 
+/** The server lets a new card in only then (`ASSIGNMENT_TAKEN_BACK`, `EARLIER_REQUEST_UNDECIDED`). */
+const NEW_CARD =
+  'The customer can then enter a card again, unless the company no longer has the job or earlier holds of this job still have open items.';
+
 function ChargeActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const shown = amountText(request.amount);
   const same = { context, payment, request };
   const id = request.operation_id;
   return (
     <>
-      {confirm === undefined ? null : (
+      {confirm?.found !== 'DECLINED' ? null : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`charge-hold-confirm-${id}`}
+          testId={`charge-hold-found-${id}`}
+          reportAs="confirm_hold_gone"
+          title={`Confirm that the hold is gone: charge of ${shown}`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed the hold as cancelled. The card was not charged, and this hold cannot be charged any more.`}
+          effect={`Confirming ends this payment without a charge, under your name, and closes the open items about it. ${NEW_CARD}`}
+          applied={`The payment has ended without a charge. ${NEW_CARD}`}
+        />
+      )}
+      {confirm?.found !== 'SUCCEEDED' ? null : (
         <ConfirmReadForm
           key={confirm.id}
           {...same}
@@ -34,7 +54,7 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
           reportAs="confirm_charge_made"
           title={`Confirm that the card was charged: ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed the card as charged, with exactly ${shown}.`}
-          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it. If the charge was sent more than once with different Fixora fees, nobody can record it here yet, and the server refuses it.`}
+          effect={`Confirming records the charge of ${shown} as made, under your name, and closes the open items about it. The payout to the company can follow from it. If the charge was sent more than once with different Fixora fees, the one that the provider shows is recorded. If it shows none that fits, the server refuses it.`}
           // it is recorded with its amount, so an unreadable one is not confirmed here
           valid={readAmount(request.amount) !== undefined}
         />
@@ -47,17 +67,13 @@ function ChargeActions({ context, payment, offer: { request, check, confirm } }:
           reportAs="check_charge_request"
           title={`Check with the provider: charge of ${shown}`}
           about="whether the card was charged"
-          next="If the provider shows the charge as made, a person confirms that next."
+          next="If the provider shows the charge as made, or the hold as gone, a person confirms that next."
           found={readInWords(request)}
         />
       ) : null}
     </>
   );
 }
-
-/** The server lets a new card in only then (`ASSIGNMENT_TAKEN_BACK`, `EARLIER_REQUEST_UNDECIDED`). */
-const NEW_CARD =
-  'The customer can then enter a card again, unless the company no longer has the job or earlier holds of this job still have open items.';
 
 function HoldActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const shown = amountText(request.amount);
@@ -95,5 +111,194 @@ function HoldActions({ context, payment, offer: { request, check, confirm } }: R
   );
 }
 
-export const ReadActions = (props: ReadProps) =>
-  props.offer.subject === 'charge' ? <ChargeActions {...props} /> : <HoldActions {...props} />;
+/** The hold of an ended job that the provider refused to free (G-COM-004-1). */
+function ReleaseActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
+  const shown = amountText(request.amount);
+  const same = { context, payment, request };
+  const id = request.operation_id;
+  return (
+    <>
+      {confirm?.found !== 'SUCCEEDED' ? null : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`release-charge-confirm-${id}`}
+          testId={`release-charge-found-${id}`}
+          reportAs="confirm_charge_made"
+          title={`Confirm that the hold was charged: ${shown}`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold was charged, with exactly ${shown}, although Fixora had asked to free it.`}
+          effect={`Confirming records the charge of ${shown}, under your name, and closes the open items about it. It does not give the money back: refund the customer after that, a part first and then the rest. No payout to the company follows from it.`}
+          applied="The charge is recorded. Refund the customer now if nothing should have been charged: a part first, then the rest."
+          valid={readAmount(request.amount) !== undefined}
+        />
+      )}
+      {confirm?.found !== 'DECLINED' ? null : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`release-confirm-${id}`}
+          testId={`release-found-${id}`}
+          reportAs="confirm_hold_gone"
+          title={`Confirm that the hold is gone: ${shown}`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold of ${shown} is gone. The card was not charged.`}
+          effect="Confirming records the hold as freed, under your name, and closes the open items about it. Nothing can be charged on this payment any more."
+          applied="The hold is recorded as freed. Nothing was charged."
+        />
+      )}
+      {check ? (
+        <CheckAtProviderForm
+          {...same}
+          id={`release-check-${id}`}
+          testId={`release-read-${id}`}
+          reportAs="check_hold"
+          title={`Check with the provider whether the hold is gone: ${shown}`}
+          about="whether the hold on the card is gone or was charged. This page does not cancel a hold: that is done at the provider"
+          next="If the provider shows that it is gone or was charged, a person confirms that next."
+          found={readInWords(request)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Nobody has decided what the company is paid for a charge that is not the ordinary one (G-COM-005-16). */
+const PAY_WAITS =
+  'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
+
+/** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
+export function reportedWords(
+  payment: StaffPaymentResponse,
+  { command, amount: asked }: ReadOffer['request'],
+  hold: string,
+) {
+  const ended = payment.state === 'AUTH_FAILED';
+  const toFree = command === 'ReleaseAuthorization';
+  // the payment waited for this hold or this charge, so it ends once the hold is gone
+  const waited = command === 'CapturePayment' || payment.state === 'AUTHORIZATION_PENDING';
+  const shown = payment.reported_charge?.shown ?? null;
+  if (shown === 'CHARGED') {
+    const amount = payment.reported_charge?.charged_amount ?? null;
+    const charged = amountText(amount);
+    if (command === 'CapturePayment' && !isSameAmount(amount, asked)) {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged, although Fixora had asked for ${hold}.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again, and it does not give money back: refund the customer after that whatever is above ${hold}. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+        applied: `The charge is recorded. Refund the customer now if more than ${hold} was charged. ${PAY_WAITS}`,
+      };
+    }
+    if (command === 'CapturePayment') {
+      return {
+        shown: `the card was charged: ${charged}`,
+        title: `Confirm that the card was charged: ${charged}`,
+        found: `showed that ${charged} was charged. That does not fit what Fixora had asked for, or what the provider had said before.`,
+        effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. Nothing is charged again. The server refuses it when a newer report says something else.`,
+        applied: 'The charge is recorded.',
+      };
+    }
+    return {
+      shown: `this hold was charged: ${charged}`,
+      title: `Confirm that the hold was charged: ${charged}`,
+      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
+      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it. It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+      applied: `The charge is recorded. Refund the customer now what they do not owe. For all of it: a part first, then the rest. ${PAY_WAITS}`,
+    };
+  }
+  const where = shown === 'HELD' ? 'still on the card' : 'gone';
+  if (toFree) {
+    return {
+      shown: `the hold of ${hold} is gone and was not charged`,
+      title: `Confirm that the hold is gone: ${hold}`,
+      found: `showed that the hold of ${hold} is gone and was not charged, although something had said that it was charged.`,
+      effect:
+        'Confirming sets every earlier report aside and records the hold as freed, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. Nothing can be charged on this payment any more.',
+      applied: 'The hold is recorded as freed. Nothing was charged.',
+    };
+  }
+  const next = ended
+    ? `The payment stays ended. ${NEW_CARD}`
+    : waited
+      ? `The payment ends without a charge. ${NEW_CARD}`
+      : payment.reconciliation_items.some(
+            (item) => item.kind === 'HOLD_NOT_RELEASED' && item.status === 'OPEN',
+          )
+        ? 'After that staff decide what becomes of the hold.'
+        : shown === 'HELD'
+          ? payment.state === 'CAPTURE_PENDING'
+            ? 'The charge that was asked for is still owed: an open item says so until somebody tries the charge again.'
+            : 'The payment goes on, and the card can be charged when the work is completed.'
+          : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
+  return {
+    shown: `the hold of ${hold} is ${where} and was not charged`,
+    title: `Confirm that the reported charge of ${hold} was not made`,
+    found: `showed that the hold of ${hold} is ${where} and was not charged, although a charge of it had been reported.`,
+    effect: `Confirming sets every earlier report aside, under your name, and closes the open items about it. The server refuses it when a newer report came or the charge was disputed. ${next}`,
+    applied: `The report is set aside. ${next}`,
+  };
+}
+
+/**
+ * A charge that only a report tells of (FIX-COM-005): of a payment that had ended, so no card can be entered for
+ * the job, or of a hold that stands: nobody can charge it, nor decide about it once the job ended. The same while a payment
+ * waits, when what the provider showed does not fit what it said before. One person asks the provider,
+ * another one confirms what it showed.
+ */
+function ReportedActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
+  const { userId } = useShell();
+  const hold = amountText(request.amount);
+  const same = { context, payment, request };
+  const id = request.operation_id;
+  const mine = userId !== undefined && payment.reported_charge?.read_by_user_id === userId;
+  const words = reportedWords(payment, request, hold);
+  const charged = payment.reported_charge?.shown === 'CHARGED';
+  return (
+    <>
+      {confirm === undefined ? null : mine ? (
+        <p data-testid={`reported-second-person-${id}`}>
+          You asked the provider, and it showed that {words.shown}. Another staff member must
+          confirm that.
+        </p>
+      ) : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`reported-confirm-${id}`}
+          testId={`reported-found-${id}`}
+          reportAs={charged ? 'confirm_charge_made' : 'confirm_report_false'}
+          title={words.title}
+          found={`Asked ${when(confirm.read_at)}, the provider ${words.found}`}
+          effect={words.effect}
+          applied={words.applied}
+        />
+      )}
+      {check ? (
+        <CheckAtProviderForm
+          {...same}
+          id={`reported-check-${id}`}
+          testId={`reported-read-${id}`}
+          reportAs="check_reported_charge"
+          title={`Check with the provider whether the hold was charged: ${hold}`}
+          about="whether this hold was charged, as something reported"
+          next="Whatever the provider shows clearly, a charge or none, another staff member confirms next."
+          found={reportedInWords(payment, request)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const ACTIONS = {
+  charge: ChargeActions,
+  hold: HoldActions,
+  release: ReleaseActions,
+  reported: ReportedActions,
+} as const;
+
+export function ReadActions(props: ReadProps) {
+  const Actions = ACTIONS[props.offer.subject];
+  return <Actions {...props} />;
+}

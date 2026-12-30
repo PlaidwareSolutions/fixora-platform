@@ -41,6 +41,16 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
         disputes: listed(references.dispute).map(({ reference }, n) => ({
           providerReference: reference,
           standing: n === 0 ? 'WON' : 'OPEN',
+          amount: PORT_SUITE_AMOUNTS.refund,
+        })),
+      };
+    case 'listRefunds':
+      return {
+        complete: true,
+        refunds: listed(references.refund).map(({ reference }, n) => ({
+          providerReference: reference,
+          status: n === 0 ? 'SUCCEEDED' : 'PENDING',
+          amount: PORT_SUITE_AMOUNTS.refund,
         })),
       };
     case 'findCustomerReferences':
@@ -266,13 +276,45 @@ describe('the suite finds what it is for', () => {
   });
 
   test('a list of disputes that leaves an open one out, or shows it as won', async () => {
-    const won = { providerReference: references.dispute, standing: 'WON' };
+    const won = {
+      providerReference: references.dispute,
+      standing: 'WON',
+      amount: PORT_SUITE_AMOUNTS.refund,
+    };
     const answers = (...disputes: unknown[]) =>
       gatewayWith({ listDisputes: () => Promise.resolve({ complete: true, disputes }) });
     expect(await failing(answers(won))).toContain('listDisputes: SEVERAL');
     expect(await failing(answers(won, { ...won, providerReference: 'dp_2' }))).toContain(
       'listDisputes: SEVERAL',
     );
+  });
+
+  test('a list of refunds that leaves a pending one out, or shows it as declined', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const paid = { providerReference: references.refund, status: 'SUCCEEDED', amount };
+    const answers = (...refunds: unknown[]) =>
+      gatewayWith({ listRefunds: () => Promise.resolve({ complete: true, refunds }) });
+    expect(await failing(answers(paid))).toContain('listRefunds: SEVERAL');
+    expect(
+      await failing(answers(paid, { ...paid, providerReference: 're_2', status: 'DECLINED' })),
+    ).toContain('listRefunds: SEVERAL');
+  });
+
+  test('refunds in another order pass; the statuses of two refunds exchanged do not', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const list = (first: string, second: string) =>
+      gatewayWith({
+        listRefunds: () =>
+          Promise.resolve({
+            complete: true,
+            refunds: [
+              { providerReference: 're_2', status: second, amount },
+              { providerReference: references.refund, status: first, amount },
+            ],
+          }),
+      });
+    expect(await failing(list('SUCCEEDED', 'PENDING'))).not.toContain('listRefunds: SEVERAL');
+    expect(await failing(list('PENDING', 'SUCCEEDED'))).toContain('listRefunds: SEVERAL');
   });
 
   test('a search that names one of two records, or a record of another call', async () => {

@@ -27,6 +27,7 @@ import {
   type TechnicianWorkPort,
   type TransitionSink,
   type WorkOrderClaimState,
+  type WorkRecord,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -35,10 +36,13 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '../../contracts/application.js';
+import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import { payeeStatusRepository } from '../../infrastructure/repositories/payee-status-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   customerPaymentProfileRepository,
@@ -46,6 +50,7 @@ import {
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
 import { assignmentStandingOf } from './assignment-standing.js';
+import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
 
 /**
@@ -85,11 +90,15 @@ export interface World {
   readonly risk: Map<string, PayeeBlockState>;
   /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
   readonly claims: Map<string, WorkOrderClaimState>;
+  /** FIX-COM-005 box 4: the photos, parts and visits of each work order. */
+  readonly records: Map<string, readonly WorkRecord[]>;
   failScope: boolean;
   /** Runs once a work order was read, before its answer is used: what another domain commits then. */
   afterScopeRead?: () => void;
   /** Why the assignment of this request ended; its standing then follows the real rule. */
   readonly assignmentEnds: Map<string, string>;
+  /** When the assignment of a service request ended; long ago when not set. */
+  readonly assignmentEndedAt: Map<string, Date | null>;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
    * placeholder version label, or another policy's name); absent, the decision is the active one.
@@ -117,8 +126,10 @@ export function newWorld(): World {
     portCalls: [],
     risk: new Map(),
     claims: new Map(),
+    records: new Map(),
     failScope: false,
     assignmentEnds: new Map(),
+    assignmentEndedAt: new Map(),
     decisionOverrides: new Map(),
     decisions: [],
     previewFails: false,
@@ -235,10 +246,15 @@ export function composeFor(
         if (parties === undefined || endReason === undefined) {
           return Promise.resolve(parties ?? null);
         }
-        const ended = { endedAt: world.now, endReason };
+        // long enough ago that no request from before it is still running, unless a test says otherwise
+        const endedAt =
+          world.assignmentEndedAt.get(id) ??
+          new Date(world.now.getTime() - TAKEN_BACK_SETTLES_MS - 1);
+        const ended = { endedAt, endReason };
         return Promise.resolve({
           ...parties,
           assignmentStanding: assignmentStandingOf(ended, workCompleted),
+          assignmentEndedAt: endedAt,
         });
       },
     },
@@ -249,6 +265,12 @@ export function composeFor(
       },
     },
     policy: policyOf(world),
+    workRecords: {
+      recordsOf: ({ workOrderId }) => {
+        note();
+        return Promise.resolve(world.records.get(workOrderId) ?? []);
+      },
+    },
     ...(options.noRiskPort === true
       ? {}
       : {
@@ -302,6 +324,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     serviceRequestId: job.serviceRequestId,
     assignmentId: job.serviceRequestId,
     workOrderState: 'SCOPE_CONFIRMED',
+    workStart: 'NOT_STARTED',
     current: { scopeVersionId: job.scopeVersionId, total: price },
     changePending: false,
   });
@@ -310,6 +333,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     payerUserId: job.payerUserId,
     payeeOrganizationId: job.payeeOrganizationId,
     assignmentStanding: 'LIVE',
+    assignmentEndedAt: null,
   });
   return job;
 }
@@ -322,6 +346,7 @@ export function approveChange(world: World, job: Job, price: Money): string {
     serviceRequestId: job.serviceRequestId,
     assignmentId: job.serviceRequestId,
     workOrderState: 'IN_PROGRESS',
+    workStart: 'STARTED',
     current: { scopeVersionId, total: price },
     changePending: false,
   });
@@ -332,12 +357,14 @@ export function approveChange(world: World, job: Job, price: Money): string {
  * The payer's customer reference at the provider on the payee's account (G-COM-002-1; ADR-0021
  * SC-2 option A), recorded directly, for the suites that start at authorization.
  */
-export function seedProfile(
+export async function seedProfile(
   tx: Transaction,
   job: { readonly payerUserId: string; readonly payeeOrganizationId: string },
   provider: string,
   reference = `cus_${job.payerUserId.slice(0, 8)}`,
 ): Promise<unknown> {
+  // a customer on the company's account means that there is one, and a first hold needs it active
+  await seedPayeeReference(tx, job, provider);
   return customerPaymentProfileRepository.recordProfileReference(tx, {
     payerUserId: job.payerUserId,
     provider,
@@ -346,18 +373,37 @@ export function seedProfile(
   });
 }
 
-/** The payee's account at the provider (P3-D4, G-COM-002-7: recorded directly by tests). */
-export function seedPayeeReference(
+/**
+ * The payee's account at the provider, recorded once, and an answer of the provider about it just now
+ * (G-COM-002-7). `status: null` records no answer: whether the company can be paid is then unknown.
+ */
+export async function seedPayeeReference(
   tx: Transaction,
   job: { readonly payeeOrganizationId: string },
   provider: string,
-): Promise<unknown> {
-  return payeeReferenceRepository.recordPayeeReference(tx, {
-    payeeOrganizationId: job.payeeOrganizationId,
+  status: PayeeStatusWord | null = 'ACTIVE',
+): Promise<string> {
+  const known = await payeeReferenceRepository.loadPayeeReference(
+    tx,
+    job.payeeOrganizationId,
     provider,
-    providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
-    recordedAt: new Date('2026-11-27T09:00:00.000Z'),
-  });
+  );
+  const { id } =
+    known ??
+    (await payeeReferenceRepository.recordPayeeReference(tx, {
+      payeeOrganizationId: job.payeeOrganizationId,
+      provider,
+      providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      recordedAt: new Date('2026-11-27T09:00:00.000Z'),
+    }));
+  if (status !== null) {
+    await payeeStatusRepository.recordReading(tx, {
+      payeeProviderReferenceId: id,
+      status,
+      askedAt: await payeeStatusRepository.startReading(tx),
+    });
+  }
+  return id;
 }
 
 /**
@@ -414,12 +460,16 @@ export function runtimeFor(
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    payeeStatuses: payeeStatusRepository,
+    keptHolds: keptHoldRepository,
     database,
     providers,
     approvedScope: undefined,
     parties: undefined,
     memberships: undefined,
     policy: undefined,
+    workOrderClaims: undefined,
+    workRecords: undefined,
     transitions: recordingSink(world),
     logger: createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -427,6 +477,7 @@ export function runtimeFor(
     }),
     counter: NOOP_TELEMETRY.counter(COMMERCE_COMMANDS_COUNTER),
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    auditedReason: () => Promise.resolve(null),
     clock: () => new Date(world.now.getTime()),
     newId: randomUUID,
   });
@@ -652,3 +703,29 @@ export async function twoPeople(
       return [await endOf(ask()), await endOf(ask())];
   }
 }
+
+/**
+ * Another staff member saw at the provider that no earlier refund of this payment paid anything: the check
+ * a further refund needs (`refund-checks.ts`), as a test of another rule takes it for granted. How a check
+ * is made, and when it does not count, is in `refund-checks.integration.test.ts`.
+ *
+ * The requests are locked before the payment, the order of every command (`keepRefundCheck`): the
+ * insert alone locks the payment first, and deadlocks with a command that a test runs beside it.
+ */
+export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<void> {
+  await tx.query(
+    `SELECT operation_id FROM commerce.provider_call_intents
+      WHERE payment_id = $1 ORDER BY operation_id FOR KEY SHARE`,
+    [paymentId],
+  );
+  await tx.query(
+    `INSERT INTO commerce.refund_checks
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
+     SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
+            clock_timestamp() + interval '5 milliseconds'
+       FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
+      WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,
+    [paymentId, CHECKER],
+  );
+}
+const CHECKER = randomUUID();

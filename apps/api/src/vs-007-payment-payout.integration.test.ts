@@ -50,6 +50,8 @@ import {
 import { LEAKING_VALUES, keptKeyShapes } from './test-support/kept-secrets.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-007 Part 1 (plan `docs/implementation/FIX-VS-007-plan.md`): the server-side proof of the
@@ -137,7 +139,12 @@ interface PaymentView {
   readonly authorizations: readonly { sequence_number: number; amount: unknown }[];
   readonly refunds: readonly { id: string; state: string; amount: unknown }[];
   readonly fee_splits: readonly Record<string, unknown>[];
-  readonly intents: readonly { operation_id: string; command: string; resolution: string | null }[];
+  readonly intents: readonly {
+    operation_id: string;
+    command: string;
+    resolution: string | null;
+    refund_id: string | null;
+  }[];
   readonly reconciliation_items: readonly {
     id: string;
     kind: string;
@@ -503,6 +510,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     };
   };
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /**
    * Book, match, offer, accept, schedule, en route, arrive (FIX-VS-004), then the work order the
    * worker's consumer creates: accept and confirm the scope with its price. The card is held here
@@ -522,10 +532,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     let offerId = '';
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
@@ -567,6 +579,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    // the journey's own `sql` only reads
+    await visitDayHasCome((text, values) => world.sql(text, values), appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],
@@ -1049,6 +1063,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
           verifier: createTestWebhookVerifier({ secret: WEBHOOK_SECRET }),
           database: a().database,
           recorder: commerce().providerWebhooks.recorder,
+          payeeChanged: commerce().payeeStatus.askAfterReport,
         }),
       ),
       logger: createLogger({
@@ -1114,6 +1129,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
     });
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder (OD-W6-05), so the journey meets the rule
+    await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -1821,12 +1838,14 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
     expect((await paymentOf(F)).state).toBe('CAPTURED');
     await onStaffList(F, 'PROVIDER_OUTCOME_UNKNOWN');
-    await reconciled(F, 'REFUND', reference('re'), 2_000);
+    const paid = reference('re');
+    await reconciled(F, 'REFUND', paid, 2_000);
     await paymentIn(F, 'PARTIALLY_REFUNDED');
     expect(await openItems()).toEqual([]);
 
     const rest = FIRST - 2_000;
-    fake.scripts.refund.script(succeed(declined(reference('re'))));
+    const no = reference('re');
+    fake.scripts.refund.script(succeed(declined(no)));
     ok(await refund(rest), 202);
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_DECLINED:OPEN']);
     // never shown as refunded
@@ -1844,8 +1863,50 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         (one) => JSON.stringify(one.amount) === JSON.stringify(usd(rest)),
       ),
     );
+    // the provider's "declined" is no proof: its record of every refund of this payment is looked at first
+    const again = () => onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`);
+    const early = await again();
+    expect([early.status, JSON.stringify(early.body)]).toEqual([
+      409,
+      expect.stringContaining('EARLIER_REFUND_NOT_CHECKED'),
+    ]);
+    const { operation_id: asked } = only(
+      (await paymentOf(F)).intents.filter((one) => one.refund_id === refused.id),
+    );
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'DECLINED',
+        providerReference: no,
+        amount: null,
+        occurredAt: new Date(),
+      }),
+    );
+    fake.scripts.listRefunds.script(
+      succeed({
+        complete: true,
+        refunds: [
+          { providerReference: paid, status: 'SUCCEEDED', amount: money(2_000n, 'USD') },
+          { providerReference: no, status: 'DECLINED', amount: money(BigInt(rest), 'USD') },
+        ],
+      }),
+    );
+    ok(
+      await onPayment(F, 'reconcilePayment', '/reconcile', { operation_id: asked, action: 'READ' }),
+      202,
+    );
+    await until(
+      'the check of the declined refund to be kept',
+      async () =>
+        (
+          await sql('SELECT 1 FROM commerce.refund_checks WHERE operation_id = $1 AND clear', [
+            asked,
+          ])
+        ).length === 1,
+    );
     fake.scripts.refund.script(succeed(taken(reference('re'), rest)));
-    ok(await onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`), 202);
+    ok(await again(), 202);
     await paymentIn(F, 'REFUNDED');
     expect(await openItems()).toEqual([]);
     expect(fake.scripts.refund.callCount).toBe(refunds + 3);

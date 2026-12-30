@@ -46,7 +46,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
     const markup = body({ kind: 'current', report: report([row]) });
     expect(markup).toContain('<caption>Payouts to your company</caption>');
     expect(markup).toContain('The payout did not go through. Contact Fixora support');
-    expect(markup).toContain('82.00 USD');
+    expect(markup).toContain('$82.00');
     expect(markup).toContain('Updated');
     expect(markup).toContain('data-testid="payouts-export"');
   });
@@ -69,7 +69,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
     });
     expect(markup).toContain('Status not known: On review');
     expect(markup).toContain('The payout did not go through. Contact Fixora support');
-    expect(markup.match(/82\.00 USD/g)).toHaveLength(2);
+    expect(markup.match(/\$82\.00/g)).toHaveLength(2);
     expect(markup).toContain('data-testid="payouts-export"');
     // the code stands beside unknown words only
     expect(markup).not.toContain('FAILED</');
@@ -88,8 +88,59 @@ describe('the payouts screen (FIX-CON-010)', () => {
       expect(markup).toContain('Dec 1, 2026, 2:05 PM UTC');
       expect(markup).not.toContain('payouts-export');
       expect(markup).not.toContain('payouts-current');
-      expect(markup).toContain('82.00 USD');
+      expect(markup).toContain('$82.00');
     }
+  });
+
+  it('FIX-COM-005 box 4: what was decided about an unfinished job, and that it is not a payout', () => {
+    const jobs = [
+      {
+        work_order_id: row.work_order_id,
+        outcome: 'CHARGED',
+        amount: { amount_minor: 4_000, currency: 'USD' },
+        given_back: { amount_minor: 1_250, currency: 'USD' },
+        decided_at: '2026-11-30T10:00:00.000Z',
+      },
+      {
+        work_order_id: '66666666-6666-4666-8666-666666666662',
+        outcome: 'NOTHING_CHARGED',
+        amount: null,
+        decided_at: '2026-11-29T10:00:00.000Z',
+      },
+      {
+        work_order_id: '66666666-6666-4666-8666-666666666663',
+        outcome: 'BEING_CHECKED',
+        amount: null,
+        decided_at: '2026-11-28T10:00:00.000Z',
+      },
+    ];
+    const markup = body({ kind: 'current', report: report([], { unfinished_jobs: jobs }) });
+    expect(markup).toContain('The homeowner was charged: $40.00');
+    expect(markup).toContain('Given back to the homeowner: $12.50');
+    expect(markup.match(/data-testid="given-back"/g)).toHaveLength(1);
+    expect(markup).toContain('Nothing was charged to the homeowner');
+    expect(markup).toContain('A person at Fixora is checking the charge');
+    expect(markup).toContain('It is not a payout.');
+    // no payout came of it, so there is nothing to export
+    expect(markup).toContain(NONE_YET);
+    expect(markup).not.toContain('payouts-export');
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain('unfinished-job');
+  });
+
+  it('G-COM-005-16: a job whose pay waits for Fixora is told, without an amount or a promise', () => {
+    const waiting = [
+      {
+        work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
+        since: '2026-11-30T10:00:00.000Z',
+      },
+    ];
+    const markup = body({ kind: 'current', report: report([], { pay_waiting: waiting }) });
+    expect(markup).toContain('Pay on hold');
+    expect(markup).toContain('Your company’s pay for them waits until that is settled.');
+    expect(markup).toContain('Nov 30, 2026, 10:00 AM UTC');
+    expect(markup.match(/data-testid="pay-waiting-job"/g)).toHaveLength(1);
+    expect(markup).not.toContain('payouts-export');
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain('pay-waiting');
   });
 
   it('older payouts beyond the bound are said to be left out of the screen and the export', () => {

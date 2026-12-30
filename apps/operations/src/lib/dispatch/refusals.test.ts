@@ -38,6 +38,7 @@ const DISPATCH_OPERATIONS = [
   'startMatching',
   'generateMatchCandidates',
   'getMatchCandidates',
+  'listTechniciansForRequest',
   'offerJob',
   'assignTechnician',
   'escalateManualDispatch',
@@ -89,6 +90,8 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
       ),
     ).toEqual({ id: 'visit_under_way', effect: 'keep', reference: 'corr-1' });
     expect(dispatchCopy('visit_under_way').body).toContain('nothing changed');
+    // the way out is named (G-FUL-002-1)
+    expect(dispatchCopy('visit_under_way').body).toContain('Another staff step ends such a visit');
     expect(
       dispatchRefusalOf(
         api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'REQUEST_NOT_OFFERING' }),
@@ -112,7 +115,9 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
   it('assigning yourself is refused with its own text', () => {
     const refusal = dispatchRefusalOf(api('FULFILLMENT_ACTOR_NOT_PERMITTED', 403));
     expect(refusal.id).toBe('actor_not_permitted');
-    expect(dispatchCopy(refusal.id).body).toContain('assign yourself');
+    expect(dispatchCopy(refusal.id).body).toContain(
+      'assign yourself or somebody of your own company',
+    );
   });
 
   it('never shows the server’s prose', () => {

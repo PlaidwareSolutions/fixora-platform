@@ -5,6 +5,7 @@ acceptJobOffer
 acceptOrganizationInvitation
 acceptTerms
 acceptWorkOrder
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 activateProperty
@@ -14,6 +15,7 @@ addOpsCaseNote
 addPropertySystem
 adjustAuthorization
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -43,6 +45,7 @@ closeComplaint
 closeOpsCase
 closeOwnAccount
 closeServiceRegion
+closeServiceRequestBeforeWork
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
@@ -52,6 +55,7 @@ completeWork
 concludeHeldCaseWithResult
 configureIntegration
 confirmCredentialEvidenceUpload
+confirmKeptHoldCharge
 confirmMediaUpload
 confirmOnboardingStep
 confirmPaymentReadiness
@@ -85,6 +89,7 @@ createWorkOrder
 deactivateTechnician
 decideClaim
 declineAiRollout
+declineBusinessSettingChange
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -92,11 +97,14 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+draftBusinessSettingChange
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
+freeKeptHold
 generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
@@ -148,6 +156,7 @@ getInstalledPartsAsTechnician
 getIntakeQuestions
 getIntegrationStatus
 getJobOffer
+getKeptHoldOptions
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
@@ -183,12 +192,14 @@ getReferral
 getRefund
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getScopeHistory
 getScopeHistoryAsTechnician
 getSegment
 getServiceOutcome
 getServiceRequest
 getServiceZoneOptions
+getSupportContact
 getTechnician
 getTechnicianAppointment
 getTechnicianAvailability
@@ -226,6 +237,7 @@ listAnalyticsCatalog
 listAttentionItems
 listAudiences
 listAuditEvents
+listBusinessSettings
 listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
@@ -273,9 +285,11 @@ listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment
 listTechnicians
+listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWarranties
 listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff
@@ -298,6 +312,7 @@ previewPolicy
 proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
 proposeOpsManualAction
 proposeRoleChange
 readEquipmentLabel
@@ -310,6 +325,7 @@ recordClaimEvidence
 recordCustomerConcern
 recordCustomerSignoff
 recordCustomerSignoffAsHomeowner
+recordHomeownerContact
 recordInstalledPart
 recordInsurance
 recordIntakeAnswer
@@ -413,9 +429,11 @@ updateMarket
 updateOperationalLocation
 updatePropertyAddress
 updateServiceRegionCoverage
+validateBusinessSettingChange
 validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawConsent
+withdrawKeptHoldCharge
 withdrawUnsentRefund

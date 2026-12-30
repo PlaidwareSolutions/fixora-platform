@@ -38,7 +38,7 @@ const SECTIONS = [
     href: '/ops/exceptions',
     title: 'Service exceptions',
     icon: 'alert',
-    note: 'Records a person must look at: needs-person records, refused completions, rejection paths, ended assignments and job failures',
+    note: 'Jobs that got stuck and cannot go on without a person',
     testId: 'exceptions-prompt',
   },
   {
@@ -54,7 +54,7 @@ const SECTIONS = [
     href: '/ops/complaints',
     title: 'Complaints',
     icon: 'message',
-    note: 'What went wrong, and the answer given',
+    note: 'Problems customers reported, and complaints on a job',
     testId: undefined,
   },
   {

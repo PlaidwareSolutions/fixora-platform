@@ -8,7 +8,8 @@
  * are registered and written the same way; `SLA_AT_RISK` stays pending (G-OPS-004-2).
  *
  * Consumed: the held report of the ADR-0017 account-deletion run consumes `ACCOUNT_ERASURE_REQUESTED`
- * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2 (Part A1) and D-21 (Part B).
+ * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2 (Part A1) and D-21 (Part B),
+ * Growth's failed campaign run (FIX-GROW-006) and Trust & Risk's complaint (G-OPS-004-8).
  *
  * Types and constants only: no runtime dependency, no `Transaction`.
  */
@@ -25,6 +26,14 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
   // FIX-GROW-006 (plan D-4): a campaign run a Growth job paused on a terminal failure
   CAMPAIGN_RUN_FAILED: 'fixora.growth.campaign_run_failed',
+  // G-OPS-004-8 (plan D-1): a complaint staff recorded
+  COMPLAINT_OPENED: 'fixora.trust_risk.complaint_opened',
+  // G-OPS-004-9 (plan D-1): an incident staff recorded
+  INCIDENT_OPENED: 'fixora.trust_risk.incident_opened',
+  // G-FUL-002-1 step 3: started work that stopped before it was completed
+  WORK_STOPPED_UNFINISHED: 'fixora.service_execution.work_stopped_unfinished',
+  // G-FUL-002-1 step 3: work completed in the instant in which its visit was ended
+  WORK_COMPLETED_IN_ENDED_VISIT: 'fixora.service_execution.work_completed_in_ended_visit',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */

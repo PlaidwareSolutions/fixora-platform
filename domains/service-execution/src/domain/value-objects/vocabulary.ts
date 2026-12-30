@@ -27,6 +27,15 @@ export const WORK_ORDER_STATES = Object.freeze([
 export type WorkOrderState = (typeof WORK_ORDER_STATES)[number];
 
 /**
+ * Whether work had started (G-FUL-002-1 step 2, migration `0164`), kept also after `CANCELLED`. The
+ * database sets it from the state; no command writes it. `NOT_KNOWN`: a work order that was cancelled
+ * before the fact was kept and does not tell. A decision about money reads everything except
+ * `NOT_STARTED` as started.
+ */
+export const WORK_STARTS = Object.freeze(['NOT_STARTED', 'STARTED', 'NOT_KNOWN'] as const);
+export type WorkStart = (typeof WORK_STARTS)[number];
+
+/**
  * Why a work order became `CANCELLED`, one per path (G-COM-004-1 step 1): the confirmed choice to
  * stop after a rejected scope change, the supersession by a new work order after a takeover, and the
  * staff close after the assignment ended. Published on `WORK_ORDER_CANCELLED`; not stored.

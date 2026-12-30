@@ -19,6 +19,9 @@ export const PAYMENT_STATES = Object.freeze([
   'PARTIALLY_REFUNDED',
   'REFUNDED',
   'DISPUTED',
+  // G-COM-004-1 step 3 (ADR-0023 RH-4): the hold of an ended job is being freed, and was freed
+  'VOID_PENDING',
+  'VOIDED',
 ] as const);
 export type PaymentState = (typeof PAYMENT_STATES)[number];
 
@@ -44,6 +47,14 @@ export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
  * FIX-COM-002 Part 12 (plan P12-D3; migration 0148): the provider's outcome of a closed dispute.
  * `WON`: the charge stands; `LOST`: it was returned to the cardholder; `OTHER`: any other closing.
  */
+/** The states of a payment whose card was charged. */
+export const PAYMENT_STATES_CHARGED: readonly PaymentState[] = Object.freeze([
+  'CAPTURED',
+  'PARTIALLY_REFUNDED',
+  'REFUNDED',
+  'DISPUTED',
+]);
+
 export const DISPUTE_OUTCOMES = Object.freeze(['WON', 'LOST', 'OTHER'] as const);
 export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
 

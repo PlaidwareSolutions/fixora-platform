@@ -3,13 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
-import type { Outcome } from '../../lib/booking/request-view';
+import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
+import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { BookingEntryView } from './booking-entry';
 import {
   blockLabel,
   windowLabel,
   BookingForm,
   NoOfferView,
+  OpenRequestView,
   RefusalView,
   RequestOutcomeView,
   SentView,
@@ -127,6 +129,45 @@ describe('the form', () => {
   });
 });
 
+describe('an open request for the same problem', () => {
+  const [A, B] = [
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+  ] as const;
+  const view = (requests: Parameters<typeof OpenRequestView>[0]['requests']) =>
+    renderToStaticMarkup(
+      <OpenRequestView
+        requests={requests}
+        windows={offer.windows.slice(0, 1)}
+        zone="America/Chicago"
+        onAnother={noop}
+        onChooseAgain={noop}
+      />,
+    );
+  it('says what it is and since when, offers to open it first, and another one second', () => {
+    const html = view([{ id: A, state: 'MATCHING', since: '2030-01-01T18:00:00.000Z' }]);
+    expect(html).toContain('You already have a request for this problem');
+    expect(html).toContain(
+      'Your request: looking for a technician, since Jan 1, 2030, 12:00 PM CST',
+    );
+    expect(html.indexOf('Open it')).toBeLessThan(html.indexOf('Ask for another one as well'));
+    expect(html.indexOf('Ask for another one as well')).toBeLessThan(
+      html.indexOf('Choose other times'),
+    );
+    expect(html).toContain(blockLabel(at(offer.windows, 0), 'America/Chicago'));
+    expect(html).not.toMatch(PRICE);
+  });
+  it('names each of several, and guesses nothing that could not be read', () => {
+    const html = view([
+      { id: A, state: undefined, since: undefined },
+      { id: B, state: 'SCHEDULED', since: '2030-01-01T18:00:00.000Z' },
+    ]);
+    expect(html).toContain('You already have requests for this problem');
+    expect(html).toContain('Request 2: see the request<');
+    expect(html).toContain('aria-label="Open it: request 1"');
+  });
+});
+
 describe('outcomes and refusals', () => {
   const outcomes: Outcome[] = [
     'matching',
@@ -149,6 +190,19 @@ describe('outcomes and refusals', () => {
     }
     expect(titles.size).toBe(outcomes.length);
   });
+  it('names the service when the server does, in words, and says nothing without it', () => {
+    const html = (tradeCode?: string) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView
+          outcome="matching"
+          tradeCode={tradeCode}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    expect(html('HVAC')).toContain('Service: AC &amp; heat');
+    expect(html()).not.toContain('Service:');
+  });
   it('only a matching request says it is looking, and none says a technician is booked', () => {
     const text = (o: Outcome) =>
       renderToStaticMarkup(<RequestOutcomeView outcome={o} stale={false} onRetry={noop} />);
@@ -159,6 +213,52 @@ describe('outcomes and refusals', () => {
       expect(
         text(o).replace('No technician is booked yet and no appointment time is confirmed.', ''),
       ).not.toMatch(/\bbooked\b|confirmed for/i);
+  });
+  it('an assigned request says no time is set only while the server names no visit', () => {
+    const text = (o: Outcome, noVisit: boolean) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} noVisit={noVisit} stale={false} onRetry={noop} />,
+      );
+    expect(text('assigned', true)).toContain('No visit time is set for this request yet.');
+    expect(text('assigned', true)).toContain('href="/calendar"');
+    expect(text('assigned', false)).not.toMatch(/visit time|not confirmed/);
+    for (const o of outcomes.filter((x) => x !== 'assigned'))
+      expect(text(o, true)).toBe(text(o, false));
+  });
+  it('a visit begun, cancelled or done is no longer called scheduled; no other state changes its words', () => {
+    const text = (o: Outcome, visitStage: VisitStage) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} visitStage={visitStage} stale={false} onRetry={noop} />,
+      );
+    expect(text('scheduled', 'planned')).toContain('Your appointment is scheduled');
+    const words = {
+      begun: 'How it stands now is shown below.',
+      cancelled: 'Your appointment was cancelled. Your request is still open',
+      done: 'visit is over',
+    } as const;
+    for (const stage of ['begun', 'cancelled', 'done'] as const) {
+      expect(text('scheduled', stage)).not.toMatch(/scheduled(?!")/);
+      expect(text('scheduled', stage)).toContain(words[stage]);
+      for (const o of outcomes.filter((x) => x !== 'scheduled'))
+        expect(text(o, stage)).toBe(text(o, 'planned'));
+    }
+  });
+  it('a request Fixora closed says who closed it and why; a reason the server does not tell is not guessed', () => {
+    const text = (closed: ClosedByFixora | undefined, o: Outcome = 'cancelled') =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} closedByFixora={closed} stale={false} onRetry={noop} />,
+      );
+    for (const [closed, why] of [
+      ['HOMEOWNER_NOT_REACHED', 'We tried to reach you and could not'],
+      ['HOMEOWNER_ASKED', 'Someone in your household asked us to close it'],
+      [null, 'A person at Fixora closed it. Contact support'],
+    ] as const) {
+      expect(text(closed)).toContain('Fixora closed this request');
+      expect(text(closed)).toContain(why);
+      expect(text(closed)).toContain('Nothing further will happen on it.');
+    }
+    expect(text(undefined)).toContain('This request was cancelled');
+    expect(text('HOMEOWNER_ASKED', 'manual')).toBe(text(undefined, 'manual'));
   });
   it('a stale outcome is marked', () => {
     expect(

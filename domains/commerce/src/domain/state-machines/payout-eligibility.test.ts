@@ -1,7 +1,7 @@
 import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
-import type { Dispute, DisputeReport, Payment } from '../aggregates/model.js';
+import type { Dispute, DisputeCheck, DisputeReport, Payment } from '../aggregates/model.js';
 import {
   JOB,
   NOW,
@@ -285,6 +285,7 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     providerReference: won.providerReference,
     occurredAt: at(minutes),
     recorded: true,
+    confirmed: true,
     itemOpen: false,
     receivedAt: at(minutes),
     ...overrides,
@@ -395,7 +396,12 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
       report('UPDATED', 1, { recorded: false, providerReference: null }),
     ];
     const checkOf = (seen: readonly DisputeReport[]) =>
-      ({ finding: 'ALL_WON', startedAt: at(100), knownReports: seen.length }) as const;
+      ({
+        finding: 'ALL_WON',
+        startedAt: at(100),
+        knownReports: seen.length,
+        returned: null,
+      }) as const;
     const check = checkOf(DOUBT);
     const heldCheck = checkOf(HELD);
 
@@ -462,6 +468,25 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
       expect(
         evaluate(facts({ disputeReports: reports, disputeCheck: checkOf(reports) })).reasons,
       ).toEqual(BOTH);
+    });
+
+    test('G-COM-005-34: a captured payment is refused unless the check says that nothing was given back', () => {
+      const reports = [report('OPENED', 0, { recorded: false })];
+      const none = { ...checkOf(reports), finding: 'MISSING_DISPUTE' as const };
+      const of = (disputeCheck: DisputeCheck | null, disputeReports = reports) =>
+        evaluate(
+          facts({ payment: payment('CAPTURED'), disputes: [], disputeReports, disputeCheck }),
+        ).reasons;
+      const ONLY = ['DISPUTE_RECORDED'];
+      expect(of(null)).toEqual([]);
+      expect(of({ ...none, returned: usd(0n) })).toEqual([]);
+      expect(of(none)).toEqual(ONLY);
+      expect(of({ ...none, finding: 'LOST', returned: usd(1n) })).toEqual(ONLY);
+      for (const finding of ['OPEN', 'UNKNOWN_DISPUTE', 'NOT_READ', 'LOST'] as const) {
+        expect(of({ ...none, finding })).toEqual(ONLY);
+      }
+      // a report after it
+      expect(of({ ...none, returned: usd(0n) }, [...reports, report('OPENED', 120)])).toEqual(ONLY);
     });
 
     test('a payment with no recorded dispute, or in another state, is not helped by it', () => {

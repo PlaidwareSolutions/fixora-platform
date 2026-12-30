@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AttentionItemResponse,
   EntitlementV2Response,
@@ -23,7 +24,11 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { endpointName, endpointOrigin, shortTag } from '../../lib/ecosystem/codes';
-import { type EcosystemRefusal, ecosystemCopy } from '../../lib/ecosystem/refusals';
+import {
+  type EcosystemRefusal,
+  ecosystemCopy,
+  ecosystemRefusalCopy,
+} from '../../lib/ecosystem/refusals';
 import { useOverview, usePartnerDetail } from '../../lib/ecosystem/use-partners';
 import { plainName } from '../../lib/plain';
 import { dayText, whenText } from '../../lib/when';
@@ -69,8 +74,14 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => ecosystemCopy(refusal.id)} />;
+export function OutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={ecosystemRefusalCopy} />;
 }
 
 function ReadNotice({
@@ -564,7 +575,12 @@ export function PartnersScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <OutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReadNotice refusal={state.stale} what="The partners" />
       ) : null}

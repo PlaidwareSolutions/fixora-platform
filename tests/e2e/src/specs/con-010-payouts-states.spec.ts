@@ -73,6 +73,8 @@ const report = (payouts: unknown[], over: Record<string, unknown> = {}) => ({
     as_of: '2026-12-01T14:05:09.000Z',
     has_more: false,
     payouts,
+    unfinished_jobs: [],
+    pay_waiting: [],
     ...over,
   },
 });
@@ -125,6 +127,59 @@ const rows = (page: Page) => page.getByTestId('payout-row');
 // times are shown in the viewer's own zone; these steps read them in one
 test.use({ timezoneId: 'UTC' });
 
+test('FIX-COM-005 box 4: the company sees what was decided about an unfinished job; no payout, no action', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const jobs = [
+    {
+      work_order_id: id(1, '6'),
+      outcome: 'CHARGED',
+      amount: { amount_minor: 4_050, currency: 'USD' },
+      given_back: { amount_minor: 1_250, currency: 'USD' },
+      decided_at: '2026-11-30T10:00:00.000Z',
+    },
+    {
+      work_order_id: id(2, '6'),
+      outcome: 'NOTHING_CHARGED',
+      amount: null,
+      given_back: null,
+      decided_at: '2026-11-29T10:00:00.000Z',
+    },
+  ];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { unfinished_jobs: jobs })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const listed = page.getByTestId('unfinished-job');
+  await expect(listed).toHaveCount(2);
+  await expect(listed.first()).toContainText('The homeowner was charged: $40.50');
+  await expect(listed.first()).toContainText('Given back to the homeowner: $12.50');
+  await expect(listed.last()).toContainText('Nothing was charged to the homeowner');
+  await expect(page.getByTestId('payouts-empty')).toBeVisible();
+  await expect(page.getByTestId('payouts-export')).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('G-COM-005-16: a job whose pay waits for Fixora is told, without an amount or a date', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const waiting = [{ work_order_id: id(1, '6'), since: '2026-11-30T10:00:00.000Z' }];
+  await mock(page, 'contractor_admin', (route) =>
+    answer(route, 200, report([], { pay_waiting: waiting })),
+  );
+  await signIn(page);
+  await page.goto('/payouts');
+  const section = page.getByTestId('pay-waiting');
+  await expect(section.getByRole('heading')).toHaveText('Pay on hold');
+  await expect(section).toContainText('Your company’s pay for them waits until that is settled.');
+  await expect(section.getByTestId('pay-waiting-job')).toHaveCount(1);
+  await expect(section).not.toContainText('USD');
+  await checkAccessibility();
+});
+
 test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
   page,
   checkAccessibility,
@@ -146,7 +201,7 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
     'Paid to your company',
     'The payout did not go through. Contact Fixora support',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   // the whole work order reference opens in place, by keyboard as by touch
   const reference = page.getByTestId('work-order-reference').first();
   await expect(reference.getByText(id(1, '6'))).toBeHidden();
@@ -196,7 +251,7 @@ test('AC: a state newer than this app reads as words with its code, never blank 
     'Status not known: On review',
     'Paid to your company',
   ]);
-  await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  await expect(page.getByTestId('payout-amount').first()).toHaveText('$82.00');
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
   await checkAccessibility();
 });

@@ -19,9 +19,10 @@ import { ClaimCommand, type ClaimContext } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
+import { useSecondFactor } from '../use-second-factor';
 
 /**
  * One complaint's workbench (FIX-OPSW-009 Part 2 D-15, D-16): the Trust & Risk record and the one
@@ -146,9 +147,9 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
   const deps = useClaimDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const [blocked, setBlocked] = useState<ClaimRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/complaints' });
@@ -156,11 +157,8 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
-  const secondFactor =
-    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
-  if (secondFactor !== undefined) {
-    return <SecondFactorNeeded reference={secondFactor.reference} />;
-  }
+  const codeNeeded = code.needed(readRefusal);
+  if (codeNeeded !== undefined) return codeNeeded;
 
   const context: ClaimContext | undefined =
     deps === undefined
@@ -173,7 +171,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
             refresh();
           },
           onRefetch: refresh,
-          onBlock: setBlocked,
+          onBlock: code.onBlock,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
@@ -210,12 +208,21 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the complaint.</Loading> : null}
-      {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
+      {valid && state.phase === 'failed' ? (
+        <ClaimNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <ClaimNotice refusal={state.stale} />
+        <ClaimNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
-        <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+        <ShellContext.Provider
+          value={{
+            ...shell,
+            staleLists: actionsOff,
+            readFailed: state.stale !== undefined,
+            readingAgain: busy,
+          }}
+        >
           <ComplaintBody complaint={state.data} context={context} notice={notice} />
         </ShellContext.Provider>
       ) : null}

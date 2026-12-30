@@ -88,6 +88,21 @@ describe('source scans', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
   });
 
+  it('every screen heading has its browser title beside it, and the layout sets none (G-OPSW-015-3)', () => {
+    // the root error page replaces the layout and its services: it writes its own title
+    const own = SOURCES.filter(({ path }) => path !== 'app/global-error.tsx');
+    const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].length;
+    const headed = own.filter(({ text }) => /<h1[\s>]/.test(text));
+    expect(headed.length).toBeGreaterThan(3);
+    for (const { path, text } of headed) {
+      expect(count(text, /<PageTitle /g), path).toBe(count(text, /<h1[\s>]/g));
+    }
+    expect(own.filter(({ text }) => /<title|document\.title/.test(text))).toEqual([]);
+    const layout = SOURCES.find(({ path }) => path === 'app/layout.tsx')?.text ?? '';
+    expect(layout).toContain('export const metadata');
+    expect(layout).not.toMatch(/^\s*title:/m);
+  });
+
   it('every component file under app/ except the root layout is a client component, not async, with no data import (review M6)', () => {
     expect(PAGES.length).toBeGreaterThan(0);
     for (const { path, text } of PAGES) {
@@ -182,6 +197,7 @@ describe('source scans', () => {
       'getDispatchRequest',
       'getMatchCandidates',
       'listOpenDispatchExceptions',
+      'listTechniciansForRequest',
       'listWorkOrdersForServiceRequestAsStaff',
       'offerJob',
       'startMatching',
@@ -192,6 +208,7 @@ describe('source scans', () => {
       'listEndedAssignmentWorkOrders',
       'listJobFailures',
       'listNeedsPersonRecords',
+      'listOpenCustomerConcerns',
       'listRefusedCompletions',
       'listUnconfirmedRejectionPaths',
     ].map((operation) => `lib/exceptions/exceptions-api.ts:${operation}`);
@@ -246,6 +263,11 @@ describe('source scans', () => {
       'retryDeclinedRefund',
       'retryFailedPayout',
       'withdrawUnsentRefund',
+      'getKeptHoldOptions',
+      'freeKeptHold',
+      'proposeKeptHoldCharge',
+      'confirmKeptHoldCharge',
+      'withdrawKeptHoldCharge',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
     expect(calls).toEqual(
       [
@@ -257,6 +279,7 @@ describe('source scans', () => {
         'lib/review/review-api.ts:completeHumanReview',
         'lib/review/review-api.ts:concludeHeldCaseWithResult',
         'lib/review/review-api.ts:getDiagnosticEvidence',
+        'lib/review/review-api.ts:getSafetyAnswers',
         'lib/review/review-api.ts:listHeldCases',
         'lib/review/review-api.ts:listHumanReviewQueue',
         'lib/review/review-api.ts:routeHeldCaseToReview',
@@ -393,7 +416,7 @@ describe('source scans', () => {
     // decides which users the picker lists, never what anyone may do; `seed.contract.test.ts` ties it
     // to the roles the seed grants the case keys.
     // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
-    // code, not a role; its one line is the other allowed match.
+    // code, not a role; its one line is another allowed match.
     expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
     const linesOf = (path: string): string[] =>
       (SOURCES.find((source) => source.path === path)?.text ?? '')
@@ -454,11 +477,20 @@ describe('source scans', () => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     expect(code).not.toBe('');
     expect(code).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback/);
+    // the app's timers: the clock on screen, two links that expire, and the one that reads: the home's
+    // own reread (G-OPS-004-10 D-7)
+    expect(hits(/setInterval\(/)).toEqual(['lib/use-now.ts']);
+    expect(hits(/setTimeout\(/).sort()).toEqual([
+      'components/credentials/credential-evidence.tsx',
+      'components/review/evidence-panel.tsx',
+      'lib/queues/use-home-queues.ts',
+    ]);
     // the reader hands over the event's kind only; nothing here reads a version or a resource
     expect(code).not.toMatch(/\.version|\.resource|\.data\b/);
-    // the streams are opened in two places, each through the hook
+    // the streams are opened in three places, each through the hook
     expect(hits(/openStatusStream\(/).sort()).toEqual([
       'components/cases/case-workspace.tsx',
+      'components/queues/queue-overview.tsx',
       'components/queues/queue-page.tsx',
     ]);
   });

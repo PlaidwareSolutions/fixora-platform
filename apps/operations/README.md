@@ -129,7 +129,9 @@ access is refused for the person. The last access grant is kept when a re-ask en
 `offline` (a notice shows and actions are switched off); every other denial removes the shell as before.
 
 Not available to a reviewer through any route yet: the model output, the property context, the approved lists,
-a single-review read, reassignment. A review whose named reviewer is gone cannot be finished by this screen (plan M-8).
+a single-review read. A review is taken over only when its named reviewer may not review the case (they asked for it
+or belong to its household; Diagnosis A-57). A review whose named reviewer is gone cannot be finished by this screen
+(plan M-8).
 
 ## The credential review queue and workbench (FIX-OPSW-007)
 
@@ -198,13 +200,15 @@ invented). Any other request is opened there by its full identifier. `/ops/dispa
 request itself (`getDispatchRequest`: any state, the fields of a list entry), its candidates
 (`getMatchCandidates`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing, but for one case: when the server says that
 the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
-that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). Ten
+that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). While
+a request waits for a person, the assign form can list the technicians of its trade and area
+(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Eleven
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
-`MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
+`MATCHING` list the candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
 candidate or a technician by identifier; eligibility is checked again by the server, never waived);
 `ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
 request, never of an earlier answer: after a command everything is read again, and actions are off while a
@@ -278,6 +282,16 @@ Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.
 mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
 its workbench. Rule R-1 applies: on stubs only.
 
+The complaints page starts with what customers reported about completed work (`listOpenCustomerConcerns`,
+Service Execution's staff read of FIX-HO-014 Part 3), for a holder of `work-order.staff-read`; anyone
+else is told that their account cannot read it, and nothing is asked. It is oldest first, one page at a
+time, with the job's state and the customer's own words in full (OD-HO-014-01: each read is audited by
+the server). Once the server refuses the read, what was shown leaves the screen. "Open a complaint"
+fills only the work order reference into the form and shows the complaints that job already has; it is
+off while the form is being confirmed or sent. No statement can be marked as handled: it is listed until
+the job is closed (G-HO-014-1), and the page says so. No count of it is on the home, which reads no
+audited list (FIX-OPSW-011 D-12).
+
 ## The payment and payout workbenches (FIX-OPSW-008)
 
 `/ops/payments` lists Commerce's open reconciliation items (`listReconciliationItems`: at most 50, oldest
@@ -344,8 +358,8 @@ Rule R-1 applies: on stubs only, test money only.
 
 ## Configuration
 
-Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
-service carries them yet (hand-off H-3; FIX-SEC-005 plan section 7, owner actions). Public:
+Runtime keys as for every web client (`.env.example`). The keys below are optional to the application:
+it starts without them. The manifests of Development and Staging carry the public ones. Public:
 `PUBLIC_API_BASE_URL` (the API origin; with the identity provider only this application's server
 calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider),
 `PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
@@ -356,8 +370,7 @@ identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact pu
 `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
 and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
 refused unless `APP_ENV=development` and no `RAILWAY_*` variable is set, so never on a deployed service,
-Development included). They are documented in comments of `.env.example` until the owner sets
-them and the manifest carries them. Without them the app shows `not_available` and calls nothing;
+Development included). Without them the app shows `not_available` and calls nothing;
 `/health` still answers, and answers 503 when the provider is selected without its server keys.
 
 ### The edge check (FIX-SEC-005 Part 3; ADR-0015)
@@ -496,6 +509,7 @@ kind, the route, the time or the state.
 | `claim_load_failed`               | error  | `/ops/claims`           | the claims or a claim could not be read                                                                                                           | the refusal                            |
 | `claim_action_completed`          | funnel | `/ops/claims`           | a claim command was accepted (section 15 `claim_state_changed`)                                                                                   | `<action>:ok`                          |
 | `claim_action`                    | error  | `/ops/claims`           | a claim command was refused or failed                                                                                                             | `<action>:refused` or `:failed`        |
+| `reported_problems_load_failed`   | error  | `/ops/complaints`       | the problems customers reported could not be read                                                                                                 | the refusal                            |
 | `complaint_load_failed`           | error  | `/ops/complaints`       | the complaints or a complaint could not be read                                                                                                   | the refusal                            |
 | `complaint_action_completed`      | funnel | `/ops/complaints`       | a complaint command was accepted                                                                                                                  | `<action>:ok`                          |
 | `complaint_action`                | error  | `/ops/complaints`       | a complaint command was refused or failed                                                                                                         | `<action>:refused` or `:failed`        |
@@ -518,8 +532,10 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
 `confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
+`check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
 `look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
 page, so with the route `/ops/credentials`).
 

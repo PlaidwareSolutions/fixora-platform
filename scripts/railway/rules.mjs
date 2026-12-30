@@ -253,6 +253,8 @@ export const SECTION_SOURCES = Object.freeze({
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
+  // FIX-PROD-005: Trust & Risk's half of an account erasure, off in every manifest
+  accountErasureSection: 'apps/worker/src/account-erasure-config.ts',
   // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
   // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
@@ -268,6 +270,9 @@ export const SECTION_SOURCES = Object.freeze({
   paymentsSection: 'platform/payments-stripe/src/config.ts',
   // FIX-DIAG-013 step 3 (ADR-0016, amendment of 2026-12-25): off unless a provider is named
   labelReadingSection: 'apps/api/src/label-reading/config.ts',
+  // FIX-VS-012 Part 2b (plan B-1): the scripted partner of the Staging partner run, composed by
+  // fixora-api (the test receiver) and fixora-worker (the deliveries); off in every manifest
+  integrationScriptedPartnerSection: 'platform/integrations/src/stand-in.ts',
 });
 
 /**
@@ -313,6 +318,15 @@ export const SEALED_SELECTORS = Object.freeze([
     value: 'anthropic',
     names: Object.freeze(['LABEL_READING_PROVIDER_API_KEY']),
   }),
+  // FIX-VS-012 Part 2b (plan B-3): both services share the test receiver's secret while the scripted
+  // partner is on, in either mode; with off it may be absent
+  ...['answering', 'down'].map((value) =>
+    Object.freeze({
+      key: 'INTEGRATION_SCRIPTED_PARTNER',
+      value,
+      names: Object.freeze(['INTEGRATION_SECRET_TEST_RECEIVER']),
+    }),
+  ),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
   Object.freeze({
@@ -336,6 +350,13 @@ export const LABEL_READING_REQUIRED_KEYS = Object.freeze([
   'LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD',
   'LABEL_READING_RATE_LIMIT',
   'LABEL_READING_RATE_WINDOW_MS',
+]);
+/** The day's limits: a placeholder stands in for a missing one everywhere but in Production (D-47). */
+export const LABEL_READING_DAY_LIMIT_KEYS = Object.freeze([
+  'LABEL_READING_PERSON_DAILY_LIMIT',
+  'LABEL_READING_HOME_DAILY_LIMIT',
+  'LABEL_READING_DAILY_LIMIT',
+  'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
 ]);
 /** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
 export const PROCESSING_SETTING_KEYS = Object.freeze([
@@ -405,6 +426,7 @@ export const BUDGET_ENFORCEMENT = 'monitored';
 /** Stable finding codes; a finding never quotes a variable value. */
 export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_IDS',
+  'RAILWAY_FIELD_UNKNOWN',
   'RAILWAY_SERVICE_SET',
   'RAILWAY_SOURCE_PATH',
   'RAILWAY_INGRESS',
@@ -466,9 +488,17 @@ function braceBody(text, open) {
 
 const toInteger = (raw) => (raw === undefined ? undefined : Number(raw.replaceAll('_', '')));
 
+/** The mark of a secret field, however it is spaced. */
+const SECRET_MARK = /\.\s*secret\s*\(/;
+
+/** A TypeScript source without its comments; a `//` inside an address (`https://`) is no comment. */
+const withoutComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
 /**
  * The fields of every `defineSection`/`definePublicSection` in a TypeScript source: key, kind
- * (`integer`, `string`, `enum` or `other` for a shared field constant), required, and integer bounds.
+ * (`integer`, `string`, `enum` or `other` for a shared field constant), required, secret, and integer
+ * bounds.
  */
 export function parseSectionFields(text) {
   const fields = [];
@@ -483,6 +513,7 @@ export function parseSectionFields(text) {
         key: key[1],
         kind,
         required: !/\.optional\(\)/.test(chunk) && !/\.withDefault\(/.test(chunk),
+        secret: SECRET_MARK.test(chunk),
         min: toInteger(/\bmin:\s*([\d_]+)/.exec(chunk)?.[1]),
         max: toInteger(/\bmax:\s*([\d_]+)/.exec(chunk)?.[1]),
       });
@@ -504,6 +535,38 @@ export function composedSections(text) {
       .filter(Boolean),
   );
   return [...new Set(names)];
+}
+
+/**
+ * The secret keys of one section source. Every secret mark of the file must stand in the entry of
+ * its own key, or belong to an address built as a shared field (`ALLOWED_REFERENCES`); any other
+ * mark names no key here, so the file is refused rather than read as holding no such secret.
+ */
+export function secretKeysOf(text, source) {
+  const code = withoutComments(text);
+  const fields = parseSectionFields(code);
+  const secrets = fields.filter((field) => field.secret).map((field) => field.key);
+  const addresses = fields.filter(
+    (field) => !field.secret && Object.hasOwn(ALLOWED_REFERENCES, field.key),
+  );
+  const marks = [...code.matchAll(new RegExp(SECRET_MARK, 'g'))].length;
+  if (marks !== secrets.length + addresses.length) {
+    throw new Error(
+      `${source} marks a secret outside the entry of its key; write the mark in that entry`,
+    );
+  }
+  return secrets;
+}
+
+/**
+ * Every key a configuration section declares secret. A web client that reads the same key (a staff
+ * server's `STYTCH_SECRET`) has no section of its own, so the rule asks this one list. A field built
+ * in another file is not seen here: `manifest.test.mjs` loads every real section of the repository
+ * and compares.
+ */
+export function declaredSecretKeys(root) {
+  const sources = new Set(Object.values(SECTION_SOURCES));
+  return new Set([...sources].flatMap((source) => secretKeysOf(readRepo(root, source), source)));
 }
 
 function readRepo(root, rel) {
@@ -625,9 +688,46 @@ export function edgeContext(root, environment, declared, { config, baseline, sib
   };
 }
 
+/** A field or key name as a finding may show it: a name of an unusual shape is not repeated. */
+const shownName = (name) => (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'an unusual name');
+
+/** The names given twice in one object of a JSON text; `JSON.parse` would silently keep the last. */
+export function duplicateNames(text) {
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g) ?? [];
+  const found = [];
+  const open = [];
+  tokens.forEach((token, index) => {
+    if (token === '{') open.push(new Set());
+    else if (token === '[') open.push(null);
+    else if (token === '}' || token === ']') open.pop();
+    else if (token.startsWith('"') && tokens[index + 1] === ':') {
+      const name = JSON.parse(token);
+      const names = open.at(-1);
+      if (names?.has(name)) found.push(name);
+      names?.add(name);
+    }
+  });
+  return found;
+}
+
+/** Reads a manifest text; throws on text that is not JSON and on a name given twice. */
+export function parseManifest(text, fileName) {
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    throw new Error(`${fileName} cannot be read as JSON`);
+  }
+  const twice = duplicateNames(text);
+  if (twice.length > 0) {
+    throw new Error(`${fileName} gives ${[...new Set(twice)].map(shownName).join(', ')} twice`);
+  }
+  return manifest;
+}
+
 /**
  * Every manifest of `deploy/railway/` as `[{ fileName, manifest }]`, by file name. Throws when one
- * cannot be read as JSON: the cross-file rules never pass a set they could not read.
+ * cannot be read as JSON or gives a name twice: the cross-file rules never pass a set they could not read.
  */
 export function loadManifests(root) {
   const dir = join(root, MANIFEST_DIR);
@@ -636,11 +736,8 @@ export function loadManifests(root) {
     .filter((name) => name.endsWith('.json'))
     .sort()
     .map((fileName) => {
-      try {
-        return { fileName, manifest: JSON.parse(readRepo(root, `${MANIFEST_DIR}/${fileName}`)) };
-      } catch {
-        throw new Error(`${MANIFEST_DIR}/${fileName} cannot be read as JSON`);
-      }
+      const path = `${MANIFEST_DIR}/${fileName}`;
+      return { fileName, manifest: parseManifest(readRepo(root, path), path) };
     });
 }
 
@@ -666,6 +763,7 @@ export function loadContext(
     declared,
     deployables,
     keys,
+    secretKeys: declaredSecretKeys(root),
     edge: edgeContext(root, environment, declared, edge),
     fileName: fileName ?? `${environment}.json`,
     manifests: manifests ?? loadManifests(root),
@@ -763,6 +861,12 @@ function checkVariables(service, context, keys) {
     }
     if (typeof value !== 'string') {
       fail('RAILWAY_VARIABLE_INVALID', `${key} is not a string`);
+      continue;
+    }
+    // a secret has no recognisable shape: its name decides, and moving it out of `sealedVariables`
+    // changes nothing
+    if (context.secretKeys.has(key) && !Object.hasOwn(ALLOWED_REFERENCES, key)) {
+      fail('RAILWAY_VARIABLE_SECRET', `${key} is a secret the owner seals, never a plain variable`);
       continue;
     }
     if (contentFindings(value).length > 0 || contentFindings(`${key}=${value}`).length > 0) {
@@ -1001,9 +1105,23 @@ function checkCrossField(service, variables) {
       fail('DIAGNOSIS_PROCESSING is on with an AI provider selected (FIX-DIAG-009 D-5)');
     }
   }
+  // FIX-VS-012 Part 2b (plan B-1). MIRROR: the enum of `integrationScriptedPartnerSection`; the
+  // process refuses an unknown value, so a manifest never carries one
+  const scriptedPartner = variables.INTEGRATION_SCRIPTED_PARTNER;
+  if (scriptedPartner !== undefined && !['off', 'answering', 'down'].includes(scriptedPartner)) {
+    fail('INTEGRATION_SCRIPTED_PARTNER must be off, answering or down');
+  }
+  // OD-W4-09. MIRROR: the enum of `TECHNICIAN_CUSTOMER_DISCLOSURE` in apps/api/src/config.ts
+  const disclosure = variables.TECHNICIAN_CUSTOMER_DISCLOSURE;
+  if (disclosure !== undefined && !['off', 'test-data'].includes(disclosure)) {
+    fail('TECHNICIAN_CUSTOMER_DISCLOSURE must be off or test-data');
+  }
   // FIX-DIAG-013 step 3. MIRROR: `labelReadingFrom` in apps/api/src/label-reading/index.ts
   if ((variables.LABEL_READING_PROVIDER ?? 'none') !== 'none') {
-    const absent = LABEL_READING_REQUIRED_KEYS.filter((key) => variables[key] === undefined);
+    const absent = [
+      ...LABEL_READING_REQUIRED_KEYS,
+      ...(variables.APP_ENV === 'production' ? LABEL_READING_DAY_LIMIT_KEYS : []),
+    ].filter((key) => variables[key] === undefined);
     if (absent.length > 0) {
       fail(`LABEL_READING_PROVIDER is on without ${absent.join(', ')} (the API refuses to start)`);
     }
@@ -1532,10 +1650,17 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   DIAGNOSIS_AI_PROVIDER: 'none',
   DIAGNOSIS_PROCESSING: 'off',
   FULFILLMENT_MATCHING_ENABLED: 'false',
+  // FIX-PROD-005: no erasure decision in Production while no erasure pass is scheduled
+  ACCOUNT_ERASURE_DECISIONS_ENABLED: 'false',
   // FIX-COM-006 Part 2: no payment provider in Production (OD-W6-09: no live key until Wave 11)
   PAYMENT_PROVIDER: 'unselected',
   // FIX-DIAG-013: no customer photo reaches the provider before its signed terms (OD-W2-09)
   LABEL_READING_PROVIDER: 'none',
+  PUBLIC_LABEL_PHOTO: 'off',
+  // FIX-VS-012 Part 2b: the scripted partner is never composed in Production (OD-W10-03 A)
+  INTEGRATION_SCRIPTED_PARTNER: 'off',
+  // OD-W4-09: no real address is told to a technician before the answer of counsel is recorded
+  TECHNICIAN_CUSTOMER_DISCLOSURE: 'off',
 });
 
 /**
@@ -1545,6 +1670,7 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
 export const PRODUCTION_HOST_KEYS = Object.freeze({
   PUBLIC_API_BASE_URL: 'fixora-api',
   PUBLIC_TECHNICIAN_APP_ORIGIN: 'technician-web',
+  PUBLIC_CONTRACTOR_APP_ORIGIN: 'contractor-web',
 });
 
 /**
@@ -1569,6 +1695,7 @@ const PRODUCTION_NO_STORAGE = Object.freeze([
   'R2_ACCOUNT_ID',
   'R2_BUCKET',
   'PUBLIC_STORAGE_ORIGIN',
+  'PUBLIC_EVIDENCE_ORIGIN',
 ]);
 
 /** The sealed migration login `db:migrate` requires in Production (FIX-DEP-008 D-2). */
@@ -1820,6 +1947,99 @@ export function checkEmailSendBudget(entries, caps) {
 }
 
 /**
+ * FIX-HO-023 D-1: the homeowner app offers the photo of a label only where the API reads one. The app
+ * cannot know it by itself, so the two switches are held together here.
+ */
+export function checkLabelPhoto(manifest) {
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  const variablesOf = (name) => services.find((service) => service?.name === name)?.variables ?? {};
+  if ((variablesOf('homeowner-web').PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
+  if ((variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none') return [];
+  return [
+    finding(
+      'RAILWAY_VARIABLE_INVALID',
+      'homeowner-web',
+      'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
+    ),
+  ];
+}
+
+/**
+ * Every field a manifest may hold, by the object that holds it; `[]` is each item of a list.
+ */
+const MANIFEST_FIELDS = Object.freeze({
+  '': [
+    'requirement',
+    'description',
+    'workspace',
+    'project',
+    'environment',
+    'budget',
+    'recovery',
+    'services',
+    'usageLimit', // refused by `checkBudget`, which says why
+  ],
+  workspace: ['name', 'id'],
+  project: ['name', 'id'],
+  environment: ['name', 'id'],
+  budget: ['monthlyDollars', 'enforcement', 'shared'],
+  recovery: ['providerBackups', 'pitr', 'drill'],
+  'services[]': [
+    'name',
+    'type',
+    'path',
+    'package',
+    'template',
+    'region',
+    'customDomains',
+    'limits',
+    'source',
+    'build',
+    'deploy',
+    'variables',
+    'sealedVariables',
+  ],
+  'services[].customDomains[]': ['hostname', 'targetPort'],
+  'services[].limits': ['cpu', 'memoryBytes'],
+  'services[].source': ['repo', 'branch', 'checkSuites'],
+  'services[].build': ['buildCommand', 'watchPatterns'],
+  'services[].deploy': [
+    'startCommand',
+    'preDeployCommand',
+    'healthcheckPath',
+    'healthcheckTimeout',
+    'restartPolicyType',
+    'restartPolicyMaxRetries',
+    'sleepApplication',
+  ],
+});
+
+/** What `checkVariables` and `checkBudget` judge whole. */
+const JUDGED_ELSEWHERE = Object.freeze(['services[].variables', 'usageLimit']);
+
+/** A field no rule knows is refused, so nothing in a manifest goes unread (`RAILWAY_FIELD_UNKNOWN`). */
+function checkFields(value, path = '', subject = 'manifest') {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) =>
+      checkFields(item, `${path}[]`, path === 'services' ? String(item?.name) : subject),
+    );
+  }
+  if (value === null || typeof value !== 'object' || JUDGED_ELSEWHERE.includes(path)) return [];
+  const known = MANIFEST_FIELDS[path] ?? [];
+  return Object.entries(value).flatMap(([name, item]) =>
+    known.includes(name)
+      ? checkFields(item, path === '' ? name : `${path}.${name}`, subject)
+      : [
+          finding(
+            'RAILWAY_FIELD_UNKNOWN',
+            subject,
+            `${shownName(name)} is not a field of ${path === '' ? 'a manifest' : path}`,
+          ),
+        ],
+  );
+}
+
+/**
  * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
  * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
  */
@@ -1833,9 +2053,11 @@ export function checkManifest(manifest, context) {
       findings.push(finding('RAILWAY_IDS', field, 'id is neither null nor a non-empty string'));
     }
   }
+  findings.push(...checkFields(manifest));
   findings.push(...checkBudget(manifest));
   findings.push(...checkRecovery(manifest));
   findings.push(...checkProduction(manifest));
+  findings.push(...checkLabelPhoto(manifest));
   if (Array.isArray(context.manifests)) {
     // The cross-file rules, with this manifest in the place of its file.
     const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;

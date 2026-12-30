@@ -13,6 +13,7 @@ import {
   isProviderReference,
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
+  readRefundListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
   readPayeeOnboardingAnswer,
@@ -62,7 +63,8 @@ export type PortOutcome =
   | 'OTHER_AMOUNT'
   /**
    * A search for a lost record: exactly one record carries the operation id, or two do. A list of a
-   * charge's disputes: one that is won, or that one and one that is still open.
+   * charge's disputes: one that is won, or that one and one that is still open. A list of its refunds:
+   * one that was paid, or that one and one that is still pending.
    */
   | 'FOUND'
   | 'SEVERAL'
@@ -76,6 +78,16 @@ export interface PortUnderTest {
    * something. The id a search looks for is not one of them.
    */
   sentOperationIds(): readonly string[];
+  /**
+   * The operation id this case acts under, when it is not `PORT_SUITE_OPERATION_ID`: a provider that
+   * remembers a request by its id (a real one does) needs a new id for every case.
+   */
+  readonly operationId?: string;
+  /**
+   * What stands in place of the host's references in this case. Asked before the call, for what the
+   * call names, and again after it, for what the provider itself says the call made.
+   */
+  references?(): Partial<PortSuiteHost['references']>;
 }
 
 export interface PortSuiteHost {
@@ -91,7 +103,7 @@ export interface PortSuiteHost {
     readonly dispute: string;
   };
   /** Fresh ports that will give this outcome to the next call of this method. */
-  prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest;
+  prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest | Promise<PortUnderTest>;
 }
 
 const USD = (minor: bigint): Money => money(minor, 'USD');
@@ -119,14 +131,16 @@ type References = PortSuiteHost['references'];
 /** Which reference a money answer or a status read must name. */
 type Acted = 'authorization' | 'capture' | 'refund' | 'payout';
 interface MethodCases {
-  readonly call: (ports: PortUnderTest, references: References) => Promise<unknown>;
+  readonly call: (
+    ports: PortUnderTest,
+    references: References,
+    id: { readonly operationId: string },
+  ) => Promise<unknown>;
   /** Every outcome but the four failures, which every method has, with what the answer must be. */
   readonly answers: Readonly<
     Partial<Record<PortOutcome, (answer: unknown, references: References) => void>>
   >;
 }
-
-const id = { operationId: PORT_SUITE_OPERATION_ID };
 
 /**
  * A call that moves money: a success states the amount the provider stated. The record compares it
@@ -249,6 +263,31 @@ function disputeAnswers(): MethodCases['answers'] {
   return { FOUND: read('WON'), SEVERAL: read('WON', 'OPEN'), NOT_FOUND: read() };
 }
 
+/**
+ * Every refund of one charge (G-COM-005-13), read to its end. A second refund can go on this answer, so
+ * one that was paid or may still be is never left out and never shown as declined.
+ */
+function refundListAnswers(): MethodCases['answers'] {
+  const read =
+    (...statuses: readonly MoneyCallStatus[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readRefundListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      // the port promises every refund, not their order: a provider may list the newest one first
+      assert.deepEqual(
+        valid.refunds.map((one) => one.status).sort(),
+        [...statuses].sort(),
+        'every refund, each as the provider shows it',
+      );
+      for (const one of valid.refunds) assertAmount(one.amount, AMOUNTS.refund);
+      if (statuses.length > 0) {
+        const paid = valid.refunds.find((one) => one.providerReference === references.refund);
+        assert.equal(paid?.status, statuses[0], 'the refund read');
+      }
+    };
+  return { FOUND: read('SUCCEEDED'), SEVERAL: read('SUCCEEDED', 'PENDING'), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -268,7 +307,7 @@ const AMOUNTS = PORT_SUITE_AMOUNTS;
 
 const CASES: Readonly<Record<PortMethod, MethodCases>> = {
   createCustomerReference: {
-    call: ({ gateway }, { payee }) =>
+    call: ({ gateway }, { payee }, id) =>
       gateway.createCustomerReference(
         { ...id, customerId: PERSON, payeeReference: payee },
         CONTEXT,
@@ -276,12 +315,12 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: { ANSWERED: (answer) => void readCustomerReferenceAnswer(answer) },
   },
   createPaymentEntry: {
-    call: ({ gateway }, { customer }) =>
+    call: ({ gateway }, { customer }, id) =>
       gateway.createPaymentEntry({ ...id, customerReference: customer, currency: 'USD' }, CONTEXT),
     answers: { ANSWERED: (answer) => void readPaymentEntry(answer) },
   },
   authorize: {
-    call: ({ gateway }, { customer, paymentMethod }) =>
+    call: ({ gateway }, { customer, paymentMethod }, id) =>
       gateway.authorize(
         {
           ...id,
@@ -294,7 +333,7 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: moneyAnswers(AMOUNTS.authorize, 'authorization'),
   },
   adjustAuthorization: {
-    call: ({ gateway }, { authorization }) =>
+    call: ({ gateway }, { authorization }, id) =>
       gateway.adjustAuthorization(
         { ...id, authorizationReference: authorization, amount: AMOUNTS.adjustAuthorization },
         CONTEXT,
@@ -302,7 +341,7 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: moneyAnswers(AMOUNTS.adjustAuthorization, 'authorization'),
   },
   releaseAuthorization: {
-    call: ({ gateway }, { authorization }) =>
+    call: ({ gateway }, { authorization }, id) =>
       gateway.releaseAuthorization(
         { ...id, authorizationReference: authorization, amount: AMOUNTS.releaseAuthorization },
         CONTEXT,
@@ -310,7 +349,7 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: releaseAnswers(AMOUNTS.releaseAuthorization),
   },
   capture: {
-    call: ({ gateway }, { authorization }) =>
+    call: ({ gateway }, { authorization }, id) =>
       gateway.capture(
         {
           ...id,
@@ -323,7 +362,7 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: moneyAnswers(AMOUNTS.capture, 'capture'),
   },
   refund: {
-    call: ({ gateway }, { capture }) =>
+    call: ({ gateway }, { capture }, id) =>
       gateway.refund({ ...id, captureReference: capture, amount: AMOUNTS.refund }, CONTEXT),
     answers: moneyAnswers(AMOUNTS.refund, 'refund'),
   },
@@ -337,8 +376,12 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
       gateway.listDisputes({ disputedReference: capture }, CONTEXT),
     answers: disputeAnswers(),
   },
+  listRefunds: {
+    call: ({ gateway }, { capture }) => gateway.listRefunds({ captureReference: capture }, CONTEXT),
+    answers: refundListAnswers(),
+  },
   findCustomerReferences: {
-    call: ({ gateway }, { payee }) =>
+    call: ({ gateway }, { payee }, id) =>
       gateway.findCustomerReferences(
         { ...id, notBefore: CLAIMED_AT, payeeReference: payee },
         CONTEXT,
@@ -346,7 +389,8 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: searchAnswers('customer'),
   },
   onboardPayee: {
-    call: ({ payouts }) => payouts.onboardPayee({ ...id, payeeOrganizationId: PERSON }, CONTEXT),
+    call: ({ payouts }, _references, id) =>
+      payouts.onboardPayee({ ...id, payeeOrganizationId: PERSON }, CONTEXT),
     answers: { ANSWERED: (answer) => void readPayeeOnboardingAnswer(answer) },
   },
   createOnboardingAddress: {
@@ -366,7 +410,7 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     ),
   },
   createPayout: {
-    call: ({ payouts }, { payee }) =>
+    call: ({ payouts }, { payee }, id) =>
       payouts.createPayout({ ...id, payeeReference: payee, amount: AMOUNTS.createPayout }, CONTEXT),
     answers: moneyAnswers(AMOUNTS.createPayout, 'payout'),
   },
@@ -376,7 +420,8 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     answers: readAnswers(['PAYOUT_RELEASE', 'PAYOUT_PAID'], AMOUNTS.createPayout, 'payout'),
   },
   findPayees: {
-    call: ({ payouts }) => payouts.findPayees({ ...id, notBefore: CLAIMED_AT }, CONTEXT),
+    call: ({ payouts }, _references, id) =>
+      payouts.findPayees({ ...id, notBefore: CLAIMED_AT }, CONTEXT),
     answers: searchAnswers('payee'),
   },
 };
@@ -398,8 +443,7 @@ export function paymentPortSuite(
     {
       name: 'every method of both ports has its cases in this suite',
       run: () =>
-        Promise.resolve().then(() => {
-          const { gateway, payouts } = host.prepare('capture', 'SUCCEEDED');
+        Promise.resolve(host.prepare('capture', 'SUCCEEDED')).then(({ gateway, payouts }) => {
           assert.deepEqual(
             [...methodsOf(gateway), ...methodsOf(payouts)].sort(),
             Object.keys(CASES).sort(),
@@ -409,18 +453,22 @@ export function paymentPortSuite(
   ];
   for (const [name, { call, answers }] of Object.entries(CASES)) {
     const method = name as PortMethod;
+    const idOf = (ports: PortUnderTest) => ports.operationId ?? PORT_SUITE_OPERATION_ID;
+    const named = (ports: PortUnderTest) => ({ ...host.references, ...ports.references?.() });
     const sentOnce = (ports: PortUnderTest) => {
       assert.deepEqual(
         ports.sentOperationIds(),
-        isMutatingOperation(method) ? [PORT_SUITE_OPERATION_ID] : [],
+        isMutatingOperation(method) ? [idOf(ports)] : [],
+        'one request under the operation id',
       );
     };
     for (const [outcome, check] of Object.entries(answers)) {
       suite.push({
         name: `${method}: ${outcome}`,
         run: async () => {
-          const ports = host.prepare(method, outcome as PortOutcome);
-          check(await call(ports, host.references), host.references);
+          const ports = await host.prepare(method, outcome as PortOutcome);
+          const answer = await call(ports, named(ports), { operationId: idOf(ports) });
+          check(answer, named(ports));
           sentOnce(ports);
         },
       });
@@ -429,8 +477,9 @@ export function paymentPortSuite(
       suite.push({
         name: `${method}: ${code}`,
         run: async () => {
-          const ports = host.prepare(method, code);
-          const failed: unknown = await call(ports, host.references).then(
+          const ports = await host.prepare(method, code);
+          const id = { operationId: idOf(ports) };
+          const failed: unknown = await call(ports, named(ports), id).then(
             () => undefined,
             (error: unknown) => error,
           );

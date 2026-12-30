@@ -74,6 +74,13 @@ operations:
     - WithdrawUnsentRefund
     # Amendment 2026-12-25 (G-COM-002-11 a; test money only)
     - RenewPayeeOnboardingAddress
+    # Amendment 2026-12-25 (G-COM-004-1 step 3; ADR-0023): run by Fixora itself, no route
+    - ReleaseAuthorization
+    # Amendment 2026-12-28 (FIX-COM-005 box 4; test money only)
+    - FreeKeptHold
+    - ProposeKeptHoldCharge
+    - ConfirmKeptHoldCharge
+    - WithdrawKeptHoldCharge
   # Section 8
   queries:
     - GetPayment
@@ -86,6 +93,8 @@ operations:
     - GetEntitlements
     # Amendment 2026-12-01 (FIX-CON-010)
     - GetContractorPayouts
+    # Amendment 2026-12-28 (FIX-COM-005 box 4)
+    - GetKeptHoldOptions
   # Section 16
   jobs:
     - ProcessProviderWebhook
@@ -113,6 +122,7 @@ publishes:
   - RECONCILIATION_EXCEPTION_CREATED
   - MEMBERSHIP_ACTIVATED
   - MEMBERSHIP_CANCELLED
+  - PAYMENT_AUTHORIZATION_VOIDED
 # Section 10
 consumes:
   - SCOPE_CONFIRMED
@@ -122,6 +132,8 @@ consumes:
   - CLAIM_OPENED
   - CLAIM_CLOSED
   - ELIGIBILITY_BLOCK_CREATED
+  # G-COM-004-1 step 3 (amendment 2026-12-25)
+  - WORK_ORDER_CANCELLED
   # G-COM-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
   # (docs/04-domains/07-commerce.md amendment of 2026-11-29)
   - ACCOUNT_ERASURE_REQUESTED
@@ -173,6 +185,15 @@ ports:
   - port: WorkOrderClaims
     provider: trust-risk
     operation: GetOpenClaimState
+    kind: query
+  # FIX-COM-005 box 4: what shows that work was done on a job that ended unfinished
+  - port: WorkRecords
+    provider: service-execution
+    operation: GetJobRecords
+    kind: query
+  - port: WorkVisits
+    provider: marketplace-fulfillment
+    operation: GetArrivedVisits
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

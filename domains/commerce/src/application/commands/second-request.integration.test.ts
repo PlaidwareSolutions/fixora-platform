@@ -42,6 +42,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
 } from './application.test-support.js';
 import { RECONCILE_PAYMENTS_SETTINGS } from './sweep.js';
 
@@ -167,6 +168,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
     }
     const expectedVersion = await versionOf(paymentId);
+    if (kind === 'refund') await inTx((tx) => seenUnpaid(tx, paymentId));
     return inTx((tx) =>
       kind === 'adjustAuthorization'
         ? app.commands.adjustAuthorization(tx, {
@@ -301,7 +303,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
   const reconcile = async (
     paymentId: string,
     operationId: string,
-    action: 'READ' | 'CONFIRM' = 'READ',
+    action: 'READ' | 'SEND_AGAIN' | 'CONFIRM' = 'READ',
   ) => {
     const expectedVersion = await versionOf(paymentId);
     return inTx((tx) =>
@@ -646,12 +648,17 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       expect(await again(call)).toBe(1);
     });
 
-    test(`${kind}: its own "succeeded" is saved and the process stops, then a decline is reported: one item, and none after a person closed it`, async () => {
+    test(`${kind}: its own "succeeded" is saved and the process stops, then a decline is reported: one item, and none after a person looked at it`, async () => {
       const { call, finish } = await savedNotCompared(kind, true, 'NO');
       expect(await finish()).toBe('stopped');
       expect(await report(call, 'DECLINED', true)).toBe('RECONCILIATION');
       expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-      await closeItems(call.paymentId);
+      // G-COM-005-29: the payment still waits for that hold, so its last alert stays in sight
+      if (kind === 'authorize') {
+        await expect(closeItems(call.paymentId)).rejects.toMatchObject({
+          details: { reason: 'REQUEST_STUCK' },
+        });
+      } else await closeItems(call.paymentId);
       const before = (await itemsOf(call.paymentId)).map((item) => item.id);
       await anHourLater(call.operationId);
       await sweep();
@@ -692,7 +699,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       );
       await app.providerCalls.advance(asked);
       expect(await openKinds(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
-      const pressed = followUpOf(await reconcile(paymentId, asked.operationId));
+      const pressed = followUpOf(await reconcile(paymentId, asked.operationId, 'SEND_AGAIN'));
       fake.scripts.adjustAuthorization.script(succeed(answered('DECLINED', null, null) as never));
       await app.providerCalls.advance(pressed, { resolverUserId: STAFF });
       expect(

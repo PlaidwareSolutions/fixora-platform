@@ -1,12 +1,14 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import type { CommandDeps, CommandResult } from '../../lib/commands/command-api';
+import { type CommandDeps, type CommandResult, REPEATABLE } from '../../lib/commands/command-api';
 import type { Refusal } from '../../lib/commands/refusals';
 import { type ManagementOperation, isPowerAction } from '../../lib/commands/power-actions';
 import { type ActionReportNames, useAction } from '../../lib/commands/use-action';
+import type { OnePanel } from '../../lib/use-open';
 import { ActionPanel } from './action-panel';
 
 /**
@@ -52,7 +54,9 @@ export function Command<T, R extends Refusal<string>>({
   title,
   statement,
   valid,
+  blockedBy,
   level,
+  one,
   send,
   done,
   children,
@@ -70,7 +74,11 @@ export function Command<T, R extends Refusal<string>>({
   readonly title: string;
   readonly statement: ReactNode;
   readonly valid: boolean;
+  /** Why the action cannot be done at all, whatever is typed; the caller shows it. */
+  readonly blockedBy?: string | undefined;
   readonly level?: 2 | 3 | 4 | 5 | undefined;
+  /** Given by a screen that keeps at most one panel open. */
+  readonly one?: OnePanel | undefined;
   readonly send: () => Promise<CommandResult<T, R>>;
   /** The server's answer on screen; runs once, then the screen is read again. */
   readonly done: (
@@ -89,13 +97,21 @@ export function Command<T, R extends Refusal<string>>({
       reason={reason}
       power={isPowerAction(operation)}
       valid={valid}
+      blockedBy={blockedBy}
       level={level}
+      one={one}
       blocked={context.blocked}
       action={action}
       onConfirm={() => {
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onOutcome({ kind: 'done', ...done(data, replayed) });
+            const said = done(data, replayed);
+            context.onOutcome({
+              kind: 'done',
+              ...(replayed && REPEATABLE.has(operation)
+                ? { title: 'Already carried out', detail: CARRIED_OUT_BEFORE }
+                : said),
+            });
             context.refresh();
           },
           onRefusal: (refusal) => {
@@ -106,6 +122,12 @@ export function Command<T, R extends Refusal<string>>({
               notices.raise('recent_sign_in_required');
               session.markExpired();
             }
+            // the answer did not arrive: what holds now is read, not guessed
+            else if (
+              refusal.earlierUnknown === true ||
+              (refusal.effect === 'retry' && REPEATABLE.has(operation))
+            )
+              context.refresh();
           },
         });
       }}

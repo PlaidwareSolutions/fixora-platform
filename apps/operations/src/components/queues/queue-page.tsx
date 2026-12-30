@@ -26,9 +26,11 @@ import {
   searchOf,
   takeable,
 } from '../../lib/queues/filters';
+import { knownQueueLabel } from '../../lib/queues/known-queues';
 import { type QueueDeps, queueScope, takeCase } from '../../lib/queues/queues-api';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
+import { isUrgent } from '../../lib/queues/urgent';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
@@ -39,12 +41,13 @@ import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
 import { PageHead, RefreshButton } from '../page-head';
 import { shortRef } from '../review/labels';
+import { UrgentMark } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
  * One queue's page (FIX-OPSW-002 D-4 to D-7): the server's page for the filters in the URL, at most
- * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort, no colour and no
- * threshold. "Take" assigns a case to the signed-in person after a confirmation that states what
+ * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort and no threshold; an
+ * open incident case comes first from the server and says so (G-OPS-004-10). "Take" assigns a case to the signed-in person after a confirmation that states what
  * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). Each row links to the
  * case workspace (FIX-OPSW-010 D-6).
  */
@@ -110,6 +113,7 @@ function Row({
       <RowHead>
         <Link href={`/ops/cases/${entry.id}`}>{shortRef(entry.id)}</Link>
         <span className="row-note">{readableCode(entry.case_kind)}</span>
+        {isUrgent(entry) ? <UrgentMark /> : null}
       </RowHead>
       <Cell label="About">
         {readableCode(entry.subject_type)}
@@ -146,6 +150,7 @@ function FilterLinks<K extends keyof QueueFilters>({
   labelOf,
   filters,
   base,
+  usual,
 }: {
   readonly name: K;
   readonly label: string;
@@ -153,6 +158,8 @@ function FilterLinks<K extends keyof QueueFilters>({
   readonly labelOf: (value: NonNullable<QueueFilters[K]>) => string;
   readonly filters: QueueFilters;
   readonly base: string;
+  /** What the server does when nothing is chosen, where that is one of the values: then no "Any". */
+  readonly usual?: NonNullable<QueueFilters[K]>;
 }) {
   const hrefFor = (value: NonNullable<QueueFilters[K]> | undefined): string => {
     const next = new URLSearchParams(searchOf(filters));
@@ -161,14 +168,16 @@ function FilterLinks<K extends keyof QueueFilters>({
     // through the allowlist again, so only the server's values reach the URL
     return `${base}${searchOf(filtersFrom(next))}`;
   };
-  const current = filters[name];
+  const current = filters[name] ?? usual;
   const choices: {
     readonly key: string;
     readonly text: string;
     readonly href: string;
     readonly on: boolean;
   }[] = [
-    { key: 'any', text: 'Any', href: hrefFor(undefined), on: current === undefined },
+    ...(usual === undefined
+      ? [{ key: 'any', text: 'Any', href: hrefFor(undefined), on: current === undefined }]
+      : []),
     ...values.map((value) => ({
       key: value,
       text: labelOf(value),
@@ -213,7 +222,7 @@ export function QueueFilterBar({
         />
         <FilterLinks
           name="assignee"
-          label="Assignee"
+          label="Held by"
           values={ASSIGNEE_FILTERS}
           labelOf={(v) => ASSIGNEE_LABEL[v]}
           filters={filters}
@@ -226,6 +235,7 @@ export function QueueFilterBar({
           labelOf={(v) => ORDER_LABEL[v]}
           filters={filters}
           base={base}
+          usual="oldest"
         />
       </ul>
     </nav>
@@ -237,10 +247,13 @@ export function QueuePageBody({
   page,
   now,
   take,
+  narrowed = true,
 }: {
   readonly page: OpsQueueCasePageResponse;
   readonly now: Date;
   readonly take: TakeContext | undefined;
+  /** A state or a holder was chosen, so an empty list is not an empty queue. */
+  readonly narrowed?: boolean;
 }) {
   return (
     <section aria-labelledby="queue-cases-title" data-section="queue-cases">
@@ -254,7 +267,9 @@ export function QueuePageBody({
       ) : null}
       {page.cases.length === 0 ? (
         <Empty icon="inbox" testId="queue-empty">
-          No case matches these filters.
+          {narrowed
+            ? 'No case matches these filters. Choose “Any” to see the others.'
+            : 'No case is waiting in this queue.'}
         </Empty>
       ) : (
         <Records
@@ -334,15 +349,16 @@ function QueuePageForFilters({
       if (refusal.effect === 'refetch') refresh();
     },
   });
+  // known at the move where it can be: that is when a screen reader is told the page's name
+  const name =
+    state.phase === 'ready' ? queueLabel(state.data.queue.queue_key) : knownQueueLabel(queueId);
   // actions wait for a failed re-read, a lost connection and a read in flight (D-6, amendment A-43)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
 
   return (
     <>
       <PageHead
-        title={
-          state.phase === 'ready' ? `${queueLabel(state.data.queue.queue_key)} queue` : 'Queue'
-        }
+        title={name === undefined ? 'Queue' : `${name} queue`}
         lead="The cases of one queue that are not closed. Open a case to work on it, or take it from here."
         back={{ href: '/ops', label: 'Back to the Operations home' }}
       >
@@ -363,14 +379,28 @@ function QueuePageForFilters({
         </OfflineNotice>
       ) : null}
       {done === undefined ? null : <Done>{done}</Done>}
-      {notice === undefined ? null : <QueueNotice refusal={notice} />}
+      {notice === undefined ? null : (
+        <QueueNotice
+          refusal={notice}
+          reads={{
+            failed:
+              state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+            running: busy,
+          }}
+        />
+      )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
-      {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-            <QueuePageBody page={state.data} now={new Date()} take={take} />
+            <QueuePageBody
+              page={state.data}
+              now={new Date()}
+              take={take}
+              narrowed={filters.state !== undefined || filters.assignee !== undefined}
+            />
           </ShellContext.Provider>
         </>
       ) : null}

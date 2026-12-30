@@ -95,6 +95,8 @@ interface Stub {
   read: { status: number; code?: string } | 'abort';
   readonly sent: { path: string; key: string | undefined; body: unknown }[];
   readonly lists: (string | null)[];
+  /** While set, reading the list waits for it. */
+  hold?: Promise<void>;
 }
 
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
@@ -107,9 +109,10 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     lists: [],
     ...over,
   };
-  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications(\\?.*)?$`), (route) => {
+  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications(\\?.*)?$`), async (route) => {
     const after = new URL(route.request().url()).searchParams.get('after');
     if (route.request().method() !== 'OPTIONS') stub.lists.push(after);
+    if (stub.hold !== undefined) await stub.hold;
     if (stub.list !== undefined) {
       return answer(route, stub.list.status, failure(stub.list.status, stub.list.code));
     }
@@ -217,6 +220,158 @@ test('D-6: a 409 on mark-read re-reads the inbox, says nothing was recorded, and
   expect(stub.sent).toHaveLength(1);
   expect(stub.sent[0]?.body).toEqual({ expected_version: 2 });
   expect(stub.sent[0]?.path).toBe(`/api/v1/notifications/${N2}/read`);
+});
+
+test('D-6: a notice refused as out of date can be marked again only with the new version, and the page says why it waits', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    read: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await openInbox(page);
+  const button = page.getByTestId('inbox-item').first().getByTestId('inbox-mark-read');
+  await expect(button).toBeVisible();
+  let release = (): void => undefined;
+  stub.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = stub.pages.first?.items[0];
+  if (first === undefined) throw new Error('fixture');
+  first.version = 3;
+  await button.click();
+  const said = page.getByTestId('inbox-outcome');
+  await expect(said).toHaveText('A notice changed in the meantime. Reading your list again.');
+  await button.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(button).toBeDisabled();
+  await checkAccessibility();
+  expect(stub.sent.map(({ body }) => body)).toEqual([{ expected_version: 2 }]);
+  release();
+  delete stub.hold;
+  await expect(said).toContainText('nothing was recorded');
+  stub.read = { status: 200 };
+  await button.click();
+  await expect(page.getByTestId('inbox-item').first()).toHaveAttribute('data-read', 'true');
+  expect(stub.sent.map(({ body }) => body)).toEqual([
+    { expected_version: 2 },
+    { expected_version: 3 },
+  ]);
+});
+
+test('D-6: another notice marked as read meanwhile does not take away why the first one waits', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    read: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await openInbox(page);
+  const [first, second] = [0, 1].map((n) => page.getByTestId('inbox-item').nth(n));
+  if (first === undefined || second === undefined) throw new Error('fixture');
+  await expect(second).toBeVisible();
+  let release = (): void => undefined;
+  stub.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await first.getByTestId('inbox-mark-read').click();
+  const said = page.getByTestId('inbox-outcome');
+  await expect(said).toContainText('Reading your list again.');
+  stub.read = { status: 200 };
+  await second.getByTestId('inbox-mark-read').click();
+  await expect(second).toHaveAttribute('data-read', 'true');
+  await expect(said).toContainText('Fixora recorded this notice as read.');
+  await expect(said).toContainText('Reading your list again.');
+  await expect(first.getByTestId('inbox-mark-read')).toBeDisabled();
+  release();
+  delete stub.hold;
+  await expect(first.getByTestId('inbox-mark-read')).toBeEnabled();
+  await expect(said).not.toContainText('Reading your list again.');
+});
+
+test('D-6: refused as out of date and the list cannot be read again: the page does not say it shows the newest', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    read: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await openInbox(page);
+  const button = page.getByTestId('inbox-item').first().getByTestId('inbox-mark-read');
+  await expect(button).toBeVisible();
+  stub.list = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await button.click();
+  const said = page.getByTestId('inbox-outcome');
+  await expect(said).toContainText('nothing was recorded');
+  await expect(said).toContainText('The newest details could not be read just now.');
+  await expect(said).not.toContainText('now shows');
+  // what it says to do works: the next press reads the list again
+  stub.list = undefined;
+  await button.click();
+  await expect(said).toContainText('This page now shows what Fixora has on record.');
+});
+
+test('D-10: after a refusal the focus is back on the button, or on the notice when the button is gone', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { read: { status: 403, code: 'AUTH_FORBIDDEN' } });
+  await openInbox(page);
+  const item = page.getByTestId('inbox-item').first();
+  const button = item.getByTestId('inbox-mark-read');
+  await button.click();
+  await expect(item.locator('.state')).toBeVisible();
+  await expect(button).toBeFocused();
+  stub.read = { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' };
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('inbox-outcome')).toContainText('nothing was recorded');
+  await expect(button).toBeFocused();
+  // read elsewhere meanwhile: the list read again has no button for it
+  const held = stub.pages.first?.items[0];
+  if (held === undefined) throw new Error('fixture');
+  held.read_at = AT;
+  held.version = 3;
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveAttribute('data-read', 'true');
+  await expect(item.locator('h2')).toBeFocused();
+});
+
+test('refused after a try without an answer: the page asks to check first, not that nothing was changed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { read: { status: 500, code: 'INTERNAL_UNEXPECTED' } });
+  await openInbox(page);
+  const first = page.getByTestId('inbox-item').first();
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first.locator('[data-state="unexpected"]')).toBeVisible();
+  stub.read = { status: 403, code: 'AUTH_FORBIDDEN' };
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first.locator('.state')).toContainText('Check before you try again');
+  await expect(first).not.toContainText('You cannot make this change');
+});
+
+test('a refused "Open" says that the record cannot be opened, not that a change is not allowed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { pages: { first: { items: [notice(N1)], next: null } } });
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}`, (route) =>
+    answer(route, 403, failure(403, 'AUTH_FORBIDDEN')),
+  );
+  await openInbox(page);
+  await page.getByTestId('inbox-open').click();
+  const said = page.getByTestId('inbox-item').locator('.state');
+  await expect(said).toContainText('You do not have access');
+  await expect(said).not.toContainText('change');
 });
 
 test('D-9: a mark-read sent offline fails in place, nothing is queued, and the retry reuses the same key', async ({
@@ -374,4 +529,38 @@ test('review n2: a refused record read for Open is renewed once through the sess
   await page.getByTestId('inbox-open').click();
   await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQ}$`));
   expect(reads).toBe(2);
+});
+
+test('a list that may be out of date can be read again from its note', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  stub.list = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('inbox-stale');
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note.getByTestId('try-again-said')).toHaveText(
+    'Nothing new yet. Try again in a moment.',
+  );
+  stub.list = undefined;
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeFocused();
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+});
+
+test('a list that never came: a press of Try again is answered on the page', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { list: { status: 503, code: 'DATABASE_UNAVAILABLE' } });
+  await openInbox(page);
+  const state = page.locator('[data-state="unavailable"]');
+  await state.getByRole('button', { name: 'Try again' }).click();
+  await expect(state).toContainText('Nothing new yet. Try again in a moment.');
 });
