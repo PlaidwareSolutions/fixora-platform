@@ -241,4 +241,10 @@ If the provider reports something new about the same record later, you get a new
 | `UNMATCHED_PAYOUT`, no payment | The same place. One is **below zero and names no earlier payout** | **Nobody took a payout back.** The company's balance at Stripe was below zero, and Stripe collected the difference from their bank | Do not search for who did it. Look for a refund or a dispute of that company just before it, and write it in the reason when you close the item. If you find none, tell the commerce lead |
 | `PROVIDER_OUTCOME_UNKNOWN` on a payment that reads `AUTHORIZED` | The payment. If it reads **canceled**, somebody cancelled the card hold | The card can no longer be charged with this hold. Fixora still shows `AUTHORIZED` | Do not press charge: Stripe refuses it. Tell the commerce lead (G-COM-006-1), then close the item with what you found |
 
+**What an `UNMATCHED_PAYOUT` item holds back.** Example: a $400 payout to Ali's company failed, and then Stripe reports that $400 was paid to that company in a payout Fixora does not know. While this item is open, a payout to that company that was sent before cannot be sent again (`PAYOUT_REPORT_UNMATCHED`), because the company may already have the money. A first payout is not held. Look the reported payout up in the company's account at Stripe:
+
+- **It was for something else** (somebody made it in the Dashboard, or Stripe collected a balance below zero): write that in the reason and close the item. Another staff member then sends the failed payout again; the server refuses the person who closed the item.
+- **It was the money of the failed payout:** do not send it again, and do not close the item. Tell the commerce lead.
+- **Not clear:** leave the item open and tell the commerce lead.
+
 A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

@@ -450,6 +450,8 @@ describe('the mapping (SC-6)', () => {
     expect(await named('text')).toMatchObject({ named_request: 'UNCLEAR' });
     for (const none of [null, undefined, {}, { other: own }]) {
       expect(await named(none)).not.toHaveProperty('named_request');
+      // part 3: whose payout it is, is always said
+      expect(await named(none)).toMatchObject({ provider_account: ACCOUNT });
     }
     // another object's metadata is not read
     expect(

@@ -55,7 +55,10 @@ describe('readPaymentWebhook', () => {
 
   test('G-COM-002-20: only a payout names a request in its own data, with the account, in a known form', async () => {
     let n = 0;
-    const read = async (extra: Record<string, unknown>, subject: 'PAYOUT_PAID' | 'DISPUTE') =>
+    const read = async (
+      extra: Record<string, unknown>,
+      subject: 'PAYOUT_PAID' | 'DISPUTE' | 'REFUND',
+    ) =>
       code(async () =>
         readPaymentWebhook(
           empty,
@@ -74,15 +77,47 @@ describe('readPaymentWebhook', () => {
       );
     const good = { named_request: 'UNCLEAR', provider_account: 'acct_1' };
     expect(await read(good, 'PAYOUT_PAID')).toBeUndefined();
+    // part 3: whose account it came from, also when the payout's data names nothing
+    expect(await read({ provider_account: 'acct_1' }, 'PAYOUT_PAID')).toBeUndefined();
     for (const [extra, subject] of [
       [good, 'DISPUTE'],
       [{ named_request: 'UNCLEAR' }, 'PAYOUT_PAID'],
-      [{ provider_account: 'acct_1' }, 'PAYOUT_PAID'],
+      [{ provider_account: 'acct_1' }, 'REFUND'],
+      [{ provider_account: 'a b' }, 'PAYOUT_PAID'],
       [{ ...good, named_request: 'x' }, 'PAYOUT_PAID'],
       [{ ...good, provider_account: 'a b' }, 'PAYOUT_PAID'],
     ] as const) {
       expect(await read(extra, subject)).toBe('WEBHOOK_PAYLOAD_INVALID');
     }
+  });
+
+  test('G-COM-002-20 part 3: a payout report says whose account it came from, whatever its data names', async () => {
+    const accountOf = async (extra: Record<string, unknown>, subject: 'PAYOUT_PAID' | 'REFUND') => {
+      const { named, payoutAccount } = await readPaymentWebhook(
+        empty,
+        await verifiedPaymentWebhook(`evt_account_${JSON.stringify(extra).length}_${subject}`, {
+          ...paymentWebhookData({
+            subject,
+            outcome: 'CONFIRMED',
+            providerReference: 'po_1',
+            amount: money(100n, 'USD'),
+            occurredAt: AT,
+          }),
+          ...extra,
+        }),
+        'acme',
+      );
+      return { named, payoutAccount };
+    };
+    const account = 'acct_1';
+    expect(await accountOf({ provider_account: account }, 'PAYOUT_PAID')).toEqual({
+      named: null,
+      payoutAccount: account,
+    });
+    expect(
+      await accountOf({ named_request: 'UNCLEAR', provider_account: account }, 'PAYOUT_PAID'),
+    ).toEqual({ named: { request: 'UNCLEAR', account }, payoutAccount: account });
+    expect(await accountOf({}, 'REFUND')).toEqual({ named: null, payoutAccount: null });
   });
 
   test('FIX-COM-006 P2-D3: a dispute carries its stage and the disputed charge; nothing else may', async () => {

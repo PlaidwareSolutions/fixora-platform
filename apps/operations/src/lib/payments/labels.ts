@@ -188,7 +188,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
   ),
   PAYEE_NOT_READY: kind('A company’s account at the provider stopped a payment', LOOKED),
-  UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
+  // G-COM-002-20 part 3; this wording waits for approval
+  UNMATCHED_PAYOUT: kind(
+    'A payout was reported that matches none of ours',
+    'Look the payout up at the provider, in the company’s account. If it says that the company was paid, a payout to that company that failed is not sent again while this item is open, because this may be that money. Close the item only when you know what the payout was for. Another staff member must then send the failed payout again, not you.',
+  ),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
     'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',

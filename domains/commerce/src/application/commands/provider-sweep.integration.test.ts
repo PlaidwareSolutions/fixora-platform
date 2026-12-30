@@ -740,6 +740,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
         amount: input.amount,
         echoedOperationId: null,
         namedRequest: null,
+        payeeProviderReferenceId: null,
         ask: { kind: 'RECORDED', operationId: input.operationId, echoed: null },
         dispute: null,
         needsConfirmation: false,

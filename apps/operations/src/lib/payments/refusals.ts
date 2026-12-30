@@ -313,6 +313,11 @@ const BY_DETAIL: Readonly<
         'It is not certain what became of an earlier request',
         `An earlier request of the same kind may still have gone through, so asking again could hold the card, refund or pay out twice. The provider may still answer it, or may never answer it; pressing again does not change that. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If there is no item, or closing it changes nothing, tell the commerce lead. ${NOTHING}`,
       ),
+      PAYOUT_REPORT_UNMATCHED: entry(
+        'refetch',
+        'The company may already have this money',
+        'The provider reported a payout to this company that matches none of ours, so paying again could pay twice. Look it up in the provider’s own records. The list of open items shows it under “A payout was reported that matches none of ours”, a few minutes after the report came. When you know what that payout was for, close the item there; another staff member then sends this payout again. If the money was meant for this payout, do not send it again: tell the commerce lead. Nothing was sent.',
+      ),
       EARLIER_REFUND_NOT_CHECKED: entry(
         'refetch',
         'Check the earlier refund first',

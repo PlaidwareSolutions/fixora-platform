@@ -445,3 +445,14 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | A refund that fails later | First `succeeded`; about a minute later `refund.failed`, without an idempotency key (G-COM-005-37) |
 
 **Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).
+
+## Amendment 2026-12-29: a payout report always says whose account it came from (SC-5 "Echo", SC-6; G-COM-002-20, part 3)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** It builds the design adopted on 2026-12-25 under the part-owner's standing instruction; not a separate answer. Nothing is switched on.
+
+**Example.** A payout of $400 to Ali's company failed. Stripe then reports that $400 was paid to that company's bank, in a payout Fixora does not know, with no request number. Before, staff could send the $400 again. Now they must first find out what that payout was.
+
+- **What is read.** For `payout.created`, `payout.paid`, `payout.failed` and `payout.canceled` the verifier passes on the event's account, also when the payout's metadata names no request. Nothing more of the event crosses.
+- **What it does.** Only Commerce knows whose account it is. A report "made" or "paid" of that company, about a payout that nothing ties to a request, stops a retry, a start again and a repeat (Commerce specification, amendment of the same day). It never applies a report and moves nothing.
+- **Whose payout it can be.** Fixora turns Stripe's own payout schedule off, so a payout Fixora did not ask for is somebody's act in the dashboard, or Stripe's own collection of a balance below zero. Both hold that company's repeated payouts until a person has looked.
+- **Not covered.** A payout that Stripe never reports; a report that arrives after the repeated payout was sent; an account Fixora does not hold.

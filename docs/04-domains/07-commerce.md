@@ -1321,3 +1321,14 @@ It replaces "the payee is active exactly when it is recorded" (amendment 2026-12
 - **Section 9.** `RECONCILIATION_EXCEPTION_CREATED` version 2 has the new kind `PAYEE_NOT_READY`: one open item per company. It names no payment and no payout; the staff list names the company. Staff close it with a reason; a member of the company may not.
 - **Section 15.** A refusal writes no audit row, because nothing changed. The item and its closing are recorded as every item is.
 - **Section 16.** `commerce.payee_status_readings` (each answer and when it was asked) and `commerce.payee_status_items` (the company of an item). Rows are never changed or deleted.
+
+# Amendment 2026-12-29: a payout report that names nobody holds back a second payout (G-COM-002-20, part 3; sections 7 and 16)
+
+Recorded as "recommended option taken under the part-owner's standing instruction" (design adopted 2026-12-25), with ADR-0021, amendment "a payout report always says whose account it came from". In force for test money. The text above is unchanged except where it says so.
+
+- **The rule.** `RetryFailedPayout`, `StartPayoutAgain`, `RepeatPayoutRelease` and the claim just before a send refuse with `PAYOUT_REPORT_UNMATCHED` while the provider reported, from the account of the payout's company, a payout "made" or "paid" that names no request and no payout Fixora knows. The report must not be older than the first earlier request that was sent; five minutes are allowed for clocks that differ (an engineering setting). The amount need not match.
+- **What ends it.** Another report or answer ties that payout to a request: the ordinary rules then decide. Or a person closes its `UNMATCHED_PAYOUT` item with a reason. That person does not send the payout again (`SECOND_PERSON_NEEDED`). A later report about the same payout needs a new look.
+- **This changes, for payouts only,** "closing an item never settles its report" (G-COM-004-9 plan, D-4).
+- **Not held:** the first release of a payout, because nothing of it was sent before. A payout report of another company, or of an account Fixora does not hold.
+- **Two at the same moment.** A report that joins no call locks its company until it is saved, and so does the claim of a send. The claim therefore waits for the report and then sees it. The order is: requests, company, payment.
+- **Section 16.** `commerce.provider_event_facts.payee_provider_reference_id`: the company whose account sent a payout report. Empty for every other report, for an account Fixora does not hold, and for rows from before; those stop nothing.
