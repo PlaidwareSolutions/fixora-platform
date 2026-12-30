@@ -98,6 +98,9 @@ const OPERATIONS = [
   'listContractorPayoutsV2',
   // FIX-CON-013: how far the company's own payment setup is
   'getOwnPayeeSetup',
+  // FIX-CON-013 Part 2: the company starts it, or gets another address
+  'startOwnPayeeSetup',
+  'renewOwnPayeeSetupAddress',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
   // FIX-OPSW-008: how far that setup is
@@ -1542,6 +1545,7 @@ describe('FIX-CON-013: getOwnPayeeSetup', () => {
             contractor_id: COMPANY,
             state: 'READY',
             provider_answered_at: '2026-12-30T10:00:00.000Z',
+            next_step: null,
           });
         },
       },
@@ -1571,6 +1575,83 @@ describe('FIX-CON-013: getOwnPayeeSetup', () => {
     const names = responseSchemas(operation('getOwnPayeeSetup')).flatMap((schema) =>
       propertyNames((resolve(schema).properties as { data: Schema }).data),
     );
-    expect([...new Set(names)].sort()).toEqual(['contractor_id', 'provider_answered_at', 'state']);
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'next_step',
+      'provider_answered_at',
+      'state',
+    ]);
+  });
+});
+
+describe.each([
+  ['startOwnPayeeSetup', ''],
+  ['renewOwnPayeeSetupAddress', '/address'],
+])('FIX-CON-013 Part 2: %s', (operationId, path) => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000e1';
+  const USER = '00000000-0000-4000-8000-0000000000e2';
+  const asked: unknown[] = [];
+  const command = (input: unknown) => {
+    asked.push(input);
+    return Promise.resolve({ contractor_id: COMPANY });
+  };
+  const signal = new AbortController().signal;
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding:
+        operationId === 'startOwnPayeeSetup' ? { startOwn: command } : { renewOwnAddress: command },
+    } as never,
+    contractorExists: (id) => Promise.resolve(id === COMPANY),
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
+  const request = (body: unknown, contractorId = COMPANY) =>
+    ({ params: { contractorId }, body, actor: { kind: 'user', id: USER }, signal }) as never;
+
+  test('no request transaction and no idempotency record, on a key of its own, in the company of the path, with a recent sign-in', async () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: `/api/v1/contractors/:contractorId/payment-setup${path}`,
+      idempotency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard-own');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(await route.access?.organization?.(request({}))).toBe(COMPANY);
+    expect(await route.access?.organization?.(request({}, USER))).toBeUndefined();
+  });
+
+  test('the command takes the administrator, the company of the path and the deadline; the body is closed', async () => {
+    expect(await route.handle(request({}))).toMatchObject({ status: 201 });
+    const input = {
+      actor: { type: 'user', userId: USER },
+      contractorId: COMPANY,
+      cancellation: signal,
+    };
+    expect(asked).toEqual([input]);
+    await expect(route.handle(request({ reason: 'r' }))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['reason'] },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer is the company and the address, and takes no key that would keep it', () => {
+    const op = operation(operationId);
+    expect(op.parameters as { name: string }[]).not.toContainEqual(
+      expect.objectContaining({ name: 'Idempotency-Key' }),
+    );
+    const names = responseSchemas(op).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'onboarding',
+      'url',
+      'valid_until',
+    ]);
   });
 });

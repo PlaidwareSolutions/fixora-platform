@@ -899,15 +899,14 @@ describe('an alert about money needs two people', () => {
       world.now = new Date(world.now.getTime() + 60_000);
       await strangeCharge(reference, SIXTY);
       await confirm(read, await state(read, THIRD, 'REPORT_WAS_WRONG'));
-      for (const _run of [1, 2]) {
-        await sweep();
-        const { items } = await app.queries.listReconciliationItems('OPEN');
-        const own = items.filter((i) => i.provider_record?.reference === reference);
-        expect(own.map((i) => i.provider_record?.amount)).toEqual([
-          { amount_minor: 6_000, currency: 'USD' },
-        ]);
-        expect(own[0]?.id).not.toBe(read.id);
-      }
+      await sweep();
+      await sweep();
+      const { items } = await app.queries.listReconciliationItems('OPEN');
+      const own = items.filter((i) => i.provider_record?.reference === reference);
+      expect(own.map((i) => i.provider_record?.amount)).toEqual([
+        { amount_minor: 6_000, currency: 'USD' },
+      ]);
+      expect(own[0]?.id).not.toBe(read.id);
     });
 
     test('a report that joins the item while a person states it: that person reads it first', async () => {

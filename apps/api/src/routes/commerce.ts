@@ -14,6 +14,8 @@ import {
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYEE_ONBOARD,
+  type OwnPayeeSetupInput,
+  PAYEE_ONBOARD_OWN,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
   CONTRACTOR_PAYOUT_REPORT_READ,
@@ -449,6 +451,60 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) =>
         ok(await payeeOnboarding.readOwn(pathId(request, 'contractorId', 'contractor_id'))),
     }),
+    // FIX-CON-013 Part 2: the company's administrator starts that setup, or gets another address for it. As the
+    // staff routes: no request transaction, and no idempotency record, which would keep the address
+    ...(
+      [
+        [
+          'startOwnPayeeSetup',
+          '',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.startOwn(input),
+          ['COMMERCE_PAYEE_ALREADY_ONBOARDED', 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE'],
+        ],
+        [
+          'renewOwnPayeeSetupAddress',
+          '/address',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.renewOwnAddress(input),
+          [
+            'COMMERCE_PAYEE_NOT_ONBOARDED',
+            'COMMERCE_PAYEE_SETUP_FINISHED',
+            'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
+          ],
+        ],
+      ] as const
+    ).map(([operationId, path, command, refusals]) =>
+      route({
+        method: 'POST',
+        path: `/contractors/:contractorId/payment-setup${path}`,
+        operationId,
+        permission: PAYEE_ONBOARD_OWN,
+        audience: 'contractor',
+        transactional: false,
+        recent: true,
+        errors: [
+          REQUEST_INVALID,
+          PORT,
+          error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+          error('COMMERCE_PAYEE_NOT_FOUND'),
+          error('COMMERCE_PAYEE_SETUP_BEING_PREPARED'),
+          error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
+          ...refusals.map(error),
+          error('COMMERCE_PRECONDITION_NOT_MET'),
+          error('COMMERCE_WRITE_CONFLICT'),
+          error('COMMERCE_WRITE_REJECTED'),
+        ],
+        handle: async (request) => {
+          readBody(request.body, []);
+          return created(
+            await command({
+              actor: actingUser(request),
+              contractorId: pathId(request, 'contractorId', 'contractor_id'),
+              cancellation: request.signal,
+            }),
+          );
+        },
+      }),
+    ),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',

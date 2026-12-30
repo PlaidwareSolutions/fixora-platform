@@ -25,6 +25,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | | a charge, once the payment does not wait for it any more | `ReconcilePayment` | **two** |
 | | a charge that is still owed (`CAPTURE_PENDING`) | `ReconcilePayment`, `RetryDeclinedCapture` | one. "Closing the doubt leaves an item that says the charge is still owed, and whoever closed it does not charge again": two people already |
 | | a raise of a hold | the raise is asked for again | one: it is the same hold for another amount |
+| | the setup of a company's account, whoever asked for it (staff, or the company itself, FIX-CON-013) | `RecoverPayeeAccount` | one: a setup request moves no money. No part in a setup counts as a part in money (`OWN_ACT`); whoever set a company up never releases its payouts, which is a rule of its own |
 | `PROVIDER_FACT_REFUSED` | a payout | `ReconcilePayout` | **two** |
 | | a refund | `ReconcilePayment` | **two**, or one after AL-6 |
 | | a hold or a charge | `ReconcilePayment` | one, and never while the payment waits for it (`REQUEST_STUCK`) |

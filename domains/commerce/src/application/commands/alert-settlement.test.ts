@@ -108,6 +108,14 @@ describe('the alerts that need two people', () => {
     },
   );
 
+  it('an item about the setup of a company’s account belongs to no payment, moves no money, and is one person’s', () => {
+    expect(
+      ['PROVIDER_CALL_MISMATCH', 'PROVIDER_ANSWER_CONFLICT', 'PROVIDER_OUTCOME_UNKNOWN'].map(
+        meaningOfUnmatched,
+      ),
+    ).toEqual([null, null, null]);
+  });
+
   it('of the reports that no payment has, money that moved; a hold and a dispute keep their own rules', () => {
     expect(
       ['UNMATCHED_CAPTURE', 'UNMATCHED_REFUND', 'UNMATCHED_PAYOUT'].map(meaningOfUnmatched),
