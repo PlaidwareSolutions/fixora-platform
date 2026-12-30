@@ -1779,18 +1779,6 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
     });
 
-    test('the same while an item about the customer record is open: it does not stand in for that alert', async () => {
-      const { job, paymentId } = await held();
-      await inTx((tx) => openCustomerItem(tx, { paymentId, job }, fake.providers.provider));
-      inState(job, 'COMPLETED');
-      world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
-      await check();
-      expect([...(await itemsOf(paymentId))].sort()).toEqual([
-        'CONFIRMATION_REQUIRED',
-        'HOLD_NOT_RELEASED',
-      ]);
-    });
-
     test('a declined charge on a job that then ended: its open item already shows the payment, so none is added and nothing is freed', async () => {
       const { job, paymentId } = await held();
       const charge = followUpOf(await captureAsk(paymentId));
@@ -1890,6 +1878,17 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       fake.scripts.releaseAuthorization.script(freed(job.price));
       await check();
       expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a work order that keeps failing to be read: an open item about the customer record does not stand in for the alert', async () => {
+      const { job, paymentId } = await held();
+      await inTx((tx) => openCustomerItem(tx, { paymentId, job }, fake.providers.provider));
+      cancelled(job);
+      world.failScope = true;
+      for (const n of [0, 30, 60, 90, 120, 150]) await check({ now: minutes(n) });
+      const told = await itemsOf(paymentId);
+      expect(told.filter((kind) => kind === 'SWEEP_ADVANCE_FAILED')).toHaveLength(1);
+      expect(told).toHaveLength(2);
     });
 
     test('a work order that cannot be read is taken up later; when it keeps failing a person is told once', async () => {
