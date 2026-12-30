@@ -405,6 +405,28 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     expect(es.violations).toEqual([]);
     expect(posts(es).at(-1)?.path).toBe(`${I}/test-deliveries`);
     expect(posts(es).at(-1)?.body).toEqual({ webhook_endpoint_id: i.endpoints[0]?.id });
+
+    // the same words again are another answer: they are kept back and given again
+    const words = page.getByTestId('outcome').locator('> div');
+    await expect(words).toHaveCSS('visibility', 'visible');
+    const said = await words.innerText();
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        const now = document.querySelector('[data-testid="outcome"] > div');
+        if (now !== null) seen.push(getComputedStyle(now).visibility);
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+    await review(page, send);
+    await panel(page, send)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect.poll(() => es.deliveries.length).toBe(2);
+    const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    await expect.poll(async () => (await seen()).includes('hidden')).toBe(true);
+    await expect.poll(async () => (await seen()).at(-1)).toBe('visible');
+    expect(await words.innerText()).toBe(said);
   });
 
   test('a test delivery the server no longer permits reads the page again and queues nothing (Part 2)', async ({
