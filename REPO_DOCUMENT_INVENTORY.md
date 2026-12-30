@@ -16,6 +16,7 @@
 - `docs/04-domains/02-home-intelligence.md`
 - `docs/04-domains/11-operations.md`
 - `docs/04-domains/07-commerce.md`
+- `docs/04-domains/07-commerce-amendments-1.md`
 - `docs/04-domains/06-service-execution.md`
 - `docs/04-domains/04-marketplace-supply.md`
 - `docs/04-domains/10-growth.md`

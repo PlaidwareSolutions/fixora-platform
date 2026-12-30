@@ -61,6 +61,11 @@ export type {
   ProviderReference,
   RecordOperation,
   RefundInput,
+  HoldListAnswer,
+  HoldListItem,
+  PlatformFeeStanding,
+  PayoutListAnswer,
+  PayoutListItem,
   RefundListAnswer,
   RefundListItem,
   StatusAnswer,
@@ -127,6 +132,7 @@ export {
   observeProviderFact,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readAccountPayouts,
   readChargeRefunds,
   readPayeeStatus,
   rejoinPaymentFact,
@@ -153,6 +159,8 @@ export {
   closedCallDoubts,
   closedCallLastShown,
   closedCallShowedCharge,
+  type ClosedCallReadOfObject,
+  listHoldReads,
   isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
@@ -163,8 +171,12 @@ export type {
   ClosedCallReadOutcome,
   KeptClosedCallRead,
 } from './closed-calls.js';
-export { paymentCallRepeatableUntil, readNothingTaken } from './not-taken.js';
-export type { NotTakenRead, NotTakenScope } from './not-taken.js';
+export {
+  paymentCallRepeatableUntil,
+  readHoldsSinceRequest,
+  readNothingTaken,
+} from './not-taken.js';
+export type { HoldsRead, NotTakenRead, NotTakenScope } from './not-taken.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
@@ -191,6 +203,7 @@ export {
   newestPayoutReadOf,
   payoutReadOfId,
   readSilentPayout,
+  readPayoutByList,
   readStuckPayout,
 } from './silent-payouts.js';
 export type {

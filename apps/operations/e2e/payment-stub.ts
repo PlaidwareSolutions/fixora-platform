@@ -101,6 +101,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   charge_difference: null,
   charge_in_doubt: false,
   dispute_return: null,
+  dispute_left_aside: null,
   recorded_charge: false,
   kept_hold_decisions: [],
   reported_charge: null,
@@ -127,6 +128,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   created_at: AT,
   release_requests: [],
   way_out: null,
+  way_out_refused: null,
   stuck_step: null,
   unmatched_dispute_open: false,
   set_up_by_user_ids: [],
@@ -235,6 +237,9 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   'resolve-loose': ['expected_version', 'reason'],
   'refund-retry': ['expected_version', 'reason'],
   'refund-withdraw': ['expected_version', 'reason'],
+  'refund-given-back': ['amount', 'expected_version', 'given_back_on', 'reason', 'reference'],
+  'refund-given-back-confirm': ['expected_version', 'reason'],
+  'refund-given-back-withdraw': ['expected_version', 'reason'],
   'kept-free': ['expected_version', 'reason'],
   'kept-propose': ['amount', 'charged_for', 'evidence', 'expected_version', 'reason'],
   'kept-confirm': ['decision_id', 'expected_version', 'reason'],
@@ -269,6 +274,19 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
     'refund-withdraw',
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/([0-9a-f-]{36})\/withdraw$/,
   ],
+  [
+    'refund-given-back',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/([0-9a-f-]{36})\/outside-records$/,
+  ],
+  [
+    // the record names its refund
+    'refund-given-back-confirm',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/[0-9a-f-]{36}\/outside-records\/([0-9a-f-]{36})\/confirm$/,
+  ],
+  [
+    'refund-given-back-withdraw',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/[0-9a-f-]{36}\/outside-records\/([0-9a-f-]{36})\/withdraw$/,
+  ],
   ['kept-free', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/kept-hold\/release$/],
   ['kept-propose', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/kept-hold\/charge$/],
   ['kept-confirm', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/kept-hold\/charge\/confirm$/],
@@ -288,6 +306,10 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
 
 /** Less than the hold: it is recorded as it is. */
 export const REPORTED_AMOUNT = { amount_minor: 4500, currency: 'USD' };
+
+/** OD-COM-002-06: whoever helped to set up the company does not send its payout. */
+const setUpByMe = (payout: StubPayout): boolean =>
+  (payout.set_up_by_user_ids ?? []).includes(ME_ID);
 
 export class PaymentStub {
   payments: StubPayment[] = [];
@@ -310,6 +332,8 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's list says that the bank gave back of a recorded charge, once it is checked. */
   bankGaveBack: StubIntent['amount'] | undefined = undefined;
+  /** What the check leaves aside for a dispute that the provider does not show. */
+  leftAside: StubIntent['amount'] | undefined = undefined;
   /** What the provider shows when the disputes are checked; none: the read was interrupted. */
   disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
@@ -336,6 +360,8 @@ export class PaymentStub {
   arrivedAfterAll = false;
   /** What the next question about the whole list of refunds finds. */
   refundListMatches = true;
+  /** What a look at the list finds that Fixora never asked for. */
+  refundInList: ReturnType<typeof usd> | undefined;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
@@ -349,6 +375,10 @@ export class PaymentStub {
   startRefused: string | undefined;
   /** What the provider shows when a person asks about a payout. */
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
+  /** How many payouts that name no request the same list shows (G-COM-005-19). */
+  unnamedPayouts = 0;
+  /** Until when that list settles nothing, because the last attempt is too recent. */
+  tooEarlyUntil: string | undefined;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -529,7 +559,7 @@ export class PaymentStub {
       const extra = sent.filter((f) => !allowed.includes(f));
       const confirmsRead =
         name.endsWith('-reconcile') &&
-        (fields.action === 'CONFIRM' || fields.action === 'CONFIRM_NOT_TAKEN');
+        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND'].includes(String(fields.action));
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -758,6 +788,7 @@ export class PaymentStub {
         if (payment.dispute_return !== null && this.bankGaveBack !== undefined) {
           payment.dispute_return = { undecided: false, amount: { ...this.bankGaveBack } };
         }
+        payment.dispute_left_aside = this.leftAside ?? null;
       }
       return answer;
     }
@@ -797,6 +828,10 @@ export class PaymentStub {
       if (this.chargeShown === 'equal') this.setUpPayout(payment);
       return answer;
     }
+    const asksForMoney = ['refund', 'refund-retry', 'refund-given-back'].includes(name);
+    if (asksForMoney && this.judgedByMe(payment)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'SECOND_PERSON_NEEDED' });
+    }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
         return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
@@ -830,6 +865,9 @@ export class PaymentStub {
     if (name === 'refund-retry' || name === 'refund-withdraw') {
       return this.moveRefund(name, payment, inner);
     }
+    if (name === 'refund-given-back') return this.writeGivenBack(payment, inner, fields);
+    if (name === 'refund-given-back-confirm') return this.confirmGivenBack(payment, inner);
+    if (name === 'refund-given-back-withdraw') return this.withdrawGivenBack(payment, inner);
     const release = payment.hold_release_request;
     if (release && release.operation_id === fields.operation_id && release.resolution !== null) {
       return this.reconcileRefusedRelease(payment, release, fields);
@@ -849,10 +887,40 @@ export class PaymentStub {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
     if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
-      if (this.refundListMatches) delete payment.refund_list_operation_id;
+      if (this.refundInList !== undefined) {
+        payment.found_refunds = [
+          {
+            id: uuid(9870 + this.counter),
+            operation_id: intent.operation_id,
+            amount: this.refundInList,
+            read_at: AT,
+            read_by_user_id: ME_ID,
+          },
+        ];
+      } else if (this.refundListMatches) delete payment.refund_list_operation_id;
       return this.waiting({ payment });
     }
     if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
+    if (fields.action === 'RECORD_FOUND_REFUND') {
+      const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
+      if (one === undefined) return refused('READ_REPLACED');
+      if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      delete payment.found_refunds;
+      payment.refunds = [
+        ...payment.refunds,
+        {
+          id: uuid(9890 + this.counter),
+          payment_id: payment.id,
+          amount: one.amount,
+          status: 'COMPLETED',
+          requested_at: AT,
+          completed_at: AT,
+        },
+      ];
+      payment.state = 'PARTIALLY_REFUNDED';
+      payment.version += 1;
+      return ok({ payment, result: 'APPLIED' });
+    }
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
@@ -1123,6 +1191,99 @@ export class PaymentStub {
     return this.waiting({ payment, refund_id: next });
   }
 
+  /** G-COM-005-40: money of a refund given back another way, written down by the person who is signed in. */
+  private writeGivenBack(
+    payment: StubPayment,
+    id: string,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const refund = payment.refunds.find((r) => r.id === id);
+    if (refund === undefined) return err(404, 'COMMERCE_REFUND_NOT_FOUND');
+    const amount = fields.amount as StubIntent['amount'];
+    const refused = (precondition: string) =>
+      err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+    if (refund.not_paid !== 'OWED') return refused('REFUND_NOT_OWED');
+    const owed = refund.still_owed_amount ?? refund.amount;
+    if (amount.amount_minor > owed.amount_minor) return refused('MORE_THAN_OWED');
+    const record = {
+      id: uuid(9850 + this.counter),
+      standing: 'WAITING' as const,
+      amount,
+      given_back_on: String(fields.given_back_on),
+      reference: String(fields.reference),
+      proposed_by_user_id: ME_ID,
+      proposed_at: AT,
+      confirmed_by_user_id: null,
+      confirmed_at: null,
+      withdrawn_by_user_id: null,
+      withdrawn_at: null,
+    };
+    const earlier = (refund.outside_records ?? []).map((r) =>
+      r.standing === 'WAITING' ? { ...r, standing: 'REPLACED' as const } : r,
+    );
+    payment.version += 1;
+    payment.refunds = payment.refunds.map((r) =>
+      r === refund ? { ...r, outside_records: [...earlier, record] } : r,
+    );
+    return ok({ payment, refund_id: id });
+  }
+
+  private confirmGivenBack(payment: StubPayment, recordId: string): ApiAnswer {
+    const refund = payment.refunds.find((r) => r.outside_records?.some((o) => o.id === recordId));
+    const record = refund?.outside_records?.find((o) => o.id === recordId);
+    const refused = (precondition: string) =>
+      err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+    if (refund === undefined || record?.standing !== 'WAITING') {
+      return refused('OUTSIDE_RECORD_REPLACED');
+    }
+    if (record.proposed_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    const { still_owed_amount: owed = refund.amount, ...rest } = refund;
+    const left = owed.amount_minor - record.amount.amount_minor;
+    const next: StubPayment['refunds'][number] = {
+      ...rest,
+      ...(left === 0
+        ? { not_paid: 'CLOSED', covered: true, given_back: true }
+        : { not_paid: 'OWED', still_owed_amount: { ...owed, amount_minor: left } }),
+      given_back_outside: [
+        ...(refund.given_back_outside ?? []),
+        { amount: record.amount, given_back_on: record.given_back_on },
+      ],
+      outside_records: (refund.outside_records ?? []).map((o) =>
+        o === record
+          ? { ...o, standing: 'CONFIRMED', confirmed_by_user_id: ME_ID, confirmed_at: AT }
+          : o,
+      ),
+    };
+    payment.version += 1;
+    payment.refunds = payment.refunds.map((r) => (r === refund ? next : r));
+    if (left === 0) {
+      const request = payment.intents.find((i) => i.refund_id === refund.id);
+      this.closeItems(payment, request?.reconciliation_item_id);
+    }
+    return ok({ payment, refund_id: refund.id });
+  }
+
+  private withdrawGivenBack(payment: StubPayment, recordId: string): ApiAnswer {
+    const refund = payment.refunds.find((r) => r.outside_records?.some((o) => o.id === recordId));
+    const record = refund?.outside_records?.find((o) => o.id === recordId);
+    if (refund === undefined || record?.standing !== 'WAITING') {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'OUTSIDE_RECORD_REPLACED' });
+    }
+    const taken = { withdrawn_by_user_id: ME_ID, withdrawn_at: AT };
+    payment.version += 1;
+    payment.refunds = payment.refunds.map((r) =>
+      r === refund
+        ? {
+            ...r,
+            outside_records: (r.outside_records ?? []).map((o) =>
+              o === record ? { ...o, standing: 'WITHDRAWN' as const, ...taken } : o,
+            ),
+          }
+        : r,
+    );
+    return ok({ payment, refund_id: refund.id });
+  }
+
   /** What the server states about a recorded charge of `REPORTED_AMOUNT` where `authorized` was authorized. */
   private recordedAs(authorized: StubIntent['amount']): StubPayment['charge_difference'] {
     if (this.chargeIsFor === 'ENDED') return null;
@@ -1357,6 +1518,16 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** This person confirmed that an earlier refund paid nothing, and it is not given back (OD-COM-002-05). */
+  private judgedByMe(payment: StubPayment): boolean {
+    return payment.refunds.some(
+      (r) =>
+        r.completed_at === null &&
+        r.given_back !== true &&
+        payment.intents.some((i) => i.refund_id === r.id && i.not_taken_by_user_id === ME_ID),
+    );
+  }
+
   private closeItems(payment: StubPayment, id: string | null | undefined): void {
     payment.reconciliation_items = payment.reconciliation_items.map((i) =>
       i.id === id && i.status === 'OPEN'
@@ -1402,6 +1573,9 @@ export class PaymentStub {
     if (payout === undefined) return err(404, 'COMMERCE_PAYOUT_NOT_FOUND');
     if (fields.expected_version !== payout.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: payout.version });
+    }
+    if (name !== 'evaluate' && name !== 'payout-reconcile' && setUpByMe(payout)) {
+      return err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYEE_SET_UP_BY_YOU' });
     }
     if (name === 'evaluate') {
       if (payout.state !== 'NOT_ELIGIBLE') return err(409, 'COMMERCE_INVALID_STATE_TRANSITION');
@@ -1532,7 +1706,14 @@ export class PaymentStub {
     if (fields.action === 'READ') {
       const found = this.readFinds;
       change({
-        provider_read: { id: uuid(9901), found, read_at: AT, read_by_user_id: ME_ID },
+        provider_read: {
+          id: uuid(9901),
+          found,
+          read_at: AT,
+          read_by_user_id: ME_ID,
+          ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+          ...(this.tooEarlyUntil !== undefined && { too_early_until: this.tooEarlyUntil }),
+        },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });
       return this.waiting({ payout });

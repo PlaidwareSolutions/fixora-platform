@@ -62,6 +62,14 @@ export function isSameAmount(a: unknown, b: unknown): boolean {
   return one !== undefined && one.currency === other?.currency && equals(one, other);
 }
 
+/** True for two readable amounts of the same currency of which the first is lower. */
+export function isLessThan(a: unknown, b: unknown): boolean {
+  const one = readAmount(a);
+  const other = readAmount(b);
+  if (one === undefined || one.currency !== other?.currency) return false;
+  return compare(one, other) < 0;
+}
+
 /**
  * Whether these amounts leave anything of a charge: compared, and never shown. One that cannot be read counts as
  * something left, so that the server decides.
@@ -72,6 +80,12 @@ export function isSomeLeft(charged: unknown, taken: readonly unknown[]): boolean
   if (all === undefined || !parts.every((part) => part?.currency === all.currency)) return true;
   const known = parts.filter((part): part is Money => part !== undefined);
   return compare(sum(all.currency, known), all) < 0;
+}
+
+/** Whether this amount is no more than the limit the server sent; one that cannot be read is left to the server. */
+export function isWithin(amount: Money, limit: unknown): boolean {
+  const most = readAmount(limit);
+  return most?.currency !== amount.currency || compare(amount, most) <= 0;
 }
 
 /** A typed refund amount: exact, positive and in the payment's currency, or undefined. */

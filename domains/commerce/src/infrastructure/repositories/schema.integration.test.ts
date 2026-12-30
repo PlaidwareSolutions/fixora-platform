@@ -47,6 +47,10 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'payee_amounts.amount_minor': 'non-negative',
   'refunds.amount_minor': 'positive',
   'refund_confirmations.amount_minor': 'positive',
+  'found_refunds.amount_minor': 'positive',
+  'refund_outside_records.amount_minor': 'positive',
+  'refund_fee_readings.taken_minor': 'non-negative',
+  'refund_fee_readings.returned_minor': 'non-negative',
   'disputes.amount_minor': 'positive',
   'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
@@ -140,6 +144,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_checks',
         // G-COM-002-16 (migration 0173)
         'not_taken_reads',
+        // G-COM-005-15: the holds that such a read showed
+        'not_taken_read_holds',
         'not_taken_confirmations',
         // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
         'payout_outcome_reviews',
@@ -152,6 +158,15 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations',
         // G-COM-005-37 (migration 0184)
         'refund_take_backs',
+        // FIX-COM-005 box 4 (migration 0190)
+        'found_refunds',
+        'found_refund_records',
+        'found_refund_looks',
+        // G-COM-005-40
+        'refund_outside_records',
+        'refund_outside_decisions',
+        // G-COM-005-41
+        'refund_fee_readings',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -428,11 +443,15 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other, CONFIDENTIAL
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
     // G-COM-002-7: the answers about a company's account, and the company of an item about one (0179), CONFIDENTIAL
+    // G-COM-005-15: the holds that a read of every hold showed
     // G-COM-006-3: the provider's events nobody could read (0182), CONFIDENTIAL
     // G-COM-005-17: what two people settled about a refund (0183), CONFIDENTIAL
     // G-COM-005-37: a refund's record that two people took back (0184), CONFIDENTIAL
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
-    expect(comments).toHaveLength(44);
+    // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
+    // paid (0190), CONFIDENTIAL
+    // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
+    expect(comments).toHaveLength(51);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -482,6 +501,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_facts.disputed_reference',
         // G-COM-002-20 (0160): what the payout's own data names
         'provider_event_facts.named_request',
+        // G-COM-002-20 part 3 (0188): the company whose provider account sent a payout report
+        'provider_event_facts.payee_provider_reference_id',
         'payout_release_intents.asked_by_user_id',
         // G-COM-005-9 (migration 0153)
         'payout_release_repeats.released_by_user_id',
@@ -498,6 +519,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.confirmed_by_user_id',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
+        'not_taken_read_holds.provider_reference',
         'not_taken_confirmations.read_by_user_id',
         'not_taken_confirmations.confirmed_by_user_id',
         'payout_outcome_reviews.paid_reference',
@@ -507,6 +529,16 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations.confirmed_by_user_id',
         'refund_take_backs.read_by_user_id',
         'refund_take_backs.confirmed_by_user_id',
+        'found_refunds.read_by_user_id',
+        'found_refunds.provider_reference',
+        'found_refund_records.provider_reference',
+        'found_refund_records.read_by_user_id',
+        'found_refund_records.confirmed_by_user_id',
+        'found_refund_looks.read_by_user_id',
+        'refund_outside_records.reference',
+        'refund_outside_records.proposed_by_user_id',
+        'refund_outside_decisions.proposed_by_user_id',
+        'refund_outside_decisions.decided_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -667,6 +699,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // G-COM-005-23 (migration 0188): the moment a person closed it
+        'closed_at',
       ],
       provider_events: [
         'id',
@@ -784,6 +818,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'disputed_reference',
         // G-COM-002-20 (migration 0160): the request a payout report's own data names
         'named_request',
+        // G-COM-002-20 part 3 (migration 0188): the company whose account sent a payout report
+        'payee_provider_reference_id',
         'needs_confirmation',
         'disposition',
         'reconciliation_item_id',
@@ -935,6 +971,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'started_at',
         'created_at',
       ],
+      not_taken_read_holds: ['read_id', 'provider_reference', 'created_at'],
       not_taken_confirmations: [
         'operation_id',
         'read_id',
@@ -985,6 +1022,62 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'currency',
         'amount_minor',
         'confirmed_at',
+      ],
+      found_refunds: [
+        'id',
+        'refund_check_id',
+        'payment_id',
+        'read_by_user_id',
+        'provider_reference',
+        'currency',
+        'amount_minor',
+        'created_at',
+      ],
+      found_refund_records: [
+        'found_refund_id',
+        'payment_id',
+        'read_by_user_id',
+        'refund_id',
+        'provider',
+        'provider_reference',
+        'confirmed_by_user_id',
+        'recorded_at',
+      ],
+      found_refund_looks: [
+        'refund_check_id',
+        'payment_id',
+        'read_by_user_id',
+        'refund_id',
+        'shown',
+        'created_at',
+      ],
+      refund_fee_readings: [
+        'refund_check_id',
+        'currency',
+        'taken_minor',
+        'returned_minor',
+        'created_at',
+      ],
+      refund_outside_records: [
+        'id',
+        'refund_id',
+        'payment_id',
+        'currency',
+        'amount_minor',
+        'given_back_on',
+        'reference',
+        'proposed_by_user_id',
+        'proposed_at',
+        'created_at',
+      ],
+      refund_outside_decisions: [
+        'record_id',
+        'refund_id',
+        'proposed_by_user_id',
+        'outcome',
+        'decided_by_user_id',
+        'decided_at',
+        'created_at',
       ],
       refund_take_backs: [
         'provider_read_id',

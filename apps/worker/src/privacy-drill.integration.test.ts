@@ -773,11 +773,12 @@ describe('FIX-PROD-005: the privacy drill', () => {
     expect(leadsUnsaid(columns)).toEqual([]);
     await rows(
       `CREATE TABLE home.drill_leading (id uuid PRIMARY KEY, work_order_id uuid,
-         about uuid REFERENCES home.properties (id), label text)`,
+         about uuid REFERENCES home.properties (id), asked_by_user_id uuid, label text)`,
     );
     try {
       expect(leadsUnsaid(await readColumns(rows))).toEqual([
         "home.drill_leading.about: leads to home.properties, and the copy's list does not name it",
+        "home.drill_leading.asked_by_user_id: leads to identity.users, and the copy's list does not name it",
         "home.drill_leading.work_order_id: leads to service.work_orders, and the copy's list does not name it",
       ]);
     } finally {
@@ -827,7 +828,6 @@ describe('FIX-PROD-005: the privacy drill', () => {
     'service.work_orders': {
       set: { state: 'COMPLETED', state_changed_at: '2026-01-02T00:00:00Z' },
     },
-    'fulfillment.dispatch_attempts': { set: { mode: 'MANUAL' } },
     'fulfillment.request_availability_windows': {
       set: { starts_at: '2026-01-02T08:00:00Z', ends_at: '2026-01-02T12:00:00Z' },
     },

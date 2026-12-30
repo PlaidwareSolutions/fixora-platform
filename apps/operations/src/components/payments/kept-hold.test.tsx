@@ -58,10 +58,10 @@ const options = (overrides: Partial<KeptHoldOptionsResponse> = {}): KeptHoldOpti
   proposal: null,
   ...overrides,
 });
-const proposal = (confirm_refusal: string | null) => ({
+const proposal = (confirm_refusal: string | null, mine = confirm_refusal !== null) => ({
   decision: DECISION,
   reason: 'The old trap was removed',
-  proposed_by_you: confirm_refusal !== null,
+  proposed_by_you: mine,
   confirm_refusal,
 });
 
@@ -140,10 +140,23 @@ describe('the decision about a kept hold', () => {
     }
   });
 
-  it('the person who proposed it cannot confirm it, and can take it back', () => {
-    const markup = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
-    expect(actions(markup)).toEqual(['kept-hold-withdraw']);
-    expect(markup).toContain('Another staff member must do this');
+  it('D-9: the person who proposed it sees the same button; any other refusal is said in its place', () => {
+    const mine = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
+    expect(actions(mine)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
+    expect(mine).toContain('Whoever proposed this charge cannot confirm it');
+    const another = forms(options({ proposal: proposal(null) }));
+    expect(another).not.toContain('cannot confirm it');
+    const completed = forms(options({ proposal: proposal('WORK_COMPLETED') }));
+    expect(actions(completed)).toEqual(['kept-hold-withdraw']);
+    expect(completed).toContain('The work was completed');
+  });
+
+  it('outside Production one person may do both: the proposer has the button, and no sentence says otherwise', () => {
+    const markup = forms(options({ proposal: proposal(null, true) }));
+    expect(actions(markup)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
+    expect(markup).toContain('you,');
+    expect(markup).not.toContain('needs-another-person');
+    expect(markup).not.toContain('cannot confirm it');
   });
 
   it('a hold that has ended is decided without a word about freeing it', () => {
@@ -218,14 +231,11 @@ describe('a charge that only a report tells of', () => {
       ...overrides,
     });
 
-  it('whoever asked the provider is told that another person confirms', () => {
+  it('D-9: whoever asked the provider sees the same page as everybody else, and who may confirm is said', () => {
     const mine = page(reported(PERSON_ID), ['payment.reconcile']);
-    expect(actions(mine)).toEqual([`reported-check-${OPERATION}`]);
-    expect(mine).toContain('Another staff member must confirm that');
-    expect(actions(page(reported('somebody-else'), ['payment.reconcile']))).toEqual([
-      `reported-confirm-${OPERATION}`,
-      `reported-check-${OPERATION}`,
-    ]);
+    expect(actions(mine)).toEqual([`reported-confirm-${OPERATION}`, `reported-check-${OPERATION}`]);
+    expect(mine).toContain('Whoever asked the provider cannot confirm it');
+    expect(mine).toBe(page(reported('somebody-else'), ['payment.reconcile']));
   });
 
   it('disputed after the read had shown no charge: nothing to confirm, and the provider can be asked again', () => {
@@ -289,6 +299,16 @@ describe('a charge that only a report tells of', () => {
     }
   });
 
+  it('G-COM-005-21: before the second person confirms, it says that a charge without a known fee pays the company nothing yet', () => {
+    const of = reported('somebody-else', {}, { shown: 'CHARGED', charged_amount: usd(30000) });
+    const [request] = of.intents;
+    if (request === undefined) throw new Error('no request');
+    const asked = { ...request, command: 'CapturePayment' as const };
+    expect(reportedWords(of, asked, '$300.00').effect).toContain(
+      'the charge is recorded without one: no payout to the company follows from it',
+    );
+  });
+
   it('of a charge that Fixora asked for: a contradiction, or another amount that is partly owed back', () => {
     const { intents } = reported('somebody-else');
     const shows = (minor: number) =>
@@ -310,6 +330,7 @@ describe('a charge that only a report tells of', () => {
     const html = shows(30000);
     expect(html).toContain('Confirm that the card was charged: $300.00');
     expect(html).toContain('does not fit what Fixora had asked for');
+    expect(html).toContain('or it does not show a Fixora fee that fits a request');
     expect(html).not.toContain('nobody at Fixora charged it');
     expect(html).not.toContain('refund the customer');
     expect(html).not.toContain('No payout to the company follows');

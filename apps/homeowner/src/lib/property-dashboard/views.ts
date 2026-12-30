@@ -7,7 +7,7 @@ import { presentFact } from './provenance';
 /** View models of the picker, the dashboard summary and the failure reports (FIX-HO-003 D2, D9). */
 
 const STATUS_LABEL: Readonly<Record<PropertyResponse['status'], string>> = Object.freeze({
-  DRAFT: 'Draft',
+  DRAFT: 'Saved',
   ACTIVE: 'Active',
   ARCHIVED: 'Archived',
 });

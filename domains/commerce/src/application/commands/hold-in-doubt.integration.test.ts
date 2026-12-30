@@ -310,6 +310,14 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
     expect((await paymentOf(next.id)).state).toBe('AUTHORIZED');
   }
 
+  /** Only every hold of the homeowner can be asked about, and not while the request may arrive (G-COM-005-15). */
+  async function onlyEveryHold(of: Asked): Promise<void> {
+    await look(of);
+    expect((await requestOf(of)).not_taken).toMatchObject({ every_hold: true, read: null });
+    expect(fake.scripts.listHolds.callCount).toBe(0);
+    expect((await paymentOf(of.id)).reported_charge).toBeNull();
+  }
+
   describe('a hold that something names', () => {
     const CASES: readonly (readonly [string, () => Promise<Asked>])[] = [
       ['answered "declined", reported as held', () => disagree('DECLINED')],
@@ -434,22 +442,21 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       await endedAndNewCard(of);
     });
 
-    test('two different holds are named: one that is gone says nothing about the other, so nobody can ask', async () => {
+    test('two different holds are named: one that is gone says nothing about the other, so only every hold can be asked about', async () => {
       const of = await disagree('SUCCEEDED');
       // the same request reported under another reference
       await report(of, { reference: `pi_${randomUUID().slice(0, 12)}` });
-      expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
-      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
+      await onlyEveryHold(of);
+      expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
     });
 
-    test('a report that names no hold beside a named one: nobody can ask, and nothing ends', async () => {
+    test('a report that names no hold beside a named one: only every hold can be asked about, and nothing ends', async () => {
       const of = await disagree('SUCCEEDED');
       await look(of, shows(of, 'DECLINED'));
       await report(of, { reference: null });
-      expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
+      await onlyEveryHold(of);
       expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
       expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
-      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
     });
 
     test('the last alert still cannot be closed by hand', async () => {
@@ -613,16 +620,22 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
         'PROVIDER_NOT_APPLIED:OPEN',
       ]);
       const { version } = await paymentOf(of.id);
-      const again = followUpOf(
-        await inTx((tx) =>
+      const retry = (staff: string) => () =>
+        inTx((tx) =>
           app.commands.retryDeclinedCapture(tx, {
-            actor: person(THIRD_STAFF),
+            actor: person(staff),
             paymentId: of.id,
             expectedVersion: version,
             reason: 'the card was not charged',
           }),
-        ),
-      );
+        );
+      // whoever confirmed that nothing was charged does not also charge again, and nothing is sent
+      expect((await appRejection(retry(OTHER_STAFF)())).details).toEqual({
+        precondition: 'SECOND_PERSON_NEEDED',
+      });
+      expect((await paymentOf(of.id)).version).toBe(version);
+      expect(sends()).toBe(sent);
+      const again = followUpOf(await retry(THIRD_STAFF)());
       fake.scripts.capture.script(answer('SUCCEEDED', of.hold, of.job.price));
       await app.providerCalls.advance(again);
       expect((await paymentOf(of.id)).state).toBe('CAPTURED');

@@ -284,20 +284,12 @@
       "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
       "code": [
         {
-          "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
-        },
-        {
           "file": "apps/management/src/components/management-home.tsx",
           "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
         },
         {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
-        },
-        {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "not for release."
+          "file": "packages/staff-shell/src/about-app.tsx",
+          "text": "<small>(Placeholder)</small>"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -1131,6 +1123,10 @@
       "why": "OD-W6-12.",
       "code": [
         {
+          "file": "apps/operations/src/components/payments/refund-outside.tsx",
+          "text": "const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';"
+        },
+        {
           "file": "apps/homeowner/src/lib/payment/status.ts",
           "text": "return appEnv === 'development' || appEnv === 'staging';"
         },
@@ -1540,6 +1536,28 @@
         {
           "file": "apps/api/src/config.ts",
           "text": "const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
+      "id": "RG-38",
+      "class": "gate",
+      "title": "The question to a waiting customer has no approved words",
+      "who": "Owner",
+      "stage": "paid pilot",
+      "why": "G-ID-009-4. Staff can ask a customer in the app if Fixora should keep looking. The words are placeholders, so the server refuses the question where no placeholder is accepted, as in Production (QUESTION_WORDING_NOT_SET). Until the owner approves them, staff reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits.",
+      "code": [
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{again} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "Your request stays open. <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/tracking/keep-looking.tsx",
+          "text": "{said.text} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -2195,8 +2213,24 @@
       "id": "OUT-02",
       "class": "outside",
       "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
-      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses. The screens offer the two working lists of 2026-12-02 and say that any open claim holds the payout (OD-W6-16), each marked as a placeholder.",
       "code": [
+        {
+          "file": "apps/operations/src/components/claims/claim-list.tsx",
+          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-workbench.tsx",
+          "text": "credit or insurance can be started from it. <small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/complaints/complaint-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/incidents/incident-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
           "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"

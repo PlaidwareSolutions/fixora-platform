@@ -2,15 +2,23 @@ import type { Transaction } from '@fixora/platform-database';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
 import {
+  conflictsAbout,
   isCaptureAttempt,
-  isChargeReported,
-  isHoldShownCharged,
   isReplacedHoldRelease,
   itemsAbout,
 } from './capture-attempts.js';
 import { isGivenBack } from './given-back.js';
+import {
+  type PaymentHold,
+  type SaidOfHolds,
+  holdsOf,
+  isHoldSaidCharged,
+  isHoldShownCharged,
+  reportsCountFrom,
+} from './holds.js';
 import { isHoldReportedCharged, isOwnHoldSaidChargedByOther } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -27,7 +35,7 @@ type Records = Pick<
 /**
  * Whether anything ever said that the hold of this payment was charged: an answer, a report, the
  * provider's record, or a dispute of it, because only a charge can be disputed. Once two people found at the
- * provider that such a report is false, only what came after their read counts, and a dispute always
+ * provider that such a report is false, only what came after their read of that hold counts, and a dispute always
  * (`confirmFalseCharge`, FIX-COM-005 box 4).
  */
 export async function isEverSaidCharged(
@@ -39,16 +47,55 @@ export async function isEverSaidCharged(
   for (const intent of intents) {
     if (await isHoldReportedCharged(runtime, tx, intent)) return true;
   }
-  const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   // a hold that Fixora never recorded: only its request was read
-  if (authorizations.length === 0) return isHoldShownCharged(runtime, tx, payment.id, since);
+  if ((await runtime.payments.listAuthorizations(tx, payment.id)).length === 0) {
+    return isHoldShownCharged(runtime, tx, payment);
+  }
   const attempts = intents.filter(isCaptureAttempt);
-  const holds = authorizations.map((hold) => hold.providerReference);
-  if (await isOwnHoldSaidChargedByOther(runtime, tx, attempts, holds, since)) return true;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
-  return isChargeReported(runtime, tx, payment, authorizations, attempts, about, since);
+  const said = { attempts, conflicts: await conflictsAbout(runtime, tx, attempts, about) };
+  const holds = await holdsOf(runtime, tx, payment);
+  for (const hold of holds) {
+    if (await isHoldEverSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
+  }
+  return false;
+}
+
+/** What the payment's requests to charge say about its holds, for `isHoldEverSaidCharged`. */
+export async function saidOfHolds(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+): Promise<SaidOfHolds> {
+  const attempts = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
+    isCaptureAttempt,
+  );
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
+  return {
+    attempts,
+    conflicts: await conflictsAbout(runtime, tx, attempts, about),
+    namedOnly: PAYMENT_STATES_CHARGED.includes(payment.state),
+  };
+}
+
+/**
+ * `isHoldSaidCharged`, and the same said by the other charge that the number of a charge had carried
+ * (G-COM-005-29). One that names no hold counts for each, as a report does.
+ */
+export async function isHoldEverSaidCharged(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+  hold: PaymentHold,
+  holds: readonly PaymentHold[],
+  said: SaidOfHolds,
+): Promise<boolean> {
+  if (await isHoldSaidCharged(runtime, tx, payment, hold, holds, said)) return true;
+  const since = await reportsCountFrom(runtime, tx, payment.id, hold.requests, hold.reference);
+  const { attempts, namedOnly = false } = said;
+  return isOwnHoldSaidChargedByOther(runtime, tx, attempts, [hold.reference], since, namedOnly);
 }
 
 /**

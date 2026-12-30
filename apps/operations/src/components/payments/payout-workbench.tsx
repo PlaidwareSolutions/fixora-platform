@@ -47,6 +47,7 @@ import {
   KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -217,8 +218,9 @@ function SendSameForm({
       <p>
         It needs a second person: the server refuses it from whoever asked for this payout first,
         asked for a check of its disputes, closed an item about its dispute or about two answers
-        that disagree, or confirmed that a stuck earlier try of this payout failed. It is possible
-        within 23 hours of the first request.
+        that disagree, confirmed what the provider shows of a refund of its payment, or confirmed
+        that a stuck earlier try of this payout failed. It is possible within 23 hours of the first
+        request.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
@@ -288,6 +290,30 @@ const settlesStuck = (request: ReleaseRequest): string =>
     ? ' The payout then counts as failed, and the open items of this request are closed under your name. Another staff member can then ask to send it again: the server refuses that from you.'
     : ' The payout then counts as paid, and the open items of this request are closed under your name.';
 
+/** Payouts of the company that name no request of Fixora: said before a person confirms (G-COM-005-19). */
+function unnamedInWords(request: ReleaseRequest): string | undefined {
+  const count = request.provider_read?.unnamed_payouts;
+  if (count === undefined) return undefined;
+  return count === 1
+    ? 'The company’s account at the provider also has 1 payout that names no request of Fixora and did not fail. Somebody may have made it by hand. Look at it in the provider’s dashboard before you confirm: it may be this money, sent in another amount.'
+    : `The company’s account at the provider also has ${String(count)} payouts that name no request of Fixora and did not fail. Somebody may have made them by hand. Look at them in the provider’s dashboard before you confirm: one may be this money, sent in another amount.`;
+}
+
+/** Why a read settled nothing, and whether asking again helps (G-COM-005-19). */
+function unsettledInWords(read: NonNullable<ReleaseRequest['provider_read']>): string {
+  const asked = `Asked at ${when(read.read_at)}, the provider’s records did not settle it`;
+  if (read.too_early_until !== undefined) {
+    return `${asked}, because that was too soon after the last try to send this payout. A try whose answer got lost can still reach the provider. You can ask again from ${when(read.too_early_until)}.`;
+  }
+  const count = read.unnamed_payouts;
+  if (count === undefined) {
+    return `${asked}. You can ask again later. If it stays so, tell the commerce lead.`;
+  }
+  return count === 1
+    ? `${asked}. The company’s account there also has 1 payout that names no request of Fixora and did not fail. Look at it in the provider’s dashboard. If it has the same amount as this payout, it may be this money: Fixora cannot tell, and asking again does not help. Then tell the commerce lead. Otherwise you can ask again later.`
+    : `${asked}. The company’s account there also has ${String(count)} payouts that name no request of Fixora and did not fail. Look at them in the provider’s dashboard. If one has the same amount as this payout, it may be this money: Fixora cannot tell, and asking again does not help. Then tell the commerce lead. Otherwise you can ask again later.`;
+}
+
 const PRESS_REFRESH = ' Press Refresh in a moment.';
 
 /** The same when two people settle a request whose reports contradict each other (G-COM-005-19). */
@@ -314,6 +340,7 @@ function SettleForm({
   const reason = useReason(`${payoutScope(payout.id)}:${id}`);
   const settled = useExceptionReport();
   const found = confirm === undefined ? undefined : releaseInWords(request, confirm);
+  const unnamed = confirm === 'read' ? unnamedInWords(request) : undefined;
   const stuck = undecided || isReadable(payout);
   const settles = undecided ? settlesUndecided : settlesStuck;
   return (
@@ -353,6 +380,10 @@ function SettleForm({
       {confirm === undefined ? null : (
         <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p>
       )}
+      {unnamed === undefined ? null : <p data-testid="unnamed-payouts">{unnamed}</p>}
+      {undecided && confirm !== undefined ? (
+        <NeedsAnotherPerson who="Whoever asked the provider" />
+      ) : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -392,45 +423,41 @@ function StuckNote({
 }
 
 /**
- * A request whose reports contradict each other: what is known, and the step that the server offers. The
- * person who asked does not see the confirmation: the server would refuse it from them.
+ * A request whose reports contradict each other, or that nobody can explain (G-COM-005-19): what is known,
+ * and the step that the server offers. The confirmation is offered to everybody who holds its key; the
+ * server refuses whoever asked (D-9).
  */
 function Undecided({
   context,
   payout,
   request,
-  userId,
   mayAsk,
   mayConfirm,
 }: FormProps & {
   readonly request: ReleaseRequest;
-  readonly userId: string | undefined;
   readonly mayAsk: boolean;
   readonly mayConfirm: boolean;
 }) {
   const read = request.provider_read;
   const found = request.outcome_step === 'CONFIRM_FOUND' && read !== null;
-  const askedByMe = found && read.read_by_user_id === userId;
   const versioned = `${request.operation_id}:${String(payout.version)}`;
+  // never recorded as sent: no report settled it, so none contradicts another one
+  const unclear = payout.state === 'RELEASE_PENDING' && request === latestRelease(payout);
   return (
     <div data-testid="outcome-undecided" data-request={request.operation_id}>
       <p>
-        The provider’s reports about the request of {when(request.asked_at)} contradict each other.
+        {unclear
+          ? `Nobody can say yet what became of the request of ${when(request.asked_at)}. The provider did not answer it clearly, and what Fixora holds does not settle it.`
+          : `The provider’s reports about the request of ${when(request.asked_at)} contradict each other.`}{' '}
         It is not certain whether the company got this money. Two people settle it: one asks the
         provider, and another one confirms what it shows.{' '}
         {read === null || found
           ? ''
           : read.found === 'NOTHING'
-            ? `Asked at ${when(read.read_at)}, the provider’s records did not settle it. You can ask again later. If it stays so, tell the commerce lead.`
+            ? unsettledInWords(read)
             : `What it showed at ${when(read.read_at)} can no longer be confirmed here. Ask again.`}
       </p>
-      {askedByMe ? (
-        <p data-testid="needs-second-person">
-          {releaseInWords(request, 'read')} You asked, so somebody else must confirm this. Give
-          another staff member the address of this page.
-        </p>
-      ) : null}
-      {found && !askedByMe && mayConfirm ? (
+      {found && mayConfirm ? (
         <SettleForm
           key={`confirm:${versioned}:${read.id}`}
           context={context}
@@ -586,6 +613,8 @@ export function PayoutBody({
   const handedOver = payout.state === 'RELEASE_PENDING' && request?.resolution === 'RECONCILIATION';
   // the server's hint; who may press is its answer: the page only says so beforehand (D-9)
   const sameAgain = payout.way_out === 'SEND_SAME_AGAIN' && request !== undefined;
+  // G-COM-005-23: an older API leaves the field out
+  const undatedJudgement = payout.way_out_refused === 'JUDGED_AT_UNKNOWN_TIME';
   const askedFirst = sameAgain && request.asked_by_user_id === userId;
   // a value this page does not know, or an older API that leaves the field out, offers nothing
   const startNew = payout.stuck_step === 'START_NEW' && request !== undefined;
@@ -599,13 +628,9 @@ export function PayoutBody({
     ...(confirm === undefined ? [] : (['confirm'] as const)),
     ...(undecided.length > 0 ? (['ask', 'confirm'] as const) : []),
   ];
-  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account
+  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account. The page
+  // says so to everybody and keeps the button (D-9)
   const sends = sameAgain || (!again && (action === 'release' || action === 'retry' || startNew));
-  const setUpByMe =
-    sends &&
-    holds('release') &&
-    userId !== undefined &&
-    (payout.set_up_by_user_ids ?? []).includes(userId);
   const versioned = String(payout.version);
   return (
     <Bench facts={<Record payout={payout} />}>
@@ -643,7 +668,22 @@ export function PayoutBody({
         {stuck && !again && request !== undefined ? (
           <StuckNote payout={payout} request={request} />
         ) : null}
-        {handedOver && !sameAgain && !stuck && !again && undecided.length === 0 ? (
+        {handedOver && !sameAgain && undatedJudgement && !stuck && undecided.length === 0 ? (
+          <p data-testid="cannot-send-again">
+            The provider was too busy or could not be reached, and nobody can send this payout again
+            here. Whoever sent it also closed an item about it, and Fixora did not keep the time of
+            that. Look this payout up in the provider’s own records. If it is there, have the
+            provider send its report again: Fixora then follows it. If it is not there, tell the
+            commerce lead. Do not pay the company in another way meanwhile, because the first
+            request may still pay.
+          </p>
+        ) : null}
+        {handedOver &&
+        !sameAgain &&
+        !undatedJudgement &&
+        !stuck &&
+        !again &&
+        undecided.length === 0 ? (
           <p data-testid="handed-over">
             The request to send this payout was held back or not applied, and it was handed to a
             person. Nothing on this page moves this payout. Tell the commerce lead.
@@ -657,14 +697,12 @@ export function PayoutBody({
         {allowed.length === 0 && !waiting && !handedOver ? (
           <p data-testid="no-action">There is nothing to do on this payout now.</p>
         ) : null}
-        {setUpByMe ? (
-          <p data-testid="set-up-by-you">
-            This payout waits for another staff member. You helped to set up this company’s bank
-            account with the payment provider, and nobody may both do that and send money to it.
-            Give a colleague who may send payouts the address of this page. If nobody else can, tell
-            the commerce lead: a second person needs the right to send payouts. The payout is not
-            lost.
-          </p>
+        {sends && holds('release') && (payout.set_up_by_user_ids ?? []).length > 0 ? (
+          <NeedsAnotherPerson
+            who="Whoever helped to set up this company’s bank account with the payment provider"
+            act="send money to it"
+            more="If nobody else can send payouts, tell the commerce lead: a second person needs that right. The payout is not lost."
+          />
         ) : null}
         {again && asker !== undefined && holds('release') ? (
           <AskAgainForm
@@ -675,7 +713,7 @@ export function PayoutBody({
             held={held}
           />
         ) : null}
-        {sameAgain && holds('release') && !setUpByMe ? (
+        {sameAgain && holds('release') ? (
           <SendSameForm
             key={`same:${versioned}:${request.resolved_at ?? ''}`}
             context={context}
@@ -689,7 +727,6 @@ export function PayoutBody({
             context={context}
             payout={payout}
             request={one}
-            userId={userId}
             mayAsk={holds('ask')}
             mayConfirm={holds('confirm')}
           />
@@ -717,7 +754,6 @@ export function PayoutBody({
         ) : null}
         {(action === 'release' || action === 'retry') &&
         !again &&
-        !setUpByMe &&
         asker !== undefined &&
         holds(action) ? (
           <ReleaseForm
@@ -728,7 +764,7 @@ export function PayoutBody({
             kind={action}
           />
         ) : null}
-        {startNew && !again && !setUpByMe && asker !== undefined && holds('start') ? (
+        {startNew && !again && asker !== undefined && holds('start') ? (
           <ReleaseForm
             key={`start:${versioned}`}
             context={context}

@@ -15,6 +15,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { makeOffer, toOffering } from '../../infrastructure/repositories/rules.test-support.js';
+import { strangersOnly } from './application.test-support.js';
 
 /**
  * F3 of the FIX-FUL-002 fix round: `ListOpenDispatchExceptions` filters in SQL. Own file, own empty
@@ -36,6 +37,7 @@ describe('ListOpenDispatchExceptions (F3)', () => {
       logger,
       database: db(),
       clock,
+      jobParties: strangersOnly,
       transitions: createPendingTransitionSink(),
     });
   const tech = '00000000-0000-4000-8000-000000000001';

@@ -15,11 +15,14 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { holdNewsAfterTheEnd } from './every-hold.js';
+import { makesHold } from './holds.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * Whether an earlier request may still move money (G-COM-002-14). A provider report can say
@@ -64,12 +67,12 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
-  tx: Transaction,
-  request: Pick<
-    ProviderCallIntent,
-    'operationId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
+  runtime: Pick<
+    CommerceRuntime,
+    'reconciliation' | 'providerEvents' | 'intents' | 'payments' | 'keptHolds'
   >,
+  tx: Transaction,
+  request: ProviderCallIntent,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -96,6 +99,20 @@ export async function requestInTheWay(
   }
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return undefined;
+  // one hold of this request that is gone says nothing about another one (ADR-0023 RH-16)
+  if (
+    makesHold(request) &&
+    (
+      await unsettledHoldsOf(
+        runtime,
+        tx,
+        await runtime.payments.loadPayment(tx, request.paymentId),
+        request,
+      )
+    ).length > 0
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
+  }
   // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said about it since
   if (
     request.notTakenAt !== null &&
@@ -103,6 +120,14 @@ export async function requestInTheWay(
     !(await runtime.providerEvents.hasReportOfCall(tx, operationId))
   ) {
     return undefined;
+  }
+  // its payment ended because its hold, or every one that it can have made, was seen gone (G-COM-005-15). What the
+  // provider told of since stops a new card until a person has looked at it and closed the item about it
+  if (open.length === 0) {
+    const news = await holdNewsAfterTheEnd(runtime, tx, request, items);
+    // the item that the confirmation closed is no check of what came later
+    if (news === 'OPEN') return 'EARLIER_REQUEST_UNDECIDED';
+    if (news !== undefined && request.notTakenAt !== null) return undefined;
   }
   if (resolution === 'APPLIED') {
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
@@ -116,7 +141,7 @@ export async function requestInTheWay(
   // not who confirmed it. One kept since that does not show the hold gone counts against it
   if (
     open.length === 0 &&
-    request.providerOperation === 'authorize' &&
+    makesHold(request) &&
     (await latestClosedCallRead(tx, operationId))?.finding === 'DECLINED'
   ) {
     return undefined;

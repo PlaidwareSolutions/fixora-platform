@@ -121,6 +121,11 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** C for the alpha with A's server side built and tested; B is a sequencing decision for the owner. Window length and any auto-close are the founder's and counsel's; no number is proposed.
 - **Placeholder until decided (fails closed).** The work order stays `COMPLETED`; no automatic sign-off, no automatic close; the reminder job does not run.
 
+### G-W5-09-1 Who may record something for the homeowner (engineering; area: staff records on a completed job; built 2026-12-30)
+
+- **The rule.** Whoever records the homeowner's sign-off, the outcome or the closing of a job is independent of the job, by the one rule of the staff close and of the confirmed path (OD-SVC-003-04): not the technician, not the person who asked for the job or their household, and nobody of the technician's company, with or without a technician row. The recommended option, taken under the part-owner's standing instruction.
+- **No honest case is stuck.** The homeowner's own sign-off is unchanged and asks for no staff member (one question about it is the owner's: OD-HO-014-04). Any other staff member can record all three; while the homeowner's own sign-off is closed in Production (OD-W7-13), a pilot needs at least one independent staff member with that permission (`work-order.homeowner-instruction`). A fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`, with nothing written: the same person sends it again. What was recorded before keeps its effect.
+
 ### OD-W5-10 What the homeowner sees during and after the visit (founder (product mechanic); carried from FIX-HO-010 hand-off H-7)
 
 **Decided 2026-11-16 (founder, round 17): option A. The homeowner sees a plain-words work status derived only from server-confirmed WorkOrder states, and the arrived card stays until work starts (closing hand-off H-7). Evidence shown to the homeowner remains a separate privacy decision.**
@@ -369,6 +374,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 ### OD-SVC-003-04 What "independent of the job" excludes beyond the facts Service Execution can read (owner; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
 
 **Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): "independent of the job" also refuses other members of the property's household (option D).** Staff of the contractor company who are not technicians are not checked, because nothing in the system can state that today; that stays a recorded limit. Not chosen: keep the three refusals; also refuse earlier handlers of the case.
+
+**Note 2026-12-30 (the limit is closed; option B as well as D; the recommended option, taken under the part-owner's standing instruction).** The reason above no longer holds: Customer & Identity states who is an active member of a company, and Fulfillment and Supply already ask it. Service Execution now reads it too, so a member of the technician's company without a technician row (an owner, office staff) is refused like the others, for the staff close and for the confirmed path after refused work, whether they propose, authorize or execute it. A membership that cannot be read is `SERVICE_PORT_UNAVAILABLE`, never a pass; a known tie counts also when another fact could not be read. Earlier handlers of the case are still not refused. Text below about this limit is the record from before.
 
 - **Question.** The close refuses the work order's own technician, a technician row Supply does not know, the request's creator, a request Fulfillment does not know, and anyone holding a technician row (any status) at the contractor of the work order's technician. Must it also refuse a member of that contractor's organization who holds no technician row (an owner or dispatcher), and anyone who handled the case before (for example the person who assigned the technician or took the request over)?
 - **Why.** Service Execution has no port that states organization membership or who handled the case; adding one is a new cross-domain read.

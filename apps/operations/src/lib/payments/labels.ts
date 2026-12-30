@@ -195,7 +195,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'The provider sent reports that Fixora could not read',
     'Nothing was changed because of them, so what they say is missing in Fixora. Look up each report listed here at the provider, by its number. If one is about a dispute, a refund or a payout, tell the commerce lead before that company is paid: Fixora does not stop a payout for it. If more reports came than are shown, press “Show every report”. Close the item when somebody has dealt with every one of them; a report that comes later opens a new item. If Fixora can read such reports later, the provider can send them again.',
   ),
-  UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
+  // G-COM-002-20 part 3; this wording waits for approval
+  UNMATCHED_PAYOUT: kind(
+    'A payout was reported that matches none of ours',
+    'Look the payout up at the provider, in the company’s account. If it says that the company was paid, a payout to that company that failed is not sent again while this item is open, because this may be that money. Close the item only when you know what the payout was for. Another staff member must then send the failed payout again, not you.',
+  ),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',
     'Close it only when you have found out at the provider which charge the dispute is about. Fixora does not stop a payout for a dispute it cannot match, so nobody should send that company’s payout until you know.',
@@ -215,7 +219,7 @@ const PAYOUT_STEP_FAILED = kind(
 /** A refund that ended without paying anything: two people have looked at the provider already (G-COM-002-16). */
 export const OWED_REFUND_ITEM: ItemKindText = kind(
   'A refund did not go through and is still owed to the customer',
-  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
+  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. If the refund was too large, close this and ask for a new refund of what is really owed. Otherwise send the refund again on this page, which also closes this item. If the card provider cannot give the money back, and Fixora gave it back another way, write that down on this page.',
 );
 
 /** G-COM-005-37: the last such item cannot be closed before the read and its confirmation settled it. */
@@ -232,7 +236,7 @@ export const REPLACED_REFUND_ITEM: ItemKindText = kind(
 
 /** The same, once another refund gave the money back: nothing is left to send. */
 export const COVERED_REFUND_ITEM: ItemKindText = kind(
-  'A refund did not go through, and another refund gave the money back',
+  'A refund did not go through, and the money was given back since',
   'Nothing is owed for this refund any more. Close the item.',
 );
 

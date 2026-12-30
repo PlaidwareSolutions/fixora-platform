@@ -52,6 +52,10 @@ const OPERATIONS = [
   'retryDeclinedRefund',
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
+  // G-COM-005-40: two staff members record a refund that was given back another way
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
   // FIX-COM-005 box 4: the staff decisions about a kept hold
   'getKeptHoldOptions',
   'freeKeptHold',
@@ -90,6 +94,7 @@ const OPERATIONS = [
   'preparePaymentEntry',
   // FIX-CON-010 (plan D-3): the company's payout report
   'listContractorPayouts',
+  'listContractorPayoutsV2',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
   // G-COM-002-11 (a): another setup address for a company that has its account
@@ -173,6 +178,19 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
+  test('no pattern of the contract refuses what the provider sends as the payment method reference', () => {
+    // YAML reads a backslash in single quotes as it stands, so a doubled one is part of the pattern
+    expect(JSON.stringify(document)).not.toMatch(/"pattern":"[^"]*\\{4}/);
+    for (const id of ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2']) {
+      const properties = requestSchema(operation(id))?.properties as Record<string, Schema>;
+      const reference = properties.payment_method_reference;
+      // the command checks it (`isProviderReference`); the contract says the rule in words
+      expect(reference, id).toMatchObject({ type: 'string' });
+      expect(reference, id).not.toHaveProperty('pattern');
+      expect(reference?.description, id).toContain('1 to 255 visible ASCII characters');
+    }
+  });
+
   test('G-COM-005-1: version 2 requires a reason; version 1 is deprecated and cannot carry one', () => {
     expect(requestSchema(operation('capturePaymentV2'))).toMatchObject({
       required: ['expected_version', 'reason'],
@@ -193,6 +211,17 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // G-COM-005-40: money given back another way needs one of each person
+    expect(requestSchema(operation('proposeRefundOutside'))).toMatchObject({
+      required: ['expected_version', 'amount', 'given_back_on', 'reference', 'reason'],
+      additionalProperties: false,
+    });
+    for (const id of ['confirmRefundOutside', 'withdrawRefundOutside']) {
+      expect(requestSchema(operation(id)), id).toMatchObject({
+        required: ['expected_version', 'reason'],
+        additionalProperties: false,
+      });
+    }
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -228,6 +257,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'freeKeptHold',
     'confirmKeptHoldCharge',
     'withdrawKeptHoldCharge',
+    // the second person confirms the amount on record
+    'confirmRefundOutside',
+    'withdrawRefundOutside',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {
@@ -1365,7 +1397,10 @@ describe('G-COM-004-9: the record at the provider that a staff item is about', (
   });
 });
 
-describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
+describe.each([
+  ['listContractorPayoutsV2', '/payouts/v2'],
+  ['listContractorPayouts', '/payouts'],
+])('FIX-CON-010: %s (plan D-2 to D-6)', (operationId, path) => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const asked: unknown[][] = [];
   const known = new Set([COMPANY]);
@@ -1379,6 +1414,7 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
           as_of: 'x',
           has_more: false,
           payouts: [],
+          unfinished_jobs: [{ outcome: 'CHARGED' }],
         });
       },
     },
@@ -1388,23 +1424,21 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
   const route = commerceRoutes({
     application,
     contractorExists: (id) => Promise.resolve(known.has(id)),
-  }).find((r) => r.operationId === 'listContractorPayouts');
-  if (route === undefined) throw new Error('listContractorPayouts is not mounted');
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
   const request = (contractorId: string) =>
     ({ params: { contractorId }, actor: { kind: 'user', id: COMPANY } }) as never;
 
   test('a GET on the administrator key, decided in the path company, ordinary session rules', async () => {
     expect(route.method).toBe('GET');
-    expect(route.path).toBe('/api/v1/contractors/:contractorId/payouts');
+    expect(route.path).toBe(`/api/v1/contractors/:contractorId${path}`);
     expect(route.access?.permission.key).toBe('contractor.payout-report.read');
     expect(route.access?.sessionAge).toBeUndefined();
     expect(route.access?.recentAuthentication ?? false).toBe(false);
     const organization = route.access?.organization;
     expect(await organization?.(request(COMPANY))).toBe(COMPANY);
     expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
-    const bare = commerceRoutes({ application }).find(
-      (r) => r.operationId === 'listContractorPayouts',
-    );
+    const bare = commerceRoutes({ application }).find((r) => r.operationId === operationId);
     expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
   });
 
@@ -1416,8 +1450,22 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
     });
   });
 
+  test('OD-W6-20: an unfinished job is told by version 2 only, and its contract has no amount of the homeowner', async () => {
+    const told = await route.handle(request(COMPANY));
+    const v2 = operationId === 'listContractorPayoutsV2';
+    expect(JSON.stringify(told).includes('CHARGED')).toBe(v2);
+    const names = responseSchemas(operation('listContractorPayoutsV2')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(names).toContain('unfinished_jobs');
+    expect(names).not.toContain('given_back');
+    // the one amount is that of a payout to the company
+    expect(names.filter((name) => name === 'amount')).toHaveLength(1);
+    expect(operation('listContractorPayouts').deprecated).toBe(true);
+  });
+
   test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
-    const names = responseSchemas(operation('listContractorPayouts')).flatMap((schema) =>
+    const names = responseSchemas(operation(operationId)).flatMap((schema) =>
       propertyNames(schema),
     );
     expect(names).toContain('amount_minor');

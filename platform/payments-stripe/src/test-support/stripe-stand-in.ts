@@ -149,6 +149,10 @@ export function stripeStandIn(
           metadata,
         };
       case 'payment_intents': {
+        if (method === 'GET' && id === '') {
+          const of = [...intents.values()].filter((one) => one.customer === form.get('customer'));
+          return list(of.reverse());
+        }
         if (id === '') {
           if (!customers.some((one) => one.id === form.get('customer'))) {
             throw refuse(400, 'resource_missing');
@@ -249,13 +253,36 @@ export function stripeStandIn(
           created,
           currency: 'usd',
           payment_intent: intent.id,
+          charge: intent.latest_charge,
           status:
             intent.card === 'pm_card_pendingRefund' || available < amount ? 'pending' : 'succeeded',
           metadata,
         };
         available -= amount;
+        if (form.has('refund_application_fee')) {
+          const share = Math.round((Number(intent.fee) * amount) / Number(intent.amount));
+          intent.feeReturned = Number(intent.feeReturned ?? 0) + share;
+        }
         refunds.unshift(one);
         return one;
+      }
+      case 'application_fees': {
+        // Fixora's own fees: a request made on a company's account finds none
+        const charged = [...intents.values()].filter(
+          (one) => one.latest_charge === form.get('charge') && one.fee !== null,
+        );
+        return list(
+          onAccount !== null
+            ? []
+            : charged.map((one) => ({
+                id: make('fee'),
+                object: 'application_fee',
+                amount: one.fee,
+                amount_refunded: one.feeReturned ?? 0,
+                charge: one.latest_charge,
+                currency: 'usd',
+              })),
+        );
       }
       case 'disputes': {
         if (method === 'GET') {

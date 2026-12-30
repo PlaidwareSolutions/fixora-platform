@@ -51,7 +51,7 @@ interface Recorded {
 const needsPerson = (n: number) => ({
   record_id: uuid(900 + n),
   kind: n % 2 === 0 ? 'CREATION_NEEDS_PERSON' : 'VISIT_NOT_REACHED',
-  error_code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
+  error_code: n % 2 === 0 ? 'SERVICE_OPEN_WORK_ORDER_EXISTS' : 'VISIT_NOT_REACHED',
   service_request_id: uuid(300 + n),
   work_order_id: n % 2 === 0 ? null : uuid(500 + n),
   work_order_state: n % 2 === 0 ? null : 'SCHEDULED',
@@ -147,7 +147,7 @@ export class ExceptionsStub {
               resolved_at: null,
               correlation_id: null,
               ops_case_id: CASE_ID,
-              withheld: ['entity_type'],
+              withheld: ['entity_type', 'entity_id'],
             },
           ],
           next_after: null,

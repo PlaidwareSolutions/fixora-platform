@@ -27,9 +27,9 @@ import {
   reconcilePayment,
   refundPayment,
 } from '../../lib/payments/payment-api';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem } from '../../lib/payments/lost-records';
 import { readInWords } from '../../lib/payments/read-offer';
-import { alreadyListed, refundItemText } from '../../lib/payments/refund-offer';
+import { alreadyListed, refundItemText, settleFirst } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -146,6 +146,10 @@ export function RefundForm({ context, payment, asker }: FormProps & { readonly a
   const { reason, typed, setTyped, forget } = useRefundDraft(payment.id);
   const amount = readTypedAmount(typed, payment.currency);
   const shown = amount === undefined ? undefined : formatAmount(amount);
+  const first = settleFirst(payment);
+  if (first !== undefined) {
+    return <p data-testid="payment-refund-waits">A new refund cannot be asked for yet. {first}</p>;
+  }
   return (
     <PaymentCommand
       context={context}
@@ -268,10 +272,8 @@ export function CloseItemForm({
   const id = `close-${item.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const lost = isLostCustomerRecord(item);
-  const special = lost
-    ? CUSTOMER_ITEM
-    : (refundItemText(payment, item) ?? newHoldItem(payment, item));
+  const special =
+    customerRecordItem(item) ?? refundItemText(payment, item) ?? newHoldItem(payment, item);
   const text = special ?? itemText(payment, item);
   const before = special?.before ?? beforeClosing(item, false, text);
   return (

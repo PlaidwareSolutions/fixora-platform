@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
+  ME_ID,
   OTHER_STAFF_ID,
   PAYMENTS_ME,
   PaymentStub,
@@ -96,6 +97,21 @@ const confirm = (page: Page, step: string): Promise<void> =>
   panel(page, step)
     .getByRole('button', { name: /^Confirm: / })
     .click();
+
+const refusal = (page: Page): Locator => page.locator('[data-section="actions"] [data-refusal]');
+
+/** The step is there for whoever asked the provider; the server refuses them, and what they typed stays (D-9). */
+async function refusedAsAsker(page: Page, step: string): Promise<void> {
+  expectConsoleErrors(REFUSED_STATUS);
+  await expect(panel(page, step).getByTestId('needs-another-person')).toContainText(
+    'Whoever asked the provider cannot confirm it',
+  );
+  await axe(page);
+  await review(page, step);
+  await confirm(page, step);
+  await expect(refusal(page)).toContainText('Another staff member must confirm this');
+  await expect(panel(page, step).getByLabel('Reason (required)')).toHaveValue(REASON);
+}
 
 async function axe(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
@@ -270,6 +286,64 @@ test('the list of refunds did not match: the look at the whole list is offered a
   expect(ps.violations).toEqual([]);
 });
 
+test('a refund that Fixora never asked for: found by a look at the list, refused to whoever looked, recorded by a colleague', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('CONFIRMED');
+  const stored = ps.payment(1);
+  // Fixora never asked for a refund, so the list is asked for from the charge
+  stored.refunds = [];
+  stored.intents = [
+    stubIntent(1, { command: 'CapturePayment', resolution: 'APPLIED', resolved_at: AT }),
+  ];
+  stored.refund_list_operation_id = operationId(1);
+  stored.intents = stored.intents.map((i) => ({ ...i, operation_id: operationId(1) }));
+  ps.refundInList = usd(5000);
+  await open(page, ps);
+  const list = page.locator(`[data-action="refund-list-${operationId(1)}"]`);
+  await list.getByLabel('Reason (required)').fill(REASON);
+  await list.getByRole('button', { name: 'Review and confirm' }).click();
+  await list.getByRole('button', { name: /^Confirm: / }).click();
+
+  const found = page.locator('[data-action^="found-refund-"]');
+  await expect(found).toContainText('Record a refund that Fixora never asked for: $50.00');
+  await found.getByLabel('Reason (required)').fill(REASON);
+  await found.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(found).toContainText('if it was you, leave this to a colleague');
+  await expect(found).toContainText('Another staff member than the one who asked');
+  await expect(found).toContainText('is still owed, this one can count in its place');
+  await axe(page);
+  await found.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'Another staff member must confirm this',
+  );
+  expect(ps.payment(1).refunds).toEqual([]);
+
+  // the same finding, asked for by somebody else
+  const asked = ps.payment(1);
+  asked.found_refunds = (asked.found_refunds ?? []).map((f) => ({
+    ...f,
+    read_by_user_id: OTHER_STAFF_ID,
+  }));
+  const named = asked.found_refunds[0]?.id ?? '';
+  await found.getByRole('button', { name: 'Review and confirm' }).click();
+  await found.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(found).toHaveCount(0);
+  await expect(page.getByText('The refund of $50.00 is recorded.')).toBeVisible();
+  expect(ps.payment(1).refunds.map((r) => [r.status, r.amount])).toEqual([
+    ['COMPLETED', usd(5000)],
+  ]);
+  const bodies = posts(ps).map(([, body]) => body as Record<string, unknown>);
+  expect(bodies.map((b) => b.action)).toEqual([
+    'READ',
+    'RECORD_FOUND_REFUND',
+    'RECORD_FOUND_REFUND',
+  ]);
+  expect(bodies.map((b) => b.provider_read_id)).toEqual([undefined, named, named]);
+  expect(ps.violations).toEqual([]);
+});
+
 test('a refund that was not sent yet: refused with the next step, then sent once', async ({
   page,
 }) => {
@@ -387,6 +461,181 @@ test('another refund gave back a part: the page says how much is left, and all o
   expect(posts(ps)).toEqual([]);
 });
 
+/** The refund the provider did not pay out, with a record that a colleague wrote down, or without one. */
+function owedRefund(written?: { readonly cents: number; readonly by: string }): PaymentStub {
+  const ps = refunded('UNKNOWN');
+  const payment = ps.payments[0];
+  if (payment === undefined) throw new Error('the stub has one payment');
+  payment.refunds = payment.refunds.map((r) => ({
+    ...r,
+    not_paid: 'OWED',
+    ...(written === undefined
+      ? {}
+      : {
+          outside_records: [
+            {
+              id: operationId(93),
+              standing: 'WAITING',
+              amount: usd(written.cents),
+              given_back_on: '2026-12-22',
+              reference: 'BOOK-17',
+              proposed_by_user_id: written.by,
+              proposed_at: AT,
+              confirmed_by_user_id: null,
+              confirmed_at: null,
+              withdrawn_by_user_id: null,
+              withdrawn_at: null,
+            },
+          ],
+        }),
+  }));
+  return ps;
+}
+
+test('money given back another way is written down by one person, whose own confirmation the server refuses in words (D-9)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = owedRefund();
+  await open(page, ps);
+  const form = panel(page, 'given-back');
+  const look = form.getByRole('button', { name: 'Review and confirm' });
+  await form.getByLabel('Amount the customer got (USD)').fill('60.00');
+  await expect(form).toContainText('Write $50.00 or less');
+  await form.getByLabel('Amount the customer got (USD)').fill('50.00');
+  await form.getByLabel('Day the customer got it').fill('2026-12-22');
+  await form.getByLabel('Reference of that payment').fill('BOOK-17');
+  await expect(look).toBeDisabled();
+  await form.getByLabel('Reason (required)').fill(REASON);
+  await look.click();
+  const statement = page.getByTestId(`refund-given-back-${REFUND}-statement`);
+  await expect(statement).toContainText('the customer got $50.00 on 2026-12-22');
+  await expect(statement).toContainText('This moves no money');
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+  await confirm(page, 'given-back');
+  await expect(page.getByTestId('done')).toContainText('another staff member must confirm it');
+  await expect(page.getByTestId(`refund-given-back-waiting-${REFUND}`)).toContainText('BOOK-17');
+  await expect(page.getByTestId('needs-another-person')).toContainText(
+    'Whoever wrote this record down cannot confirm it',
+  );
+  // no refund is sent beside it
+  await expect(page.getByTestId('payment-refund-waits')).toContainText(
+    '$50.00 another way on 2026-12-22',
+  );
+  await expect(page.locator('[data-action="payment-refund"]')).toHaveCount(0);
+  // nothing counts yet
+  await expect(page.getByTestId('refunds')).toContainText('the customer still has to get it');
+  await axe(page);
+  await review(page, 'given-back-confirm');
+  await confirm(page, 'given-back-confirm');
+  await expect(refusal(page)).toContainText('Another staff member must do this');
+  await expect(panel(page, 'given-back-confirm').getByLabel('Reason (required)')).toHaveValue(
+    REASON,
+  );
+  expect(ps.payment(1).refunds[0]).not.toHaveProperty('given_back_outside');
+  expect(posts(ps).slice(0, 1)).toEqual([
+    [
+      `${REFUND_PATH}/outside-records`,
+      {
+        expected_version: 6,
+        amount: usd(5000),
+        given_back_on: '2026-12-22',
+        reference: 'BOOK-17',
+        reason: REASON,
+      },
+    ],
+  ]);
+  expect(ps.violations).toEqual([]);
+});
+
+for (const by of [ME_ID, OTHER_STAFF_ID]) {
+  test(`a record that waits is withdrawn by ${by === ME_ID ? 'whoever wrote it' : 'a colleague'}, and the refund can be asked for again`, async ({
+    page,
+  }) => {
+    const ps = owedRefund({ cents: 5000, by });
+    await open(page, ps);
+    await expect(page.getByTestId('payment-refund-waits')).toBeVisible();
+    const statement = await review(page, 'given-back-withdraw');
+    await expect(statement).toContainText('Withdraw it only when it is wrong');
+    await axe(page);
+    await confirm(page, 'given-back-withdraw');
+    await expect(page.getByTestId('done')).toContainText('The record is withdrawn');
+    await expect(page.getByTestId('payment-refund-waits')).toHaveCount(0);
+    await expect(page.locator('[data-action="payment-refund"]')).toBeVisible();
+    await expect(panel(page, 'given-back-withdraw')).toHaveCount(0);
+    expect(posts(ps)).toEqual([
+      [
+        `${REFUND_PATH}/outside-records/${operationId(93)}/withdraw`,
+        { expected_version: 6, reason: REASON },
+      ],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
+test('a refund that is not owed any more keeps its record on the page: not counted, and to be settled', async ({
+  page,
+}) => {
+  const ps = owedRefund({ cents: 5000, by: OTHER_STAFF_ID });
+  const payment = ps.payments[0];
+  if (payment === undefined) throw new Error('the stub has one payment');
+  payment.refunds = payment.refunds.map((refund) => {
+    const paid = { ...refund, status: 'COMPLETED' as const, completed_at: AT };
+    delete paid.not_paid;
+    return paid;
+  });
+  await open(page, ps);
+  await expect(page.getByTestId('refunds')).toContainText(
+    'Not counted: check whether the customer got this money twice',
+  );
+  await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+  await expect(panel(page, 'given-back')).toHaveCount(0);
+  await expect(page.getByTestId('payment-refund-waits')).toBeVisible();
+  await axe(page);
+  const statement = await review(page, 'given-back-withdraw');
+  await expect(statement).toContainText('First find out whether the customer got this money');
+  await confirm(page, 'given-back-withdraw');
+  await expect(page.getByTestId('refunds')).not.toContainText('Not counted');
+  expect(ps.violations).toEqual([]);
+});
+
+for (const { cents, left } of [
+  { cents: 5000, left: undefined },
+  { cents: 2000, left: '$30.00' },
+]) {
+  test(`a colleague confirms that $${String(cents / 100)} was given back another way`, async ({
+    page,
+  }) => {
+    const ps = owedRefund({ cents, by: OTHER_STAFF_ID });
+    await open(page, ps);
+    const statement = await review(page, 'given-back-confirm');
+    await expect(statement).toContainText('reference BOOK-17');
+    await expect(statement).toContainText('It cannot be undone');
+    await axe(page);
+    await confirm(page, 'given-back-confirm');
+    await expect(page.getByTestId('done')).toContainText('back another way');
+    const list = page.getByTestId('refunds');
+    await expect(list).toContainText('Given back another way than to the card: ');
+    await expect(panel(page, 'given-back-confirm')).toHaveCount(0);
+    if (left === undefined) {
+      await expect(list).toContainText('the money was given back since');
+      await expect(panel(page, 'given-back')).toHaveCount(0);
+    } else {
+      await expect(list).toContainText(`the customer still has to get ${left}`);
+      await expect(panel(page, 'given-back')).toContainText(`At most ${left}`);
+    }
+    await axe(page);
+    expect(posts(ps)).toEqual([
+      [
+        `${REFUND_PATH}/outside-records/${operationId(93)}/confirm`,
+        { expected_version: 6, reason: REASON },
+      ],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
 test('a refund the provider shows as paid: checked, then confirmed by naming exactly that read', async ({
   page,
 }) => {
@@ -431,12 +680,11 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
   await confirm(page, 'check');
   await expect(page.getByTestId('done')).toContainText('The result is not known yet');
   await page.getByRole('button', { name: 'Refresh' }).click();
-  // whoever asked reads what it showed, and that somebody else confirms it
-  const other = page.getByTestId(/^refund-second-person-/);
-  await expect(other).toContainText('but with $30.00 and not the $50.00 that Fixora asked for');
-  await expect(other).toContainText('Another staff member must confirm that');
-  await expect(panel(page, 'confirm')).toHaveCount(0);
-  await axe(page);
+  // whoever asked sees the button too, and the server refuses them (D-9)
+  await expect(page.getByTestId(/^refund-found-/)).toContainText(
+    'but with $30.00 and not the $50.00 that Fixora asked for',
+  );
+  await refusedAsAsker(page, 'confirm');
   // the same page for a colleague
   const request = ps.payment(1).intents[0];
   if (request?.refund_shown === undefined || request.refund_shown === null)
@@ -445,7 +693,6 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
     { ...request, refund_shown: { ...request.refund_shown, read_by_user_id: OTHER_STAFF_ID } },
   ];
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(other).toHaveCount(0);
   await expect(await review(page, 'confirm')).toContainText('It then counts as a refund of $30.00');
   await axe(page);
   await confirm(page, 'confirm');
@@ -453,6 +700,7 @@ test('the provider paid another amount than asked: a colleague of whoever asked 
   await expect(page.getByTestId('refunds')).toContainText('Fixora asked for $50.00');
   expect(posts(ps).map(([, body]) => (body as { action: string }).action)).toEqual([
     'READ',
+    'CONFIRM',
     'CONFIRM',
   ]);
   expect(ps.violations).toEqual([]);
@@ -488,17 +736,13 @@ test('a refund that failed after it was recorded as paid: one asks, a colleague 
   await confirm(page, 'check');
   await expect(page.getByTestId('done')).toContainText('The result is not known yet');
   await page.getByRole('button', { name: 'Refresh' }).click();
-  const other = page.getByTestId(/^refund-second-person-/);
-  await expect(other).toContainText('it showed that this refund failed');
-  await expect(panel(page, 'failed')).toHaveCount(0);
-  await axe(page);
+  await refusedAsAsker(page, 'failed');
   // the same page for a colleague
   payment.intents = payment.intents.map((i) => ({
     ...i,
     refund_failed: { read_by_user_id: OTHER_STAFF_ID },
   }));
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(other).toHaveCount(0);
   await expect(await review(page, 'failed')).toContainText('it is owed again');
   await axe(page);
   await confirm(page, 'failed');
@@ -506,6 +750,7 @@ test('a refund that failed after it was recorded as paid: one asks, a colleague 
   await expect(panel(page, 'send-again')).toHaveCount(1);
   expect(posts(ps).map(([, body]) => (body as { action: string }).action)).toEqual([
     'READ',
+    'CONFIRM',
     'CONFIRM',
   ]);
   expect(ps.violations).toEqual([]);
@@ -589,3 +834,39 @@ test('an old sign-in: sign in again in place, then the same request once', async
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   expect(ps.violations).toEqual([]);
 });
+
+for (const [name, step] of [
+  ['the same refund again', 'send-again'],
+  ['a new refund', undefined],
+] as const) {
+  test(`D-9: whoever confirmed that a refund paid nothing sees the button too, and is refused in words: ${name}`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = refunded('NOT_APPLIED');
+    const payment = ps.payment(1);
+    payment.intents = payment.intents.map((i) => ({
+      ...i,
+      not_taken_at: AT,
+      not_taken_by_user_id: ME_ID,
+    }));
+    payment.refunds = payment.refunds.map((r) => ({ ...r, not_paid: 'OWED' as const }));
+    await open(page, ps);
+    await expect(page.getByTestId('needs-another-person')).toContainText(
+      'Whoever confirmed that an earlier refund of this payment paid nothing cannot send the next one',
+    );
+    await axe(page);
+    const form =
+      step === undefined ? page.locator('[data-action="payment-refund"]') : panel(page, step);
+    if (step === undefined) await form.getByLabel('Amount to refund (USD)').fill('50.00');
+    await form.getByLabel('Reason (required)').fill(REASON);
+    await form.getByRole('button', { name: 'Review and confirm' }).click();
+    await form.getByRole('button', { name: /^Confirm: / }).click();
+    await expect(refusal(page)).toContainText('Another staff member must do this');
+    await expect(refusal(page)).toContainText('that an earlier refund paid nothing');
+    await expect(page.getByTestId('done')).toHaveCount(0);
+    await expect(form.getByLabel('Reason (required)')).toHaveValue(REASON);
+    expect(ps.payment(1).refunds).toHaveLength(1);
+    expect(ps.violations).toEqual([]);
+  });
+}

@@ -21,12 +21,9 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import {
-  holdInDoubt,
-  isHoldReportedCharged,
-  isHoldUnnamed,
-  namedHolds,
-} from './provider-record.js';
+import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
+import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
+import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -65,7 +62,10 @@ import type { CommerceRuntime } from './runtime.js';
  */
 export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
-type StandingRecords = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>;
+type StandingRecords = Pick<
+  CommerceRuntime,
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents' | 'keptHolds'
+>;
 
 /**
  * Whether the number of this request for a first hold had already carried another request for a hold, and nothing
@@ -135,6 +135,44 @@ async function paidForOthers(
 }
 
 /**
+ * The provider's refunds that this request's own answers called paid or pending, and that the provider then said
+ * had failed: in a report, or in its record when a person asked. A repeat under the same id gives the first answer
+ * back unchanged, so such an answer may be older than the failure (seen in the sandbox on 2026-12-29). It proves
+ * nothing by itself; the read and the second person do.
+ */
+async function failedAfterAnswer(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<readonly string[]> {
+  if (intent.providerOperation !== 'refund' || intent.resolution !== 'RECONCILIATION') return [];
+  const answers = await listOwnAnswers(tx, intent.operationId);
+  const named = new Set(
+    answers.flatMap((own) =>
+      (own.state === 'SUCCEEDED' || own.state === 'PENDING') && own.providerReference !== null
+        ? [own.providerReference]
+        : [],
+    ),
+  );
+  if (named.size === 0) return [];
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('failedAfterAnswer: the intent names no payment');
+  const read = await latestClosedCallRead(tx, intent.operationId);
+  const shownFailed = read?.finding === 'DECLINED' ? read.fact?.providerReference : undefined;
+  const failed: string[] = [];
+  for (const providerReference of named) {
+    const input = { provider: payment.provider, providerReference };
+    if (
+      providerReference === shownFailed ||
+      (await runtime.providerEvents.latestRefundDeclineAt(tx, input)) !== null
+    ) {
+      failed.push(providerReference);
+    }
+  }
+  return failed;
+}
+
+/**
  * A charge whose own last answer was "declined", after a try that nobody answered (G-COM-005-12 d). One that a
  * report or a read declined is not: that says nothing about the request itself.
  */
@@ -151,12 +189,19 @@ export async function notTakenStanding(
   intent: ProviderCallIntent,
 ): Promise<NotTakenStanding> {
   if (intent.resolution === 'APPLIED' || intent.notTakenAt !== null) return 'NO';
-  if (!(await waitsForOutcome(runtime, tx, intent))) return 'NO';
+  const everyHold = await needsEveryHold(runtime, tx, intent);
+  if (!everyHold && !(await waitsForOutcome(runtime, tx, intent))) return 'NO';
   const { operationId } = intent;
   const call = await readPaymentCallStanding(tx, operationId);
   // never sent: it took nothing, and other rules end it
   if (call === undefined) return 'NO';
-  const others = await paidForOthers(runtime, tx, intent);
+  const mayArrive = async (): Promise<boolean> =>
+    call.answerExpected || isPaymentCallInRepeatWindow(tx, operationId);
+  if (everyHold) return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
+  const others = [
+    ...(await paidForOthers(runtime, tx, intent)),
+    ...(await failedAfterAnswer(runtime, tx, intent)),
+  ];
   const isRefund = intent.providerOperation === 'refund';
   const recorded = await readPaymentCall(tx, operationId);
   // its number carried a request of another kind: what proves that one untaken says nothing about this one
@@ -166,7 +211,8 @@ export async function notTakenStanding(
   const otherHold = intent.providerOperation === 'authorize' && intent.resolution !== null;
   const declined = otherHold || (await isDeclinedAfterDoubt(tx, intent));
   if (others.length > 0) {
-    // the money it is said to have moved is recorded for another refund, whatever its own call answered
+    // the money it is said to have moved is recorded for another refund, or did not move after all, whatever its
+    // own call answered
   } else if (otherHold) {
     if (recorded.status === 'SUCCEEDED' || recorded.status === 'PENDING') return 'NO';
   } else if (recorded.status === 'NOT_APPLIED' || (isRefund && recorded.status === 'DECLINED')) {
@@ -188,10 +234,7 @@ export async function notTakenStanding(
     ((isRefund || declined) && own.state === 'DECLINED') ||
     (own.providerReference !== null && others.includes(own.providerReference));
   if (!(await listOwnAnswers(tx, operationId)).every(saysNothingMoved)) return 'NO';
-  if (call.answerExpected || (await isPaymentCallInRepeatWindow(tx, operationId))) {
-    return 'TOO_EARLY';
-  }
-  return 'ASK';
+  return (await mayArrive()) ? 'TOO_EARLY' : 'ASK';
 }
 
 /** What the provider's record is read by, besides what every status read of the request is bound to. */
@@ -274,7 +317,9 @@ async function isRefundSaidToHavePaid(
   if (
     items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT') &&
     !(await wasAboutRefundList(runtime, tx, intent)) &&
-    (await paidForOthers(runtime, tx, intent)).length === 0
+    (await paidForOthers(runtime, tx, intent)).length === 0 &&
+    // or an answer that was older than the failure
+    (await failedAfterAnswer(runtime, tx, intent)).length === 0
   ) {
     return true;
   }
@@ -293,9 +338,13 @@ export async function isSaidToHaveArrived(
   tx: Transaction,
   payment: Payment,
   intent: ProviderCallIntent,
-  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone'>,
+  read: Pick<NotTakenCheck, 'startedAt' | 'holdGone' | 'shownHolds'>,
 ): Promise<boolean> {
   const { operationId } = intent;
+  // that a hold was told of is what the question was about: only what came since the read counts
+  if (intent.providerOperation === 'authorize' && read.holdGone) {
+    return isHoldNewsSince(runtime, tx, payment, intent, read);
+  }
   if ((await readUncomparedAnswer(tx, operationId))?.conflict === true) return true;
   if (intent.providerOperation === 'refund') {
     return isRefundSaidToHavePaid(runtime, tx, payment, intent, read);
@@ -322,9 +371,10 @@ export async function isSaidToHaveArrived(
     runtime,
     tx,
     payment,
-    await runtime.payments.listAuthorizations(tx, payment.id),
     attempts,
     await itemsAbout(runtime, tx, attempts, all),
-    await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
+    false,
+    // what is said about another hold of the payment does not say that this charge arrived
+    intent,
   );
 }

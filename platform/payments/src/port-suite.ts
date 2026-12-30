@@ -13,6 +13,8 @@ import {
   isProviderReference,
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
+  readHoldListAnswer,
+  readPayoutListAnswer,
   readRefundListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
@@ -69,7 +71,8 @@ export type PortOutcome =
   /**
    * A search for a lost record: exactly one record carries the operation id, or two do. A list of a
    * charge's disputes: one that is won, or that one and one that is still open. A list of its refunds:
-   * one that was paid, or that one and one that is still pending.
+   * one that was paid, or that one and one that is still pending. A list of an account's payouts: one
+   * that was paid and names the operation id, or that one and a pending one that names no request.
    */
   | 'FOUND'
   | 'SEVERAL'
@@ -146,7 +149,9 @@ interface MethodCases {
   ) => Promise<unknown>;
   /** Every outcome but the four failures, which every method has, with what the answer must be. */
   readonly answers: Readonly<
-    Partial<Record<PortOutcome, (answer: unknown, references: References) => void>>
+    Partial<
+      Record<PortOutcome, (answer: unknown, references: References, operationId: string) => void>
+    >
   >;
 }
 
@@ -296,6 +301,59 @@ function refundListAnswers(): MethodCases['answers'] {
   return { FOUND: read('SUCCEEDED'), SEVERAL: read('SUCCEEDED', 'PENDING'), NOT_FOUND: read() };
 }
 
+/**
+ * Every payout of one account (G-COM-005-19), read to its end. Money can be sent again on this answer, so
+ * one that was paid or may still be is never left out, and each says which request its data names. A real
+ * account holds payouts of other cases too, so the suite looks for its own.
+ */
+function payoutListAnswers(): MethodCases['answers'] {
+  const read =
+    (count: 0 | 1 | 2) => (answer: unknown, references: References, operationId: string) => {
+      const valid = readPayoutListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      const own = valid.payouts.filter((one) => one.operationId === operationId);
+      assert.equal(own.length, Math.min(count, 1), 'every payout that names the request, once');
+      for (const one of own) {
+        assert.equal(one.providerReference, references.payout, 'the payout read');
+        assert.equal(one.status, 'SUCCEEDED', 'as the provider shows it');
+        assertAmount(one.amount, AMOUNTS.createPayout);
+      }
+      if (count < 2) return;
+      const other = valid.payouts.some(
+        ({ operationId: named, status, amount }) =>
+          named === null &&
+          status !== 'DECLINED' &&
+          amount?.amountMinor === AMOUNTS.createPayout.amountMinor,
+      );
+      assert.ok(other, 'the payout that names no request is there too');
+    };
+  return { FOUND: read(1), SEVERAL: read(2), NOT_FOUND: read(0) };
+}
+
+/**
+ * Every hold of one customer (G-COM-005-15), read to its end. A payment can end on this answer, so a hold
+ * that may still stand is never left out and never shown as gone.
+ */
+function holdListAnswers(): MethodCases['answers'] {
+  const read =
+    (...gone: readonly boolean[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readHoldListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      // every hold, not their order: a provider may list the newest one first
+      assert.deepEqual(
+        valid.holds.map((one) => one.gone).sort(),
+        [...gone].sort(),
+        'every hold, each as the provider shows it',
+      );
+      if (gone.length > 0) {
+        const read = valid.holds.find((one) => one.providerReference === references.authorization);
+        assert.equal(read?.gone, gone[0], 'the hold that was read');
+      }
+    };
+  return { FOUND: read(true), SEVERAL: read(true, false), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -401,6 +459,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     call: ({ gateway }, { capture }) => gateway.listRefunds({ captureReference: capture }, CONTEXT),
     answers: refundListAnswers(),
   },
+  listHolds: {
+    call: ({ gateway }, { customer }) =>
+      gateway.listHolds({ customerReference: customer, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: holdListAnswers(),
+  },
   findCustomerReferences: {
     call: ({ gateway }, { payee }, id) =>
       gateway.findCustomerReferences(
@@ -439,6 +502,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     call: ({ payouts }, { payout }) =>
       payouts.getPayoutStatus({ providerReference: payout }, CONTEXT),
     answers: readAnswers(['PAYOUT_RELEASE', 'PAYOUT_PAID'], AMOUNTS.createPayout, 'payout'),
+  },
+  listPayouts: {
+    call: ({ payouts }, { payee }) =>
+      payouts.listPayouts({ payeeReference: payee, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: payoutListAnswers(),
   },
   findPayees: {
     call: ({ payouts }, _references, id) =>
@@ -492,7 +560,7 @@ export function paymentPortSuite(
         run: async () => {
           const ports = await host.prepare(method, outcome as PortOutcome);
           const answer = await call(ports, named(ports), { operationId: idOf(ports) });
-          check(answer, named(ports));
+          check(answer, named(ports), idOf(ports));
           sentOnce(ports);
         },
       });

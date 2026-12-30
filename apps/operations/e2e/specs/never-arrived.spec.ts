@@ -27,6 +27,7 @@ const id = operationId(1);
 function lost(
   command: 'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment',
   read: { by: string; nothingTaken: boolean; holdGone?: true } | null,
+  everyHold = false,
 ): PaymentStub {
   const ps = new PaymentStub();
   const hold = command === 'AuthorizePayment';
@@ -45,6 +46,7 @@ function lost(
           reconciliation_item_id: itemId(1),
           not_taken: {
             possible_from: FROM,
+            every_hold: everyHold,
             read:
               read === null
                 ? null
@@ -139,6 +141,25 @@ test('a higher hold whose hold is gone: the page says that nothing is held, and 
   expect(ps.violations).toEqual([]);
 });
 
+test('two holds were told of: a second person ends it once every hold is gone, and the page never says that it did not arrive', async ({
+  page,
+}) => {
+  const ps = lost(
+    'AuthorizePayment',
+    { by: OTHER_STAFF_ID, nothingTaken: true, holdGone: true },
+    true,
+  );
+  await open(page, ps);
+  await expect(page.getByTestId(`not-taken-found-${id}`)).toContainText(
+    'every hold that this request can have made is gone from the card',
+  );
+  await expect(page.locator('[data-section="actions"]')).not.toContainText('never arrived');
+  await axe(page);
+  await confirm(page);
+  await expect(page.getByTestId('done')).toContainText('the customer can enter a card again');
+  expect(ps.violations).toEqual([]);
+});
+
 for (const [name, read, testId, words] of [
   ['nobody asked yet', null, 'ask', 'It may still arrive until'],
   [
@@ -146,12 +167,6 @@ for (const [name, read, testId, words] of [
     { by: OTHER_STAFF_ID, nothingTaken: false },
     'no-proof',
     'did not prove',
-  ],
-  [
-    'the same person asked',
-    { by: ME_ID, nothingTaken: true },
-    'second-person',
-    'another staff member must confirm it',
   ],
 ] as const) {
   test(`no button to end it: ${name}`, async ({ page }) => {
@@ -186,6 +201,25 @@ test('a charge declined after an unanswered try: the page says "not charged", an
     'Two staff members saw at the provider that the card was not charged',
   );
   await expect(page.locator('main')).not.toContainText('never arrived');
+  expect(ps.violations).toEqual([]);
+});
+
+test('D-9: whoever asked the provider sees the button too, and the server refuses them in words', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const ps = lost('CapturePayment', { by: ME_ID, nothingTaken: true });
+  await open(page, ps);
+  await expect(panel(page).getByTestId('needs-another-person')).toContainText(
+    'Whoever asked the provider cannot confirm it',
+  );
+  await confirm(page);
+  const refusal = page.locator('[data-section="actions"] [data-refusal]');
+  await expect(refusal).toContainText('Another staff member must confirm this');
+  await expect(refusal).toContainText('about a request that may never have arrived');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByTestId('done')).toHaveCount(0);
+  expect(ps.payment(1).intents[0]?.resolution).toBeNull();
   expect(ps.violations).toEqual([]);
 });
 

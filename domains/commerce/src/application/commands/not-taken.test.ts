@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { requestInTheWay } from './earlier-requests.js';
+import { needsEveryHold } from './every-hold.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { isOwnHoldSaidChargedByOther } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -82,11 +83,16 @@ type Kind = ProviderCallIntent['providerOperation'];
 
 /** What Commerce itself keeps, for one case. */
 let kept: {
+  /** When a report about the request came, for a question about those since a moment, and the hold it names. */
+  reportAt: Date;
   report: boolean;
-  items: { kind: string; status: string }[];
+  reportOf: string | null;
+  items: { kind: string; status: string; createdAt?: Date; updatedAt?: Date }[];
   refundChecks: { operationId: string; refundsShown: string }[];
   state: string;
   unknownRefundAt: Date | null;
+  /** The provider's refunds that a report said had failed. */
+  reportedFailed: string[];
   refunds: { id: string; status: string; providerReference: string | null }[];
 };
 
@@ -94,9 +100,12 @@ beforeEach(() => {
   Object.assign(said, structuredClone(QUIET));
   kept = {
     report: false,
+    reportAt: READ_AT,
+    reportOf: 'pi_seen',
     items: [],
     refundChecks: [],
     unknownRefundAt: null,
+    reportedFailed: [],
     refunds: [],
     state: 'AUTHORIZATION_PENDING',
   };
@@ -105,23 +114,45 @@ beforeEach(() => {
 const runtime = () =>
   ({
     providerEvents: {
-      hasReportOfCall: () => Promise.resolve(kept.report),
+      hasReportOfCall: (_tx: Transaction, _id: string, since?: Date) =>
+        Promise.resolve(kept.report && (since === undefined || kept.reportAt >= since)),
       hasReportedRefund: () => Promise.resolve(kept.report),
       refundsSetAside: () => Promise.resolve([]),
+      listRequestReports: () =>
+        Promise.resolve(
+          kept.report
+            ? [
+                {
+                  outcome: 'CONFIRMED',
+                  providerReference: kept.reportOf,
+                  amount: null,
+                  storedAt: kept.reportAt,
+                },
+              ]
+            : [],
+        ),
+      hasUnplacedHoldReport: () => Promise.resolve(false),
       listRefundChecks: () => Promise.resolve(kept.refundChecks),
       latestUnplacedRefundReportAt: () => Promise.resolve(kept.unknownRefundAt),
+      latestRefundDeclineAt: (_tx: unknown, of: { providerReference: string }) =>
+        Promise.resolve(kept.reportedFailed.includes(of.providerReference) ? READ_AT : null),
     },
     reconciliation: {
       listItemsOfOperation: () => Promise.resolve(kept.items),
       listReconciliationItemsForPayment: () => Promise.resolve([]),
     },
-    intents: { listIntentsForPayment: () => Promise.resolve([]) },
+    intents: {
+      listIntentsForPayment: () => Promise.resolve([]),
+      listShownHolds: () => Promise.resolve([]),
+      latestNotTakenCheck: () =>
+        Promise.resolve({ holdGone: true, startedAt: READ_AT, shownHolds: ['pi_seen'] }),
+    },
     payments: {
       listAuthorizations: () => Promise.resolve([]),
       listRefunds: () => Promise.resolve(kept.refunds),
       loadPayment: () => Promise.resolve({ state: kept.state }),
     },
-    keptHolds: { falseChargeReadAt: () => Promise.resolve(null) },
+    keptHolds: { listFalseChargeReads: () => Promise.resolve([]) },
   }) as never;
 const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}) => {
   asked.kind = providerOperation;
@@ -137,7 +168,11 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
   } as ProviderCallIntent;
 };
 const arrived = (kind: Kind, holdGone = false) =>
-  isSaidToHaveArrived(runtime(), tx, payment, request(kind), { startedAt: READ_AT, holdGone });
+  isSaidToHaveArrived(runtime(), tx, payment, request(kind), {
+    startedAt: READ_AT,
+    holdGone,
+    shownHolds: [],
+  });
 
 describe('the other charge under the number of a charge said that it charged (G-COM-005-29)', () => {
   const EARLIER = new Date(READ_AT.getTime() - 1);
@@ -267,7 +302,26 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     said.own = [{ state: 'NOT_APPLIED' }];
     expect(await standing()).toBe('ASK');
     said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
-    expect(await standing()).toBe('NO');
+    kept.state = 'AUTHORIZED';
+    const raise = () => notTakenStanding(runtime(), tx, request('adjustAuthorization'));
+    expect(await raise()).toBe('NO');
+    said.own = [{ state: 'NOT_APPLIED' }];
+    expect(await raise()).toBe('ASK');
+  });
+
+  test('a first hold that did arrive is asked about by every hold of the homeowner (G-COM-005-15)', async () => {
+    const every = () => needsEveryHold(runtime(), tx, request('authorize'));
+    said.own = [{ state: 'NOT_APPLIED' }];
+    expect(await every()).toBe(false);
+    said.own = [{ state: 'NOT_APPLIED' }, { state: 'PENDING' }];
+    expect(await every()).toBe(true);
+    expect(await standing()).toBe('ASK');
+    said.inRepeatWindow = true;
+    expect(await standing()).toBe('TOO_EARLY');
+    // its number had carried another request: that one may have been for somebody else
+    kept.items = [{ kind: 'PROVIDER_CALL_MISMATCH', status: 'OPEN' }];
+    const used = request('authorize', { resolution: 'RECONCILIATION' });
+    expect(await needsEveryHold(runtime(), tx, used)).toBe(false);
   });
 
   test('its number had carried a request of another kind: that one says nothing about it (G-COM-005-29)', async () => {
@@ -382,6 +436,22 @@ describe('when a request can still arrive, and which read counts (NT-4)', () => 
     });
   });
 
+  test.each(['SUCCEEDED', 'PENDING'])(
+    'a refund answered %s is asked about once that very refund is reported as failed (RF-15)',
+    async (state) => {
+      kept.refunds = [{ id: 'refund-9', status: 'REQUESTED', providerReference: null }];
+      Object.assign(said, { recorded: state, ownAnswer: state, attempts: 1 });
+      said.own = [{ state, providerReference: 're_9' }];
+      const closed = request('refund', { resolution: 'RECONCILIATION', refundId: 'refund-9' });
+      const standing = () => notTakenStanding(runtime(), tx, closed);
+      expect(await standing()).toBe('NO');
+      kept.reportedFailed = ['re_8'];
+      expect(await standing()).toBe('NO');
+      kept.reportedFailed = ['re_9'];
+      expect(await standing()).toBe('ASK');
+    },
+  );
+
   test('a read counts only from after both limits', async () => {
     const at = (startedAt: Date) => isReadLateEnough(tx, OPERATION, { startedAt });
     const before = (moment: Date) => new Date(moment.getTime() - 1);
@@ -410,6 +480,53 @@ describe('a request that two people ended is in nobody’s way (NT-7)', () => {
     expect(await inTheWay()).toBeUndefined();
     kept.items = [{ kind: 'PROVIDER_NOT_APPLIED', status: 'OPEN' }];
     expect(await inTheWay()).toBeUndefined();
+  });
+
+  test('a first hold of which every hold was gone: told of before that read, and nothing since (G-COM-005-15)', async () => {
+    const hold = () =>
+      requestInTheWay(
+        runtime(),
+        tx,
+        request('authorize', { resolution: 'RECONCILIATION', notTakenAt: READ_AT }),
+      );
+    const before = new Date(READ_AT.getTime() - 1);
+    const after = new Date(READ_AT.getTime() + 1);
+    const closed = (updatedAt: Date) => ({ ...CONFLICT, updatedAt });
+    kept.report = true;
+    // the hold that the read showed as gone, whenever it is reported
+    for (const at of [before, READ_AT, after]) {
+      kept.reportAt = at;
+      expect(await hold()).toBeUndefined();
+    }
+    // another one, also when its report was begun before the read
+    kept.reportOf = 'pi_third';
+    for (const at of [before, after]) {
+      kept.reportAt = at;
+      expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
+    }
+    // the item that the confirmation closed is no check of what came later; one closed since is
+    kept.items = [closed(READ_AT)];
+    expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
+    kept.items = [closed(after)];
+    expect(await hold()).toBeUndefined();
+    // the regular check's own item counts too, but not one from before the read, which the confirmation closed
+    const checks = (createdAt: Date) => ({
+      kind: 'PROVIDER_OUTCOME_UNKNOWN',
+      status: 'RESOLVED',
+      createdAt,
+      updatedAt: after,
+    });
+    kept.items = [checks(before)];
+    expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
+    kept.items = [checks(after)];
+    expect(await hold()).toBeUndefined();
+    // one without its name goes by its time
+    kept.items = [];
+    kept.reportOf = null;
+    kept.reportAt = before;
+    expect(await hold()).toBeUndefined();
+    kept.reportAt = READ_AT;
+    expect(await hold()).toBe('EARLIER_REQUEST_UNDECIDED');
   });
 
   test('until something is said about it since', async () => {

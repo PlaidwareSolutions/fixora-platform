@@ -888,6 +888,17 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
     expect(answer).toMatchObject({ status: 'SUCCEEDED', processingFee: null });
   });
 
+  test.each(['succeeded', 'processing'])(
+    'an answer about another hold (%s) says nothing of this charge: its outcome stays unknown',
+    async (status) => {
+      const p = ports([ok(object('payment_intent_captured', { id: 'pi_Fx0000000005', status }))]);
+      expect(
+        await failureCode(p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+      expect(p.sent).toHaveLength(1);
+    },
+  );
+
   test('a card refused on this very capture (402 card_error naming its intent) is a DECLINED answer', async () => {
     const p = ports([error('capture_card_declined')]);
     expect(await p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)).toEqual({
@@ -2335,10 +2346,258 @@ describe('G-COM-005-13: every refund of one charge, whoever asked for it', () =>
     expect(await failureCode(read([page(false, data)]).answer)).toBe('PROVIDER_INVALID_RESPONSE');
   });
 
+  describe('G-COM-005-41: the platform fee of the charge beside its refunds', () => {
+    const CHARGE = 'ch_Fx0000000001';
+    const charged = (n: number, status?: string) => ({ ...refund(n, status), charge: CHARGE });
+    const fee = (change: Record<string, unknown> = {}) => ({
+      id: 'fee_Fx0000000001',
+      object: 'application_fee',
+      amount: 2100,
+      amount_refunded: 300,
+      charge: CHARGE,
+      currency: 'usd',
+      ...change,
+    });
+    const STANDING = { taken: money(2100n, 'USD'), returned: money(300n, 'USD') };
+
+    test('read once on the platform account; a refund that failed does not change what Stripe says', async () => {
+      const p = read([page(false, charged(1, 'failed')), page(false, fee())]);
+      expect(await p.answer).toEqual({
+        complete: true,
+        refunds: [item(1, 'DECLINED')],
+        platformFee: STANDING,
+      });
+      expect(p.sent).toHaveLength(2);
+      expect(p.sent[1]).toMatchObject({
+        method: 'GET',
+        path: '/v1/application_fees',
+        account: null,
+        idempotencyKey: null,
+        query: { charge: CHARGE, limit: '2' },
+        form: {},
+      });
+    });
+
+    test('a fee that names the whole charge object is read too', async () => {
+      const p = read([page(false, charged(1)), page(false, fee({ charge: { id: CHARGE } }))]);
+      expect(await p.answer).toMatchObject({ platformFee: STANDING });
+    });
+
+    test.each<readonly [string, Reply]>([
+      ['a failure of Stripe', error('server_error')],
+      ['no fee on the charge', page(false)],
+      ['two fees', page(false, fee(), fee({ id: 'fee_Fx0000000002' }))],
+      ['more fees than one page', page(true, fee())],
+      ['the fee of another charge', page(false, fee({ charge: 'ch_Fx0000000002' }))],
+      ['more returned than taken', page(false, fee({ amount_refunded: 2101 }))],
+      ['no amount returned', page(false, fee({ amount_refunded: null }))],
+      ['no list', ok({ object: 'list', has_more: false, data: null })],
+      ['a bare array', ok([fee()])],
+    ])('%s: the list of refunds counts all the same, without a fee', async (_name, reply) => {
+      const p = read([page(false, charged(1)), reply]);
+      expect(await p.answer).toEqual({ complete: true, refunds: [item(1)] });
+      expect(p.sent).toHaveLength(2);
+    });
+
+    test('refunds that name two charges, or none: no fee is asked for', async () => {
+      const two = read([page(false, charged(1), { ...charged(2), charge: 'ch_Fx0000000002' })]);
+      expect(await two.answer).toEqual({ complete: true, refunds: [item(1), item(2)] });
+      expect(two.sent).toHaveLength(1);
+      const none = read([page(false, charged(1), refund(2))]);
+      expect(await none.answer).toEqual({ complete: true, refunds: [item(1), item(2)] });
+      expect(none.sent).toHaveLength(1);
+    });
+  });
+
   test('a reference that is no charge is refused before anything is sent', async () => {
     const p = read([], { captureReference: `${ACCOUNT}/re_Fx0000000001` });
     expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
     expect(p.sent).toEqual([]);
+  });
+});
+
+describe('G-COM-005-19: every payout of one account since a request (SC-7, addition of 2026-12-29)', () => {
+  const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
+  const SINCE = String(NOT_BEFORE.getTime() / 1000 - 300);
+  const QUERY = { payeeReference: ACCOUNT, notBefore: NOT_BEFORE };
+  const payout = (n: number, changes: Record<string, unknown> = {}) => ({
+    id: `po_Fx${String(n).padStart(10, '0')}`,
+    object: 'payout',
+    status: 'paid',
+    amount: 500,
+    currency: 'usd',
+    created: 1764590400 + n,
+    metadata: {},
+    ...changes,
+  });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, changes: Record<string, unknown> = {}) => ({
+    providerReference: `${ACCOUNT}/po_Fx${String(n).padStart(10, '0')}`,
+    status: 'SUCCEEDED',
+    amount: money(500n, 'USD'),
+    occurredAt: new Date((1764590400 + n) * 1000),
+    operationId: null,
+    ...changes,
+  });
+  const read = (replies: Reply[], query = QUERY, payouts: 'enabled' | 'withheld' = 'enabled') => {
+    const p = ports(replies, { payouts });
+    return { ...p, answer: p.payouts.listPayouts(query, CONTEXT) };
+  };
+
+  test('one read of the account, from five minutes before the request; each says which request it names', async () => {
+    const p = read([
+      page(
+        false,
+        payout(1, { metadata: { fixora_operation_id: OP } }),
+        payout(2, { status: 'in_transit' }),
+        payout(3, { status: 'failed', metadata: { fixora_operation_id: 'edited by hand' } }),
+        payout(4, { status: 'canceled', metadata: null }),
+        // Stripe's own collection from the company, and one in another currency: no payment Fixora asked for
+        payout(5, { amount: -900 }),
+        payout(6, { currency: 'eur' }),
+      ),
+    ]);
+    expect(await p.answer).toEqual({
+      complete: true,
+      payouts: [
+        item(1, { operationId: OP }),
+        item(2, { status: 'PENDING' }),
+        item(3, { status: 'DECLINED' }),
+        item(4, { status: 'DECLINED' }),
+        item(5, { amount: null }),
+        item(6, { amount: null }),
+      ],
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/payouts',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: { 'created[gte]': SINCE, limit: '100' },
+      form: {},
+    });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, payout(2)), page(false, payout(1))];
+    const whole = read([...same, ...same]);
+    expect(await whole.answer).toEqual({ complete: true, payouts: [item(2), item(1)] });
+    expect(whole.sent[1]?.query).toEqual({
+      'created[gte]': SINCE,
+      limit: '100',
+      starting_after: 'po_Fx0000000002',
+    });
+    const changed = [page(true, payout(2)), page(false, payout(1, { status: 'failed' }))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test('a list that does not end counts as unread', async () => {
+    const pages = Array.from({ length: 10 }, (_, n) => page(true, payout(n + 1)));
+    expect(await read(pages).answer).toEqual({ complete: false });
+  });
+
+  test.each<readonly [string, unknown]>([
+    ['a status this version does not know', payout(1, { status: 'a_new_status' })],
+    ['no amount', payout(1, { amount: null })],
+    ['no currency', payout(1, { currency: null })],
+    ['an object that is no payout', payout(1, { id: 're_Fx0000000001' })],
+  ])('%s: a failure, never a list', async (_name, data) => {
+    expect(await failureCode(read([page(false, data)]).answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('refused before anything is sent: payouts switched off, no account, no time', async () => {
+    for (const p of [
+      read([], QUERY, 'withheld'),
+      read([], { ...QUERY, payeeReference: 'cus_Fx0000000001' }),
+      read([], { ...QUERY, notBefore: undefined as never }),
+    ]) {
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toEqual([]);
+    }
+  });
+});
+
+describe('G-COM-005-15: every hold of one customer, whoever asked for it', () => {
+  const NOT_BEFORE = new Date('2026-12-01T12:00:00.000Z');
+  const QUERY = { customerReference: `${ACCOUNT}/cus_Fx0000000001`, notBefore: NOT_BEFORE };
+  const id = (n: number) => `pi_Fx${String(n).padStart(10, '0')}`;
+  const intent = (n: number, status: unknown = 'canceled', over: object = {}) =>
+    object('payment_intent_requires_capture', { id: id(n), status, metadata: {}, ...over });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, gone = true, operationId: string | null = null) => ({
+    providerReference: `${ACCOUNT}/${id(n)}`,
+    operationId,
+    gone,
+  });
+  const read = (replies: Reply[], query: object = QUERY) => {
+    const p = ports(replies);
+    return { ...p, answer: p.gateway.listHolds(query as typeof QUERY, CONTEXT) };
+  };
+
+  test('one read of the customer since the request; a hold that names no request is in it', async () => {
+    const p = read([
+      page(false, intent(1), intent(2, 'canceled', { metadata: { fixora_operation_id: OP } })),
+    ]);
+    expect(await p.answer).toEqual({ complete: true, holds: [item(1), item(2, true, OP)] });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/payment_intents',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: {
+        customer: 'cus_Fx0000000001',
+        limit: '100',
+        'created[gte]': String(Math.floor(NOT_BEFORE.getTime() / 1000) - 300),
+      },
+      form: {},
+    });
+    expect(await read([page(false)]).answer).toEqual({ complete: true, holds: [] });
+  });
+
+  test.each<readonly [string, object]>([
+    ['still held', intent(1, 'requires_capture')],
+    ['charged', intent(1, 'succeeded', { amount_received: 12_550 })],
+    ['being charged', intent(1, 'processing')],
+    ['waiting for a card', intent(1, 'requires_payment_method')],
+    ['waiting for the bank', intent(1, 'requires_action')],
+    ['a status this version does not know', intent(1, 'expired')],
+    ['cancelled, but money was received', intent(1, 'canceled', { amount_received: 1 })],
+    ['cancelled, without a word about money', intent(1, 'canceled', { amount_received: null })],
+  ])('%s: never shown as gone', async (_name, data) => {
+    expect(await read([page(false, data)]).answer).toEqual({
+      complete: true,
+      holds: [item(1, false)],
+    });
+  });
+
+  test('two pages are read twice, and count only when nothing changed between', async () => {
+    const same = [page(true, intent(2)), page(false, intent(1))];
+    expect(await read([...same, ...same]).answer).toEqual({
+      complete: true,
+      holds: [item(2), item(1)],
+    });
+    const changed = [page(true, intent(2)), page(false, intent(1, 'requires_capture'))];
+    expect(await read([...same, ...changed]).answer).toEqual({ complete: false });
+  });
+
+  test('a page that fails, or an object that is no hold: a failure, never a list', async () => {
+    const half = read([page(true, intent(2)), error('server_error')]);
+    expect(await failureCode(half.answer)).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    const wrong = read([page(false, { ...intent(1), id: 're_Fx0000000001' })]);
+    expect(await failureCode(wrong.answer)).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('without a customer or a time it is refused before anything is sent', async () => {
+    for (const bad of [
+      { ...QUERY, customerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      { ...QUERY, notBefore: undefined },
+    ]) {
+      const p = read([], bad);
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toEqual([]);
+    }
   });
 });
 

@@ -26,7 +26,13 @@ import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js'
 import { requireState } from '../../domain/state-machines/common.js';
 import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { isPayeeReadyForHold } from './payee-status.js';
-import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
+import {
+  type HeldKind,
+  conflictWasClosed,
+  endSpareCustomerAsk,
+  heldItemOf,
+  openHeldItem,
+} from './held-asks.js';
 import {
   type CommerceRuntime,
   type UserActor,
@@ -96,6 +102,8 @@ export interface PaymentEntryDto {
   readonly entry: PaymentEntryView;
 }
 
+const NAME = 'PreparePaymentEntry';
+
 const unavailable = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_UNAVAILABLE);
 const held = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_HELD);
 
@@ -152,7 +160,12 @@ async function checkedPayment(
 
 type Asked =
   | { readonly kind: 'HELD' }
-  | { readonly kind: 'RECORDED'; readonly customerReference: string }
+  | {
+      readonly kind: 'RECORDED';
+      readonly customerReference: string;
+      /** An older ask of this payer that is still open: it is ended, never sent. */
+      readonly spare?: string;
+    }
   | {
       readonly kind: 'ASK';
       readonly intent: CustomerReferenceIntent;
@@ -170,6 +183,14 @@ async function recordedOrAsked(
   actor: UserActor,
   payment: Payment,
 ): Promise<Asked> {
+  // One request for this payer and company at a time, before anything is read: the unique key of open asks does
+  // not stop one whose reads are older than another request's whole ask, call and record.
+  await runtime.customerReferences.lockAsks(
+    tx,
+    payment.payerUserId,
+    payment.provider,
+    payment.payeeOrganizationId,
+  );
   // The open ask is read BEFORE the recorded reference. Each statement reads its own snapshot, and
   // a concurrent request records the reference and resolves the ask in one commit: read the other
   // way round, a request could miss the reference (not yet committed) and then miss the ask (just
@@ -181,16 +202,20 @@ async function recordedOrAsked(
     payment.provider,
     payment.payeeOrganizationId,
   );
+  const profile = await runtime.profiles.loadProfileReference(
+    tx,
+    payment.payerUserId,
+    payment.provider,
+    payment.payeeOrganizationId,
+  );
+  if (profile !== undefined) {
+    return {
+      kind: 'RECORDED',
+      customerReference: profile.providerCustomerReference,
+      ...(intent === undefined ? {} : { spare: intent.operationId }),
+    };
+  }
   if (intent === undefined) {
-    const profile = await runtime.profiles.loadProfileReference(
-      tx,
-      payment.payerUserId,
-      payment.provider,
-      payment.payeeOrganizationId,
-    );
-    if (profile !== undefined) {
-      return { kind: 'RECORDED', customerReference: profile.providerCustomerReference };
-    }
     // the last ask's own late rejection closed it while a person has its item (P15-D2): no new ask
     // until that person closes the item
     const last = await runtime.customerReferences.loadLastIntent(
@@ -248,6 +273,25 @@ async function recordReference(
 ): Promise<string> {
   const intent = await runtime.customerReferences.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
+  const profile = await runtime.profiles.loadProfileReference(
+    tx,
+    intent.payerUserId,
+    intent.provider,
+    intent.payeeOrganizationId,
+  );
+  if (profile !== undefined && profile.providerCustomerReference !== customerReference) {
+    // an older version of the server recorded another customer meanwhile: that one stays the payer's
+    await endSpareCustomerAsk(
+      runtime,
+      tx,
+      actor,
+      payment,
+      intent,
+      profile.providerCustomerReference,
+      NAME,
+    );
+    return profile.providerCustomerReference;
+  }
   if (intent.resolution === null) {
     await runtime.profiles.recordProfileReference(tx, {
       payerUserId: intent.payerUserId,
@@ -266,12 +310,6 @@ async function recordReference(
     return customerReference;
   }
   // a concurrent request recorded it first under the same ask: the record holds the same reference
-  const profile = await runtime.profiles.loadProfileReference(
-    tx,
-    intent.payerUserId,
-    intent.provider,
-    intent.payeeOrganizationId,
-  );
   if (intent.resolution !== 'RECORDED' || profile === undefined) {
     throw new Error('PreparePaymentEntry: a succeeded ask is resolved without its reference');
   }
@@ -321,11 +359,21 @@ async function customerReferenceOf(
   try {
     asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
   } catch (error) {
-    // two first requests raced to record the open ask; the loser takes the winner's ask
+    // another request recorded the open ask without the lock (an older version): this one takes that ask
     if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
     asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
   }
-  if (asked.kind === 'RECORDED') return asked.customerReference;
+  if (asked.kind === 'RECORDED') {
+    const { spare, customerReference } = asked;
+    if (spare !== undefined) {
+      await database.transaction(async (tx) => {
+        const intent = await runtime.customerReferences.lockIntent(tx, spare);
+        if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
+        await endSpareCustomerAsk(runtime, tx, actor, payment, intent, customerReference, NAME);
+      });
+    }
+    return customerReference;
+  }
   if (asked.kind === 'HELD') throw held();
   const { operationId } = asked.intent;
   const outcome: CallOutcome = await callPaymentProvider(

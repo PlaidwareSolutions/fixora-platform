@@ -59,7 +59,10 @@ export interface PaymentOptions {
     completed: boolean;
     notPaid?: 'OWED' | 'CLOSED';
     inQuestion?: boolean;
+    covered?: boolean;
     stillOwed?: number;
+    /** Given back another way than to the card, on 2026-12-22. */
+    otherWay?: number;
   }[];
   /** The minor units charged for work that was not completed; `for` is WORK unless given, `null` when nobody decided it. */
   readonly unfinished?: { readonly minor: number; readonly for?: unknown } | null;
@@ -110,8 +113,12 @@ export function paymentBody(o: PaymentOptions = {}) {
       requested_at: AT,
       completed_at: r.completed ? AT : null,
       ...(r.notPaid === undefined ? {} : { not_paid: r.notPaid }),
+      ...(r.covered === undefined ? {} : { covered: r.covered }),
       ...(r.inQuestion === undefined ? {} : { in_question: r.inQuestion }),
       ...(r.stillOwed === undefined ? {} : { still_owed_amount: usd(r.stillOwed) }),
+      ...(r.otherWay === undefined
+        ? {}
+        : { given_back_outside: [{ amount: usd(r.otherWay), given_back_on: '2026-12-22' }] }),
     })),
     unfinished_work_charge:
       o.unfinished === undefined || o.unfinished === null

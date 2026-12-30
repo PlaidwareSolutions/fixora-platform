@@ -1,13 +1,14 @@
 'use client';
 
 import type { SupplyCredentialResponse } from '@fixora/api-client';
+import { dayText } from '@fixora/staff-shell';
 
 import { credentialOffer, evidenceOffered } from '../../lib/credentials/offer';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { CredentialEvidence } from './credential-evidence';
 import { CredentialDecision, type DecisionContext } from './decision-forms';
 import { CREDENTIAL_KIND, CREDENTIAL_STATUS, CREDENTIAL_TONE } from './labels';
-import { Coded, When } from '../blocks';
+import { Coded } from '../blocks';
 
 /**
  * The credentials of a technician or of a company with the audited document read and the decisions
@@ -48,12 +49,11 @@ export function CredentialTable({
                 </span>
               </p>
               <p className="row-note">
+                {/* a day, kept as its midnight in UTC: no time of day, and the same day in every zone */}
                 Expires{' '}
-                {credential.expires_at === null ? (
-                  'not stated'
-                ) : (
-                  <When iso={credential.expires_at} />
-                )}
+                {credential.expires_at === null
+                  ? 'not stated'
+                  : dayText(credential.expires_at, 'UTC')}
                 {credential.decision_reason_code === null ? null : (
                   <>
                     ; decision reason <Coded code={credential.decision_reason_code} />

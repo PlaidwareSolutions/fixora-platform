@@ -418,16 +418,25 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ),
     }),
     // ---- contractor (FIX-CON-010: the company's own payouts, amounts and statuses) ---------------
-    route({
-      method: 'GET',
-      path: '/contractors/:contractorId/payouts',
-      operationId: 'listContractorPayouts',
-      permission: CONTRACTOR_PAYOUT_REPORT_READ,
-      audience: 'contractor',
-      errors: READ_ERRORS,
-      handle: async (request) =>
-        ok(await queries.getContractorPayouts(pathId(request, 'contractorId', 'contractor_id'))),
-    }),
+    // Version 1 is retired in place for `listContractorPayoutsV2`: its contract has the amounts that the
+    // homeowner of an unfinished job was charged and got back, which a company does not see (OD-W6-20 option
+    // A). So its list of those jobs is always empty; everything else is answered as before
+    ...[false, true].map((v2) =>
+      route({
+        method: 'GET',
+        path: `/contractors/:contractorId/payouts${v2 ? '/v2' : ''}`,
+        operationId: v2 ? 'listContractorPayoutsV2' : 'listContractorPayouts',
+        permission: CONTRACTOR_PAYOUT_REPORT_READ,
+        audience: 'contractor',
+        errors: READ_ERRORS,
+        handle: async (request) => {
+          const report = await queries.getContractorPayouts(
+            pathId(request, 'contractorId', 'contractor_id'),
+          );
+          return ok(v2 ? report : { ...report, unfinished_jobs: [] });
+        },
+      }),
+    ),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',
@@ -766,6 +775,87 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const result = await commands.withdrawUnsentRefund(transactionOf(request), {
           ...onPayment(request),
           refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-40: money of a refund that the provider did not pay out was given back another way; Fixora
+      // sends nothing. One staff member writes it down, another one confirms it
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records',
+      operationId: 'proposeRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'given_back_on',
+          'reference',
+          'reason',
+        ]);
+        const result = await commands.proposeRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          amount: body.amount,
+          givenBackOn: body.given_back_on,
+          reference: body.reference,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/confirm',
+      operationId: 'confirmRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.confirmRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/withdraw',
+      operationId: 'withdrawRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
           reason: body.reason,
         });
         return ok(result.data);

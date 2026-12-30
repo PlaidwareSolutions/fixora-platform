@@ -15,12 +15,16 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
+import { isCaptureAttempt, isReplacedHoldRelease, itemsAbout } from './capture-attempts.js';
 import {
-  isCaptureAttempt,
+  holdSubjectOf,
+  holdsOf,
   isHoldShownCharged,
-  isReplacedHoldRelease,
-  itemsAbout,
-} from './capture-attempts.js';
+  makesHold,
+  namedHolds,
+  referencesOf,
+  reportsCountFrom,
+} from './holds.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -35,7 +39,9 @@ import type { CommerceRuntime } from './runtime.js';
  *   amendment). The hold it was asked on is read: it can be charged once only, so it answers for the
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
- *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
+ *   read only to see that it is gone; then a person may end the payment, and a card is entered again. The same
+ *   for a new hold in place of an earlier one (ADR-0023 RH-14): the payment then stays on the earlier one, and
+ *   the homeowner may ask for a new hold again.
  * - A hold whose answer and report disagree, or whose request number already carried another request
  *   (G-COM-005-29). It is read in the same way, and always confirmed by a second person.
  * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read to see that it is
@@ -132,22 +138,24 @@ async function chargeStanding(
  * person who saw one hold gone would then say nothing about the other. An answer that the request is
  * still pending names a hold too: that hold may yet be made.
  */
-async function wrongHoldReference(
+export async function wrongHoldReference(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
-  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return undefined;
+  if (!makesHold(intent) || intent.resolution === 'APPLIED') return undefined;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
-  if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  // while a new hold is asked for, the payment stands on the earlier one (ADR-0023 RH-11)
+  const waiting = intent.providerOperation === 'authorize' ? 'AUTHORIZATION_PENDING' : 'AUTHORIZED';
+  if (payment?.state !== waiting) return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (intent.resolution === null && call?.status !== 'UNKNOWN') return undefined;
   // the number carried a request of another kind (G-COM-005-29): its answer names no hold of this one
-  if (call !== undefined && call.operation !== 'authorize') return undefined;
+  if (call !== undefined && call.operation !== intent.providerOperation) return undefined;
   const answered = call?.status === 'SUCCEEDED' && call.fact !== null ? [call.fact] : [];
   const reported = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
-    subject: 'AUTHORIZATION',
+    subject: holdSubjectOf(intent),
     operationIds: [intent.operationId],
     providerReference: null,
   });
@@ -208,7 +216,7 @@ export async function isNumberOfOtherCharge(
  * that is gone says nothing about the other, and when the number carried a request of another kind.
  */
 async function doubtfulHoldReference(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> {
@@ -256,6 +264,8 @@ export async function isOwnHoldSaidChargedByOther(
   intents: readonly ProviderCallIntent[],
   holds: readonly (string | null)[],
   since: Date | null,
+  /** Only a hold that it names. */
+  namedOnly = false,
 ): Promise<boolean> {
   for (const intent of intents) {
     if (!(await isNumberOfOtherCharge(runtime, tx, intent))) continue;
@@ -263,7 +273,7 @@ export async function isOwnHoldSaidChargedByOther(
     const said = (await listOwnAnswers(tx, intent.operationId)).some(
       ({ state, providerReference, savedAt }) =>
         state === 'SUCCEEDED' &&
-        (providerReference === null || holds.includes(providerReference)) &&
+        (providerReference === null ? !namedOnly : holds.includes(providerReference)) &&
         (since === null || savedAt >= since) &&
         (intent.notTakenAt === null || savedAt >= intent.notTakenAt),
     );
@@ -330,7 +340,7 @@ export async function stillTellsOfOtherRequest(
 
 /** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */
 export const holdReadForGone = async (
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<string | undefined> =>
@@ -348,7 +358,7 @@ export async function providerReadStanding(
   intent: ProviderCallIntent,
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
-  if (intent.providerOperation === 'authorize') {
+  if (makesHold(intent)) {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
   } else if (isReplacedHoldRelease(intent)) {
     // the payment waits for nothing here, and no confirmed read would move it
@@ -412,8 +422,7 @@ export async function isShownDoneOnly(
     // the hold answers for every request to charge the payment
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'CAPTURE_PENDING') return false;
-    const since = await runtime.keptHolds.falseChargeReadAt(tx, payment.id);
-    return isHoldShownCharged(runtime, tx, payment.id, since);
+    return isHoldShownCharged(runtime, tx, payment);
   }
   if (intent.providerOperation !== 'refund') return false;
   if ((await readRefundRecord(runtime, tx, intent.operationId)).paid === null) return false;
@@ -590,7 +599,7 @@ export async function holdReportedSince(
 ): Promise<boolean> {
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: 'AUTHORIZATION',
+    subject: holdSubjectOf(input.intent),
     operationIds: [input.intent.operationId],
     providerReference: input.holdReference,
   });
@@ -609,48 +618,41 @@ export async function holdReportedSince(
  * A dispute that names the hold says the same, because only a charge can be disputed (G-COM-005-27).
  */
 export async function isHoldReportedCharged(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'keptHolds' | 'intents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
-  if (intent.providerOperation !== 'authorize' || intent.resolution === 'APPLIED') return false;
+  if (!makesHold(intent) || intent.resolution === 'APPLIED') return false;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) return false;
   const { provider } = payment;
   const holdReferences = await namedHolds(runtime, tx, payment, intent);
-  return (
+  // no second hold is known of: what is said is about the one that is recorded
+  if (intent.providerOperation === 'replaceAuthorization' && holdReferences.length === 0) {
+    return false;
+  }
+  const known = referencesOf(await holdsOf(runtime, tx, payment));
+  const isReported = async (
+    references: readonly string[],
+    named: string | null = null,
+  ): Promise<boolean> =>
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider,
       operationIds: [intent.operationId],
-      holdReferences,
-      since: await runtime.keptHolds.falseChargeReadAt(tx, payment.id),
-    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
-  );
-}
-
-/** Every hold that an answer to this request, or a report about it, names. */
-export async function namedHolds(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
-  tx: Transaction,
-  payment: Payment,
-  intent: ProviderCallIntent,
-): Promise<readonly string[]> {
-  const call = await readPaymentCall(tx, intent.operationId);
-  const named = [
-    call !== undefined && 'fact' in call ? call.fact : null,
-    ...(await listOwnAnswers(tx, intent.operationId)),
-    ...(await runtime.providerEvents.listRequestReports(tx, {
-      provider: payment.provider,
-      subject: 'AUTHORIZATION',
-      operationIds: [intent.operationId],
-      providerReference: null,
-    })),
-  ];
-  return named.flatMap((n) => {
-    const reference = n?.providerReference ?? null;
-    return reference === null ? [] : [reference];
-  });
+      holdReferences: references,
+      otherHolds: known.filter((reference) => !references.includes(reference)),
+      since: await reportsCountFrom(runtime, tx, payment.id, [intent], named),
+    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references });
+  const distinct = [...new Set(holdReferences)];
+  if (distinct.length < 2) return isReported(distinct);
+  // each one was found to be charged or not by itself, and a charge that is recorded waits for nobody (RH-16)
+  const charges = await runtime.payments.listCaptures(tx, payment.id);
+  for (const reference of distinct) {
+    if (charges.some((charge) => charge.providerReference === reference)) continue;
+    if (await isReported([reference], reference)) return true;
+  }
+  return false;
 }
 
 /**

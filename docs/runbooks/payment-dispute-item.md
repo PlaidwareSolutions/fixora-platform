@@ -22,9 +22,9 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A refund that waits for the dispute
 
-While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first. **When Fixora could not record the dispute, closing its item is not enough** (G-COM-005-34): the check below must show how it ended.
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. It is not sent either when the person who asked for it then closes the item or asks for the check: another person asks for the refund, or sends it again. Look at the provider first. **When Fixora could not record the dispute, closing its item is not enough** (G-COM-005-34): the check below must show how it ended.
 
-**If the dispute is real, do not refund while it is open:** the bank may give the same money back. Once it has ended, the check of the disputes says what the bank gave back, and Fixora lets only the rest be refunded. Until then it refuses "Send again what the provider did not take" (`SEND_AGAIN`) too (`DISPUTE_REPORTED`), and afterwards to whoever closed an item of the dispute or asked for the check (`SECOND_PERSON_NEEDED`). `READ` only asks the provider and never sends a refund. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
+**If the dispute is real, do not refund while it is open:** the bank may give the same money back. Once it has ended, the check of the disputes says what the bank gave back, and Fixora lets only the rest be refunded. Until then it refuses "Send again what the provider did not take" (`SEND_AGAIN`) too (`DISPUTE_REPORTED`), and afterwards to whoever closed an item of the dispute or asked for the check (`SECOND_PERSON_NEEDED`). `READ` only asks the provider and never sends a refund. **To end a refund that was tried and must not go out:** a day after Fixora first tried it, one staff member checks it with the provider on the payment's page, and another one confirms there that it took nothing. Nothing is sent, and the refund no longer counts. If the page does not offer it, tell the commerce lead.
 
 **What to do about a dispute that Fixora could not record,** on a payment that does not read `DISPUTED`, for example because a part was already refunded:
 
@@ -33,6 +33,8 @@ While one of these items about a dispute is open, no refund of the payment is ta
 3. The page shows "Given back by the bank". **Another person,** who did neither, asks for the refund of what is left. If a new report comes in after the check, check again.
 
 A payment that reads `DISPUTED` has no refund, as before, unless two people recorded its charge (see below).
+
+**A refund that was paid just while the dispute was being reported** (G-COM-002-26) is the exception. The money went out, so Fixora must say so. On the payment, press "Check with the provider" at that refund. When the provider shows it as paid, **another person** confirms it. The payment stays disputed, no new refund becomes possible, and the payout stays refused. Tell the commerce lead: the bank may give the same money back a second time.
 
 What comes next for a refund that was already asked for depends on its own open item:
 
@@ -71,7 +73,7 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. Whoever asked for a check of the disputes (below) is refused in the same way. If several people each did one of these, each of them is refused. **So let one person ask for the check and close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
-**If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it, and you cannot send it any more. Another person can often start it again (`StartPayoutAgain`), but not always. If the provider was too busy or could not be reached, "send the same again" is then refused for everybody (`SECOND_PERSON_NEEDED`), and "start again" is refused while that request is unclear (`EARLIER_REQUEST_UNDECIDED`): tell the commerce lead (G-COM-005-23). Let someone else close the item or ask for the check.
+**If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it, and you cannot send it any more. Another person can often start it again (`StartPayoutAgain`), but not always. If the provider was too busy or could not be reached, a third person can send the same payout again within 23 hours of the first request: somebody who did not release it, closed no item about it and asked for no check. They press after you have finished; if you close an item or ask for a check after that, nothing goes out and they press again. "Start again" is refused while that request is unclear (`EARLIER_REQUEST_UNDECIDED`). It is still better to let someone else close the item or ask for the check.
 
 ## The payout after a recorded dispute has ended
 
@@ -87,7 +89,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | Two or more disputes | Refused until every one of them ended `WON` and every item is closed |
 | A different outcome later, an update in the same second as the win or after it, or a report Fixora could not record | Refused, **also after you close the item**. Ask for a check (next section) |
 
-**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again: on the payout's page, **Send the same (amount) again**. Whoever released it is refused, and the page says so beforehand. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
+**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again: on the payout's page, **Send the same (amount) again**. Whoever released it is refused, and the page says so beforehand. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED`, `JUDGED_AT_UNKNOWN_TIME` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
 
 ## When the reports disagree: check the disputes at the provider
 
@@ -104,7 +106,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
 | `UNKNOWN_DISPUTE` | The provider shows a dispute that Fixora was never told about | Look at it at the provider. Wait for its report, then check again. If no report comes, tell the commerce lead |
-| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge |
+| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead. When the provider shows no dispute at all and the payment does not read `DISPUTED`, and no report or earlier check said that the bank took the money, this counts as "the bank gave nothing back" for a refund, but not when two people recorded the charge. Otherwise the page may say how much stays aside for the reported dispute: **another person** can then refund the rest of the charge, not more. An earlier refund that is larger than that rest is not sent: withdraw it, or, when it was tried, let a second person confirm after 23 hours that it never arrived. The payout waits |
 | `NOT_READ` | The provider did not answer, or its list changed while it was read | Check again |
 
 **No answer appears?** The read was interrupted. Ask again. Use a new `Idempotency-Key` every time: a repeated key reads nothing.
@@ -117,7 +119,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 **A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout, and asked for no check of the disputes. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear. One reason: the provider never answered an earlier request, even if it reported that payout as failed. Then no button moves the payout, and pressing again does not help (G-COM-005-26). Do not pay the contractor another way: tell the commerce lead.
 
-**Since 2026-12-29: the reports about a payout contradict each other,** or an earlier request was never answered. The payout's page then says so and offers "Ask the provider what happened to this payout". One person asks. **Another person** confirms what the provider shows, on the same page. The payout then reads paid or failed, as the provider shows it, and its item is closed. If it failed, another person than the one who confirmed can ask to send it again. If the page offers no question to the provider, nothing can be read: tell the commerce lead.
+**Since 2026-12-29: the reports about a payout contradict each other,** or an earlier request was never answered. The payout's page then says so and offers "Ask the provider what happened to this payout". One person asks. **Another person** confirms what the provider shows, on the same page. The payout then reads paid or failed, as the provider shows it, and its item is closed. If it failed, another person than the one who confirmed can ask to send it again. If the page offers no question to the provider, nothing can be read: tell the commerce lead. **If the page says that nobody can say what became of the request,** the same two steps apply. Fixora then asks for all payouts of the company since that request. Asked within five minutes of the last try, it settles nothing: ask again later. If the page says that the company also has payouts that name no request, look at them in the provider's dashboard before you confirm. When the provider shows none for it, nothing can be confirmed and the payout stays blocked: tell the commerce lead, and do not pay the contractor another way.
 
 **A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
 
@@ -210,7 +212,19 @@ If the page says no, it says why in words. The codes below are the server's:
 - **`CHARGE_REPORTED`:** the provider reported that this hold was charged, or that the customer's bank disputes it, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
 - **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
 - **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
-- **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
+- **`RESOLVED`:** this way does not cover the payment. Tell the commerce lead.
+
+**More than one hold, or a hold told of without its name.** One hold that is gone says nothing about another, so the page asks about every hold of the request, and two people decide:
+
+1. Look at the homeowner's holds at the provider. Cancel those of this job there, or wait until they lapse. Do not cancel a hold of another job.
+2. 23 hours after the request, press **Check with the provider** (while the request is still open the button is called **Ask the provider what happened**). It sends nothing to the homeowner's card.
+3. When the page shows that every hold of the request is gone, **another** person confirms it with a reason. The payment ends, and the homeowner can enter a card again.
+
+The page offers no confirmation while a hold still stands, was charged or is disputed, or while the homeowner's list holds one that names no request of Fixora. For that last one there is no way out yet: tell the commerce lead (G-COM-005-15).
+
+**Why does one person no longer suffice?** The provider reported a hold since the request that names nothing that Fixora knows. It can be any homeowner's. Until somebody has seen this homeowner's whole list, nobody knows, so two people and 23 hours after the request are needed.
+
+**The payment has ended, and an item "conflicting answers" is open?** The provider told of another hold for the same request, or of a charge. The homeowner cannot enter a card meanwhile. Look at the hold at the provider. If it is still there, cancel it. When it is gone and was never charged, close the item, and a new card works. If it was charged or disputed, closing the item does not help: tell the commerce lead.
 
 **The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
 
@@ -242,5 +256,11 @@ If the provider reports something new about the same record later, you get a new
 | `UNMATCHED_PAYOUT`, no payment | The contractor's connected account, its payouts, around the time of the item. One is **below zero and names an earlier payout** | Somebody took that payout back from the contractor's bank. Fixora still shows the first payout as it was | Find out who did it and why. Do not send the payout again by yourself. Tell the commerce lead, then close the item with what you found |
 | `UNMATCHED_PAYOUT`, no payment | The same place. One is **below zero and names no earlier payout** | **Nobody took a payout back.** The company's balance at Stripe was below zero, and Stripe collected the difference from their bank | Do not search for who did it. Look for a refund or a dispute of that company just before it, and write it in the reason when you close the item. If you find none, tell the commerce lead |
 | `PROVIDER_OUTCOME_UNKNOWN` on a payment that reads `AUTHORIZED` | The payment. If it reads **canceled**, somebody cancelled the card hold | The card can no longer be charged with this hold. Fixora still shows `AUTHORIZED` | Do not press charge: Stripe refuses it. Tell the commerce lead (G-COM-006-1), then close the item with what you found |
+
+**What an `UNMATCHED_PAYOUT` item holds back.** Example: a $400 payout to Ali's company failed, and then Stripe reports that $400 was paid to that company in a payout Fixora does not know. While this item is open, a payout to that company that was sent before cannot be sent again (`PAYOUT_REPORT_UNMATCHED`), because the company may already have the money. That includes a payout Stripe was too busy to take the first time. A payout that was never sent is not held. The list of open items names the company; a member of that company cannot close the item. Look the reported payout up in the company's account at Stripe:
+
+- **It was for something else** (somebody made it in the Dashboard, or Stripe collected a balance below zero): write that in the reason and close the item. Another staff member then sends the payout again; the server refuses the person who closed the item. If you released the payout yourself and closed the item, a third person sends it again.
+- **It was the money of the failed payout:** do not send it again, and do not close the item. Tell the commerce lead.
+- **Not clear:** leave the item open and tell the commerce lead.
 
 A hold that Stripe ended by itself after about 7 days opens no item. You find out when a charge of it is refused.

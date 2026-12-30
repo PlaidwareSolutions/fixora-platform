@@ -52,3 +52,5 @@ No blocker. Fixed: M-1 (the later-page rules are pure functions `visibleLater` a
 ### 5.5 Notes
 
 - Gap G-OPSW-004-1 is registered in `docs/execution/wave-8/founder-decisions-needed.md` section 25.
+
+**Note 2026-12-30 (D-2, layout only).** The event type, its version, the producing domain and the identifiers stand under "Details for support" of each entry. The line a person reads holds the name and the time. Nothing shown before is removed.

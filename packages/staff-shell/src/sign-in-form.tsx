@@ -1,9 +1,10 @@
 'use client';
 
 import type { SignInFailureReason, SignInOutcome, SignInRequest } from '@fixora/auth-client';
-import { type SyntheticEvent, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './services.js';
+import { takeFocus } from './use-confirm-focus.js';
 
 /**
  * The sign-in form of the composed provider, shown inside the gate (FIX-OPSW-001 D2). Offers the
@@ -21,6 +22,10 @@ const FAILURE_COPY: Readonly<Record<SignInFailureReason, string>> = {
   weak_password: 'That did not work. Check what you entered and try again.',
 };
 
+/** The provider answers a used code as a wrong one, so this says both; the way on is the button below. */
+const CODE_REFUSED =
+  'That did not work. A code works only once. Check it, or ask for a new one with the button below.';
+
 export function SignInForm() {
   const { provider, session, reporter, profile } = useServices();
   const { idPrefix } = profile;
@@ -28,16 +33,31 @@ export function SignInForm() {
   const [code, setCode] = useState('');
   const [token, setToken] = useState('');
   const [codeSent, setCodeSent] = useState(false);
+  const codeField = useRef<HTMLInputElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const [notSent, setNotSent] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SignInFailureReason | undefined>(undefined);
+  /** The code itself was refused: only then is a new one offered. */
+  const [refused, setRefused] = useState(false);
+  const [sentAgain, setSentAgain] = useState(false);
+
+  // a button that was off while it was sending has lost the focus, and can take it again only now
+  useEffect(() => {
+    if (notSent > 0) takeFocus(again.current);
+  }, [notSent]);
 
   async function run(request: SignInRequest): Promise<SignInOutcome> {
     setBusy(true);
     setFailure(undefined);
+    setSentAgain(false);
     const outcome = await session.signIn(request);
     setBusy(false);
     if (outcome.kind === 'failed') {
       setFailure(outcome.reason);
+      if (request.method === 'email_code' && request.step === 'confirm') {
+        setRefused(outcome.reason === 'invalid' || outcome.reason === 'expired');
+      }
       reporter.report({
         kind: 'error',
         name: 'sign_in_failed',
@@ -55,13 +75,25 @@ export function SignInForm() {
     });
   };
 
+  async function sendAgain(): Promise<void> {
+    const outcome = await run({ method: 'email_code', step: 'send', email });
+    if (outcome.kind !== 'code_sent') {
+      setNotSent((n) => n + 1);
+      return;
+    }
+    setCode('');
+    setRefused(false);
+    setSentAgain(true);
+    codeField.current?.focus();
+  }
+
   const offers = new Set(provider.methods);
   if (offers.size === 0) return null;
   return (
     <>
       {failure === undefined ? null : (
         <p role="alert" className="error">
-          {FAILURE_COPY[failure]}
+          {codeSent && failure === 'invalid' ? CODE_REFUSED : FAILURE_COPY[failure]}
         </p>
       )}
       {offers.has('fixture') ? (
@@ -87,6 +119,7 @@ export function SignInForm() {
           <form onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}>
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
+              ref={codeField}
               id={`${idPrefix}-code`}
               name="code"
               inputMode="numeric"
@@ -100,6 +133,22 @@ export function SignInForm() {
             <button type="submit" disabled={busy}>
               Continue
             </button>
+            <p role="status">{sentAgain ? `We emailed a new code to ${email}.` : ''}</p>
+            {refused ? (
+              <p>
+                <button
+                  ref={again}
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    void sendAgain();
+                  }}
+                >
+                  Email me a new code
+                </button>
+              </p>
+            ) : null}
             <p>
               <button
                 type="button"
@@ -109,6 +158,8 @@ export function SignInForm() {
                   setCodeSent(false);
                   setCode('');
                   setFailure(undefined);
+                  setRefused(false);
+                  setSentAgain(false);
                 }}
               >
                 Use a different email

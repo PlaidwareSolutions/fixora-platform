@@ -101,7 +101,8 @@ test('queue: the lists the server returned, who started each, and rule R-1 on th
   ];
   const world = await enter(page, rs);
   await expect(page.getByRole('heading', { name: 'AI review', exact: true })).toBeVisible();
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const queue = page.locator('[data-section="queue"] tbody tr');
   await expect(queue).toHaveCount(3);
   await expect(queue.nth(0)).toContainText('No active safety policy (held for a person)');
@@ -775,13 +776,13 @@ test('send back for more evidence: the request, and the server refusing it at it
     review(2, { hold_reasons: HELD_PERSON, returns: 2 }),
   ];
   await enter(page, rs, open(1));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 0 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has not been sent back yet.');
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   const first = rs.requestsTo(/\/complete$/);
   expect(first[0]?.body).toEqual({ expected_version: 7, outcome: 'MORE_EVIDENCE_REQUIRED' });
   await page.goto(open(2));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 2 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has been sent back 2 times already.');
   const form = panel(page, 'send-back');
   await form.getByLabel(/Private note/).fill('kept note');
   await press(form, 'Review and confirm').click();

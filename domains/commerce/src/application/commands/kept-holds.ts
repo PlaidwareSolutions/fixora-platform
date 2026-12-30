@@ -23,6 +23,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { isRecord } from '../../domain/value-objects/checks.js';
 import type { ApprovedScopeView, WorkRecord } from '../ports/ports.js';
+import { listMoneyItems } from './customer-items.js';
 import { closeItem } from './advance.js';
 import {
   isCaptureAttempt,
@@ -398,7 +399,7 @@ export async function chargeStandingOf(
   const standing =
     charges.length === 0
       ? null
-      : await readCaptureStanding(runtime, tx, payment, authorizations, charges, userId, true);
+      : await readCaptureStanding(runtime, tx, payment, charges, userId, true);
   return { authorizations, held, standing };
 }
 
@@ -558,7 +559,7 @@ export async function confirmKeptHoldChargeCommand(
       now: runtime.clock(),
     });
     // the items of the earlier charges, which are proven to have taken nothing, as another try closes them
-    const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+    const items = await listMoneyItems(runtime, tx, paymentId);
     // not the one that goes on telling of another request, which this charge does not answer
     const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
     const closed =

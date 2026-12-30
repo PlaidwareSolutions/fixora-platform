@@ -178,7 +178,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -759,6 +759,37 @@ describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor ki
       // never a member of the payee company, as a confirmation: staffPayeeMember is denied
       allow: { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
     },
+    // G-COM-005-40: two staff members record that a refund was given back another way
+    ...(
+      [
+        [
+          'proposeRefundOutside',
+          '',
+          {
+            amount: { amount_minor: 100, currency: 'USD' },
+            given_back_on: '2026-01-02',
+            reference: 'matrix reference',
+          },
+        ],
+        ['confirmRefundOutside', `/${randomUUID()}/confirm`, {}],
+        ['withdrawRefundOutside', `/${randomUUID()}/withdraw`, {}],
+      ] as const
+    ).map(([operationId, step, fields]): Row => ({
+      operationId,
+      permission: 'payment.refund',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/refunds/${randomUUID()}/outside-records${step}`,
+      body: (s) => ({ ...versioned(s), ...fields, reason: 'matrix refund given back otherwise' }),
+      // never a member of the payee company, as a confirmation: staffPayeeMember is denied
+      allow:
+        // it moves nothing and never counted, so it needs no refund policy
+        operationId === 'withdrawRefundOutside'
+          ? { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' }
+          : { who: ['staff'], status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    })),
     // FIX-COM-005 box 4: the staff decisions about a kept hold. The job of this payment did not end, so
     // no hold is kept; a member of the payee company is refused before that
     {
@@ -1030,6 +1061,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor ki
       allow: { who: ['payeeAdmin'], status: 200 },
     },
     {
+      operationId: 'listContractorPayoutsV2',
+      permission: 'contractor.payout-report.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payouts/v2`,
+      // the payee company's administrator only; its technician, another company's administrator
+      // and staff who are members of the payee company are refused
+      allow: { who: ['payeeAdmin'], status: 200 },
+    },
+    {
       operationId: 'getPaymentAsStaff',
       permission: 'payment.staff-read',
       staff: true,
@@ -1093,9 +1136,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (41 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 41 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 45 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(41);
+    expect(ROWS).toHaveLength(45);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

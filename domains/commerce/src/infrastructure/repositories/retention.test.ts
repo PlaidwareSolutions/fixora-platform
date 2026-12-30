@@ -45,6 +45,8 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-refund-checks.sql') ||
     // G-COM-002-16: a request that never arrived (migration 0173)
     name.endsWith('_commerce-not-taken-reads.sql') ||
+    // G-COM-005-15: the holds that such a read showed
+    name.endsWith('_commerce-not-taken-read-holds.sql') ||
     // FIX-COM-005 box 4: the checks of a payout whose reports contradict each other
     name.endsWith('_commerce-payout-outcome-reviews.sql') ||
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (migration 0175)
@@ -58,16 +60,22 @@ const files = readdirSync(migrations).filter(
     // G-COM-005-17: what two people settled about a refund (migration 0183)
     name.endsWith('_commerce-refund-confirmations.sql') ||
     // G-COM-005-37: a refund that failed after it was recorded as paid (migration 0184)
-    name.endsWith('_commerce-refund-take-backs.sql'),
+    name.endsWith('_commerce-refund-take-backs.sql') ||
+    // FIX-COM-005 box 4: a refund that Fixora never asked for
+    name.endsWith('_commerce-found-refunds.sql') ||
+    // G-COM-005-40: money given back outside the provider
+    name.endsWith('_commerce-refund-outside-records.sql') ||
+    // G-COM-005-41: Fixora's fee as the provider showed it
+    name.endsWith('_commerce-refund-fee-readings.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one retention class per commerce table', () => {
-  test('the twenty-two commerce migrations create the forty-four tables', () => {
-    expect(files).toHaveLength(22);
-    expect(tables).toHaveLength(44);
+  test('the twenty-six commerce migrations create the fifty-one tables', () => {
+    expect(files).toHaveLength(26);
+    expect(tables).toHaveLength(51);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

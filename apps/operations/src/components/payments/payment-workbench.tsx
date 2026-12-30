@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -17,7 +18,7 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -39,8 +40,10 @@ import {
 import { newHoldItem } from '../../lib/payments/new-hold';
 import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
-  isRefundJudgedBy,
+  feeAtProviderInWords,
+  isRefundJudged,
   isWithBank,
+  outsideOffer,
   refundInWords,
   refundItemText,
   refundOffer,
@@ -61,12 +64,14 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
+import { FoundRefundActions } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
-import type { PaymentContext } from './payment-forms';
+import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
-import { RefundActions } from './refund-actions';
+import { RefundActions, RefundListForm } from './refund-actions';
+import { RefundOutsideActions } from './refund-outside';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -85,13 +90,14 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item)
-            ? CUSTOMER_ITEM.label
-            : (
-                refundItemText(payment, item) ??
-                newHoldItem(payment, item) ??
-                itemText(payment, item)
-              ).label}{' '}
+          {
+            (
+              customerRecordItem(item) ??
+              refundItemText(payment, item) ??
+              newHoldItem(payment, item) ??
+              itemText(payment, item)
+            ).label
+          }{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -112,6 +118,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
 }
 
 function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
+  const feeAtProvider = feeAtProviderInWords(payment, when);
   return (
     <section className="card" aria-labelledby="payment-title" data-section="payment">
       <h2 id="payment-title">The payment</h2>
@@ -164,11 +171,13 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
           <>
             <dt>Given back by the bank</dt>
             <dd data-testid="bank-return">
-              {payment.dispute_return.undecided
-                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
-                : isNoAmount(payment.dispute_return.amount)
-                  ? 'Nothing'
-                  : amountText(payment.dispute_return.amount)}
+              {payment.dispute_left_aside !== null
+                ? `Not known. The provider does not show a dispute that was reported. ${amountText(payment.dispute_left_aside)} stays aside for it. Only the rest of the charge can be refunded.`
+                : payment.dispute_return.undecided
+                  ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                  : isNoAmount(payment.dispute_return.amount)
+                    ? 'Nothing'
+                    : amountText(payment.dispute_return.amount)}
             </dd>
           </>
         )}
@@ -186,6 +195,12 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             </ul>
           )}
         </dd>
+        {feeAtProvider === undefined ? null : (
+          <>
+            <dt>Fixora’s fee at the provider</dt>
+            <dd data-testid="provider-fee">{feeAtProvider}</dd>
+          </>
+        )}
         <dt>Disputes</dt>
         <dd data-testid="disputes">
           {payment.disputes.length === 0 ? (
@@ -204,6 +219,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               check={payment.dispute_check}
               byBank={payment.dispute_return}
               recorded={payment.recorded_charge}
+              aside={payment.dispute_left_aside}
             />
           )}
         </dd>
@@ -331,8 +347,17 @@ export function PaymentBody({
     // no refund is sent beside one that may be unanswered (D-15)
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
+  const found = foundRefundsOf(payment);
+  const listApart = listRequestApart(payment);
+  // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
+  const outside = payment.refunds.flatMap((refund) => {
+    const offer = outsideOffer(payment, refund);
+    if (offer === undefined || (held !== undefined && offer.waiting === undefined)) return [];
+    return [{ refund, offer: held === undefined ? offer : { ...offer, owed: undefined } }];
+  });
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
-  const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
+  const refundSteps =
+    count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw])) + outside.length;
   const refundReads = count(
     refunds.flatMap(({ offer }) => [
       offer.check,
@@ -341,7 +366,10 @@ export function PaymentBody({
       offer.failed !== undefined,
     ]),
   );
-  const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
+  const reads =
+    refundReads +
+    found.length +
+    count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
   const offered =
@@ -359,7 +387,6 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
-  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -424,6 +451,31 @@ export function PaymentBody({
             offer={toRead}
           />
         ) : null}
+        {holds('ask')
+          ? found.map((one) => (
+              <FoundRefundActions
+                key={`found:${one.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                found={one}
+              />
+            ))
+          : null}
+        {listApart !== undefined && holds('ask') ? (
+          <RefundListForm
+            key={`list:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            request={listApart}
+          />
+        ) : null}
+        {isRefundJudged(payment) && holds('refund') ? (
+          <NeedsAnotherPerson
+            who="Whoever confirmed that an earlier refund of this payment paid nothing"
+            act="send the next one"
+            more="The colleague who asked the provider about it can do it."
+          />
+        ) : null}
         {refunds.map(({ refund, offer }) => (
           <RefundActions
             key={`${refund.id}:${String(payment.version)}`}
@@ -432,10 +484,20 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
-            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
+        {holds('refundAgain')
+          ? outside.map(({ refund, offer }) => (
+              <RefundOutsideActions
+                key={`given-back:${refund.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                refund={refund}
+                offer={offer}
+              />
+            ))
+          : null}
         {unsettled !== null && holds('ask') ? (
           <CheckChargeForm
             key={`check-charge:${String(payment.version)}`}
@@ -496,17 +558,9 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
-        {judged && holds('refund') ? (
-          <p data-testid="refund-judged-by-you">
-            Another staff member must ask for the next refund of this payment. You confirmed that an
-            earlier one paid nothing, and whoever confirms that does not also send the money. The
-            colleague who asked the provider about it can do it. Give them the address of this page.
-          </p>
-        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
-        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}

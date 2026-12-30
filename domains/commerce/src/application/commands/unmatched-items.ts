@@ -2,13 +2,17 @@ import { money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { PayeeOnboardingIntentRepository, SweepFact } from '../../domain/aggregates/model.js';
+import type {
+  PayeeOnboardingIntentRepository,
+  PayeeReferenceRepository,
+  SweepFact,
+} from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
 import { mayEndUntaken } from './held-asks.js';
-import { auditOnboarding } from './payee-onboarding.js';
+import { auditOnboarding, endIfSpare } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -64,7 +68,16 @@ export async function tellPersonOfUnmatched(
   if (reference !== null) {
     await runtime.reconciliation.lockProviderObject(tx, kept.event.provider, reference);
   }
-  const covering = await runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  const find = () => runtime.reconciliation.findUnmatchedItemFor(tx, kept.event.id, kind);
+  let covering = await find();
+  // an open one: whoever loaded the list before this report has not seen it (G-COM-005-15). Closed meanwhile, it
+  // may cover the report no longer
+  if (
+    covering !== undefined &&
+    !(await runtime.reconciliation.reportJoinedItem(tx, covering, kept.event.id))
+  ) {
+    covering = await find();
+  }
   if (covering !== undefined) return Object.freeze({ itemId: covering, opened: false });
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
@@ -102,22 +115,26 @@ export interface ResolveUnmatchedItemData {
  * `ResolveUnmatchedReconciliationItem` (plan D-8): a named staff member (the route: `payment.reconcile`,
  * two factors within 15 minutes) closes one open item of an unmatched report. An item of a payment, or
  * of another kind, is refused: those keep their own close, which checks the payment first. Here no
- * payment is known, so "not the payer" and "not of the company being paid" cannot be checked; the
- * audit row names the person. Closing says what a person found: it never settles the report, so a
+ * payment is known, so "not the payer" cannot be checked; the audit row names the person. A payout report
+ * says from whose account it came, so a member of that company is refused: closing its item lets a payout
+ * to that company go (G-COM-002-20, part 3). Every other report names no company. Closing says what a person found: it never settles the report, so a
  * dispute that a later capture joins still stops its payout (plan D-4).
  *
  * It also closes the item that lists the provider's unreadable events (G-COM-006-3). Its version moves with
  * every event added, so it closes only on the list the person read.
  *
  * It also closes the item of a company's onboarding request that has ended, or that the provider never
- * took, which then ends too (G-COM-002-11 (b)): that item
+ * took, which then ends too (G-COM-002-11 (b)), or of one beside an account that the company has already: that item
  * names no payment either, and while it is open the company cannot be onboarded again. Here the company
  * is known, so its own members are refused. The same holds for the item about a company's account at the
  * provider (G-COM-002-7): closing it changes no answer of the provider, and the next payment or payout it
  * stops opens one again.
  */
 export async function resolveUnmatchedItemCommand(
-  runtime: CommerceRuntime & { readonly onboardingIntents: PayeeOnboardingIntentRepository },
+  runtime: CommerceRuntime & {
+    readonly onboardingIntents: PayeeOnboardingIntentRepository;
+    readonly payeeReferences: PayeeReferenceRepository;
+  },
   tx: Transaction,
   input: ResolveUnmatchedItemInput,
 ): Promise<CommandResult<ResolveUnmatchedItemData>> {
@@ -139,30 +156,39 @@ export async function resolveUnmatchedItemCommand(
     const company =
       onboarding?.payeeOrganizationId ?? (await runtime.payeeStatuses.payeeOfItem(tx, item.id));
     if (!unmatched && company === undefined) throw refused('NOT_UNMATCHED');
-    if (company !== undefined && (await organizationsOf(runtime, actor.userId)).includes(company)) {
-      throw notParticipant();
+    const companies =
+      company === undefined
+        ? await runtime.reconciliation.companiesOfPayoutReport(tx, item.id)
+        : [company];
+    if (companies.length > 0) {
+      const own = await organizationsOf(runtime, actor.userId);
+      if (companies.some((one) => own.includes(one))) throw notParticipant();
     }
     requireExpectedVersion(item.version, input.expectedVersion);
     if (item.status !== 'OPEN') throw refused('RESOLVED');
     if (onboarding?.resolution === null) {
-      // the company would stay refused with nothing showing it
-      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
-        throw refused('INTENT_OPEN');
+      const { operationId: asked } = onboarding;
+      // the company has its account under another request: nothing waits for this one, and it ends with its item
+      const spare = await endIfSpare(runtime, tx, actor, asked);
+      if (spare === 'LEFT') throw refused('ANSWER_EXPECTED');
+      if (spare === 'NO') {
+        // the company would stay refused with nothing showing it
+        if (!(await mayEndUntaken(runtime, tx, item.id, asked))) throw refused('INTENT_OPEN');
+        // the provider never made the account: the request ends with its item
+        const resolution = 'NOT_APPLIED';
+        await runtime.onboardingIntents.resolveOnboardingIntent(
+          tx,
+          asked,
+          resolution,
+          runtime.clock(),
+        );
+        await auditOnboarding(runtime, tx, {
+          actor,
+          action: 'payee.onboarding.close',
+          intent: onboarding,
+          resolution,
+        });
       }
-      // the provider never made the account: the request ends with its item
-      const resolution = 'NOT_APPLIED';
-      await runtime.onboardingIntents.resolveOnboardingIntent(
-        tx,
-        onboarding.operationId,
-        resolution,
-        runtime.clock(),
-      );
-      await auditOnboarding(runtime, tx, {
-        actor,
-        action: 'payee.onboarding.close',
-        intent: onboarding,
-        resolution,
-      });
     }
     const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
       id: item.id,

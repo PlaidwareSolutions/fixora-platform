@@ -36,6 +36,7 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   runtimeFor,
   seedJob,
@@ -435,7 +436,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       await report(first, 'CONFIRMED');
       expect(await app.providerCalls.advance(second.ask)).toMatchObject({ resolved: true });
       expect(fake.scripts.refund.callCount).toBe(2);
-      // G-COM-002-29, not solved: 50 was paid, and the closed 50 counts as well, for good
+      // 50 was paid, and the closed 50 counts as well until two people end it (G-COM-002-29; `refund-shown`)
       await closeItems(first.paymentId);
       expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
         rule: 'REFUND_EXCEEDS_REFUNDABLE',
@@ -464,6 +465,14 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
       expect(fake.scripts.refund.callCount).toBe(2);
       expect(await refused(of)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+    });
+
+    test('an open item about the customer record does not hold the next one back, and stays open', async () => {
+      const first = await rejected();
+      const itemId = await inTx((tx) => openCustomerItem(tx, first, fake.providers.provider));
+      await expect(retried(first)).resolves.toBeDefined();
+      const { reconciliation_items: shown } = await paymentOf(first.paymentId);
+      expect(shown.find((item) => item.id === itemId)?.status).toBe('OPEN');
     });
 
     test('while another alert about the payment is open, it waits', async () => {
@@ -755,6 +764,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
               amount: FIFTY,
               echoedOperationId: null,
               namedRequest: null,
+              payeeProviderReferenceId: null,
               ask: { kind: 'HELD' },
               dispute: null,
               needsConfirmation: false,

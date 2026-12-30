@@ -1,23 +1,25 @@
 import { equals } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { latestClosedCallRead, readPaymentCall } from '@fixora/platform-payments';
 
 import type {
   Payment,
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
+import { listMoneyItems } from './customer-items.js';
 import {
   isCaptureAttempt,
   isChargeReported,
   isReplacedHoldRelease,
   itemsAbout,
-  releaseSaidCharged,
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { isHoldReportedCharged } from './provider-record.js';
+import { holdsOf, releaseSaidCharged, reportsCountFrom } from './holds.js';
+import { isHoldReportedCharged, wrongHoldReference } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * FIX-COM-005 box 4 (recommended option taken under the part-owner's standing instruction of
@@ -86,8 +88,7 @@ export async function closingOfChargeItem(
   const about = await itemsAbout(runtime, tx, attempts, items);
   if (about.some((other) => other.status === 'OPEN' && other.id !== item.id)) return 'FREE';
   // reported as charged: no command tries again after that
-  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about)) return 'STUCK';
+  if (await isChargeReported(runtime, tx, payment, attempts, about, true)) return 'STUCK';
   for (const attempt of attempts) {
     // sent more than once, or declined by a read or a report only: no command tries it again. Never sent:
     // only the retry closes it
@@ -107,7 +108,9 @@ export async function closingOfChargeItem(
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a release of the hold that ended without freeing it, while the payment waits for it: Fixora asks once,
  *   so nothing else shows it (G-COM-004-1);
- * - a replaced hold that the provider says was charged, because the new one can then not be charged;
+ * - a replaced hold that the provider says was charged, because the new one can then not be charged, until two
+ *   people settled it;
+ * - a new hold in place of an earlier one that the provider made for another amount than asked;
  * - a charge, as `closingOfChargeItem` says.
  *
  * A raise is not among them, and no refund is: while an item about a refund is open, nothing more of that
@@ -126,11 +129,24 @@ export async function isLastSignOfStuckRequest(
   }
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   const last = !about.some((other) => other.status === 'OPEN' && other.id !== item.id);
+  // one of several holds of this request is not settled yet (RH-16)
+  if (last && (await unsettledHoldsOf(runtime, tx, payment, intent)).length > 0) return true;
   // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
   if (await isHoldReportedCharged(runtime, tx, intent)) return last;
   // the hold that a new one took the place of was charged: the new one is never charged then (ADR-0023 RH-14)
   if (last && isReplacedHoldRelease(intent)) {
-    return releaseSaidCharged(runtime, tx, payment, intent);
+    const requests = (await holdsOf(runtime, tx, payment)).find((hold) =>
+      hold.requests.some((request) => request.operationId === intent.operationId),
+    )?.requests ?? [intent];
+    const since = await reportsCountFrom(runtime, tx, payment.id, requests);
+    return releaseSaidCharged(runtime, tx, payment, intent, since);
+  }
+  // a new hold of another amount than asked: nothing more is held or charged until it is gone (RH-14)
+  if (last && intent.providerOperation === 'replaceAuthorization') {
+    return (
+      (await wrongHoldReference(runtime, tx, intent)) !== undefined &&
+      (await latestClosedCallRead(tx, intent.operationId))?.finding !== 'DECLINED'
+    );
   }
   if (last && intent.providerOperation === 'releaseAuthorization') {
     return payment.state === 'VOID_PENDING';
@@ -172,7 +188,10 @@ export async function isUndecidedHold(
 /**
  * G-COM-005-24: a payment that ended without a charge, and something said since that its hold was charged
  * after all. No other card of the job is held or charged then, no command moves this payment, and the money
- * may be gone, so its last open item stays, whatever it is about. Read under the payment's lock.
+ * may be gone, so its last open item stays, whatever it is about. An item about the customer record does not
+ * tell of that money, so it never lets the last one that does be closed; and where only it is left (closed by an
+ * older version of the server), it stays too, until a read at the provider opens an item of its own. Read under
+ * the payment's lock.
  */
 export async function isLastSignOfEndedCharge(
   runtime: Records,
@@ -185,6 +204,6 @@ export async function isLastSignOfEndedCharge(
   const locked = await runtime.payments.lockPayment(tx, payment.id);
   if (locked?.state !== 'AUTH_FAILED' || !(await isEverSaidCharged(runtime, tx, locked)))
     return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
   return !items.some((other) => other.status === 'OPEN' && other.id !== item.id);
 }

@@ -74,6 +74,7 @@ const COMMERCE_TABLES = [
   ['commerce.false_charge_reviews', 'commerce-false-charge-review'],
   ['commerce.refund_checks', 'commerce-refund-check'],
   ['commerce.not_taken_reads', 'commerce-not-taken-read'],
+  ['commerce.not_taken_read_holds', 'commerce-not-taken-read-hold'],
   ['commerce.not_taken_confirmations', 'commerce-not-taken-confirmation'],
   ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
   ['commerce.payee_status_readings', 'commerce-payee-status-reading'],
@@ -81,6 +82,12 @@ const COMMERCE_TABLES = [
   ['commerce.unreadable_provider_events', 'commerce-unreadable-provider-event'],
   ['commerce.refund_confirmations', 'commerce-refund-confirmation'],
   ['commerce.refund_take_backs', 'commerce-refund-take-back'],
+  ['commerce.found_refunds', 'commerce-found-refund'],
+  ['commerce.found_refund_records', 'commerce-found-refund-record'],
+  ['commerce.found_refund_looks', 'commerce-found-refund-look'],
+  ['commerce.refund_outside_records', 'commerce-refund-outside-record'],
+  ['commerce.refund_outside_decisions', 'commerce-refund-outside-decision'],
+  ['commerce.refund_fee_readings', 'commerce-refund-fee-reading'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

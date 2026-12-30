@@ -41,7 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
-  tellOfChargedHold,
+  tellOfKnownPayment,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -485,7 +485,7 @@ async function decide(
       (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
       // told when it was received, or now that the hold is known
       kept.fact.reconciliationItemId ??
-      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
+      (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
@@ -497,7 +497,8 @@ async function decide(
         ? await lockPayoutRelease(payouts, tx, ask.operationId)
         : undefined;
     if (release === undefined || payouts === undefined) {
-      return awaiting('NO_INTENT');
+      // an item that names the payment says it already
+      return awaiting('NO_INTENT', kept.fact.reconciliationItemId);
     }
     const applied = await applyPayoutFact(payouts, tx, release, fact, {
       source,
@@ -509,7 +510,16 @@ async function decide(
   }
   let settled: Settled;
   if (await isStepRecorded(runtime, tx, intent)) {
-    settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+    settled = await onAppliedIntent(
+      runtime,
+      tx,
+      intent,
+      fact,
+      source,
+      kept.event.id,
+      RUN,
+      kept.event.createdAt,
+    );
   } else if (intent.resolution === 'RECONCILIATION') {
     settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
@@ -543,14 +553,16 @@ async function itemOfKnownPayout(
   const release = await lockPayoutRelease(payouts, tx, operationId);
   if (release === undefined) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
-  return (
-    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
-    (await openItemForRelease(payouts, tx, release, kind, {
-      actor: RUN.actor,
-      fact,
-      providerEventId: kept.event.id,
-    }))
-  );
+  const { reconciliation } = runtime;
+  const open = await reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+  if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, kept.event.id))) {
+    return open;
+  }
+  return openItemForRelease(payouts, tx, release, kind, {
+    actor: RUN.actor,
+    fact,
+    providerEventId: kept.event.id,
+  });
 }
 
 /** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */

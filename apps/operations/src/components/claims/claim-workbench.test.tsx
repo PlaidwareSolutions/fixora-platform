@@ -93,7 +93,7 @@ describe('the payout hold and no remediation control (D-6; AC-2, OD-W6-16 placeh
     (status) => {
       const markup = body(detail({ status }));
       expect(markup).toContain('data-holds="true"');
-      expect(markup).toContain('any open claim holds the payout');
+      expect(markup).toContain('Any open claim holds it back.');
     },
   );
 

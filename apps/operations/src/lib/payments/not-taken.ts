@@ -14,14 +14,13 @@ export type NotTakenStep =
   | 'ASK'
   /** The newest read proves nothing. */
   | 'NO_PROOF'
-  /** The read proves it, and this person asked for it. */
-  | 'ANOTHER_PERSON'
+  /** The read proves it. The server refuses whoever asked for it; the step is offered to everybody (D-9). */
   | 'CONFIRM';
 
-export function notTakenStep({ read }: NotTaken, userId: string | undefined): NotTakenStep {
+export function notTakenStep({ read }: NotTaken): NotTakenStep {
   if (read === null) return 'ASK';
   if (!read.nothing_taken) return 'NO_PROOF';
-  return read.read_by_user_id === userId ? 'ANOTHER_PERSON' : 'CONFIRM';
+  return 'CONFIRM';
 }
 
 /** An API older than this screen leaves the fields out. */
@@ -49,7 +48,8 @@ const NEXT: Readonly<Record<AskedKind, string>> = Object.freeze({
     'The hold stays as it is, and the customer can agree to the higher hold again.',
   NewHold:
     'The earlier hold stays as it is, and the customer can ask for a new hold again, also with another card.',
-  CapturePayment: 'The hold stays on the card, and a staff member can charge it again.',
+  CapturePayment:
+    'The hold stays on the card, and a staff member can charge it again. Whoever confirms this cannot: another staff member must.',
   RefundPayment:
     'The money was not given back, and a staff member can ask for the refund again. Whoever confirms this cannot: another staff member must.',
 });
@@ -67,6 +67,13 @@ const PROOF: Readonly<Record<AskedKind, string>> = Object.freeze({
 const HOLD_GONE = Object.freeze({
   proof:
     'the hold is gone from the card and was never charged, so nothing is held or charged by the request',
+  next: 'This payment ends without a charge. If the job goes on, the customer can enter a card again.',
+});
+
+/** Several holds were told of, or one that nobody can name: only all of them gone ends it (G-COM-005-15). */
+const EVERY_HOLD = Object.freeze({
+  proof:
+    'every hold that this request can have made is gone from the card, and none of them was charged',
   next: 'This payment ends without a charge. If the job goes on, the customer can enter a card again.',
 });
 
@@ -96,6 +103,17 @@ export function notTakenWords(
   const next = gone ? HOLD_GONE.next : NEXT[kind];
   const effect = `Confirming ends this request under your name and closes the open items about it. ${next}`;
   const applied = `The request is ended. ${next}`;
+  if (notTaken.every_hold) {
+    return {
+      what,
+      title: `Confirm that no hold is left on the card: ${what}`,
+      ask: `The provider told of a hold for this request, but not clearly which one: there may be more than one. After ${at(from)}, ask the provider again here. Fixora then looks at every hold of this customer since the request. When all that can belong to it are gone and none was charged, another staff member can confirm that.`,
+      noProof: `${asked}The provider did not show that every hold is gone. One may still be on the card, may have been charged, or may belong to no request that Fixora knows. Look at the provider and cancel a hold that is left there, then ask again. If it stays unclear, tell the commerce lead. Until then the customer cannot enter another card, so that nobody pays twice.`,
+      found: `${asked}The provider’s records show that ${EVERY_HOLD.proof}.`,
+      effect: `Confirming ends this request under your name and closes the open items about it. The server refuses it when a newer report came. ${EVERY_HOLD.next}`,
+      applied: `The request is ended. ${EVERY_HOLD.next}`,
+    };
+  }
   if (numberUsed) {
     return {
       what,

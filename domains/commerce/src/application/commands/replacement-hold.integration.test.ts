@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Money } from '@fixora/money';
+import { type Money, applyRate, basisPoints } from '@fixora/money';
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -9,11 +10,17 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  callPaymentProvider,
+  readPaymentWebhook,
+  readUncomparedAnswer,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
   createScriptedPaymentProvider,
+  lapseTestPaymentCall,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -37,11 +44,15 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { openUnlinkedItem } from './advance.js';
+import { holdsSaidCharged, holdsToCheck } from './false-charge.js';
+import { personActor } from './runtime.js';
 
 /**
  * G-HO-013-H5-1 (ADR-0023 RH-11 to RH-15): a new hold takes the place of the one on the card, for a new total or
@@ -49,6 +60,13 @@ import {
  * hold charged. PostgreSQL, scripted provider.
  */
 const NEW_TOTAL = usd(20_000n);
+const deferred = () => {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
 /** One second after a request can no longer arrive. */
 const TOO_OLD = 24 * 3600 + 1;
 
@@ -70,6 +88,21 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   const compose = (raisesHolds: boolean) => {
     fake = createScriptedPaymentProvider({ raisesHolds });
     app = composeFor(handle.db(), world, fake.providers);
+  };
+  /** The provider takes a charge only once `gate` opens. */
+  const pausedCaptures = (started: () => void, gate: Promise<void>) => {
+    const { gateway, payouts } = fake.providers;
+    return registerPaymentProviders({
+      gateway: Object.freeze({
+        ...gateway,
+        capture: async (...args: Parameters<typeof gateway.capture>) => {
+          started();
+          await gate;
+          return gateway.capture(...args);
+        },
+      }),
+      payouts,
+    });
   };
   const answered = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
     succeed({ status, providerReference: reference, amount, occurredAt: new Date() } as never);
@@ -212,6 +245,23 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     job = seedJob(world);
     await held();
   });
+
+  /** It never arrived: one person asks the provider after its time, and another one ends it. */
+  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+    await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+    const nothing = succeed({ found: false, ...seen } as never);
+    fake.scripts.getPaymentStatus.script(nothing, nothing);
+    await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+      resolverUserId: STAFF,
+    });
+    const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+      ?.read;
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(
+      await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
+    ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+    await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+  };
 
   describe('the new total', () => {
     beforeEach(() => {
@@ -379,22 +429,108 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const { operationId } = await askAndSend(
         scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
       );
-      await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
-      const nothing = succeed({ found: false, nothingTaken: true } as never);
-      fake.scripts.getPaymentStatus.script(nothing, nothing);
-      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
-      const read = (await staffView()).intents.find((i) => i.operation_id === operationId)
-        ?.not_taken?.read;
-      expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
-      expect(
-        await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
-      ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
-      await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+      await endedByTwo(operationId);
       expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       await askAndSend(made());
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    describe('it never arrived, and a hold is reported (G-COM-005-15)', () => {
+      const nothing = succeed({ found: false, nothingTaken: true } as never);
+      /** The answer about the new hold is lost, and its time is over. */
+      const lost = async (card?: string) => {
+        const { operationId } = await askAndSend(
+          scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+          card,
+        );
+        await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+        return operationId;
+      };
+      const look = async (operationId: string) => {
+        fake.scripts.getPaymentStatus.script(nothing, nothing);
+        await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+          resolverUserId: STAFF,
+        });
+        return (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+          ?.read;
+      };
+      const stray = () =>
+        report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+        });
+      const inList = (reference: string, operationId: string | null) => ({
+        providerReference: reference,
+        operationId,
+        gone: false,
+      });
+
+      test('one that names no request: the list must show only holds of other requests', async () => {
+        // an earlier new hold was declined: a request of its own, which the list may name
+        const { operationId: earlier } = await askAndSend(declined());
+        const first = (await staffView()).intents[0]?.operation_id ?? '';
+        const operationId = await lost('pm_other');
+        await stray();
+        const known = [inList(OLD, first), inList('pi_other', earlier)];
+        fake.scripts.listHolds.script(
+          succeed({ complete: true, holds: [...known, inList(NEW, null)] } as never),
+        );
+        expect(await look(operationId)).toMatchObject({ nothing_taken: false });
+        fake.scripts.listHolds.script(succeed({ complete: true, holds: known } as never));
+        expect(await look(operationId)).toMatchObject({ nothing_taken: true, hold_gone: false });
+      });
+
+      test('told of after two people ended it: the next new hold waits until a person closed the item', async () => {
+        const operationId = await lost();
+        const read = await look(operationId);
+        expect(fake.scripts.listHolds.callCount).toBe(0);
+        await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        await report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+          operationId,
+        });
+        expect(await itemsOf()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        expect(await refusal(ask())).toMatchObject({ precondition: 'EARLIER_ANSWER_IN_CONFLICT' });
+        for (const item of (await staffView()).reconciliation_items) {
+          if (item.status !== 'OPEN') continue;
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId: id,
+              reconciliationItemId: item.id,
+              reason: 'looked at the provider',
+              expectedVersion: item.version,
+            }),
+          );
+        }
+        await askAndSend(made(`${NEW}_2`));
+        expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      });
+
+      test('a hold that only such a report names is known by its reference', async () => {
+        const operationId = await lost();
+        await report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: job.price,
+          operationId,
+        });
+        const { providerEvents } = runtimeFor(handle.db(), world, fake.providers);
+        expect(
+          await inTx((tx) =>
+            providerEvents.findHoldRequestOfReference(tx, {
+              provider: fake.providers.provider,
+              providerReference: NEW,
+            }),
+          ),
+        ).toBe(operationId);
+      });
     });
 
     test.each([
@@ -677,6 +813,1194 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     });
   });
 
+  /** Box 4 of FIX-COM-005 (ADR-0023 RH-14): two people settle what is said about one of two holds. */
+  describe('a doubt about one of the holds ends through a command', () => {
+    const OTHER_TOTAL = usd(15_000n);
+    const shown = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status,
+        providerReference: reference,
+        amount,
+        occurredAt: new Date(),
+      } as never);
+    const gone = (reference: string) => shown('DECLINED', reference, null);
+    const charged = (reference: string, amount: Money) => shown('SUCCEEDED', reference, amount);
+    const stillHeld = () => succeed({ found: false, holdStands: true } as never);
+    const saidCharged = (reference: string, amount: Money = job.price) =>
+      report({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        amount,
+        operationId: null,
+      });
+    const disputed = (reference: string, amount: Money = job.price) =>
+      report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID()}`,
+        dispute: { stage: 'OPENED', disputedReference: reference },
+        amount,
+        operationId: null,
+      });
+    const requestOf = async (command: string, replaces = false) => {
+      const found = (await staffView()).intents.find(
+        (i) => i.command === command && (i.replaces_hold === true) === replaces,
+      );
+      if (found === undefined) throw new Error(`no request ${command}`);
+      return found.operation_id;
+    };
+    const oldRequest = () => requestOf('AuthorizePayment');
+    const newRequest = () => requestOf('AdjustAuthorization', true);
+    /** One person asks the provider about the hold that this request made. */
+    const look = async (operationId: string, answer: unknown, actor = STAFF) => {
+      fake.scripts.getPaymentStatus.script(answer as never);
+      const before = fake.sentInputs('getPaymentStatus').length;
+      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ', actor)), {
+        resolverUserId: actor,
+      });
+      return fake.sentInputs('getPaymentStatus').slice(before);
+    };
+    const readOf = async (operationId: string) =>
+      (await staffView()).intents.find((i) => i.operation_id === operationId)?.provider_read?.id;
+    const confirm = async (operationId: string, actor = OTHER_STAFF) =>
+      reconcile(operationId, 'CONFIRM', actor, await readOf(operationId));
+    const openItems = async () => (await itemsOf()).filter((i) => i.endsWith(':OPEN'));
+    const close = async () => {
+      const item = (await staffView()).reconciliation_items.find((i) => i.status === 'OPEN');
+      return inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: id,
+          reconciliationItemId: item?.id,
+          reason: 'looked at it',
+          expectedVersion: item?.version,
+        }),
+      );
+    };
+    const releases = () =>
+      fake
+        .sentInputs('releaseAuthorization')
+        .map((i) => (i as { authorizationReference: string }).authorizationReference);
+    const releaseSaysCharged = async () => {
+      fake.scripts.releaseAuthorization.script(answered('DECLINED', OLD, null));
+      await sweep();
+    };
+    const chargeNew = async () => {
+      fake.scripts.capture.script(made(NEW));
+      return app.providerCalls.advance(followUpOf(await charge()));
+    };
+
+    beforeEach(() => {
+      approveChange(world, job, NEW_TOTAL);
+    });
+
+    describe('the earlier hold is said to be charged', () => {
+      beforeEach(async () => {
+        await askAndSend(made());
+      });
+
+      test('it is gone: a second person sets the word aside, and the new hold is charged, once', async () => {
+        await releaseSaysCharged();
+        expect(await staffView()).toMatchObject({ charge_in_doubt: true });
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: null,
+        });
+        expect(await look(old, gone(OLD))).toMatchObject([{ providerReference: OLD }]);
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: 'GONE',
+          read_by_user_id: STAFF,
+        });
+        // the read alone changes nothing, and neither does the one who asked
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        expect(await refusal(confirm(old, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(old);
+        expect(await openItems()).toEqual([]);
+        const after = await staffView();
+        expect(after).toMatchObject({ state: 'AUTHORIZED', reported_charge: null });
+        expect(after.replaced_hold_releases).toMatchObject([{ freed: true }]);
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false });
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+        expect(fake.sentInputs('capture')).toMatchObject([{ authorizationReference: NEW }]);
+      });
+
+      test('it is still on the card: the word is set aside, and an item says that it must be freed', async () => {
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, stillHeld());
+        await confirm(old);
+        expect(await openItems()).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+        expect((await staffView()).replaced_hold_releases).toMatchObject([{ freed: false }]);
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+        await close();
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('it was charged: the charge is recorded, the new hold is freed and never charged', async () => {
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: 'CHARGED',
+          charged_amount: { amount_minor: Number(job.price.amountMinor) },
+        });
+        world.now = new Date(world.now.getTime() + 1_000);
+        expect(await refusal(confirm(old, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(old);
+        const after = await staffView();
+        expect(after).toMatchObject({
+          state: 'CAPTURED',
+          recorded_charge: true,
+          reported_charge: null,
+        });
+        expect(after.capture).toMatchObject({
+          amount: { amount_minor: Number(job.price.amountMinor) },
+        });
+        expect(await openItems()).toEqual([]);
+        await appRejection(charge());
+
+        fake.scripts.releaseAuthorization.script(freed(NEW, NEW_TOTAL));
+        await sweep();
+        await sweep();
+        expect(releases()).toEqual([OLD, NEW]);
+        expect((await staffView()).replaced_hold_releases).toMatchObject([
+          { freed: false },
+          { amount: { amount_minor: 20_000 }, freed: true },
+        ]);
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('while it is still to be freed, the provider answers that first', async () => {
+        await saidCharged(OLD);
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: null });
+        expect(await refusal(reconcile(old, 'READ'))).toMatchObject({ reason: 'OPEN' });
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('a report of the new hold stays when the one about the earlier hold is set aside', async () => {
+        await releaseSaysCharged();
+        await saidCharged(NEW, NEW_TOTAL);
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await openItems()).not.toEqual([]);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        const next = await newRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: next });
+        expect(await look(next, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        await confirm(next);
+        expect(await openItems()).toEqual([]);
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      /** The holds of the payment that a person can ask about now, or that something says were charged. */
+      const inDoubt = (asked: typeof holdsSaidCharged = holdsToCheck) =>
+        inTx(async (tx) => {
+          const runtime = runtimeFor(handle.db(), world, fake.providers);
+          const payment = await runtime.payments.loadPayment(tx, id);
+          if (payment === undefined) throw new Error('no payment');
+          return (await asked(runtime, tx, payment)).map((hold) => hold.reference);
+        });
+      const settledGone = async (operationId: string, reference: string) => {
+        await look(operationId, gone(reference));
+        await confirm(operationId);
+      };
+      const noCard = async () => {
+        await sweep();
+        return (await staffView()).state;
+      };
+
+      test('the new hold is the one that is gone: the payment ends without a charge, while the job goes on', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await saidCharged(NEW, NEW_TOTAL);
+        await settledGone(await newRequest(), NEW);
+        expect(await noCard()).toBe('AUTH_FAILED');
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('the new hold is gone while the earlier one is still in doubt: a person keeps an item until that is settled too', async () => {
+        await releaseSaysCharged();
+        await saidCharged(NEW, NEW_TOTAL);
+        await settledGone(await newRequest(), NEW);
+        expect(await noCard()).toBe('AUTH_FAILED');
+        expect(await openItems()).not.toEqual([]);
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: old });
+        await settledGone(old, OLD);
+        expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('the charge of the new hold was asked for and stopped: it is still owed after that, and is made once', async () => {
+        const asked = followUpOf(await charge());
+        await releaseSaysCharged();
+        await app.providerCalls.advance(asked);
+        expect(fake.scripts.capture.callCount).toBe(0);
+        await settledGone(await oldRequest(), OLD);
+        const after = await staffView();
+        expect(after.state).toBe('CAPTURE_PENDING');
+        expect(await openItems()).toEqual(['PROVIDER_CALL_NOT_SENT:OPEN']);
+        const again = await inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: id,
+            expectedVersion: after.version,
+            reason: 'the report was false',
+          }),
+        );
+        fake.scripts.capture.script(made(NEW));
+        expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
+          kind: 'APPLIED',
+        });
+        expect(fake.sentInputs('capture')).toMatchObject([{ authorizationReference: NEW }]);
+      });
+
+      describe('the answer to the charge of the new hold is lost, that hold is seen gone, and then the earlier one is said to be charged', () => {
+        let next: string;
+        beforeEach(async () => {
+          fake.scripts.releaseAuthorization.script(freed());
+          await sweep();
+          const asked = followUpOf(await charge());
+          fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+          await app.providerCalls.advance(asked);
+          next = asked.operationId;
+          await inTx((tx) => ageTestPaymentCall(tx, next, TOO_OLD));
+          await saidCharged(NEW, NEW_TOTAL);
+          // an open request is first asked about by its own id, where a charge leaves nothing to find
+          fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+          await look(next, gone(NEW));
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: next,
+            shown: 'GONE',
+          });
+          expect(await inDoubt()).toEqual([]);
+          await saidCharged(OLD);
+          expect(await refusal(confirm(next))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+          expect(await inDoubt()).toEqual([OLD]);
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: await oldRequest(),
+            shown: null,
+          });
+        });
+
+        test('the earlier one is gone too: it is settled first, then the charge can be confirmed', async () => {
+          await settledGone(await oldRequest(), OLD);
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: next,
+            shown: 'GONE',
+          });
+          await confirm(next);
+          expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.sentInputs('capture')).toHaveLength(1);
+        });
+
+        test('the earlier one was charged: that is recorded, and nothing more is charged', async () => {
+          const old = await oldRequest();
+          await look(old, charged(OLD, job.price));
+          await confirm(old);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', recorded_charge: true });
+          // what was said about the new hold is settled once the provider answered its release
+          fake.scripts.releaseAuthorization.script(freed(NEW, NEW_TOTAL));
+          await sweep();
+          await sweep();
+          const latest = await newRequest();
+          expect((await staffView()).reported_charge).toMatchObject({ operation_id: latest });
+          await settledGone(latest, NEW);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.sentInputs('capture')).toHaveLength(1);
+        });
+      });
+
+      describe('the charge of the new hold stalls, a person sees that hold gone, and then the charge answers that it worked', () => {
+        /** Lets the charge answer; resolves once that is saved, and compared when `compared`. */
+        let answers: (named?: string) => Promise<unknown>;
+        let next: string;
+        /** `word`: what is said to be charged before the look. `null`: nothing. */
+        const stall = async (word: 'earlier' | 'new' | null, compared = true) => {
+          fake.scripts.releaseAuthorization.script(freed());
+          await sweep();
+          const asked = followUpOf(await charge());
+          next = asked.operationId;
+          const sending = deferred();
+          const gate = deferred();
+          const paused = pausedCaptures(sending.resolve, gate.promise);
+          const sent = compared
+            ? composeFor(handle.db(), world, paused).providerCalls.advance(asked)
+            : callPaymentProvider(
+                handle.db(),
+                paused,
+                {
+                  operation: 'capture',
+                  input: {
+                    operationId: next,
+                    authorizationReference: NEW,
+                    amount: NEW_TOTAL,
+                    platformFee: applyRate(NEW_TOTAL, basisPoints(TEST_FEE_BPS), 'down'),
+                  },
+                },
+                { correlationId: 'test', cancellation: NEVER_CANCELLED },
+              );
+          await sending.promise;
+          await inTx((tx) => lapseTestPaymentCall(tx, next));
+          if (word === 'earlier') await saidCharged(OLD);
+          if (word === 'new') await saidCharged(NEW, NEW_TOTAL);
+          // an open request is first asked about by its own id, where a charge leaves nothing to find
+          fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+          await look(next, gone(NEW));
+          if (word === 'earlier') await settledGone(await oldRequest(), OLD);
+          answers = async (named = NEW) => {
+            fake.scripts.capture.script(made(named));
+            gate.resolve();
+            return sent;
+          };
+        };
+        const newCard = () =>
+          inTx((tx) =>
+            app.commands.createPayment(tx, {
+              actor: person(job.payerUserId),
+              workOrderId: job.workOrderId,
+            }),
+          );
+        const words = [['earlier'], ['new'], [null]] as const;
+
+        test.each([['earlier'], ['new']] as const)(
+          'after the look (said to be charged: %s): a person is told, "gone" is refused, and the charge is recorded',
+          async (word) => {
+            await stall(word);
+            await answers();
+            expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+            expect(await refusal(confirm(next))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+            expect((await staffView()).state).toBe('CAPTURE_PENDING');
+            await look(next, charged(NEW, NEW_TOTAL));
+            await confirm(next);
+            expect(await staffView()).toMatchObject({
+              state: 'CAPTURED',
+              capture: { amount: { amount_minor: 20_000 } },
+              reported_charge: null,
+            });
+            expect(fake.sentInputs('capture')).toHaveLength(1);
+          },
+        );
+
+        test('after the look, and nothing was said: the request is still open, so the answer is recorded at once', async () => {
+          await stall(null);
+          await answers();
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        });
+
+        test.each(words)(
+          'the answer is saved and nothing compared it yet (said to be charged: %s): "gone" is refused',
+          async (word) => {
+            await stall(word, false);
+            await answers();
+            expect(await refusal(confirm(next))).toHaveProperty('reason');
+            expect((await staffView()).state).toBe('CAPTURE_PENDING');
+          },
+        );
+
+        test.each(words)(
+          'after "gone" was confirmed (said to be charged: %s): a person is told, and no new card is taken',
+          async (word) => {
+            await stall(word);
+            await confirm(next);
+            expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED' });
+            await answers();
+            expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+            expect(await refusal(newCard())).toMatchObject({
+              precondition: 'EARLIER_REQUEST_UNDECIDED',
+            });
+            expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+          },
+        );
+
+        test('after "gone" was confirmed, and nothing compared the answer yet: no new card is taken', async () => {
+          await stall('new', false);
+          await confirm(next);
+          await answers();
+          expect(await refusal(newCard())).toMatchObject({
+            precondition: 'EARLIER_REQUEST_UNDECIDED',
+          });
+        });
+
+        /** The charge answered before anybody looked, and nothing compared that yet. */
+        const answeredBeforeTheLook = async (named: string) => {
+          await stall(null, false);
+          await answers(named);
+          // an open request that was answered goes the ordinary way, so it is closed as at a look before that answer
+          await inTx((tx) =>
+            tx.query(
+              `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = greatest(now(), asked_at)
+               WHERE operation_id = $1`,
+              [next],
+            ),
+          );
+          await look(next, gone(NEW));
+        };
+        const nobodyIsToldAgain = async () => {
+          expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          expect(await openItems()).toEqual([]);
+          expect(await inTx((tx) => readUncomparedAnswer(tx, next))).toBeUndefined();
+          expect(await newCard()).toBeDefined();
+        };
+
+        test('the answer was saved before the look, and is compared after two people settled it: nobody is told again', async () => {
+          await answeredBeforeTheLook(NEW);
+          await confirm(next);
+          await nobodyIsToldAgain();
+        });
+
+        test('the same, but the answer names the earlier hold: the look said nothing about that one, so it is looked at too', async () => {
+          await answeredBeforeTheLook(OLD);
+          await appRejection(confirm(next));
+          expect((await staffView()).state).toBe('CAPTURE_PENDING');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
+          await settledGone(await oldRequest(), OLD);
+          await look(next, gone(NEW));
+          await confirm(next);
+          await nobodyIsToldAgain();
+          expect(fake.scripts.capture.callCount).toBe(1);
+        });
+
+        test('the same, and it is compared before anybody looked at the earlier hold: a person is told', async () => {
+          await answeredBeforeTheLook(OLD);
+          await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          await appRejection(confirm(next));
+          expect(await inDoubt(holdsSaidCharged)).toContain(OLD);
+        });
+
+        test('the answer comes after two people settled that hold, and names the earlier one: no new card until that is settled too', async () => {
+          await stall('new');
+          await confirm(next);
+          expect((await staffView()).state).toBe('AUTH_FAILED');
+          await answers(OLD);
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          expect(await inDoubt()).toContain(OLD);
+          const refused = { precondition: 'EARLIER_REQUEST_UNDECIDED' };
+          for (const reference of (await inDoubt()).map(String)) {
+            expect(await refusal(newCard())).toMatchObject(refused);
+            await settledGone(
+              reference === OLD ? await oldRequest() : await newRequest(),
+              reference,
+            );
+          }
+          expect(await staffView()).toMatchObject({ reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(await newCard()).toBeDefined();
+        });
+
+        test('the answer names the earlier hold, and the new one turns out to be charged as asked: that is recorded, and a person keeps an item about the earlier one', async () => {
+          await stall('new');
+          await answers(OLD);
+          expect(await inDoubt(holdsSaidCharged)).toEqual(expect.arrayContaining([OLD, NEW]));
+          await look(next, charged(NEW, NEW_TOTAL));
+          await confirm(next);
+          expect((await staffView()).state).toBe('CAPTURED');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
+          expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+          expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+          await settledGone(await oldRequest(), OLD);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.scripts.capture.callCount).toBe(1);
+        });
+
+        test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
+          await stall('new');
+          await saidCharged(OLD);
+          const old = await oldRequest();
+          await look(old, charged(OLD, job.price));
+          await confirm(old);
+          expect((await staffView()).state).toBe('CAPTURED');
+          await answers();
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([NEW]);
+        });
+      });
+
+      test('the number of the charge had carried a charge of the earlier hold: only that hold is in doubt, until two people settle it', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        const asked = followUpOf(await charge());
+        fake.scripts.capture.script(answered('SUCCEEDED', OLD, usd(100n)));
+        await callPaymentProvider(
+          handle.db(),
+          fake.providers,
+          {
+            operation: 'capture',
+            input: {
+              operationId: asked.operationId,
+              authorizationReference: OLD,
+              amount: usd(100n),
+              platformFee: usd(0n),
+            },
+          },
+          { correlationId: 'test', cancellation: NEVER_CANCELLED },
+        );
+        expect(await app.providerCalls.advance(asked)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_MISMATCH',
+        });
+        const old = await oldRequest();
+        expect(await inDoubt()).toEqual([OLD]);
+        expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: null,
+        });
+        expect(await look(old, gone(OLD))).toMatchObject([{ providerReference: OLD }]);
+        expect(await inDoubt()).toEqual([OLD]);
+        await confirm(old);
+        expect(await inDoubt(holdsSaidCharged)).toEqual([]);
+        expect((await staffView()).reported_charge).toBeNull();
+        expect(fake.sentInputs('capture')).toHaveLength(1);
+      });
+
+      test('a newer report of the same hold is not set aside, and a dispute never is', async () => {
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await saidCharged(OLD);
+        expect(await refusal(confirm(old))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        await report({
+          subject: 'DISPUTE',
+          outcome: 'CONFIRMED',
+          providerReference: `dp_${randomUUID()}`,
+          dispute: { stage: 'OPENED', disputedReference: OLD },
+          amount: job.price,
+          operationId: null,
+        } as never);
+        await look(old, gone(OLD));
+        // the page asks again instead of offering what is always refused
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: null,
+        });
+        expect(await refusal(confirm(old))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('a dispute of the new hold does not stop two people from settling the earlier one', async () => {
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, gone(OLD));
+        await disputed(NEW, NEW_TOTAL);
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: 'GONE',
+        });
+        await confirm(old);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('the new hold was charged by then: a false word about the earlier one still ends', async () => {
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+        await releaseSaysCharged();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: old });
+        await look(old, gone(OLD));
+        await confirm(old);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('the declined charge of the new hold was made after all, with a fee that no try asked for: an item of its own says so, two people record it, and the earlier hold keeps its item', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        const asked = followUpOf(await charge());
+        fake.scripts.capture.script(declined());
+        await app.providerCalls.advance(asked);
+        await saidCharged(OLD);
+        const before = await openItems();
+        expect(before.sort()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN', 'PROVIDER_DECLINED:OPEN']);
+        const made = {
+          found: true,
+          subject: 'CAPTURE',
+          status: 'SUCCEEDED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+          platformFee: usd(1n),
+          occurredAt: new Date(),
+        };
+        await look(asked.operationId, succeed(made as never));
+        expect(await openItems()).toContain('CONFIRMATION_REQUIRED:OPEN');
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: asked.operationId,
+          shown: 'CHARGED',
+        });
+        expect(await refusal(confirm(asked.operationId, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(asked.operationId);
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          recorded_charge: true,
+          reported_charge: { operation_id: await oldRequest() },
+        });
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(fake.sentInputs('capture')).toHaveLength(1);
+        expect(releases()).toEqual([OLD]);
+      });
+
+      describe('Fixora could not free the earlier hold, and two people settle the new one', () => {
+        const NOT_FREED = 'PROVIDER_NOT_APPLIED:OPEN';
+        const refusedRelease = async () => {
+          fake.scripts.releaseAuthorization.script(
+            scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+          );
+          await sweep();
+        };
+        const setAsideStillHeld = async () => {
+          await releaseSaysCharged();
+          const old = await oldRequest();
+          await look(old, stillHeld());
+          await confirm(old);
+        };
+
+        test.each([
+          ['the provider refused to free it', refusedRelease],
+          ['two people found it still on the card', setAsideStillHeld],
+        ] as const)(
+          '%s, and the declined charge of the new one was made after all with a fee that fits no try: the item about the earlier hold stays',
+          async (_name, notFreed) => {
+            await notFreed();
+            expect(await openItems()).toEqual([NOT_FREED]);
+            const asked = followUpOf(await charge());
+            fake.scripts.capture.script(declined());
+            await app.providerCalls.advance(asked);
+            const made = {
+              found: true,
+              subject: 'CAPTURE',
+              status: 'SUCCEEDED',
+              providerReference: NEW,
+              amount: NEW_TOTAL,
+              platformFee: usd(1n),
+              occurredAt: new Date(),
+            };
+            await look(asked.operationId, succeed(made as never));
+            const asks = releases();
+            await confirm(asked.operationId);
+            expect((await staffView()).state).toBe('CAPTURED');
+            // nothing else would show that the earlier hold is still on the card
+            expect(await openItems()).toEqual([NOT_FREED]);
+            expect((await staffView()).replaced_hold_releases).toMatchObject([{ freed: false }]);
+            expect(releases()).toEqual(asks);
+          },
+        );
+
+        test('staff closed the items about the new one before it is settled: the confirmation gets one of its own, and the item about the earlier hold stays', async () => {
+          await refusedRelease();
+          const [notFreed] = (await staffView()).reconciliation_items;
+          await saidCharged(NEW, NEW_TOTAL);
+          await look(await newRequest(), gone(NEW));
+          for (const item of (await staffView()).reconciliation_items) {
+            if (item.status !== 'OPEN' || item.id === notFreed?.id) continue;
+            await inTx((tx) =>
+              app.commands.resolveReconciliationItem(tx, {
+                actor: person(STAFF),
+                paymentId: id,
+                reconciliationItemId: item.id,
+                reason: 'looked at it',
+                expectedVersion: item.version,
+              }),
+            );
+          }
+          expect(await openItems()).toEqual([NOT_FREED]);
+          await confirm(await newRequest());
+          expect((await staffView()).state).toBe('AUTH_FAILED');
+          expect(await openItems()).toEqual([NOT_FREED]);
+        });
+
+        test('the new one is gone and the payment ends: the item about the earlier hold stays', async () => {
+          await refusedRelease();
+          await saidCharged(NEW, NEW_TOTAL);
+          await settledGone(await newRequest(), NEW);
+          expect((await staffView()).state).toBe('AUTH_FAILED');
+          expect(await openItems()).toEqual([NOT_FREED]);
+        });
+      });
+
+      test('both were charged: nothing more is recorded, and the item stays', async () => {
+        await chargeNew();
+        await releaseSaysCharged();
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: 'CHARGED',
+          read_by_user_id: null,
+        });
+        expect(await refusal(confirm(old))).toMatchObject({
+          precondition: 'CAPTURE_ALREADY_RECORDED',
+        });
+        expect((await staffView()).capture).toMatchObject({ amount: { amount_minor: 20_000 } });
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('the earlier hold was freed, the new one charged, and a late word tells of a charge of the earlier one', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await chargeNew();
+        expect(await openItems()).toEqual([]);
+        await saidCharged(OLD);
+        // a person is told at once, and the word once more opens nothing further
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        await saidCharged(OLD);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        expect(await refusal(confirm(old))).toMatchObject({
+          precondition: 'CAPTURE_ALREADY_RECORDED',
+        });
+        expect((await staffView()).capture).toMatchObject({ amount: { amount_minor: 20_000 } });
+        // a later look that shows no charge ends it, with a second person
+        await look(old, gone(OLD));
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        await confirm(old);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+      });
+
+      test('a second charge that a look shows gets an item of its own when none is open any more', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        await chargeNew();
+        await saidCharged(OLD);
+        // as a payment whose item was closed before this rule was in force
+        await inTx((tx) =>
+          tx.query(
+            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_by_user_id = $2,
+               resolved_at = detected_at WHERE payment_id = $1 AND status = 'OPEN'`,
+            [id, STAFF],
+          ),
+        );
+        expect(await openItems()).toEqual([]);
+        const old = await oldRequest();
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        await look(old, charged(OLD, job.price));
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('a dispute of the earlier hold gets an item at once, and the new one is not charged', async () => {
+        await disputed(OLD);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+      });
+
+      test('the new hold was charged: a dispute of the earlier one gets an item, one of the charged one does not', async () => {
+        await chargeNew();
+        await disputed(NEW);
+        const before = await openItems();
+        expect(before).not.toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        await disputed(OLD);
+        expect([...(await openItems())].sort()).toEqual(
+          [...before, 'PROVIDER_ANSWER_CONFLICT:OPEN'].sort(),
+        );
+      });
+
+      test('a word about the hold that was charged opens nothing', async () => {
+        await chargeNew();
+        await saidCharged(NEW, NEW_TOTAL);
+        expect(await openItems()).toEqual([]);
+      });
+    });
+
+    describe('the new hold was made for another amount', () => {
+      beforeEach(async () => {
+        await askAndSend(made(NEW, OTHER_TOTAL));
+      });
+
+      test('it is gone: one person confirms it, the earlier hold stands, and the homeowner asks again', async () => {
+        expect(await amounts()).toEqual([Number(job.price.amountMinor)]);
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'CHECKING' } });
+        expect(await refusal(charge())).toMatchObject({
+          precondition: 'EARLIER_REQUEST_UNDECIDED',
+        });
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const made1 = await newRequest();
+        // still on the card: nothing can be confirmed
+        expect(await look(made1, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        expect(await refusal(confirm(made1))).toMatchObject({ reason: 'NOTHING_TO_CONFIRM' });
+        await look(made1, gone(NEW));
+        await confirm(made1, STAFF);
+        expect(await openItems()).toEqual([]);
+        expect(await status()).toMatchObject({
+          state: 'AUTHORIZED',
+          hold_replacement: { standing: 'NOT_RAISED' },
+        });
+        NEW = `pi_again_${randomUUID()}`;
+        await askAndSend(made());
+        expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('a dispute of it that comes after it was confirmed as gone gets an item, and no charge is sent', async () => {
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
+        await disputed(NEW, OTHER_TOTAL);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: request });
+        await appRejection(charge());
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('a hold that names no request of Fixora is somebody else’s: it does not stop the one person', async () => {
+        await report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: `pi_stray_${randomUUID()}`,
+          amount: job.price,
+          operationId: null,
+        });
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('it is said to be charged and is gone: two people settle it', async () => {
+        await saidCharged(NEW, OTHER_TOTAL);
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(request);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
+      });
+
+      test('it is gone while the earlier hold is said to be charged: a person keeps an item until that is settled too', async () => {
+        await saidCharged(OLD);
+        const request = await newRequest();
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+        expect(await refusal(charge())).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        const old = await oldRequest();
+        expect((await staffView()).reported_charge).toMatchObject({ operation_id: old });
+        await look(old, stillHeld());
+        expect(await refusal(confirm(old, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(old);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+        NEW = `pi_again_${randomUUID()}`;
+        await askAndSend(made());
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('it was charged: two people record it, and the earlier hold is freed, never charged', async () => {
+        const request = await newRequest();
+        await look(request, charged(NEW, OTHER_TOTAL));
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(request);
+        const after = await staffView();
+        expect(after).toMatchObject({ state: 'CAPTURED', recorded_charge: true });
+        expect(after.capture).toMatchObject({ amount: { amount_minor: 15_000 } });
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(releases()).toEqual([OLD]);
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('a colleague asked before and the answer comes late and unclear: a person looks again and settles it', async () => {
+        const request = await newRequest();
+        const early = followUpOf(await reconcile(request, 'READ', OTHER_STAFF));
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+        await app.providerCalls.advance(early, { resolverUserId: OTHER_STAFF });
+        expect(await openItems()).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+        // the unclear answer is the newest one, so the hold is looked at once more
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        await look(request, gone(NEW));
+        await confirm(request, STAFF);
+        expect(await openItems()).toEqual([]);
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
+      });
+    });
+
+    describe('one request made two new holds (ADR-0023 RH-16)', () => {
+      let TWIN: string;
+      let request: string;
+      const twinReported = (subject: 'AUTHORIZATION_REPLACEMENT' | 'CAPTURE') =>
+        report({
+          subject,
+          outcome: 'CONFIRMED',
+          providerReference: TWIN,
+          amount: OTHER_TOTAL,
+          operationId: subject === 'CAPTURE' ? null : request,
+        });
+      const settle = async (answer: unknown) => {
+        const asked = await look(request, answer);
+        await confirm(request);
+        return asked;
+      };
+
+      beforeEach(async () => {
+        TWIN = `pi_twin_${randomUUID()}`;
+        await askAndSend(made(NEW, OTHER_TOTAL));
+        request = await newRequest();
+        await twinReported('AUTHORIZATION_REPLACEMENT');
+      });
+
+      test('both are gone: each is asked about by itself, two people settle each, and the homeowner asks again', async () => {
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: request,
+          shown: null,
+          holds_to_settle: 2,
+        });
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: 'GONE',
+          read_by_user_id: STAFF,
+          holds_to_settle: 2,
+        });
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        expect((await appRejection(confirm(request, job.payerUserId))).code).toBe(
+          'COMMERCE_ACTOR_NOT_PERMITTED',
+        );
+        await confirm(request);
+        // one that is gone says nothing about the other: nothing is charged, held or closed yet
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: request,
+          shown: null,
+          holds_to_settle: 1,
+        });
+        expect(await openItems()).not.toEqual([]);
+        expect(await refusal(charge())).toMatchObject({
+          precondition: expect.stringMatching(/^EARLIER_/) as unknown,
+        });
+        expect(await refusal(ask())).toMatchObject({
+          precondition: expect.stringMatching(/^EARLIER_/) as unknown,
+        });
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', reported_charge: null });
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        NEW = `pi_again_${randomUUID()}`;
+        await askAndSend(made());
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('gone first, then charged: the charge is recorded, and only then the earlier hold is freed', async () => {
+        await settle(gone(NEW));
+        await sweep();
+        expect(releases()).toEqual([]);
+        await look(request, charged(TWIN, OTHER_TOTAL));
+        // a person sees what was charged beside what was approved
+        const page = await staffView();
+        expect(page.reported_charge).toMatchObject({
+          shown: 'CHARGED',
+          charged_amount: { amount_minor: 15_000 },
+        });
+        expect(page.intents.find((i) => i.operation_id === request)?.amount).toMatchObject({
+          amount_minor: 20_000,
+        });
+        await sweep();
+        expect(releases()).toEqual([]);
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(request);
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          recorded_charge: true,
+          capture: { amount: { amount_minor: 15_000 } },
+          reported_charge: null,
+        });
+        expect(releases()).toEqual([]);
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(releases()).toEqual([OLD]);
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+        // the provider's own word about the recorded charge says nothing about the hold that is gone
+        await twinReported('CAPTURE');
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+      });
+
+      test('charged first, then gone: the item stays until the other one is settled', async () => {
+        await settle(charged(NEW, OTHER_TOTAL));
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          reported_charge: { operation_id: request, shown: null, holds_to_settle: 1 },
+        });
+        expect(await openItems()).toHaveLength(1);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(releases()).toEqual([OLD]);
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('both were charged: one charge is recorded, and a person keeps the item about the other', async () => {
+        await settle(charged(NEW, OTHER_TOTAL));
+        await look(request, charged(TWIN, OTHER_TOTAL));
+        expect(await staffView()).toMatchObject({
+          reported_charge: { shown: 'CHARGED', read_by_user_id: null, holds_to_settle: 1 },
+        });
+        await appRejection(confirm(request));
+        expect(await openItems()).not.toEqual([]);
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          capture: { amount: { amount_minor: 15_000 } },
+        });
+      });
+
+      test.each([
+        ['gone', () => gone(NEW)],
+        ['charged', () => charged(NEW, OTHER_TOTAL)],
+      ])(
+        'two people confirm at the same moment that it is %s: one counts',
+        async (_name, answer) => {
+          await look(request, answer());
+          const results = await Promise.allSettled([
+            confirm(request),
+            confirm(request, randomUUID()),
+          ]);
+          expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+          expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 1 });
+          expect(await openItems()).not.toEqual([]);
+        },
+      );
+
+      test('something is reported about the other hold after the read: the read does not count, and that one comes first', async () => {
+        await look(request, gone(NEW));
+        await twinReported('CAPTURE');
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: null,
+          read_by_user_id: null,
+        });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+      });
+
+      test('both are said to be charged and one is gone: what was said about the other still counts', async () => {
+        await saidCharged(NEW, OTHER_TOTAL);
+        await twinReported('CAPTURE');
+        await settle(gone(NEW));
+        expect(await staffView()).toMatchObject({
+          charge_in_doubt: true,
+          reported_charge: { holds_to_settle: 1 },
+        });
+        await settle(gone(TWIN));
+        expect(await staffView()).toMatchObject({ charge_in_doubt: false, reported_charge: null });
+      });
+
+      test('a report after one was settled: that one is asked about again', async () => {
+        await settle(gone(NEW));
+        await twinReported('CAPTURE');
+        expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 2 });
+        await settle(gone(TWIN));
+        await settle(gone(NEW));
+        expect(await openItems()).toEqual([]);
+      });
+
+      test.each([
+        ['it was charged', true],
+        ['it is gone', false],
+      ] as const)(
+        'a person has an open item about the earlier hold, and the two are settled (the last one: %s): the item about the earlier one stays open',
+        async (_name, isCharged) => {
+          const open = async () =>
+            (await staffView()).reconciliation_items
+              .filter((item) => item.status === 'OPEN')
+              .map((item) => item.id);
+          const old = await oldRequest();
+          const aboutOld = await inTx(async (tx) => {
+            const runtime = runtimeFor(handle.db(), world, fake.providers);
+            const asked = await runtime.intents.lockIntent(tx, old);
+            if (asked === undefined) throw new Error('no request');
+            const by = personActor(person(STAFF));
+            return openUnlinkedItem(runtime, tx, asked, 'PROVIDER_NOT_APPLIED', { actor: by });
+          });
+          await settle(gone(NEW));
+          await settle(isCharged ? charged(TWIN, OTHER_TOTAL) : gone(TWIN));
+          expect((await staffView()).state).toBe(isCharged ? 'CAPTURED' : 'AUTHORIZED');
+          expect(await open()).toEqual([aboutOld]);
+        },
+      );
+
+      test('one is disputed: that it is gone is never confirmed, and the item stays', async () => {
+        await settle(gone(NEW));
+        await disputed(TWIN, OTHER_TOTAL);
+        await look(request, gone(TWIN));
+        expect((await staffView()).reported_charge).toMatchObject({ shown: null });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        await appRejection(charge());
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('one is still on the card: nothing can be confirmed, and the other one is asked about next', async () => {
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        await appRejection(confirm(request));
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('one is still on the card, and then the same one is said to be charged: it comes first again', async () => {
+        await look(request, stillHeld());
+        await saidCharged(NEW, OTHER_TOTAL);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: TWIN }]);
+      });
+    });
+  });
+
   /** G-COM-002-7: the reason of the new hold decides whether the company is asked about, never the card. */
   describe('the company is not active, and no answer is recent', () => {
     const CARDS = [
@@ -839,12 +2163,12 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
 
   describe('G-COM-005-33: the approved scope changed after the page was read', () => {
     /** The page still shows `seen`: refused as out of date, nothing asked; for what is shown now it is asked. */
-    const outOfDate = async (seen: unknown, card?: string) => {
+    const outOfDate = async (seen: unknown, card?: string, total = usd(25_000n)) => {
       const before = await staffView();
       expect((await appRejection(ask(card, app, seen))).code).toBe('VERSION_CONFLICT');
       expect(await staffView()).toEqual(before);
       expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
-      expect((await askAndSend(made(NEW, usd(25_000n)), card)).outcome).toMatchObject({
+      expect((await askAndSend(made(NEW, total), card)).outcome).toMatchObject({
         kind: 'APPLIED',
       });
     };
@@ -871,6 +2195,17 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const seen = scopeNow();
       approveChange(world, job, usd(25_000n));
       await outOfDate(seen);
+    });
+
+    test.each([
+      ['the same card', undefined],
+      ['another card', 'pm_other'],
+    ])('a hold that ran out, other work for the same total, %s', async (_what, card) => {
+      world.now = new Date(Date.now() + HOLD_VALIDITY_MS + 60_000);
+      const seen = scopeNow();
+      approveChange(world, job, job.price);
+      expect(scopeNow()).not.toBe(seen);
+      await outOfDate(seen, card, job.price);
     });
 
     test('after a raise that was declined', async () => {
@@ -906,6 +2241,88 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       await askAndSend(made());
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('the provider refuses the raise itself: the same raise is not offered again, and nothing is said about the card', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await status()).toMatchObject({
+        hold_raise: 'NOT_RAISED',
+        hold_replacement: {
+          reason: 'NEW_TOTAL',
+          standing: 'NOT_RAISED',
+          both_holds_may_show: true,
+        },
+      });
+      expect(await notAccepted()).toBeUndefined();
+      // nor by a new hold that the provider refuses, for example because the earlier card cannot be read
+      next();
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect((await status()).hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
+      expect(await notAccepted()).toBeUndefined();
+      // the same card once more is a new hold, never the refused raise
+      await askAndSend(made());
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    const notAccepted = async () => (await status()).hold_replacement?.method_not_accepted;
+    /** The requests are told apart by when they were asked. */
+    const next = () => {
+      world.now = new Date(world.now.getTime() + 1_000);
+    };
+    const declineNew = async (card?: string) => {
+      next();
+      fake.scripts.replaceAuthorization.script(answered('DECLINED', NEW, null));
+      await app.providerCalls.advance(followUpOf(await ask(card)));
+    };
+
+    test('declined: the page is told which card, and both once both were', async () => {
+      fake.scripts.adjustAuthorization.script(answered('DECLINED', OLD, null));
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBe('EARLIER_CARD');
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      await declineNew();
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      // the last one was refused for another reason: nothing is said about its card
+      next();
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask('pm_third')));
+      expect(await notAccepted()).toBeUndefined();
+    });
+
+    test('only the entered card was declined: the earlier one was not declined for this total', async () => {
+      await declineNew('pm_other');
+      // the hold of the earlier card can still be raised, so no new hold is offered instead
+      expect(await status()).toMatchObject({ hold_raise: 'NOT_RAISED', hold_replacement: null });
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      next();
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBeUndefined();
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('ENTERED_CARD');
+    });
+
+    test('a raise that never arrived says nothing about the card: it is raised again', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+      );
+      const first = followUpOf(await ask());
+      await app.providerCalls.advance(first);
+      // the hold still keeps the earlier amount
+      await endedByTwo(first.operationId, { holdStands: true, heldAmount: job.price });
+      const { hold_raise, hold_replacement } = await status();
+      expect([hold_raise, hold_replacement]).toEqual(['NOT_RAISED', null]);
     });
 
     test('another card is always a new hold: a hold cannot move to it', async () => {

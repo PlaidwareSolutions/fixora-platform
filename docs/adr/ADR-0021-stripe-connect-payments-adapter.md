@@ -178,6 +178,10 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
 
 **Note, 2026-12-29 (G-COM-005-13 point 5, test money): `listRefunds`.** One read is added for a person's use only: every refund of one charge, from Stripe's refund list on the connected account, read under the same rules as `listDisputes`. It is compared with Fixora's own records. A refund that failed or was cancelled is `DECLINED`; every status that is not certainly over counts as money that may move.
 
+**Note, 2026-12-29 (G-COM-005-19, test money): `listPayouts`.** One read is added for a person's use only: every payout of one connected account that Stripe created since the request (five minutes earlier, for clocks that differ), read under the same rules as `listDisputes`. The answer carries each payout's reference, status, amount, time and Fixora's operation id from the payout's metadata, and nothing else. A payout in another currency or with a negative amount (Stripe takes money back from the bank) is listed without an amount, so it can never count as the asked one. **Measured 2026-12-30, 6 payouts, Stripe's test mode:** each payout made the adapter's way was in the list at the first look, 115 to 150 ms after the create answered. Every report seen about them carried Fixora's metadata in the payout; reports are matched by that, never by the request key that some events carry (the created reports had none, and the key of the others was not compared with the one sent). **Limits:** six samples are no guarantee; a create whose answer was lost was not measured, so a list settles nothing within five minutes of the last attempt; no payout failed, so a failed one in the list and its report are still to be checked. A created event was read when its payout already said `paid`, so the status in an event never gives the order of events.
+
+**Note, 2026-12-30 (G-COM-005-41, test money): the fee beside that list.** When the list was read to its end and names one charge, `listRefunds` also reads Fixora's own application fee of that charge (`application_fees`, by the charge, on the platform's account): `amount` and `amount_refunded`. A failure, no fee, more than one, or numbers that do not fit leave the fee out; the list of refunds counts all the same. Nothing is written, sent or worked out.
+
 ### SC-8 Failure mapping to the port's outcome kinds
 
 | What Stripe answers | Port result | Why |
@@ -206,7 +210,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`; since 2026-12-29 the list of refunds, for `listRefunds`, and the list of payouts, for `listPayouts`; since 2026-12-30 the platform's application fees, for the fee beside that list, and without that permission only the fee is missing; expected from the documentation and not tried yet, because the test-mode run used a full key);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 
@@ -444,9 +448,20 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **A charge.** The PaymentIntent still waits to be captured. This also holds when its last try was declined and an earlier one got no answer (G-COM-005-12 d): one PaymentIntent is captured at most once, so it answers for every try.
 - **A raise.** The PaymentIntent still waits to be captured, and still holds its earlier amount. A PaymentIntent that is captured, or holds any other amount, proves nothing.
 - **When the hold is gone.** For a raise, a PaymentIntent that is `canceled` is enough as well: it ran out or was cancelled, and Stripe never cancels one that was captured. Whether the raise arrived does not matter then, because nothing is held and nothing can be charged. Two people end it as above, unless anything ever said that the hold was charged. The payment ends with it, and the homeowner enters a card again. For a charge whose hold is gone, the way of ADR-0019 PC-5 stays (a person confirms the read).
+- **When a hold was told of and no single one can be asked about (added 2026-12-29, G-COM-005-15).** The same list of the customer's PaymentIntents, taken whole: a list of more than one page is read twice and must be the same both times. A PaymentIntent counts as gone only when it is `canceled` and shows zero received. Every other status, also one that this version does not know, counts as still there.
 - **Three conditions for all.** The read began after the 23 hours in which Fixora may send the request, and after its last answer could come. No report, answer or other read ever said that it arrived; the two exceptions are in ADR-0019 PC-5, amendment of 2026-12-29. Another staff member than the one who asked confirms exactly that read.
 - **What is left, and blocks live keys.** After an incident Stripe may still create an object later (ADR-0019, S7). A late hold would hold the card a second time and charge nothing. A late charge or raise is limited by its one hold. **A late refund could be a second one:** Stripe never returns more than was charged, and once it is reported Fixora opens an item and stops every further refund.
 - **To verify in the sandbox run (Z-63), before live keys:** that both lists show an entry at once, and that the metadata set on creation is in them.
+- **Seen in the sandbox on 2026-12-29 (test money, a signed-up company, version `2026-10-28.endive`).**
+  - The customer's list of PaymentIntents and the charge's list of refunds both showed the new entry at once (0.1 seconds after the answer), with `fixora_operation_id` in it.
+  - A refund the balance could not cover was `pending`, with `pending_reason` `insufficient_funds`. The charge's `amount_refunded` and the returned fee counted it at once. `refund.created` and `charge.refunded` came at once, and `refund.updated` and `charge.refund.updated` with `succeeded` about 2 minutes later. A second refund under a new key was accepted while the first one was pending.
+  - **`charge.refunded` comes for a refund that is only pending too,** so that event proves no payment.
+  - **The same idempotency key gives the first answer back unchanged.** After 80 seconds a repeat still said `pending` or `succeeded`, as at first. A repeated answer can therefore be older than what was reported since. The rule for it is in the Commerce document, amendment of 2026-12-29 about a refund that failed later.
+  - **A refund that fails later** (test card; a charge of 50.00 with a fee of 5.00, two refunds of 20.00). Each one first said `succeeded`. About 2 minutes later came `refund.updated` and `charge.refund.updated`, still `succeeded`; 3 to 4 seconds after that `refund.failed` and `charge.refund.updated` with status `failed`, `failure_reason` `expired_or_canceled_card` and a `failure_balance_transaction` of +20.00. There was **no** `refund.updated` for the failure. All of these events carried `fixora_operation_id`.
+  - The charge's `amount_refunded` went back to 0. No `charge.refunded` or `charge.updated` said so.
+  - **Fixora's returned fee did not come back:** the application fee's `amount_refunded` stayed 4.00 after both refunds had failed. The company then has the 40.00 back and 4.00 of Fixora's fee as well (G-COM-005-41).
+  - **Every further refund of that charge was refused,** for any amount and under a new key: 400 `invalid_request_error` without a code, which is `PROVIDER_REJECTED` (SC-8). Sending it again cannot give this money back (G-COM-005-40). The error's text is not used as a rule.
+  - Seen with one test card on one account. What other causes of a failure do, and how long after it one can come, is not known.
 
 ## Amendment 2026-12-29: raises of a hold are asked for only where the account has them (OD-W6-03; G-HO-013-H5-2)
 
@@ -484,6 +499,17 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Not seen:** a hold that Stripe ended by itself after 7 days. Its documentation says that it is then cancelled too. When no card can be read, nothing is sent and the homeowner enters a card.
 - **Evidence on a connected account (sandbox, 2026-12-29, active test account).** Status, customer, card entry and card; hold 5000; the raise refused before anything was sent; charge 4500 with a fee of 500; refund 900 with 100 of the fee returned; a release, and a second release answered as already ended; the release of the charged hold declined; the read by operation id after about 20 seconds. All as this ADR expects. With raises switched on, the hold itself is refused on the connected account too, so they stay withheld.
 - **The webhook endpoint** is created with exactly the version `2026-11-18.endive`; with it, every subscribed type is read. The smoke run now uses that version and fails when a subscribed type is refused.
+
+## Amendment 2026-12-29: a payout report always says whose account it came from (SC-5 "Echo", SC-6; G-COM-002-20, part 3)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** It builds the design adopted on 2026-12-25 under the part-owner's standing instruction; not a separate answer. Nothing is switched on.
+
+**Example.** A payout of $400 to Ali's company failed. Stripe then reports that $400 was paid to that company's bank, in a payout Fixora does not know, with no request number. Before, staff could send the $400 again. Now they must first find out what that payout was.
+
+- **What is read.** For `payout.created`, `payout.paid`, `payout.failed` and `payout.canceled` the verifier passes on the event's account, also when the payout's metadata names no request. Nothing more of the event crosses.
+- **What it does.** Only Commerce knows whose account it is. A report "made" or "paid" of that company, about a payout that nothing ties to a request, stops a retry, a start again and a repeat (Commerce specification, amendment of the same day). It never applies a report and moves nothing.
+- **Whose payout it can be.** Fixora turns Stripe's own payout schedule off, so a payout Fixora did not ask for is somebody's act in the dashboard, or Stripe's own collection of a balance below zero. Both hold that company's repeated payouts until a person has looked.
+- **Not covered.** A payout that Stripe never reports; a report that arrives after the repeated payout was sent; an account Fixora does not hold.
 
 ## Amendment 2026-12-29: a charge without a fee, and refusals without a request id (SC-3 items 3 and 5; SC-8)
 

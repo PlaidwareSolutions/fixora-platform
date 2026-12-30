@@ -124,6 +124,13 @@ export interface PayoutReleaseRequestDto {
     readonly read_at: string;
     /** Who asked, when another person must confirm it (G-COM-005-19); `null` when nobody has to. */
     readonly read_by_user_id: string | null;
+    /**
+     * G-COM-005-19: how many payouts of the company's account name no request and did not fail, so somebody
+     * may have made them by hand. Only when the whole list was read and shows one.
+     */
+    readonly unnamed_payouts?: number;
+    /** The whole list was asked for too soon after the last attempt, so it settled nothing: ask again then. */
+    readonly too_early_until?: string;
   } | null;
   /**
    * G-COM-005-19: the reports about this request contradict each other, and only the provider's own
@@ -146,6 +153,11 @@ export interface StaffPayoutDto extends PayoutDto {
    * hint about the payout, not about the reader: the command checks everything again.
    */
   readonly way_out: 'SEND_SAME_AGAIN' | null;
+  /**
+   * G-COM-005-23: why nobody is offered `way_out`: whoever released the payout closed an item about it before
+   * closings kept their moment. `null` otherwise.
+   */
+  readonly way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' | null;
   /**
    * The same hint for what else moves a stuck payout: `StartPayoutAgain` (`START_NEW`), or
    * `ReconcilePayout` (`ASK_PROVIDER`: it can be read; `CONFIRM_FOUND`: what the latest read found can
@@ -204,6 +216,8 @@ export function toReleaseRequestDto(
             found: read.finding,
             read_at: read.readAt.toISOString(),
             read_by_user_id: outcome.readByUserId,
+            ...((read.unnamedPayouts ?? 0) > 0 && { unnamed_payouts: read.unnamedPayouts ?? 0 }),
+            ...(read.tooEarlyUntil && { too_early_until: read.tooEarlyUntil.toISOString() }),
           }),
     outcome_step: outcome.step,
     outcome: outcome.outcome,
@@ -217,13 +231,16 @@ async function waysOut(
   tx: Transaction,
   payout: Payout,
   last: PayoutReleaseIntent | undefined,
-): Promise<Pick<StaffPayoutDto, 'way_out' | 'stuck_step'>> {
-  if (!('refusal' in (await mayRepeat(runtime, tx, payout, last)))) {
-    return { way_out: 'SEND_SAME_AGAIN', stuck_step: null };
+): Promise<Pick<StaffPayoutDto, 'way_out' | 'way_out_refused' | 'stuck_step'>> {
+  const again = await mayRepeat(runtime, tx, payout, last);
+  if (!('refusal' in again)) {
+    return { way_out: 'SEND_SAME_AGAIN', way_out_refused: null, stuck_step: null };
   }
+  const way_out_refused =
+    again.refusal === 'JUDGED_AT_UNKNOWN_TIME' ? ('JUDGED_AT_UNKNOWN_TIME' as const) : null;
   const startNew = await mayStartAgain(runtime, tx, payout, last);
   const stuck_step = startNew ? 'START_NEW' : await stuckReadStep(runtime, tx, payout, last);
-  return { way_out: null, stuck_step };
+  return { way_out: null, way_out_refused, stuck_step };
 }
 
 export async function getPayoutAsStaff(

@@ -1,7 +1,7 @@
 'use client';
 
 import { runCommand } from '@fixora/api-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { consentGranted } from '../../lib/capture/steps';
@@ -85,15 +85,20 @@ export function LabelPhoto({
   useEffect(() => () => running.current?.abort(), []);
   // A new state has a new heading. The focus goes there only from inside the panel (its button or the old
   // heading is gone), and the page scrolls only when what had the focus was on the screen. A person who has gone
-  // on, to a field or by tapping the page, stays where they are and the change is announced instead
-  useEffect(() => {
+  // on, to a field or by tapping the page, stays where they are and the change is announced instead. It is done
+  // before the new state is painted: later, it would pull the focus out of a field tapped in the meantime
+  useLayoutEffect(() => {
     const from = moved.current;
     moved.current = undefined;
     const title = heading.current;
     if (from === undefined || title === null) return;
-    if (from.inside) title.focus({ preventScroll: !from.seen });
+    const at = document.activeElement;
+    // between the change and now the person may have gone on to a field
+    const goneOn = at !== null && at !== document.body && panel.current?.contains(at) !== true;
+    const follow = from.inside && !goneOn;
+    if (follow) title.focus({ preventScroll: !from.seen });
     if (live.current !== null)
-      live.current.textContent = from.inside ? '' : `Photo of the label: ${title.textContent}`;
+      live.current.textContent = follow ? '' : `Photo of the label: ${title.textContent}`;
   }, [phase]);
 
   if (saved !== seen) {

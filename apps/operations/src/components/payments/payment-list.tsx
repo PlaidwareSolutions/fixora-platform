@@ -5,6 +5,7 @@ import type {
   RecoverPayeeAccountResponse,
   UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
+import { takeFocus } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -70,8 +71,7 @@ type OpenItem = ReconciliationItemListResponse['items'][number];
 const companyHref = (id: string): string => `/ops/credentials/companies/${encodeURIComponent(id)}`;
 
 const labelOf = (item: OpenItem): string =>
-  (isAboutCompany(item) ? companyItem(item.kind) : itemKind(item.kind, item.payout_id !== null))
-    .label;
+  (isAboutCompany(item) ? companyItem(item) : itemKind(item.kind, item.payout_id !== null)).label;
 
 const NO_PAYMENT = 'Tied to no payment.';
 
@@ -80,7 +80,7 @@ const COMPANIES = 'Company accounts that need a person';
 /** What to do with an item that names neither a payment nor a payout. */
 function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean): string {
   const companyId = companyOf(item);
-  if (companyId !== undefined) {
+  if (companyId !== undefined && isAboutCompany(item)) {
     const company = `About company ${shortRef(companyId)}, not about a payment.`;
     return mayClose || (mayOnboard && isLostCompanyAccount(item))
       ? `${company} Handle it below, under “${COMPANIES}”.`
@@ -88,9 +88,13 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
   }
   if (!isUnmatched(item))
     return `${NO_PAYMENT} It cannot be handled here yet: tell the commerce lead.`;
+  const tied =
+    companyId === undefined
+      ? NO_PAYMENT
+      : `${NO_PAYMENT} From the account of company ${shortRef(companyId)}.`;
   return mayClose
-    ? `${NO_PAYMENT} Close it below, under “Reports that match no payment”.`
-    : `${NO_PAYMENT} Your account can see it, but not close it.`;
+    ? `${tied} Close it below, under “Reports that match no payment”.`
+    : `${tied} Your account can see it, but not close it.`;
 }
 
 /**
@@ -213,16 +217,23 @@ export function UnreadableReports({
   const [read, setRead] = useState<UnreadableProviderEventListResponse>();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<PaymentRefusal>();
-  // the button goes once everything is shown: a keyboard user goes on at the line that says so
   const count = useRef<HTMLParagraphElement>(null);
-  const done = read?.next_after === null;
+  const button = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
   useEffect(() => {
-    if (done) count.current?.focus();
-  }, [done]);
+    if (busy || !asked.current) return;
+    asked.current = false;
+    // The button was off while it read, which takes the focus from it. A keyboard user goes on there,
+    // and the page stays at the new reports. Once everything is shown the button is gone, and they go on
+    // at the line that says so. A person who went on to something else, such as the reason, stays there.
+    if (button.current === null) takeFocus(count.current);
+    else takeFocus(button.current, { preventScroll: true });
+  }, [busy]);
   const reports = read?.events ?? listed.reports;
   const total = read?.total ?? listed.total;
   if (reports.length === 0) return null;
   const more = (): void => {
+    asked.current = true;
     setBusy(true);
     setRefusal(undefined);
     void readUnreadableReports(context.deps, item.id, read?.next_after ?? null).then((answer) => {
@@ -251,7 +262,7 @@ export function UnreadableReports({
       </ul>
       {all ? null : (
         <p>
-          <button type="button" className="secondary" onClick={more} disabled={busy}>
+          <button type="button" className="secondary" ref={button} onClick={more} disabled={busy}>
             {read === undefined ? 'Show every report' : 'Show more reports'}
           </button>
         </p>
@@ -272,7 +283,7 @@ export function CloseUnmatchedForm({
   const reason = useReason(unmatchedScope(item.id));
   const settled = useExceptionReport();
   const company = isAboutCompany(item);
-  const text = company ? companyItem(item.kind) : itemKind(item.kind);
+  const text = company ? companyItem(item) : itemKind(item.kind);
   const before = company ? text.before : beforeClosing(item);
   return (
     <PaymentCommand
@@ -314,11 +325,19 @@ function UnmatchedItem({
   readonly context: PaymentContext;
 }) {
   const [open] = useState(only);
+  const companyId = companyOf(item);
   return (
     <details className="fold" open={open} data-unmatched={item.id}>
       <summary>
         {itemKind(item.kind).label}, opened {when(item.detected_at)}
       </summary>
+      {companyId === undefined ? null : (
+        <p>
+          It came from the account of{' '}
+          <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>. A member of that
+          company cannot close this item.
+        </p>
+      )}
       <CloseUnmatchedForm context={context} item={item} />
     </details>
   );
@@ -349,8 +368,7 @@ export function CompanyItem({
   return (
     <details className="fold" open={open} data-company-item={item.id}>
       <summary>
-        {companyItem(item.kind).label}: company {shortRef(companyId)}, opened{' '}
-        {when(item.detected_at)}
+        {companyItem(item).label}: company {shortRef(companyId)}, opened {when(item.detected_at)}
       </summary>
       <p>
         Company <code>{companyId}</code>.{' '}
@@ -486,7 +504,9 @@ export function PaymentList() {
     state.phase === 'ready' && (mayClose || mayOnboard)
       ? state.data.items.flatMap((item) => {
           const companyId = companyOf(item);
-          return companyId !== undefined && (mayClose || isLostCompanyAccount(item))
+          return companyId !== undefined &&
+            isAboutCompany(item) &&
+            (mayClose || isLostCompanyAccount(item))
             ? [{ item, companyId }]
             : [];
         })

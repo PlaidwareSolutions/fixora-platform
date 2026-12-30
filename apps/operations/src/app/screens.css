@@ -31,24 +31,6 @@
   align-items: center;
   gap: 0.375rem 0.875rem;
 }
-details.test-version {
-  margin: 0.625rem 0 0;
-}
-details.test-version > summary {
-  min-height: 1.75rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-details.test-version > summary::after {
-  flex: none;
-}
-details.test-version[open] {
-  max-width: 44rem;
-}
 
 /* reading, done, live */
 .loading {
@@ -133,6 +115,13 @@ details.support > summary {
   color: var(--muted);
   font-size: 0.875rem;
   cursor: pointer;
+}
+
+/* one block per record: a line keeps them apart */
+details.support > dl + dl {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 
 /* fields: name, control, and what it is for */

@@ -66,8 +66,8 @@ const KINDS: readonly Kind[] = [
   'unregisteredSystem',
 ];
 
-/** Every user kind but the work order's own technician (the person's commands, F-1). */
-const PEOPLE: readonly Kind[] = ['colleague', 'otherTech', 'otherUser', 'staff'];
+/** The user kinds with no tie to the job: whom the staff commands admit. */
+const INDEPENDENT: readonly Kind[] = ['otherTech', 'otherUser', 'staff'];
 
 interface Row {
   readonly command: keyof ServiceApplication['commands'];
@@ -262,21 +262,17 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       command: 'confirmRejectionPath',
       stage: 'REJECTED_WITH_CHOICE',
       input: () => ({}),
-      // O-1: any person but the work order's own technician (F-1); the route narrows to staff
-      allow: { colleague: 'OK', otherTech: 'OK', otherUser: 'OK', staff: 'OK', creator: 'OK' },
+      // G-OPS-006-4: a person independent of the job, as for the staff close (D-5); the route narrows to staff
+      allow: { otherTech: 'OK', otherUser: 'OK', staff: 'OK' },
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
     {
       command: 'recordCustomerSignoff',
       stage: 'COMPLETED',
       input: instruction,
-      allow: { colleague: 'OK', otherTech: 'OK', otherUser: 'OK', staff: 'OK' },
-      // the request's creator is the signer: never also its recorder
-      deny: {
-        creator: 'SERVICE_PRECONDITION_NOT_MET',
-        consumer: 'TypeError',
-        unregisteredSystem: 'TypeError',
-      },
+      // G-W5-09-1: a person independent of the job; the creator signs off through their own command
+      allow: { otherTech: 'OK', otherUser: 'OK', staff: 'OK' },
+      deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
     {
       // FIX-HO-014 Part 2 (OD-W5-05): only the request's creator signs off their own completed work
@@ -307,9 +303,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       stage: 'COMPLETED',
       input: () => ({ outcomeCode: 'TEST_RESOLVED' }),
       // no governed list (OD-SVC-002-02): every admitted person is refused for a person
-      allow: Object.fromEntries(
-        [...PEOPLE, 'creator'].map((k) => [k, 'SERVICE_OUTCOME_CODES_UNCONFIGURED']),
-      ),
+      allow: Object.fromEntries(INDEPENDENT.map((k) => [k, 'SERVICE_OUTCOME_CODES_UNCONFIGURED'])),
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
     {
@@ -317,9 +311,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       stage: 'COMPLETED',
       input: () => ({}),
       // closure needs the recorded sign-off (OD-W5-09): COMPLETED cannot close
-      allow: Object.fromEntries(
-        [...PEOPLE, 'creator'].map((k) => [k, 'SERVICE_INVALID_STATE_TRANSITION']),
-      ),
+      allow: Object.fromEntries(INDEPENDENT.map((k) => [k, 'SERVICE_INVALID_STATE_TRANSITION'])),
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
     {
@@ -481,6 +473,63 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
   });
 
   describe('D-11 independence (FIX-SVC-002 H-2, H-3)', () => {
+    test('G-W5-09-1: what staff record for the homeowner is recorded by nobody with a tie to the job; a failed read is tried again, and another staff member always can', async () => {
+      fresh();
+      world.outcomeCodes = OUTCOME_CODES;
+      const s = await stage(party(), 'COMPLETED');
+      const { technicianUserId, homeownerUserId, contractorId, propertyId } = s.party;
+      // a former technician of the company, a member without a technician row, somebody of the home
+      const [former, office, neighbour] = [op(), op(), op()];
+      world.technicians.set(former, [{ technicianId: op(), contractorId, status: 'INACTIVE' }]);
+      world.memberships.set(office, [contractorId]);
+      world.propertyAccess.set(neighbour, [propertyId]);
+      const tied = [technicianUserId, homeownerUserId, former, office, neighbour];
+      // the three in the order a job needs them, each by a different independent person
+      for (const [command, input] of [
+        ['recordCustomerSignoff', instruction()],
+        ['recordServiceOutcome', { outcomeCode: 'TEST_RESOLVED' }],
+        ['closeWorkOrder', {}],
+      ] as const) {
+        const recorder = op();
+        const people = [...tied, recorder];
+        const fn = app.commands[command] as (tx: never, input: unknown) => Promise<unknown>;
+        const by = (userId: string, operationId = op()) =>
+          codeOf(
+            inTx((tx) =>
+              fn(tx as never, {
+                actor: user(userId),
+                operationId,
+                workOrderId: s.workOrderId,
+                ...input,
+              }),
+            ),
+          );
+        const before = await fingerprint(db, readers, s.workOrderId, people);
+        for (const userId of tied) expect(await by(userId), `${command} ${userId}`).toBe(T);
+        const operationId = op();
+        for (const fault of [
+          'failTechnicians',
+          'failFulfillment',
+          'failPropertyAccess',
+          'failMemberships',
+        ] as const) {
+          world[fault] = true;
+          try {
+            expect(await by(recorder, operationId), `${command} ${fault}`).toBe(
+              'SERVICE_PORT_UNAVAILABLE',
+            );
+          } finally {
+            world[fault] = false;
+          }
+        }
+        expect(await fingerprint(db, readers, s.workOrderId, people)).toBe(before);
+        // the same person sends the same operation again once the facts can be read
+        expect(await by(recorder, operationId), command).toBe('OK');
+      }
+      const view = await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId);
+      expect(view.state).toBe('CLOSED');
+    });
+
     test("F-1 (review M1: every Supply status): the work order's own technician, signed in as a person, can neither confirm the path nor record the sign-off, outcome or closure, whatever their row status; nothing is written", async () => {
       fresh();
       // review M1: every Supply status (the row is the same person whatever its status)
