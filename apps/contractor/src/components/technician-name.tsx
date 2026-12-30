@@ -15,7 +15,9 @@ type Named = Pick<TechnicianResponse, 'id' | 'status'> &
 const titleOf = ({ status, created_at: made, profile_started_at: started }: Named): string => {
   if (started !== undefined && started !== null) return `Profile started ${happenedOn(started)}`;
   if (started === undefined || made === undefined) return 'Technician';
-  return `${status === 'INVITED' ? 'Open' : 'Unused'} place, made ${happenedOn(made)}`;
+  if (status === 'INVITED') return `Open place, made ${happenedOn(made)}`;
+  // any other record without a start is not one to call unused: somebody may work on it
+  return status === 'INACTIVE' ? `Unused place, made ${happenedOn(made)}` : 'Technician';
 };
 
 /** In one line of plain text: a choice of a list, a label. */

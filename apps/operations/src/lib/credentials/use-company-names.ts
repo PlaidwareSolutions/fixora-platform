@@ -29,18 +29,20 @@ export function useCompanyNames(
   useEffect(() => {
     if (!mayRead || deps === undefined || rows === undefined) return;
     const left = new AbortController();
+    const gone = (): boolean => left.signal.aborted;
     const missing = [...new Set(rows.map((row) => row.contractor_id))].filter(
       (id) => !known.current.has(id),
     );
     void (async () => {
       for (let from = 0; from < missing.length; from += AT_ONCE) {
-        if (left.signal.aborted) return;
+        if (gone()) return;
         await Promise.all(
           missing.slice(from, from + AT_ONCE).map(async (id) => {
             const company = await readCompany(deps, id);
             if (company.ok) known.current.set(id, company.data.legal_name);
           }),
         );
+        if (gone()) return;
         setNames(new Map(known.current));
       }
     })();

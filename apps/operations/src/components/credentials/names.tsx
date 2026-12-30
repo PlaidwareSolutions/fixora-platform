@@ -20,7 +20,9 @@ export const technicianTitle = ({
 }: Named): string => {
   if (started !== undefined && started !== null) return `Profile started ${dayText(started)}`;
   if (started === undefined || made === undefined) return 'Technician';
-  return `${status === 'INVITED' ? 'Open' : 'Unused'} place, made ${dayText(made)}`;
+  if (status === 'INVITED') return `Open place, made ${dayText(made)}`;
+  // any other record without a start is not one to call unused: somebody may work on it
+  return status === 'INACTIVE' ? `Unused place, made ${dayText(made)}` : 'Technician';
 };
 
 export function TechnicianLink({

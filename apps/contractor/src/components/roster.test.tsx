@@ -42,6 +42,10 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(list({ status: 'INACTIVE', profile_started_at: null })).toContain(
       'Unused place, made Oct 28, 2026',
     );
+    // a record in use without a start is not an unused place
+    expect(list({ status: 'ACTIVE', profile_started_at: null })).toContain(
+      '>Technician <span class="ref">0a1b2c3d</span>',
+    );
     // an answer from before the days
     const older = list({ created_at: undefined, profile_started_at: undefined });
     expect(older).toContain('>Technician <span class="ref">0a1b2c3d</span>');
