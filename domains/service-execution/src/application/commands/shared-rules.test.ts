@@ -64,9 +64,11 @@ describe('OD-SVC-003-02: one rule for the staff close and its staff list (lesson
       /const awaiting = rejectionPathAwaitingConfirmation\(\s*workOrder,\s*scope,/,
     );
     expect(close).toMatch(/const closed = closeAfterAssignmentEnded\(workOrder, \{/);
-    expect(close).toMatch(/await requireIndependentOfJob\(runtime, actor, workOrder\)/);
+    expect(close).toMatch(
+      /await requireIndependentOfJob\(runtime, actor, workOrder, input\.alsoDecidedBy\)/,
+    );
     expect(functionBody(code('./ended-assignment-close.ts'), 'requireIndependentOfJob')).toMatch(
-      /await requireIndependentOf\(runtime, actor\.userId, workOrder\)/,
+      /await requireIndependentOf\(runtime, userId, workOrder\)/,
     );
   });
 

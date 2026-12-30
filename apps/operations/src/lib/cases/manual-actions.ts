@@ -243,3 +243,16 @@ export const ACTION_STATE_TEXT: Readonly<Record<OpsManualActionView['state'], st
     FAILED:
       'Failed: the call to the owning domain did not complete. Check the record before proposing it again.',
   });
+
+/** What the owning domains answer when somebody behind the action has a tie to the record. */
+const NOT_INDEPENDENT: ReadonlySet<string> = new Set([
+  'FULFILLMENT_ACTOR_NOT_PERMITTED',
+  'SERVICE_ACTOR_NOT_PERMITTED',
+  'SUPPLY_SELF_APPROVAL_REFUSED',
+]);
+
+/** The next step after a refusal; `undefined` when the code says enough. */
+export const outcomeNextStep = (code: string | null): string | undefined =>
+  code !== null && NOT_INDEPENDENT.has(code)
+    ? 'Whoever proposes, authorizes or executes an action may have no connection to the job or to the company. Ask another staff member to propose it again, and others to authorize and execute it.'
+    : undefined;

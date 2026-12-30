@@ -15,6 +15,7 @@ import {
   actionOffer,
   isRecordId,
   kindEntry,
+  outcomeNextStep,
   proposableKinds,
   recordedInputOf,
   recordedInputText,
@@ -298,5 +299,20 @@ describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
     expect(
       recordedInputText({ ...actionIn('PROPOSED', 'NOT_A_KIND'), recorded_input: { a: 'b' } }),
     ).toEqual(['a: b']);
+  });
+});
+
+describe('a refusal because somebody behind the action has a tie to the record (G-OPS-006-4)', () => {
+  it('says to ask another staff member; every other outcome is said by its code alone', () => {
+    for (const code of [
+      'FULFILLMENT_ACTOR_NOT_PERMITTED',
+      'SERVICE_ACTOR_NOT_PERMITTED',
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    ]) {
+      expect(outcomeNextStep(code), code).toContain('Ask another staff member');
+    }
+    for (const code of [null, 'APPLIED', 'VERSION_CONFLICT']) {
+      expect(outcomeNextStep(code), String(code)).toBeUndefined();
+    }
   });
 });

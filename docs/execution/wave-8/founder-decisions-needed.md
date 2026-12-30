@@ -1028,7 +1028,8 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 ### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
 
-- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too. What follows still holds for the credential decisions.
+- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too. 
+- **Closed for the other four (2026-12-29).** Service Execution (the confirmed rejection path, the staff close) and Supply (the two credential decisions) are told the same and ask their own rule about each of the three people. What follows is the record from before.
 - **Gap.** Supply refuses a credential decision by a person of the credential's own company. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
 - **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
 - **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.

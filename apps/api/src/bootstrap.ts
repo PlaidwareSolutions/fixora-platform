@@ -1163,7 +1163,7 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
-/** G-FUL-002-2: Fulfillment asks about whoever proposed and authorized the action too. */
+/** G-FUL-002-2, G-OPS-006-4: the owning domain asks about whoever proposed and authorized the action too. */
 const decidedBy = (call: ManualActionCall): readonly string[] =>
   [call.proposedByUserId, call.authorizedByUserId].filter((id) => id !== null);
 
@@ -1210,6 +1210,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           actor: actorOf(call),
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1222,6 +1223,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1252,6 +1254,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           credentialId: call.targetId,
           body: { expected_version: recordedNumber(call, 'credential_version') },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1265,6 +1268,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
             expected_version: recordedNumber(call, 'credential_version'),
             reason_code: call.reasonCode,
           },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),

@@ -46,6 +46,7 @@ import {
 } from '../application/commands/runtime.js';
 import {
   closeWorkOrderCommand,
+  type ConfirmRejectionPathInput,
   confirmRejectionPathCommand,
   createWorkOrderCommand,
   type CustomerSignoffInput,
@@ -372,7 +373,7 @@ export interface ServiceApplication {
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
-    readonly confirmRejectionPath: Command<StaffWorkOrderInput>;
+    readonly confirmRejectionPath: Command<ConfirmRejectionPathInput>;
     readonly recordServiceOutcome: Command<ServiceOutcomeInput>;
     readonly closeWorkOrder: Command<StaffWorkOrderInput>;
     /** OD-SVC-003-02: a person independent of the job closes a stranded work order. */

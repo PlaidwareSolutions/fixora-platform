@@ -1,11 +1,12 @@
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import type { WorkOrder } from '../../domain/aggregates/model.js';
 import {
   SERVICE_ASSIGNMENT_NOT_FOUND,
   SERVICE_CLOSE_REASONS_UNCONFIGURED,
   SERVICE_IDEMPOTENCY_MISMATCH,
+  SERVICE_PORT_UNAVAILABLE,
 } from '../../domain/errors/service-application-errors.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import {
@@ -56,6 +57,8 @@ export interface CloseAfterAssignmentEndedCommandInput {
   readonly expectedVersion?: number;
   /** A code of the close-reason list (OD-SVC-003-03 option D: the provisional list). */
   readonly reasonCode: unknown;
+  /** Who proposed and who approved it, when it is an approved manual action; the actor is checked anyway. */
+  readonly alsoDecidedBy?: readonly string[];
 }
 
 /**
@@ -69,20 +72,46 @@ export interface CloseAfterAssignmentEndedCommandInput {
  * working-rows read, which omits every status but ACTIVE and SUSPENDED). Contractor organization
  * membership without a technician row is not stated by any port of this domain (a recorded limit of
  * OD-SVC-003-04). A failed read is the retryable port error, never a pass.
+ *
+ * Asked about everybody behind the command: who gives it, and who proposed and approved it when it came
+ * from an approved manual action (G-OPS-006-4). A tie of one of them counts, also when a fact about
+ * another could not be read.
  */
 export async function requireIndependentOfJob(
   runtime: ServiceRuntime,
   actor: UserActor,
   workOrder: WorkOrder,
+  alsoDecidedBy: readonly string[] = [],
 ): Promise<void> {
-  const owner = await requireIndependentOf(runtime, actor.userId, workOrder);
+  const people = new Set([
+    actor.userId,
+    ...alsoDecidedBy.map((id) => readId(id, 'also_decided_by')),
+  ]);
+  let unread: AppError | undefined;
+  for (const userId of people) {
+    try {
+      await requireOneIndependent(runtime, userId, workOrder);
+    } catch (error) {
+      if (!(isAppError(error) && error.code === SERVICE_PORT_UNAVAILABLE.code)) throw error;
+      unread ??= error;
+    }
+  }
+  if (unread !== undefined) throw unread;
+}
+
+async function requireOneIndependent(
+  runtime: ServiceRuntime,
+  userId: string,
+  workOrder: WorkOrder,
+): Promise<void> {
+  const owner = await requireIndependentOf(runtime, userId, workOrder);
   const parties = await requestParties(runtime, workOrder.serviceRequestId);
-  if (parties === null || parties.requesterUserId === actor.userId) throw notParticipant();
+  if (parties === null || parties.requesterUserId === userId) throw notParticipant();
   // (e) the request's household, refused like a stranger; a failed read is never a pass
   if (runtime.propertyAccess === undefined) throw portUnavailable();
   let accessible: unknown;
   try {
-    accessible = await runtime.propertyAccess.propertyIdsOfUser(actor.userId);
+    accessible = await runtime.propertyAccess.propertyIdsOfUser(userId);
   } catch {
     throw portUnavailable();
   }
@@ -92,10 +121,7 @@ export async function requireIndependentOfJob(
   if (runtime.technicians === undefined) throw portUnavailable();
   let colleague: unknown;
   try {
-    colleague = await runtime.technicians.isTechnicianOfContractor(
-      owner.contractorId,
-      actor.userId,
-    );
+    colleague = await runtime.technicians.isTechnicianOfContractor(owner.contractorId, userId);
   } catch {
     throw portUnavailable();
   }
@@ -141,7 +167,7 @@ export async function closeWorkOrderAfterAssignmentEndedCommand(
     if (!isCode(input.reasonCode)) throw requestInvalid(['reason_code']);
     const reasonCode = input.reasonCode;
     // (5) D-5
-    await requireIndependentOfJob(runtime, actor, workOrder);
+    await requireIndependentOfJob(runtime, actor, workOrder, input.alsoDecidedBy);
     // (6)
     requireExpectedVersion(workOrder.version, input.expectedVersion);
     // (7) what awaits a person after the latest rejection (the rule the confirm command applies)

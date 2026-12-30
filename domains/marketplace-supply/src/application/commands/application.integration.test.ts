@@ -252,13 +252,14 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     ).data;
     expect(credential.status).toBe('VERIFYING');
     // invariant 4 on a credential: the contractor's own scope, and an unknown scope, refuse and write nothing
-    const verifyAs = (version: number) =>
+    const verifyAs = (version: number, alsoDecidedBy: readonly string[] = []) =>
       r().run((tx) =>
         r().app.commands.verifyCredential(tx, {
           actor: user(staff),
           operationId: newOperation(),
           credentialId,
           body: { expected_version: version },
+          alsoDecidedBy,
         }),
       );
     const beforeVerify = await r().app.queries.getCredentialStatus(credentialId);
@@ -271,6 +272,21 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       'SUPPLY_DECIDER_SCOPE_UNKNOWN',
     );
     r().control.scope = [];
+    // G-OPS-006-4: nor may the technician have proposed or approved either decision
+    const own = userId;
+    expect((await appRejection(verifyAs(credential.version, [own]))).code).toBe(
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    );
+    const rejected = r().run((tx) =>
+      r().app.commands.rejectCredential(tx, {
+        actor: user(staff),
+        operationId: newOperation(),
+        credentialId,
+        body: { expected_version: credential.version, reason_code: 'DOCUMENT_UNREADABLE' },
+        alsoDecidedBy: [own],
+      }),
+    );
+    expect((await appRejection(rejected)).code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
     expect(await r().app.queries.getCredentialStatus(credentialId)).toEqual(beforeVerify);
     credential = (
       await r().run((tx) =>
