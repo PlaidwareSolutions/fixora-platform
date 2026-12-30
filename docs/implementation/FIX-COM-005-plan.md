@@ -761,7 +761,7 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 | RO-13 | A record that waits can be withdrawn, with a reason, by whoever wrote it or by another person who may refund: also once its refund is not owed any more. The row stays and reads "withdrawn". A record is decided once: the database holds one decision for it | A wrong record must not hold refunds for ever, and nothing disappears |
 | RO-14 | A record that nobody confirmed stays on the page once its refund is not owed any more, and says that it is not counted and that staff check what the customer got. Both refund forms name the record that waits, and name money that was given back another way | It must not vanish while a question is left |
 | RO-15 | The customer reads that another refund is for the rest, once one is; only a refund that staff closed with a part left names the way to ask | Nothing is left to ask then |
-| RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged |
+| RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged. **Known limit:** one above what is left stays refused for good, and the order of the two records matters (G-COM-005-45, G-COM-005-40; before live keys) |
 
 **Open, by area.** Which way is allowed and who does it. A confirmed record that turns out to be wrong has no command yet; the commerce lead settles it. A refund of which a part was given back another way still counts as a whole against the charge when a further one is asked for: too strict, never too loose (register G-COM-005-40). What becomes of Fixora's fee is G-COM-005-41.
 
@@ -974,6 +974,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **Open, by area.**
 
 - A refund that would take all refunds together above the charge, and one that gives back the whole charge in one step, stay blocked with their item. Both wait for the owner.
+- **The same through money given back another way (G-COM-005-45, before live keys).** Once two people confirmed such money, it counts in that limit (RO-16). A found refund above what is left is then refused, whoever looks again: the customer's total reads too low, and further refunds and the company's payout stay held.
 - A refund beside a dispute.
 - **G-COM-005-42, blocks live keys and box 4:** a recorded one that really failed later has no way back: `READ` and `CONFIRM` of G-COM-005-37 need a request of Fixora. It stays held as FR-10 says, with its item, until the provider's list shows it as paid again. Paying again by hand does not end it, because the failed one goes on counting against the limit. While it is held, one that it covers still reads as covered.
 - A refund at the provider that carries a request number unknown to Fixora reads like one made by hand: the list reader does not pass that number on.
