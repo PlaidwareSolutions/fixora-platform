@@ -1966,11 +1966,11 @@
       "code": [
         {
           "file": "apps/operations/src/components/claims/claim-list.tsx",
-          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
+          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
         },
         {
           "file": "apps/operations/src/components/claims/claim-workbench.tsx",
-          "text": "be started from it. <small>(Placeholder)</small>"
+          "text": "credit or insurance can be started from it. <small>(Placeholder)</small>"
         },
         {
           "file": "apps/operations/src/components/complaints/complaint-list.tsx",

@@ -1,6 +1,6 @@
 'use client';
 
-import { ownZone, whenText } from '@fixora/staff-shell';
+import { When, instantOfLocal, localTimeProblem, ownZone, whenText } from '@fixora/staff-shell';
 import { type FocusEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -33,6 +33,14 @@ import { Loading } from '../blocks';
  */
 const span = (window: Window): string =>
   `${whenText(window.starts_at)} to ${whenText(window.ends_at)}`;
+
+function Span({ window }: { readonly window: Window }) {
+  return (
+    <>
+      <When iso={window.starts_at} /> to <When iso={window.ends_at} />
+    </>
+  );
+}
 
 const PAST_WARNING = {
   over: 'This time is already over.',
@@ -145,7 +153,7 @@ function ChangeAvailability({
                     keep(window, event.target.checked);
                   }}
                 />{' '}
-                {span(window)}
+                <Span window={window} />
                 {noteOf(window)}
               </label>
             </li>
@@ -159,8 +167,8 @@ function ChangeAvailability({
           type="datetime-local"
           label="New time: start (your time)"
           value={start}
-          invalid={false}
-          error=""
+          invalid={start !== '' && instantOfLocal(start) === undefined}
+          error={localTimeProblem(start, 'Enter a full date and time.')}
           onChange={typeInto(setStart)}
         />
         <CheckedField
@@ -169,8 +177,13 @@ function ChangeAvailability({
           label="New time: end (your time)"
           value={end}
           invalid={start !== '' && end !== '' && typed === undefined}
-          error="The end must be after the start."
-          hint={`These are times of your computer (${ownZone()}), so check them if the technician is in another time zone. Add the time to the list, or empty both fields, before you confirm.`}
+          error={localTimeProblem(
+            end,
+            instantOfLocal(start) === undefined
+              ? 'The start is not a time that can be used.'
+              : 'The end must be after the start.',
+          )}
+          hint={`These are times of your computer (${ownZone()}). The technician may be in another time zone, and the technician app shows and takes these times in UTC. Add the time to the list, or empty both fields, before you confirm.`}
           onChange={typeInto(setEnd)}
         />
       </div>
@@ -198,7 +211,7 @@ function ChangeAvailability({
         value={reasonCode}
         options={TECHNICIAN_AVAILABILITY_REASONS}
         onChange={setReasonCode}
-        hint="Choose why you change the times and the technician does not. The reason is kept with the change, under your name."
+        hint="Choose why you change the times and the technician does not. The reason is kept with the change, with your account."
       />
     </Decision>
   );
@@ -238,7 +251,9 @@ function Availability({
       ) : (
         <ul className="plain-rows" aria-label="Times set now" data-testid="availability-now">
           {windows.map((window) => (
-            <li key={`${window.starts_at}/${window.ends_at}`}>{span(window)}</li>
+            <li key={`${window.starts_at}/${window.ends_at}`}>
+              <Span window={window} />
+            </li>
           ))}
         </ul>
       )}

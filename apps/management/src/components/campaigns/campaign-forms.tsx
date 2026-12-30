@@ -1,6 +1,6 @@
 'use client';
 
-import { ownZone } from '@fixora/staff-shell';
+import { ownZone, twiceText } from '@fixora/staff-shell';
 import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   GrowthAudience,
@@ -626,7 +626,7 @@ export function ApproveForm({
         value={time}
         onChange={setTime}
         problem={undefined}
-        hint={`Both are times of your computer (${ownZone()}). The run must be in the future.`}
+        hint={`Both are times of your computer (${ownZone()}). The run must be in the future. ${twiceText(`${date}T${time}`) ?? ''}`.trimEnd()}
       />
     </ReasonCommand>
   );

@@ -21,6 +21,7 @@ import type { AppServices } from '../../lib/app-context';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
+import { CredentialTable } from './credential-table';
 import { DocumentList, TypedDetail, evidenceRead } from './credential-evidence';
 import { CredentialNotice } from './credential-notice';
 import { CreateCompany, DUPLICATE_WARNING } from './company-create';
@@ -352,6 +353,32 @@ describe('the evidence read (review round item 1)', () => {
     const ok = await run(() => Promise.resolve({ ok: true, data: EVIDENCE, replayed: false }));
     expect(ok.state).toEqual({ phase: 'ready', answer: EVIDENCE });
     expect(ok.calls).toEqual({ refetch: 0, block: 0 });
+  });
+});
+
+describe('when a credential expires', () => {
+  it('is the day it was given as, in every zone, with no time of day', () => {
+    // midnight UTC; the suite runs west of it, where that moment is still the evening before
+    const markup = render(
+      testServices().services,
+      <CredentialTable
+        title="Credentials"
+        testId="credentials"
+        credentials={[credential({ expires_at: '2026-11-30T00:00:00.000Z' })]}
+        context={{
+          deps: {} as CredentialDeps,
+          scope: 'credentials-test',
+          onDone: noop,
+          onRefetch: noop,
+          onBlock: noop,
+          onNotice: noop,
+        }}
+        onBlock={noop}
+      />,
+    );
+    expect(markup).toContain('Expires Nov 30, 2026<');
+    expect(markup).not.toContain('Nov 29');
+    expect(markup).not.toContain('<time');
   });
 });
 

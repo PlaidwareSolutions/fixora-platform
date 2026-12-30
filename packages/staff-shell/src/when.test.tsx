@@ -1,7 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { When, clockText, dayText, instantOfLocal, utcText, whenText } from './when.js';
+import {
+  SKIPPED_TIME,
+  TwiceNote,
+  When,
+  clockText,
+  dayText,
+  instantOfLocal,
+  localTimeProblem,
+  twiceText,
+  utcText,
+  whenText,
+} from './when.js';
 
 const CHICAGO = { zone: 'America/Chicago' };
 
@@ -53,5 +64,33 @@ describe('times on the staff screens', () => {
     expect(instantOfLocal('2026-03-08T02:30')).toBeUndefined();
     expect(instantOfLocal('2026-02-30T10:00')).toBeUndefined();
     expect(instantOfLocal('')).toBeUndefined();
+    expect(instantOfLocal('2026-12-21T04:00:30')).toBe('2026-12-21T10:00:30.000Z');
+    expect(instantOfLocal('2026-12-21T24:00')).toBeUndefined();
+    expect(instantOfLocal('0208-01-02T15:00')).toBeDefined();
+  });
+
+  it('says why a typed time cannot be used: the hour that is jumped over has its own text', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    expect(localTimeProblem('2026-03-08T02:30', 'Other.')).toBe(SKIPPED_TIME);
+    for (const other of ['', '2026-03-08', '2026-02-30T02:30', '2026-12-21T04:00']) {
+      expect(localTimeProblem(other, 'Other.'), other).toBe('Other.');
+    }
+    // where no clock changes, the same time is an ordinary one
+    vi.stubEnv('TZ', 'America/Phoenix');
+    expect(instantOfLocal('2026-03-08T02:30')).toBe('2026-03-08T09:30:00.000Z');
+  });
+
+  it('says which one is taken of a time that comes twice, and nothing for any other', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    const text =
+      'This time comes twice, because the clocks go back. The first one is taken: Nov 1, 2026, 1:30 AM CDT.';
+    expect(twiceText('2026-11-01T01:30')).toBe(text);
+    expect(renderToStaticMarkup(<TwiceNote value="2026-11-01T01:30" id="x" />)).toBe(
+      `<p class="help" id="x">${text}</p>`,
+    );
+    for (const once of ['2026-11-01T00:59', '2026-11-01T02:00', '2026-03-08T02:30', '', 'x']) {
+      expect(twiceText(once), once).toBeUndefined();
+    }
+    expect(renderToStaticMarkup(<TwiceNote value="" id="x" />)).toBe('');
   });
 });

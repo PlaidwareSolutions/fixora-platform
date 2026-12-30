@@ -1,4 +1,4 @@
-import { instantOfLocal } from '@fixora/staff-shell';
+import { instantOfLocal, localTimeProblem } from '@fixora/staff-shell';
 import type {
   GrowthAudience,
   GrowthCampaignResponse,
@@ -218,7 +218,8 @@ export const instantOf = (date: string, time: string): string | undefined =>
 /** Why a run cannot be scheduled for this date and time: the server refuses a past instant. */
 export function scheduleProblem(date: string, time: string, now: Date): string | undefined {
   const instant = instantOf(date, time);
-  if (instant === undefined) return 'Give a date and a time that exist.';
+  if (instant === undefined)
+    return localTimeProblem(`${date}T${time}`, 'Give a date and a time that exist.');
   if (new Date(instant).getTime() <= now.getTime()) return 'The run must be in the future.';
   return undefined;
 }

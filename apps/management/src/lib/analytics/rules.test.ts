@@ -12,6 +12,7 @@ import {
   ownMetricWords,
   minimumText,
   nextVersion,
+  periodText,
   placeText,
   projectionStateWords,
   reasonProblem,
@@ -82,6 +83,16 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     );
     // the minimum alone is not a guarantee (OD-INT-002-02 is open): the words promise none
     expect(minimumText(10)).not.toMatch(/cannot|never|guarantee/);
+  });
+
+  it('the period of a figure is its day as the server counts it, in every zone', () => {
+    // the suite runs west of UTC, where the first moment of the day is still the evening before
+    expect(periodText('2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z')).toBe(
+      'Dec 1, 2026 (UTC day)',
+    );
+    expect(periodText('2026-12-01T06:00:00.000Z', '2026-12-02T06:00:00.000Z')).toBe(
+      'Dec 1, 2026, 12:00 AM CST to Dec 2, 2026, 12:00 AM CST',
+    );
   });
 
   it('a place is a service region, a market or all markets, and never finer', () => {

@@ -126,7 +126,7 @@ const controls = (page: Page): Promise<string[]> =>
 
 /** A day well in the future, as the date field takes it. */
 const FUTURE_DATE = `${String(new Date().getUTCFullYear() + 1)}-03-01`;
-/** The same day at 09:30 of the computer (Chicago), as a page writes it. */
+/** The same day at 09:30 of the computer (Winnipeg), as a page writes it. */
 const FUTURE_TEXT = `Mar 1, ${String(new Date().getUTCFullYear() + 1)}, 9:30 AM CST`;
 
 /** A seeded draft with a version naming the seeded audience, validated by `ME_ID`. */

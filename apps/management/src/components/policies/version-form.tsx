@@ -1,6 +1,6 @@
 'use client';
 
-import { type DraftStore, ownZone } from '@fixora/staff-shell';
+import { type DraftStore, TwiceNote, ownZone, twiceText } from '@fixora/staff-shell';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useDraft } from '../../lib/commands/use-draft';
@@ -481,10 +481,12 @@ export function VersionForm({
   const fromProblem = !window.ok && window.field === 'effective_from';
   const toProblem = !window.ok && window.field === 'effective_to';
   const fromDescribedBy = describedBy(
+    twiceText(from) !== undefined && `${id}-from-twice`,
     fromProblem && `${id}-from-problem`,
     marked('effective_from') && `${id}-from-server`,
   );
   const toDescribedBy = describedBy(
+    twiceText(to) !== undefined && `${id}-to-twice`,
     toProblem && `${id}-to-problem`,
     marked('effective_to') && `${id}-to-server`,
   );
@@ -746,12 +748,13 @@ export function VersionForm({
               id={`${id}-from`}
               type="datetime-local"
               value={from}
-              aria-invalid={fromDescribedBy === undefined ? undefined : true}
+              aria-invalid={fromProblem || marked('effective_from') ? true : undefined}
               aria-describedby={fromDescribedBy}
               onChange={(event) => {
                 setFrom(event.target.value);
               }}
             />
+            <TwiceNote value={from} id={`${id}-from-twice`} />
             {!window.ok && window.field === 'effective_from' ? (
               <p className="field-error" id={`${id}-from-problem`}>
                 {window.problem}
@@ -767,12 +770,13 @@ export function VersionForm({
               id={`${id}-to`}
               type="datetime-local"
               value={to}
-              aria-invalid={toDescribedBy === undefined ? undefined : true}
+              aria-invalid={toProblem || marked('effective_to') ? true : undefined}
               aria-describedby={toDescribedBy}
               onChange={(event) => {
                 setTo(event.target.value);
               }}
             />
+            <TwiceNote value={to} id={`${id}-to-twice`} />
             {!window.ok && window.field === 'effective_to' ? (
               <p className="field-error" id={`${id}-to-problem`}>
                 {window.problem}

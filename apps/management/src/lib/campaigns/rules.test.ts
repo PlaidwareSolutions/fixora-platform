@@ -145,7 +145,7 @@ describe('the campaign rules (FIX-MGMT-010 D-4 to D-9)', () => {
     expect(mayApprove(record, 'second')).toBe(true);
   });
 
-  it('a run is scheduled for a real minute of the computer (Chicago here), in the future', () => {
+  it('a run is scheduled for a real minute of the computer (Winnipeg here), in the future', () => {
     expect(instantOf('2027-03-01', '09:30')).toBe('2027-03-01T15:30:00.000Z');
     expect(instantOf('2027-07-01', '09:30')).toBe('2027-07-01T14:30:00.000Z');
     // the hour the clocks jump over
@@ -157,6 +157,9 @@ describe('the campaign rules (FIX-MGMT-010 D-4 to D-9)', () => {
     expect(scheduleProblem('2027-03-01', '09:31', now)).toBeUndefined();
     expect(scheduleProblem('2027-03-01', '09:30', now)).toBe('The run must be in the future.');
     expect(scheduleProblem('2027-02-28', '23:59', now)).toBe('The run must be in the future.');
+    expect(scheduleProblem('2028-03-12', '02:30', now)).toBe(
+      'This time does not exist: the clocks go forward.',
+    );
     expect(scheduleProblem('', '', now)).toBe('Give a date and a time that exist.');
   });
 });

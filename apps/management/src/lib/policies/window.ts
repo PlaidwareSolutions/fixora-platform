@@ -6,6 +6,8 @@
  * refuses what could never be activated as shown.
  */
 
+import { instantOfLocal, localTimeProblem } from '@fixora/staff-shell';
+
 import { whenText } from '../when';
 
 export interface WindowText {
@@ -27,17 +29,14 @@ export type WindowParsed =
       readonly problem: string;
     };
 
-/** A `datetime-local` value as an instant, or `undefined` when it is not one. */
-function instantOf(local: string): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(local)) return undefined;
-  const at = new Date(local);
-  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
-}
-
 export function windowOf(window: WindowText, now: number = Date.now()): WindowParsed {
-  const from = window.from === '' ? null : instantOf(window.from);
+  const from = window.from === '' ? null : instantOfLocal(window.from);
   if (from === undefined) {
-    return { ok: false, field: 'effective_from', problem: 'Enter a date and time.' };
+    return {
+      ok: false,
+      field: 'effective_from',
+      problem: localTimeProblem(window.from, 'Enter a date and time.'),
+    };
   }
   if (from !== null && Date.parse(from) < now) {
     return {
@@ -46,9 +45,13 @@ export function windowOf(window: WindowText, now: number = Date.now()): WindowPa
       problem: 'The start is in the past. A version is never back-dated.',
     };
   }
-  const to = window.to === '' ? null : instantOf(window.to);
+  const to = window.to === '' ? null : instantOfLocal(window.to);
   if (to === undefined)
-    return { ok: false, field: 'effective_to', problem: 'Enter a date and time.' };
+    return {
+      ok: false,
+      field: 'effective_to',
+      problem: localTimeProblem(window.to, 'Enter a date and time.'),
+    };
   if (to !== null && from === null) {
     return { ok: false, field: 'effective_to', problem: 'An end needs a start.' };
   }

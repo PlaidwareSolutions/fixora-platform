@@ -587,11 +587,20 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   const open = panel(page, 'incident-open');
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What happened').selectOption('PERSONAL_INJURY');
-  await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
+  const occurred = open.getByLabel('When it occurred');
+  await occurred.fill('2026-03-08T02:30');
+  await expect(open.getByText('This time does not exist: the clocks go forward.')).toBeVisible();
+  await expect(open.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+  await occurred.fill('2026-11-01T01:30');
+  await expect(open.getByText(/^This time comes twice.* 1:30 AM CDT\.$/)).toBeVisible();
+  await occurred.fill('2026-11-30T08:15');
   // before and after: nobody is told by the system, so the person at the screen must do it
   await open.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('incident-open-statement')).toContainText(
     'no message is sent to anyone, so tell the person who must act.',
+  );
+  await expect(page.getByTestId('incident-open-statement')).toContainText(
+    'It occurred Nov 30, 2026, 8:15 AM CST.',
   );
   await open.getByRole('button', { name: /^Confirm: / }).click();
   await expect(page.getByTestId('opened-incident')).toContainText(
@@ -601,7 +610,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   const body = posts(cs)[0]?.body as Record<string, string>;
   expect(Object.keys(body).sort()).toEqual(['occurred_at', 'reason_code', 'work_order_id']);
   expect(body.reason_code).toBe('PERSONAL_INJURY');
-  expect(body.occurred_at).toMatch(/^2026-11-30T\d{2}:15:00\.000Z$/);
+  expect(body.occurred_at).toBe('2026-11-30T14:15:00.000Z');
   await page.getByTestId('opened-incident').getByRole('link').click();
   await expect(page.getByTestId('incident-status')).toHaveText('Open');
   await expect(page.locator('[data-section="incident"]')).toContainText('PERSONAL_INJURY');

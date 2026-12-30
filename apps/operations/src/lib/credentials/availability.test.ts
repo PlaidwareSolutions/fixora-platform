@@ -18,11 +18,13 @@ const day = (n: number, seconds = '00'): Window => ({
 const none = readWindowChanges('');
 
 describe('a typed time', () => {
-  it('is the time of the computer (Chicago here), sent as an instant, and must end after it starts', () => {
+  it('is the time of the computer (Winnipeg here), sent as an instant, and must end after it starts', () => {
     expect(windowOf('2026-12-28T09:00', '2026-12-28T17:00')).toEqual(day(28));
     expect(windowOf('2026-12-28T15:00', '2026-12-28T15:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '2026-12-27T23:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '')).toBeUndefined();
+    // the hour the clocks jump over is no time
+    expect(windowOf('2027-03-14T02:30', '2027-03-14T05:00')).toBeUndefined();
   });
 });
 

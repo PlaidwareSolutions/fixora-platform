@@ -1,6 +1,6 @@
 'use client';
 
-import { clockText, utcText } from '@fixora/staff-shell';
+import { TwiceNote, clockText, twiceText, utcText } from '@fixora/staff-shell';
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
@@ -418,12 +418,19 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
     const problem = problems[key];
     return {
       'aria-invalid': problem === undefined ? undefined : true,
-      'aria-describedby': problem === undefined ? undefined : `filter-${key}-problem`,
+      'aria-describedby':
+        problem !== undefined
+          ? `filter-${key}-problem`
+          : twiceText(draft[key]) === undefined
+            ? undefined
+            : `filter-${key}-twice`,
     } as const;
   };
   const problemOf = (key: 'actorId' | 'fromLocal' | 'beforeLocal') => {
     const problem = problems[key];
-    return problem === undefined ? null : (
+    return problem === undefined ? (
+      <TwiceNote value={draft[key]} id={`filter-${key}-twice`} />
+    ) : (
       <p className="field-error" id={`filter-${key}-problem`}>
         {problem}
       </p>

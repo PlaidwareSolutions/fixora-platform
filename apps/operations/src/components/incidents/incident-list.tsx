@@ -1,5 +1,6 @@
 'use client';
 
+import { instantOfLocal, localTimeProblem, whenText } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -10,7 +11,7 @@ import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { useClaimDeps } from '../../lib/claims/use-claim-data';
 import { CODE_PATTERN } from '../../lib/complaints/complaint-api';
 import { useIncidentList } from '../../lib/complaints/use-complaint-data';
-import { INCIDENT_LIST_SCOPE, occurredAtOf, openIncident } from '../../lib/incidents/incident-api';
+import { INCIDENT_LIST_SCOPE, openIncident } from '../../lib/incidents/incident-api';
 import { INCIDENT_REASONS, incidentReason } from '../../lib/risk-lists';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -48,7 +49,7 @@ function OpenIncidentForm({
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
   const wo = workOrder.trim().toLowerCase();
   const code = reason.trim();
-  const at = occurredAtOf(occurred);
+  const at = instantOfLocal(occurred);
   if (deps === undefined) return null;
   return (
     <section
@@ -80,7 +81,7 @@ function OpenIncidentForm({
         readBack
         reportAs="open_incident"
         title="Open an incident on a work order"
-        statement="This records that a safety or loss event happened during service on the work order, with the reason you chose and the time it occurred, read in the time zone of your computer. Fixora refuses a reason that is not on the list in force. No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act."
+        statement={`This records that a safety or loss event happened during service on the work order, with the reason you chose. ${at === undefined ? '' : `It occurred ${whenText(at)}. `}Fixora refuses a reason that is not on the list in force. No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act.`}
         valid={isUuid(wo) && CODE_PATTERN.test(code) && at !== undefined}
         send={() =>
           at === undefined
@@ -128,7 +129,7 @@ function OpenIncidentForm({
           type="datetime-local"
           value={occurred}
           invalid={occurred !== '' && at === undefined}
-          error="Enter a full date and time."
+          error={localTimeProblem(occurred, 'Enter a full date and time.')}
           onChange={setOccurred}
         />
       </ClaimCommand>

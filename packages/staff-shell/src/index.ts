@@ -56,12 +56,16 @@ export { SignOutButton } from './sign-out-button.js';
 export { PageTitle } from './page-title.js';
 export { AboutThisApp } from './about-app.js';
 export {
-  type WhenOptions,
+  SKIPPED_TIME,
+  TwiceNote,
   When,
   clockText,
   dayText,
   instantOfLocal,
+  localTimeProblem,
   ownZone,
+  twiceText,
+  type WhenOptions,
   utcText,
   whenText,
 } from './when.js';

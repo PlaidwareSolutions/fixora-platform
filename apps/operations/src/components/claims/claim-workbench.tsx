@@ -40,9 +40,9 @@ export function PayoutHold({
   }
   return (
     <p className="notice" data-testid="payout-hold" data-holds="true">
-      While this claim is open, the payout of its work order waits. Any open claim holds it back.
-      This screen shows no payout and moves no money, and no rework, refund, credit or insurance can
-      be started from it. <small>(Placeholder)</small>
+      While this claim is open, a payout of its work order that was not sent yet waits. Any open
+      claim holds it back. This screen shows no payout and moves no money, and no rework, refund,
+      credit or insurance can be started from it. <small>(Placeholder)</small>
     </p>
   );
 }
