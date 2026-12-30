@@ -97,6 +97,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
       {
         work_order_id: row.work_order_id,
         outcome: 'CHARGED',
+        // an API older than this app still sends them: they are never shown (OD-W6-20 option A)
         amount: { amount_minor: 4_000, currency: 'USD' },
         given_back: { amount_minor: 1_250, currency: 'USD' },
         decided_at: '2026-11-30T10:00:00.000Z',
@@ -104,23 +105,24 @@ describe('the payouts screen (FIX-CON-010)', () => {
       {
         work_order_id: '66666666-6666-4666-8666-666666666662',
         outcome: 'NOTHING_CHARGED',
-        amount: null,
         decided_at: '2026-11-29T10:00:00.000Z',
       },
       {
         work_order_id: '66666666-6666-4666-8666-666666666663',
         outcome: 'BEING_CHECKED',
-        amount: null,
         decided_at: '2026-11-28T10:00:00.000Z',
       },
     ];
     const markup = body({ kind: 'current', report: report([], { unfinished_jobs: jobs }) });
-    expect(markup).toContain('The homeowner was charged: $40.00');
-    expect(markup).toContain('Given back to the homeowner: $12.50');
-    expect(markup.match(/data-testid="given-back"/g)).toHaveLength(1);
+    expect(markup).toContain('The homeowner was charged');
+    expect(markup).not.toMatch(/\$|40\.00|12\.50|[Gg]iven back/);
     expect(markup).toContain('Nothing was charged to the homeowner');
     expect(markup).toContain('A person at Fixora is checking the charge');
-    expect(markup).toContain('It is not a payout.');
+    // what it is, and what the company can do
+    expect(markup).toContain('This list is not a payout and shows no amounts.');
+    expect(markup).toContain('the payout is listed above with its amount');
+    expect(markup).toContain('If you expected pay for one of these jobs');
+    expect(markup).toContain('href="/support"');
     // no payout came of it, so there is nothing to export
     expect(markup).toContain(NONE_YET);
     expect(markup).not.toContain('payouts-export');
@@ -182,7 +184,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(source.match(/<button/g)).toHaveLength(2);
     expect(source).not.toMatch(/<form|<input|<select|<a\s/);
     expect(source.match(/api\.call\(/g)).toHaveLength(1);
-    expect(source).toContain("api.call('listContractorPayouts'");
+    expect(source).toContain("api.call('listContractorPayoutsV2'");
     expect(source).not.toMatch(/Storage|indexedDB|caches\./);
   });
 });

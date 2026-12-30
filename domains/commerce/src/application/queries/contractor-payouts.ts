@@ -4,7 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { PayeeKeptHoldDecision, PayoutRepository } from '../../domain/aggregates/model.js';
 import type { PayoutState } from '../../domain/value-objects/vocabulary.js';
-import { certainlyBack, isGivenBack } from '../commands/given-back.js';
+import { isGivenBack } from '../commands/given-back.js';
 import { type CommerceRuntime, readId, requireDatabase } from '../commands/runtime.js';
 
 /**
@@ -49,14 +49,14 @@ export interface PayWaitingDto {
   readonly since: string;
 }
 
-/** Whether the homeowner's card was charged for work that was not completed. Never who decided it, or why. */
+/**
+ * What was decided about the card payment of a job that was not completed. Never who decided it, or why, and
+ * never what the homeowner was charged or got back: a company sees its own payout amounts only (OD-W6-20 option
+ * A). A payout of the job, if there is one, is in `payouts` with its amount.
+ */
 export interface UnfinishedJobDto {
   readonly work_order_id: string;
   readonly outcome: 'NOTHING_CHARGED' | 'CHARGED' | 'BEING_CHARGED' | 'BEING_CHECKED';
-  /** What the homeowner is charged; `null` when nothing is, or nobody knows. No payout follows from it yet. */
-  readonly amount: MoneyWire | null;
-  /** What the homeowner has back of a charge for certain, by refunds or by the bank; `null` when nothing. */
-  readonly given_back: MoneyWire | null;
   readonly decided_at: string;
 }
 
@@ -68,28 +68,17 @@ export interface ContractorPayoutsRuntime extends CommerceRuntime {
 function outcomeOf({
   decision,
   paymentState,
-  captured,
+  charged,
   withPerson,
-}: PayeeKeptHoldDecision): Pick<UnfinishedJobDto, 'outcome' | 'amount'> {
-  if (captured !== null) return { outcome: 'CHARGED', amount: toWire(captured) };
+}: PayeeKeptHoldDecision): UnfinishedJobDto['outcome'] {
+  if (charged) return 'CHARGED';
   // the provider refused the request, or nobody knows its answer
   const asked = paymentState === 'CAPTURE_PENDING' || paymentState === 'VOID_PENDING';
-  if (asked && withPerson) return { outcome: 'BEING_CHECKED', amount: null };
+  if (asked && withPerson) return 'BEING_CHECKED';
   // a release, or the hold ended before the charge was made: nothing was taken
   return decision.charge === null || paymentState === 'AUTH_FAILED'
-    ? { outcome: 'NOTHING_CHARGED', amount: null }
-    : { outcome: 'BEING_CHARGED', amount: toWire(decision.charge.amount) };
-}
-
-/** What the homeowner has back of the charge of a payment; `null` when nothing. */
-async function givenBackOf(
-  runtime: ContractorPayoutsRuntime,
-  tx: Transaction,
-  paymentId: string,
-): Promise<MoneyWire | null> {
-  const payment = await runtime.payments.loadPayment(tx, paymentId);
-  const back = payment === undefined ? undefined : await certainlyBack(runtime, tx, payment);
-  return back === undefined || back.amountMinor === 0n ? null : toWire(back);
+    ? 'NOTHING_CHARGED'
+    : 'BEING_CHARGED';
 }
 
 /** What staff decided, and what the provider had charged before anybody did, newest first. */
@@ -104,35 +93,27 @@ async function unfinishedJobsOf(
     contractor,
     PAYOUT_REPORT_LIMIT,
   );
-  const rows = [
+  const rows: readonly UnfinishedJobDto[] = [
     ...decided.flatMap((row) =>
       row.decision.decidedAt === null
         ? []
         : [
             {
-              paymentId: row.decision.paymentId,
               work_order_id: row.workOrderId,
-              ...outcomeOf(row),
+              outcome: outcomeOf(row),
               decided_at: row.decision.decidedAt.toISOString(),
             },
           ],
     ),
     ...reported.map((charge) => ({
-      paymentId: charge.paymentId,
       work_order_id: charge.workOrderId,
       outcome: 'CHARGED' as const,
-      amount: toWire(charge.captured),
       decided_at: charge.capturedAt.toISOString(),
     })),
   ]
     .sort((a, b) => b.decided_at.localeCompare(a.decided_at))
     .slice(0, PAYOUT_REPORT_LIMIT);
-  const jobs: UnfinishedJobDto[] = [];
-  for (const { paymentId, ...row } of rows) {
-    const given_back = row.outcome === 'CHARGED' ? await givenBackOf(runtime, tx, paymentId) : null;
-    jobs.push(Object.freeze({ ...row, given_back }));
-  }
-  return Object.freeze(jobs);
+  return Object.freeze(rows.map((row) => Object.freeze(row)));
 }
 
 /** One row for each job. A charge beside another payment that a lost dispute gave back holds nothing up. */

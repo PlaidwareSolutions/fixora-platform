@@ -1695,9 +1695,7 @@ export interface PayeeWaitingPay {
 
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
-  readonly paymentId: string;
   readonly workOrderId: string;
-  readonly captured: Money;
   readonly capturedAt: Date;
 }
 
@@ -1706,8 +1704,8 @@ export interface PayeeKeptHoldDecision {
   readonly decision: KeptHoldDecision;
   readonly workOrderId: string;
   readonly paymentState: PaymentState;
-  /** What the provider really charged; `null` while no charge is recorded. */
-  readonly captured: Money | null;
+  /** Whether a charge is recorded. How much is the homeowner's matter: the company never reads it (OD-W6-20). */
+  readonly charged: boolean;
   /** The request of the decision ended without an outcome, so a person looks at it. */
   readonly withPerson: boolean;
 }

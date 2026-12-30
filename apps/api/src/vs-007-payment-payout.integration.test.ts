@@ -1382,9 +1382,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     const listed = await act(
       "A: contractor's administrator reads the payout report",
       admin(A),
-      'listContractorPayouts',
+      'listContractorPayoutsV2',
       'GET',
-      `/contractors/${companyOf(A).id}/payouts`,
+      `/contractors/${companyOf(A).id}/payouts/v2`,
     );
     ok(listed);
     expect(listed.data.payouts).toEqual([
@@ -2101,9 +2101,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     // the payout report belongs to the company's administrator, the earnings to its technicians
     const company = companyOf(A).id;
     for (const [who, operationId, path] of [
-      [otherAdmin(A), 'listContractorPayouts', `/contractors/${company}/payouts`],
-      [t(A), 'listContractorPayouts', `/contractors/${company}/payouts`],
-      [homeowner1(), 'listContractorPayouts', `/contractors/${company}/payouts`],
+      [otherAdmin(A), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
+      [t(A), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
+      [homeowner1(), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
       [
         techActor(foreignOf(A.technicianId)),
         'getMyEarnings',

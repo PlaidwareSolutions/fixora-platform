@@ -42,11 +42,7 @@ export async function disputeReturnOf(
  * What the homeowner has back for certain: only a refund that the provider confirmed, and never a guess. At most
  * what was charged, whatever the bank gave back.
  */
-export async function certainlyBack(
-  runtime: Records,
-  tx: Transaction,
-  payment: Payment,
-): Promise<Money> {
+async function certainlyBack(runtime: Records, tx: Transaction, payment: Payment): Promise<Money> {
   const returned = await disputeReturnOf(runtime, tx, payment);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const back = sum(payment.currency, [

@@ -251,7 +251,12 @@ describe('FIX-TECH-013, FIX-CON-010: the payout reads on a payout the system cre
   const earnings = (who: Person, contractorId: string) =>
     call('getMyEarnings', 'GET', `/technician/contractors/${contractorId}/earnings`, who.principal);
   const report = (who: Person, contractorId: string) =>
-    call('listContractorPayouts', 'GET', `/contractors/${contractorId}/payouts`, who.principal);
+    call(
+      'listContractorPayoutsV2',
+      'GET',
+      `/contractors/${contractorId}/payouts/v2`,
+      who.principal,
+    );
 
   /** The technician's completion row, which the read lists; answers its id. */
   async function completed(id: string): Promise<string> {

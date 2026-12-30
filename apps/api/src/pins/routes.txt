@@ -245,6 +245,7 @@ listClaims
 listComplaints
 listContractorCredentials
 listContractorPayouts
+listContractorPayoutsV2
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment

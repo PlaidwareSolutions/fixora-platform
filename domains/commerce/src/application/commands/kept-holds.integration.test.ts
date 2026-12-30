@@ -1372,7 +1372,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ).unfinished_work_charge,
       company: (
         await app.queries.getContractorPayouts(of.job.payeeOrganizationId)
-      ).unfinished_jobs.map((job) => [job.outcome, job.amount]),
+      ).unfinished_jobs.map((job) => job.outcome),
     });
     /** What the homeowner's page goes by: a request that waits, or a person who has it. */
     const payerSees = async (of: Kept) => {
@@ -1392,12 +1392,12 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         const asked = followUpOf(await confirm(of));
         expect(await told(of)).toMatchObject({
           payer: { amount: wire(usd(1_000n)) },
-          company: [['BEING_CHARGED', wire(usd(1_000n))]],
+          company: ['BEING_CHARGED'],
         });
         expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: true });
         await news(of);
         await app.providerCalls.advance(asked);
-        expect(await told(of)).toEqual({ payer: null, company: [['BEING_CHECKED', null]] });
+        expect(await told(of)).toEqual({ payer: null, company: ['BEING_CHECKED'] });
         expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: false });
       },
     );
@@ -1427,7 +1427,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         fake.scripts.capture.script(answer('DECLINED', of.hold, null));
         await app.providerCalls.advance(followUpOf(await confirm(of)));
         // the provider took nothing: a person looks, and nobody is given an amount as charged
-        expect(await told(of)).toEqual({ payer: null, company: [['BEING_CHECKED', null]] });
+        expect(await told(of)).toEqual({ payer: null, company: ['BEING_CHECKED'] });
         expect(await payerSees(of)).toEqual({ state: 'CAPTURE_PENDING', waiting: false });
         if (proposedAgain) await propose(of, 900n);
         completed(of.job);
@@ -1441,13 +1441,13 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       },
     );
 
-    test('staff freed the hold and the provider had charged it: the homeowner and the company are told the real charge', async () => {
+    test('staff freed the hold and the provider had charged it: the homeowner is told the real charge, the company only that there was one', async () => {
       const of = await kept();
       const asked = followUpOf(await free(of.paymentId));
-      expect((await told(of)).company).toEqual([['NOTHING_CHARGED', null]]);
+      expect((await told(of)).company).toEqual(['NOTHING_CHARGED']);
       fake.scripts.releaseAuthorization.script(answer('DECLINED', of.hold, null));
       await app.providerCalls.advance(asked);
-      expect((await told(of)).company).toEqual([['BEING_CHECKED', null]]);
+      expect((await told(of)).company).toEqual(['BEING_CHECKED']);
       fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED'));
       await look(of.paymentId, asked.operationId);
       await reconcile(
@@ -1462,11 +1462,11 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(capture?.amount).toEqual(wire(of.job.price));
       expect(await told(of)).toEqual({
         payer: { amount: wire(of.job.price), charged_for: null, decided_at: capture?.captured_at },
-        company: [['CHARGED', wire(of.job.price)]],
+        company: ['CHARGED'],
       });
     });
 
-    test('the homeowner and the company learn of the decision once it is made: the amount and what it is for, never who or why', async () => {
+    test('the homeowner learns the amount and what it is for, the company only the decision; neither who or why', async () => {
       const of = await kept();
       const payer = () =>
         app.queries.getPayment({ kind: 'payer', userId: of.job.payerUserId }, of.paymentId);
@@ -1484,8 +1484,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         {
           work_order_id: of.job.workOrderId,
           outcome: 'BEING_CHARGED',
-          given_back: null,
-          ...charge,
+          decided_at: charge.decided_at,
         },
       ]);
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(3_000n)));
@@ -1503,7 +1502,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       await free(freed_.paymentId);
       expect(
         (await app.queries.getContractorPayouts(freed_.job.payeeOrganizationId)).unfinished_jobs,
-      ).toMatchObject([{ outcome: 'NOTHING_CHARGED', amount: null }]);
+      ).toMatchObject([{ outcome: 'NOTHING_CHARGED' }]);
       const staff = await view(freed_.paymentId);
       expect(staff.hold_release_request).toMatchObject({ resolution: null });
       expect(staff.intents.map((i) => i.command)).not.toContain('ReleaseAuthorization');
@@ -1705,7 +1704,11 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(
           (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
         ).toEqual([
-          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', given_back: null, ...charge },
+          {
+            work_order_id: of.job.workOrderId,
+            outcome: 'CHARGED',
+            decided_at: charge.decided_at,
+          },
         ]);
         expect(await audited(of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
           {
@@ -1735,9 +1738,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(await statuses(of.paymentId)).toEqual(['RELEASE:DECIDED']);
         expect(
           (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
-        ).toMatchObject([
-          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', amount: wire(usd(700n)) },
-        ]);
+        ).toMatchObject([{ work_order_id: of.job.workOrderId, outcome: 'CHARGED' }]);
       });
 
       test('exactly the hold, and an earlier report of another amount: a second person confirms what the provider shows', async () => {
@@ -2110,7 +2111,11 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(
           (await app.queries.getContractorPayouts(of.job.payeeOrganizationId)).unfinished_jobs,
         ).toEqual([
-          { work_order_id: of.job.workOrderId, outcome: 'CHARGED', given_back: null, ...charge },
+          {
+            work_order_id: of.job.workOrderId,
+            outcome: 'CHARGED',
+            decided_at: charge.decided_at,
+          },
         ]);
         expect(await audited(of.paymentId, 'payment.reconcile.confirm')).toMatchObject([
           {

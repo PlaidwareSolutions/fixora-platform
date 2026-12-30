@@ -989,6 +989,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
       allow: { who: ['payeeAdmin'], status: 200 },
     },
     {
+      operationId: 'listContractorPayoutsV2',
+      permission: 'contractor.payout-report.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payouts/v2`,
+      // the payee company's administrator only; its technician, another company's administrator
+      // and staff who are members of the payee company are refused
+      allow: { who: ['payeeAdmin'], status: 200 },
+    },
+    {
       operationId: 'getPaymentAsStaff',
       permission: 'payment.staff-read',
       staff: true,
@@ -1039,7 +1051,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
 
   test('the inventory: the matrix covers exactly the 38 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(38);
+    expect(ROWS).toHaveLength(39);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

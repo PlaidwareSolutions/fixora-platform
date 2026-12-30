@@ -412,16 +412,25 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ),
     }),
     // ---- contractor (FIX-CON-010: the company's own payouts, amounts and statuses) ---------------
-    route({
-      method: 'GET',
-      path: '/contractors/:contractorId/payouts',
-      operationId: 'listContractorPayouts',
-      permission: CONTRACTOR_PAYOUT_REPORT_READ,
-      audience: 'contractor',
-      errors: READ_ERRORS,
-      handle: async (request) =>
-        ok(await queries.getContractorPayouts(pathId(request, 'contractorId', 'contractor_id'))),
-    }),
+    // Version 1 is retired in place for `listContractorPayoutsV2`: its contract has the amounts that the
+    // homeowner of an unfinished job was charged and got back, which a company does not see (OD-W6-20 option
+    // A). So its list of those jobs is always empty; everything else is answered as before
+    ...[false, true].map((v2) =>
+      route({
+        method: 'GET',
+        path: `/contractors/:contractorId/payouts${v2 ? '/v2' : ''}`,
+        operationId: v2 ? 'listContractorPayoutsV2' : 'listContractorPayouts',
+        permission: CONTRACTOR_PAYOUT_REPORT_READ,
+        audience: 'contractor',
+        errors: READ_ERRORS,
+        handle: async (request) => {
+          const report = await queries.getContractorPayouts(
+            pathId(request, 'contractorId', 'contractor_id'),
+          );
+          return ok(v2 ? report : { ...report, unfinished_jobs: [] });
+        },
+      }),
+    ),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',
