@@ -2002,6 +2002,36 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           });
         });
 
+        test('the only refund is reported as failed afterwards: its cause is gone, and the item can be closed', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          const asked = followUpOf(await askRefund(paymentId, 500n));
+          const refundReference = `re_${randomUUID().slice(0, 12)}`;
+          fake.scripts.refund.script(answer('SUCCEEDED', refundReference, usd(500n)));
+          await app.providerCalls.advance(asked);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          await stays(paymentId);
+          const verified = await verifiedPaymentWebhook(
+            `evt_${randomUUID()}`,
+            paymentWebhookData({
+              subject: 'REFUND',
+              outcome: 'DECLINED',
+              providerReference: refundReference,
+              amount: usd(500n),
+              occurredAt: new Date(AT.getTime() + 60_000),
+              operationId: asked.operationId,
+            }),
+          );
+          await inTx(async (tx) =>
+            app.providerWebhooks.record(
+              tx,
+              await readPaymentWebhook(tx, verified, fake.providers.provider),
+            ),
+          );
+          await closeTold(paymentId);
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:RESOLVED']);
+        });
+
         test('another refund whose answer was lost turns out as paid: it waits for a second person on an item of its own', async () => {
           const { job, paymentId } = await charged();
           await workDone(job);
