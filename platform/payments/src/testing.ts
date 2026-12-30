@@ -102,6 +102,8 @@ export function createScriptedPaymentProvider(
     readonly provider?: string;
     /** `false`: an account that cannot raise a hold, as every deployable has today. */
     readonly raisesHolds?: boolean;
+    /** `false`: an environment where no company account can be made, as every deployable has today. */
+    readonly onboardsPayees?: boolean;
   } = {},
 ): ScriptedPaymentProvider {
   const provider = options.provider ?? SCRIPTED_PROVIDER;
@@ -130,6 +132,7 @@ export function createScriptedPaymentProvider(
   const payouts = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['onboardsPayees', options.onboardsPayees ?? true],
       ...PAYOUT_PROVIDER_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as MarketplacePayoutProvider;

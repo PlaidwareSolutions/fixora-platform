@@ -97,6 +97,8 @@ const OPERATIONS = [
   'listContractorPayoutsV2',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
+  // FIX-OPSW-008: how far that setup is
+  'getPayeeSetup',
   // G-COM-002-11 (a): another setup address for a company that has its account
   'renewPayeeOnboardingAddress',
 ];
@@ -316,6 +318,8 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // FIX-OPSW-008
     expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
     expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+    expect(access.getPayeeSetup?.permission?.key).toBe('payment.staff-read');
+    expect(access.getPayeeSetup?.recentAuthentication).not.toBe(true);
   });
 });
 
@@ -1139,6 +1143,43 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
       ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+  });
+});
+
+describe('FIX-OPSW-008: getPayeeSetup', () => {
+  test('the staff member and the path company are handed on; the published answer is the company and a state', async () => {
+    const [COMPANY, USER] = [
+      '00000000-0000-4000-8000-0000000000f3',
+      '00000000-0000-4000-8000-0000000000f4',
+    ];
+    const asked: unknown[] = [];
+    const route = commerceRoutes({
+      application: {
+        commands: {},
+        queries: {},
+        payeeOnboarding: {
+          read: (input: unknown) => {
+            asked.push(input);
+            return Promise.resolve({ payee_organization_id: COMPANY, state: 'NOT_STARTED' });
+          },
+        },
+      } as never,
+    }).find((r) => r.operationId === 'getPayeeSetup');
+    if (route === undefined) throw new Error('getPayeeSetup is not mounted');
+    const request = (organizationId: string) =>
+      ({ params: { organizationId }, actor: { kind: 'user', id: USER } }) as never;
+    expect(await route.handle(request(COMPANY))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      { actor: { type: 'user', userId: USER }, payeeOrganizationId: COMPANY },
+    ]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['organization_id'] },
+    });
+    const names = responseSchemas(operation('getPayeeSetup')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual(['payee_organization_id', 'state']);
   });
 });
 

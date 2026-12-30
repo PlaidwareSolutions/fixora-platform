@@ -177,6 +177,16 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
     'This company has no account at the provider',
     `A setup address belongs to an account, and none is stored for this company. If an open item on the payments page is about it, settle that first. Otherwise tell the commerce lead. ${NOTHING}`,
   ),
+  COMMERCE_PAYEE_ALREADY_ONBOARDED: entry(
+    'refetch',
+    'This company has its account already',
+    `No second account is made. ${READ_AGAIN} If the company still needs its setup address, make a new one here. ${NOTHING}`,
+  ),
+  COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE: entry(
+    'refetch',
+    'The payment setup did not start this time',
+    `The payment provider did not take the request, or an earlier one is still being answered. ${READ_AGAIN} You can start again in a moment: no second account is made. If it keeps happening, tell the commerce lead with the reference below.`,
+  ),
   COMMERCE_PAYEE_SETUP_FINISHED: entry(
     'keep',
     'This company has finished its setup',
@@ -687,6 +697,16 @@ const RECOVERY: Readonly<Record<string, Entry>> = Object.freeze({
     'You may not do this for this company',
     'The server did not allow this. The reason may be that you belong to this company: its members cannot ask for its setup address, because whoever has it can enter the company’s bank details. It may also be that your account no longer has this access. Ask a staff member who does not belong to the company. Nothing was changed.',
   ),
+  company_setup_not_yours: entry(
+    'keep',
+    'You may not do this for this company',
+    'The server did not allow this. The reason may be that you belong to this company: its members cannot see or start its payment setup here, because whoever has its setup address can enter the company’s bank details. It may also be that your account no longer has this access. Ask a staff member who does not belong to the company. Nothing was changed.',
+  ),
+  company_setup_lost: entry(
+    'refetch',
+    'It is not known yet whether the payment setup started',
+    `The company’s account may have been made at the provider, but its setup address cannot be shown. ${READ_AGAIN} Go on with what this page offers: starting again repeats the same request and makes no second account, and a company that has its account can get a new address.`,
+  ),
   setup_address_lost: entry(
     'retry',
     'No setup address arrived',
@@ -795,6 +815,29 @@ export function setupAddressRefusalOf(failure: ApiFailure): PaymentRefusal {
   const commerce = failure.kind === 'api' && failure.code.startsWith('COMMERCE_');
   if (!unsaved && (commerce || !mayHaveActed(failure))) return refusal;
   return { ...refusal, id: 'setup_address_lost', effect: 'retry' };
+}
+
+/**
+ * A refusal of the start of a company's setup (G-COM-002-7). The server repeats an open request under its
+ * own number, so after an answer that never came the page is read again and shows how to go on.
+ */
+export function companySetupRefusalOf(failure: ApiFailure): PaymentRefusal {
+  const refusal = setupAddressRefusalOf(failure);
+  if (refusal.id === 'setup_address_not_yours')
+    return { ...refusal, id: 'company_setup_not_yours' };
+  if (refusal.id === 'setup_address_lost')
+    return { ...refusal, id: 'company_setup_lost', effect: 'refetch' };
+  // the item was opened by this very request, or since the page was read
+  if (refusal.id === 'payee_onboarding_held') return { ...refusal, effect: 'refetch' };
+  return refusal;
+}
+
+/** A refusal of the read of how far a company's setup is. */
+export function companySetupReadRefusalOf(failure: ApiFailure): PaymentRefusal {
+  const refusal = paymentRefusalOf(failure);
+  return failure.kind === 'api' && failure.code === 'AUTH_FORBIDDEN'
+    ? { ...refusal, id: 'company_setup_not_yours' }
+    : refusal;
 }
 
 /** A confirmation without a time is taken only while the request has its answer (section 4c, L-9). */

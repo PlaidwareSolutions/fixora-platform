@@ -2,6 +2,7 @@
 
 import type {
   OpsQueueCasePageResponse,
+  PayeeSetupResponse,
   ReconciliationItemListResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
@@ -13,7 +14,13 @@ import type { QueueRefusal } from '../queues/refusals';
 import type { ActionResult } from '../review/use-action';
 import { useReviewDeps } from '../review/use-review-data';
 import { type ReadState, useRead } from '../use-read';
-import { type PaymentDeps, readOpenItems, readPayment, readPayout } from './payment-api';
+import {
+  type PaymentDeps,
+  readCompanySetup,
+  readOpenItems,
+  readPayment,
+  readPayout,
+} from './payment-api';
 import type { PaymentRefusal } from './refusals';
 
 /**
@@ -22,6 +29,7 @@ import type { PaymentRefusal } from './refusals';
  */
 
 const REPORT = Object.freeze({ name: 'payment_load_failed', route: '/ops/payments' });
+const COMPANY_REPORT = Object.freeze({ ...REPORT, route: '/ops/credentials' });
 
 export type PaymentRead<T> = ReadState<T, PaymentRefusal>;
 export const usePaymentDeps = (): PaymentDeps | undefined => useReviewDeps();
@@ -48,6 +56,21 @@ export function usePayout(
     [payoutId],
   );
   return useRead(usePaymentDeps(), read, REPORT, onSuccess);
+}
+
+/** `undefined` reads nothing. Read again whenever `page`, the read of the page around it, is a new one. */
+export function useCompanySetup(
+  companyId: string | undefined,
+  page: unknown,
+): PaymentRead<PayeeSetupResponse> {
+  const read = useMemo(
+    () =>
+      companyId === undefined ? undefined : (d: PaymentDeps) => readCompanySetup(d, companyId),
+    // the page's read is a reason to read again, not an input of the read
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [companyId, page],
+  );
+  return useRead(usePaymentDeps(), read, COMPANY_REPORT);
 }
 
 /** The key of the queue the failed captures and payouts go to (FIX-OPS-004 Part B). */

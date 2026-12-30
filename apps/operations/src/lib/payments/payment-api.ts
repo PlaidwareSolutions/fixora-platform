@@ -5,6 +5,8 @@ import {
   type Intent,
   type KeptHoldOptionsResponse,
   type PayeeOnboardingAddressResponse,
+  type PayeeOnboardingResponse,
+  type PayeeSetupResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ProposeKeptHoldChargeRequest,
@@ -36,6 +38,8 @@ import {
   mayHaveActed,
   paymentRefusalOf,
   recoveryRefusalOf,
+  companySetupReadRefusalOf,
+  companySetupRefusalOf,
   setupAddressRefusalOf,
 } from './refusals';
 import type {
@@ -721,6 +725,32 @@ export const renewSetupAddress = (
 ): Promise<PaymentResult<PayeeOnboardingAddressResponse>> =>
   askOnce(deps, setupAddressRefusalOf, (correlationId) =>
     deps.api.call('renewPayeeOnboardingAddress', {
+      params: { organizationId: companyId },
+      body: { reason },
+      correlationId,
+    }),
+  );
+
+/** How far a company's setup at the provider is, from Fixora's own records; the provider is not asked. */
+export const readCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+): Promise<PaymentResult<PayeeSetupResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getPayeeSetup', { params: { organizationId: companyId }, correlationId }),
+    companySetupReadRefusalOf,
+  );
+
+/** Starts a company's setup at the provider (G-COM-002-7). The answer may carry a secret (L-6). */
+export const startCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+  reason: string,
+): Promise<PaymentResult<PayeeOnboardingResponse>> =>
+  askOnce(deps, companySetupRefusalOf, (correlationId) =>
+    deps.api.call('startPayeeOnboarding', {
       params: { organizationId: companyId },
       body: { reason },
       correlationId,

@@ -528,6 +528,11 @@ export interface CreatePayoutInput {
 /** Payout-side port (section 41). */
 export interface MarketplacePayoutProvider {
   readonly provider: string;
+  /**
+   * Whether an account can be made for a company here. `false`: `onboardPayee` and `createOnboardingAddress`
+   * are refused before any send, so nobody is offered to start one.
+   */
+  readonly onboardsPayees: boolean;
   onboardPayee(
     input: OnboardPayeeInput,
     context: ProviderCallContext,

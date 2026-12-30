@@ -207,6 +207,7 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: SCRIPTED_PROVIDER,
+    onboardsPayees: false,
     onboardPayee: () =>
       Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
     createOnboardingAddress: () =>

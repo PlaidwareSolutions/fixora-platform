@@ -1262,3 +1262,12 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 8.** Staff read `found_refunds` on the payment: the amount, when it was found and by whom, never the provider's reference. The payer reads the refund once it is recorded.
 - **Section 15.** `payment.refund.record-found` names both people, the reason and the read.
 - **Section 16.** `commerce.found_refunds`, `commerce.found_refund_records` and `commerce.found_refund_looks` (a later look that did not show such a refund as paid). The database holds that the two people differ and that what was found is recorded once, and one refund of a provider on one payment only. Rows are never changed.
+
+# Amendment 2026-12-30: staff see how far a company's payment setup is (FIX-OPSW-008; section 8)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event, permission or table is new, and `StartPayeeOnboarding` is unchanged.
+
+- **Section 8, Query contract.** `GetPayeeSetup` (new query, staff): how far the setup of one contractor company at the payment provider is, so that a page offers its start only where it can work. Permission `payment.staff-read`, two factors. Refused as the start is: for a member of the company, and for a company that is not a contractor company. Route `GET /api/v1/manage/payees/{organizationId}/onboarding`.
+- **What it answers.** The company and one state, never the account. `NOT_AVAILABLE`: no account, and none can be made here, because no payment provider is selected or the setup is withheld. `NOT_STARTED`: no account and no request for one. `STARTED`: a request without its final answer; the same start repeats it and makes no second account. `NEEDS_PERSON`: an open item about the account comes first. `HAS_ACCOUNT`: the account is recorded; the company may still have to finish its details.
+- **It decides nothing and asks no provider.** It reads Fixora's own records. The start checks everything again under its lock.
+- **The payout port says whether accounts can be made** (`onboardsPayees`): a fact of its settings. It is false exactly while the account configuration is not decided.
