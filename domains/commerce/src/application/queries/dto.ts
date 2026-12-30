@@ -91,7 +91,7 @@ export interface RefundDto {
   readonly in_question?: true;
   /**
    * Another refund gives this money back, or what is left of it, so nothing is owed for this one any more. The payer
-   * reads it only where nothing else keeps back what is promised.
+   * reads it only beside `given_back_outside`, and never where a dispute keeps back what is promised.
    */
   readonly covered?: true;
   /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
@@ -587,7 +587,10 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
     inQuestion: facts.refundsInQuestion.has(refund.id) || isCheckedAgain(refund, words),
   });
   const covered =
-    notPaid !== undefined && facts.refundsCovered.has(refund.id) && !isNothingPromised(facts);
+    notPaid !== undefined &&
+    dto.given_back_outside !== undefined &&
+    facts.refundsCovered.has(refund.id) &&
+    !isNothingPromised(facts);
   return covered ? Object.freeze({ ...dto, covered }) : dto;
 }
 

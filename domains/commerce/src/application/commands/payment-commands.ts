@@ -670,13 +670,10 @@ export async function refundPaymentCommand(
     const amount = wireAmount(input.amount, 'amount');
     const reason = reasonText(input.reason);
     requireProviders(runtime);
-    const read = await loadPayment(runtime, tx, paymentId);
-    requireExpectedVersion(read.version, input.expectedVersion);
-    // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
-    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, read, actor);
-    const payment = await runtime.payments.lockPayment(tx, paymentId);
-    if (payment === undefined) throw new Error(`${name}: the payment vanished`);
+    const payment = await loadPayment(runtime, tx, paymentId);
     requireExpectedVersion(payment.version, input.expectedVersion);
+    // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
+    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
     // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment, but for a recorded charge whose disputes
     // have ended (`returnedOf`). This one does not read so, but
     // the provider reported a dispute of it, and that waits to be joined or for a person
@@ -686,7 +683,6 @@ export async function refundPaymentCommand(
     if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
     }
-    await requireNoOutsideRecord(runtime, tx, payment);
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23: one that ended without reaching the provider does not block its own repeat
@@ -717,6 +713,8 @@ export async function refundPaymentCommand(
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // the save took the payment's lock, under which a record is written too (G-COM-005-40)
+    await requireNoOutsideRecord(runtime, tx, payment);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),
       amount: asked.refund.amount,

@@ -44429,7 +44429,7 @@ components:
           description: 'G-COM-005-37: present only when true: the refund is recorded as paid (COMPLETED), and the card provider said since that it failed. Staff check it. A page then says that the refund is being checked, never that the money went back. The payer also reads it, beside REQUESTED, while a refund whose record two people took back is said to be paid after all, or something else about it is still open. An older server leaves it out.'
           type: boolean
         covered:
-          description: 'Present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, or what is left of it, so nothing is owed for this one any more. The payer does not read it while the bank decides a dispute, or when one gave money back. It cannot be sent again (REFUND_COVERED), and its item can be closed.'
+          description: 'Present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, or what is left of it, so nothing is owed for this one any more. The payer reads it only beside given_back_outside, and not while the bank decides a dispute, or when one gave money back. It cannot be sent again (REFUND_COVERED), and its item can be closed.'
           type: boolean
         given_back:
           description: 'Staff only, and present only when true, beside covered, or beside failed_at when the refund was sent again: the refunds that give this money back were paid, not only asked for.'

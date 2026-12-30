@@ -63096,7 +63096,7 @@
             "type": "boolean"
           },
           "covered": {
-            "description": "Present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, or what is left of it, so nothing is owed for this one any more. The payer does not read it while the bank decides a dispute, or when one gave money back. It cannot be sent again (REFUND_COVERED), and its item can be closed.",
+            "description": "Present only when true, beside not_paid CLOSED: other refunds of the payment give this money back, or what is left of it, so nothing is owed for this one any more. The payer reads it only beside given_back_outside, and not while the bank decides a dispute, or when one gave money back. It cannot be sent again (REFUND_COVERED), and its item can be closed.",
             "type": "boolean"
           },
           "given_back": {
