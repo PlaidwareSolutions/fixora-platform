@@ -136,7 +136,7 @@ export function FlowBody({
   readonly flow: Flow;
   readonly contractorName: string | undefined;
   readonly handlers: FlowHandlers;
-  /** The record's card (the home screen's profile card), shown above the submit. */
+  /** The record's card (the home screen's profile card), shown below the submit. */
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
@@ -166,6 +166,7 @@ export function FlowBody({
           className="state"
           data-state="profile_submitted"
           aria-labelledby="profile-submitted-heading"
+          data-card={base.technician.id}
           tabIndex={-1}
           ref={focusRef}
         >
@@ -213,15 +214,15 @@ export function FlowBody({
   return (
     <>
       {live}
-      {cardFor(base.technician)}
       <section
         className="state"
         data-state="profile_started"
         aria-labelledby={`profile-submit-${base.technician.id}`}
+        data-card={base.technician.id}
         tabIndex={-1}
         ref={flow.notice === undefined ? focusRef : undefined}
       >
-        <h3 id={`profile-submit-${base.technician.id}`}>Your profile is started</h3>
+        <h2 id={`profile-submit-${base.technician.id}`}>Your profile is started</h2>
         <p>Submit it so that Fixora can check it. You do not need to fill in anything else here.</p>
         {notice}
         <p>
@@ -235,6 +236,7 @@ export function FlowBody({
           </button>
         </p>
       </section>
+      {cardFor(base.technician)}
     </>
   );
 }

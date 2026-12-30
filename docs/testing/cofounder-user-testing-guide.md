@@ -422,7 +422,7 @@ Run these in order with several browser profiles. They are the real product stor
 | KL-2 | The contractor invitation link only forwards to the technician app, which does the accepting. Runbook wording says the contractor app accepts. Record what actually happens. |
 | KL-3 | Writing a result on the Operations screen **cannot attach a trade**, so the homeowner cannot book from it. Engineers publish bookable results with the script. Results written before this was fixed cannot be booked either. |
 | KL-4 | Technician screens for scope, scope change, parts, photos and completion have no menu link. They are reached from Findings or by typing the address. |
-| KL-5 | The invite page may still show "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet." Check if it is stale. |
+| KL-5 | The invite page may still show "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet." Check if it is stale. **Done 2026-12-30:** it was stale and is gone. Technicians signed in on Staging from 23 to 26 November (`FIX-VS-003-plan.md` section 7.6, `FIX-VS-004-plan.md` section 10). The page now says that you send the link yourself. |
 | KL-6 | Contractor lists show short ids ("Technician abcd1234"), not names. |
 | KL-7 | Operations and Management have no public address and use fixture rules. Staff session hand-off to the script may have changed (HttpOnly cookie); ask the engineer for the current method. |
 | KL-8 | The homeowner "Your technician" card is permanently empty (decision open). |

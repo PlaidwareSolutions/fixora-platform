@@ -10,7 +10,8 @@ import {
 } from '../lib/context';
 import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
 import { ONBOARDING_PATH, copyFor, pathIndex, stepName } from '../lib/status-copy';
-import { useLoad, useReturn } from '../lib/use-load';
+import { useKeepFocus } from '../lib/use-keep-focus';
+import { type Since, useLoad, useReturn } from '../lib/use-load';
 import { CredentialStatusPanel } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
 import { StateView } from './state-view';
@@ -35,7 +36,12 @@ export function ProfileCard({
   const copy = copyFor(technician.status);
   const index = pathIndex(technician.status);
   return (
-    <article className="profile" aria-labelledby={`profile-${technician.id}`}>
+    <article
+      className="profile"
+      aria-labelledby={`profile-${technician.id}`}
+      data-card={technician.id}
+      tabIndex={-1}
+    >
       <h2 id={`profile-${technician.id}`}>{contractorName ?? 'Your contractor company'}</h2>
       {contractorName === undefined ? (
         <p className="notice">The company name is not available right now.</p>
@@ -150,6 +156,56 @@ export function refusalNotice(refusal: Refusal, context: TechnicianContext): Ref
   };
 }
 
+/** What a read on the way back changed, in a sentence for the live region; empty when nothing did. */
+export function newsOf(
+  now: TechnicianContext,
+  since: Since<TechnicianContext> | undefined,
+): string {
+  const before = since?.data;
+  if (since === undefined || (before !== undefined && before.userId !== now.userId)) return '';
+  const profilesOf = (context: TechnicianContext | undefined) =>
+    context?.kind === 'profiles' ? context.profiles : [];
+  const news =
+    before === undefined
+      ? []
+      : profilesOf(now).flatMap(({ technician, contractorName }) => {
+          const earlier = profilesOf(before).find((p) => p.technician.id === technician.id);
+          if (earlier?.technician.status === technician.status) return [];
+          const copy = copyFor(technician.status);
+          return `${contractorName ?? 'Your company'}: your status is now “${copy.heading}”. ${copy.meaning}`;
+        });
+  if (news.length > 0) return news.join(' ');
+  return since.failed ? 'Your profile is shown again.' : '';
+}
+
+/**
+ * The company's name comes from a read of its own. Where only that one fails, the name the page knew
+ * stays. `known` holds the names by company, for as long as the page is open.
+ */
+export function withKnownNames(
+  context: TechnicianContext,
+  known: Map<string, string>,
+): TechnicianContext {
+  const named = (contractorId: string, name: string | undefined): string | undefined => {
+    if (name !== undefined) known.set(contractorId, name);
+    return name ?? known.get(contractorId);
+  };
+  const claimable = context.claimable?.map((entry) => ({
+    ...entry,
+    contractorName: named(entry.contractorId, entry.contractorName),
+  }));
+  const rest = claimable === undefined ? {} : { claimable };
+  if (context.kind === 'none') return { ...context, ...rest };
+  return {
+    ...context,
+    ...rest,
+    profiles: context.profiles.map((profile) => ({
+      ...profile,
+      contractorName: named(profile.technician.contractor_id, profile.contractorName),
+    })),
+  };
+}
+
 const NO_PROFILE = (
   <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
     <h2 id="no-profile">No technician profile</h2>
@@ -233,6 +289,17 @@ export function ContextView({
   );
 }
 
+const BEHIND_TEXT = 'We could not check for news just now. This is what Fixora said last.';
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /**
  * The technician's own context, read from the server through the self-scoped operations, with the
  * start and submit of the profile where the server offers them (FIX-VS-003 section 7.5).
@@ -241,8 +308,14 @@ export function TechnicianContextScreen() {
   const { api, reporter } = useServices();
   // a step sent while the page is read again wins over what that read says
   const steps = useRef({ begun: 0, busy: false });
-  const { result, retry, refresh, behind } = useLoad(
-    (correlationId) => loadTechnicianContext(api, correlationId, { claimable: true }),
+  const names = useRef(new Map<string, string>());
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  const { result, retry, refresh, behind, since } = useLoad(
+    async (correlationId) => {
+      const answer = await loadTechnicianContext(api, correlationId, { claimable: true });
+      return answer.ok ? { ...answer, data: withKnownNames(answer.data, names.current) } : answer;
+    },
     'technician-context',
     {
       keepOnNoAnswer: true,
@@ -276,15 +349,31 @@ export function TechnicianContextScreen() {
   useEffect(() => {
     if (viewed && refused !== undefined) noticeRef.current?.focus();
   }, [viewed, refused]);
-  if (result.phase === 'loading') return <StateView state="loading" />;
-  if (result.phase === 'error') {
-    return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-    );
-  }
-  const notice = refused === undefined ? undefined : refusalNotice(refused, result.data);
+  const notice =
+    refused === undefined || result.phase !== 'success'
+      ? undefined
+      : refusalNotice(refused, result.data);
+  const said = behind
+    ? BEHIND_TEXT
+    : result.phase === 'success' && notice === undefined
+      ? newsOf(result.data, since)
+      : '';
   return (
-    <>
+    <div ref={box} tabIndex={-1}>
+      {/* always present, so that what a return to the page brings is said; an error is an alert itself */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="profile-news"
+        style={VISUALLY_HIDDEN}
+      >
+        {said}
+      </div>
+      {result.phase === 'loading' ? <StateView state="loading" /> : null}
+      {result.phase === 'error' ? (
+        <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      ) : null}
       {notice === undefined ? null : (
         <section
           className="notice"
@@ -299,17 +388,19 @@ export function TechnicianContextScreen() {
         </section>
       )}
       {behind ? (
-        <p className="notice" role="status" data-testid="profile-behind">
-          We could not check for news just now. This is what Fixora said last.
+        <p className="notice" data-testid="profile-behind">
+          {BEHIND_TEXT}
         </p>
       ) : null}
-      <ContextView
-        context={result.data}
-        onRefused={onRefused}
-        onSend={onSend}
-        onBusy={onBusy}
-        onOwnerChanged={retry}
-      />
-    </>
+      {result.phase === 'success' ? (
+        <ContextView
+          context={result.data}
+          onRefused={onRefused}
+          onSend={onSend}
+          onBusy={onBusy}
+          onOwnerChanged={retry}
+        />
+      ) : null}
+    </div>
   );
 }

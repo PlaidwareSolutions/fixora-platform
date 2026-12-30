@@ -44,7 +44,7 @@ export const STATUS_COPY: Readonly<Record<TechnicianStatus, StatusCopy>> = Objec
   PROFILE_STARTED: {
     heading: 'Profile started',
     meaning: 'Your profile is started, but Fixora does not have it yet.',
-    next: 'Press “Submit profile for review” below.',
+    next: 'Press “Submit profile for review” above.',
     tone: 'progress',
   },
   IDENTITY_PENDING: {

@@ -43,6 +43,20 @@ interface Stored<T> {
   readonly result: LoadState<T>;
   /** The last quiet read had no answer, so `result` is the answer before it. */
   readonly behind: boolean;
+  readonly since?: Since<T>;
+}
+
+/** What the page showed before the answer it shows now; absent for the first answer. */
+export interface Since<T> {
+  /** The last answer that was not an error. */
+  readonly data?: T;
+  readonly failed: boolean;
+}
+
+function sinceOf<T>(last: Stored<T> | undefined, key: string): { readonly since?: Since<T> } {
+  if (last?.key !== key || last.result.phase === 'loading') return {};
+  if (last.result.phase === 'success') return { since: { data: last.result.data, failed: false } };
+  return { since: { ...last.since, failed: true } };
 }
 
 /** A failure that says nothing about the data itself; every other one takes the data away. */
@@ -64,9 +78,12 @@ export interface Load<T> {
   readonly result: LoadState<T>;
   /** Reads again and shows loading. */
   readonly retry: () => void;
-  /** Reads again while the last answer stays on the page. */
+  /** Reads again while the last answer stays on the page. Where an error is shown it is a `retry`. */
   readonly refresh: () => void;
   readonly behind: boolean;
+  /** `result` is being read again. */
+  readonly checking: boolean;
+  readonly since?: Since<T>;
 }
 
 export function useLoad<T>(
@@ -118,7 +135,13 @@ export function useLoad<T>(
           return;
         }
         if (answer.ok) {
-          setStored({ token, key, result: { phase: 'success', data: answer.data }, behind: false });
+          setStored((last) => ({
+            token,
+            key,
+            result: { phase: 'success', data: answer.data },
+            behind: false,
+            ...sinceOf(last, key),
+          }));
           return;
         }
         const state = classifyFailure(answer.failure);
@@ -134,12 +157,13 @@ export function useLoad<T>(
           keep(true);
           return;
         }
-        setStored({
+        setStored((last) => ({
           token,
           key,
           result: { phase: 'error', state, failure: answer.failure },
           behind: false,
-        });
+          ...sinceOf(last, key),
+        }));
       });
     return () => {
       live = false;
@@ -148,20 +172,35 @@ export function useLoad<T>(
   const retry = useCallback(() => {
     setTurn((last) => ({ attempt: last.attempt + 1 }));
   }, []);
-  const shown = useRef(false);
+  const shown = useRef<'nothing' | 'answer' | 'error'>('nothing');
   const refresh = useCallback(() => {
-    // nothing is shown yet, or an error is: the read that is under way, or "Try again", stands
-    if (shown.current) setTurn((last) => ({ attempt: last.attempt + 1, quietFor: key }));
+    // nothing is shown yet: the read that is under way stands
+    if (shown.current === 'nothing') return;
+    const quietFor = shown.current === 'answer' ? { quietFor: key } : {};
+    setTurn((last) => ({ attempt: last.attempt + 1, ...quietFor }));
   }, [key]);
   // a new key or a retry shows loading until its own answer arrives
   const current =
     stored?.key === key && (stored.token === token || (quiet && stored.result.phase === 'success'));
   const result: LoadState<T> = current ? stored.result : { phase: 'loading' };
-  const ready = result.phase === 'success';
+  // an ended session is read again by the sign-in itself, never by a return to the page
+  const showing =
+    result.phase === 'success'
+      ? 'answer'
+      : result.phase === 'error' && result.state !== 'session_expired'
+        ? 'error'
+        : 'nothing';
   useEffect(() => {
-    shown.current = ready;
-  }, [ready]);
-  return { result, retry, refresh, behind: current && stored.behind };
+    shown.current = showing;
+  }, [showing]);
+  return {
+    result,
+    retry,
+    refresh,
+    behind: current && stored.behind,
+    checking: current && stored.token !== token,
+    ...(current && stored.since !== undefined ? { since: stored.since } : {}),
+  };
 }
 
 /**

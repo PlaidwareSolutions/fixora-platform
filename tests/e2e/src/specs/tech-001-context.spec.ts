@@ -84,7 +84,12 @@ test.afterEach(() => {
 
 interface Mocks {
   readonly self: (route: Route) => Promise<void>;
+  readonly credentials?: (route: Route) => Promise<void>;
+  readonly company?: (route: Route) => Promise<void>;
 }
+
+const companyAnswer = (route: Route): Promise<void> =>
+  answer(route, 200, { data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 } });
 
 /** Mocks the three self reads; only GET is answered here, a preflight reaches the real API. */
 async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
@@ -104,6 +109,7 @@ async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
   await page.route(
     `${API_ORIGIN}/api/v1/technicians/*/my-credential-status`,
     only(async (route) => {
+      if (mocks.credentials !== undefined) return mocks.credentials(route);
       const body = credentialStatus;
       await checkMockedAnswer(route.request(), 200, body);
       return answer(route, 200, body);
@@ -111,9 +117,7 @@ async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
   );
   await page.route(
     `${API_ORIGIN}/api/v1/contractors/*`,
-    only((route) =>
-      answer(route, 200, { data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 } }),
-    ),
+    only((route) => (mocks.company ?? companyAnswer)(route)),
   );
   return seen;
 }
@@ -561,6 +565,134 @@ test('a status that changed on the server shows when the person comes back, with
   await comeBack(page);
   await expect(page.getByTestId('profile-behind')).toHaveCount(0);
   await expect(shown).toHaveText('Active');
+});
+
+test('a return after a failed check checks "New work" again, without "Try again"', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let up = true;
+  let hold = Promise.resolve();
+  await mockContext(page, {
+    self: (route) => answer(route, 200, technician('ACTIVE', true)),
+    credentials: async (route) => {
+      const answers = up;
+      await hold;
+      return answers
+        ? answer(route, 200, {
+            data: {
+              ...credentialStatus.data,
+              technician_status: 'ACTIVE',
+              eligibility: {
+                ...credentialStatus.data.eligibility,
+                eligible: true,
+                reason_codes: [],
+              },
+            },
+          })
+        : answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    },
+  });
+  await page.goto('/home');
+  const panel = page.getByTestId('credential-status');
+  const yes = panel.getByText('Yes, Fixora says you can.');
+  await expect(yes).toBeVisible();
+  await expect(panel).toHaveAttribute('aria-busy', 'false');
+
+  // while it is read again the "Yes" is not repeated
+  let release = (): void => undefined;
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  up = false;
+  await comeBack(page);
+  await expect(panel.getByTestId('eligibility-checking')).toContainText('Checking...');
+  await expect(panel).toHaveAttribute('aria-busy', 'true');
+  await expect(yes).toHaveCount(0);
+  release();
+  await expect(panel.getByTestId('credential-status-error')).toBeVisible();
+
+  up = true;
+  await comeBack(page);
+  await expect(yes).toBeVisible();
+  await expect(panel.getByTestId('credential-status-error')).toHaveCount(0);
+  await expect(page.getByTestId('credential-live')).toHaveText(
+    'Fixora says you can take new work.',
+  );
+});
+
+test('the name of the company stays when only its read fails on a return', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let up = true;
+  let status = 'APPROVED';
+  await mockContext(page, {
+    self: (route) => answer(route, 200, technician(status, true)),
+    company: (route) =>
+      up ? companyAnswer(route) : answer(route, 503, error('DATABASE_UNAVAILABLE')),
+  });
+  await page.goto('/home');
+  const name = page.getByRole('heading', { name: 'Acme Heating LLC', exact: true });
+  await expect(name).toBeVisible();
+  up = false;
+  status = 'ACTIVE';
+  await comeBack(page);
+  await expect(page.getByTestId('technician-status')).toHaveText('Active');
+  await expect(name).toBeVisible();
+  await expect(page.getByText('The company name is not available right now.')).toHaveCount(0);
+});
+
+test('news on a return is said, and the focus stays in the card of the company', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let status = 'PROFILE_STARTED';
+  let version = 3;
+  let credentialsUp = true;
+  await mockContext(page, {
+    self: (route) => answer(route, 200, { data: { ...technician(status).data, version } }),
+    credentials: (route) =>
+      credentialsUp
+        ? answer(route, 200, credentialStatus)
+        : answer(route, 403, error('AUTH_FORBIDDEN')),
+  });
+  await page.goto('/home');
+  const news = page.getByTestId('profile-news');
+  const submit = page.getByRole('button', { name: 'Submit profile for review' });
+  const check = page.getByTestId('credential-refresh');
+  await expect(check).toBeVisible();
+  await expect(news).toHaveText('');
+  // the step to do comes first; the check is the smaller button below it
+  await expect(check).toHaveClass(/secondary/);
+  const top = async (one: typeof submit) => (await one.boundingBox())?.y ?? 0;
+  expect(await top(submit)).toBeLessThan(await top(check));
+
+  // the button with the focus goes away with the new status
+  await submit.focus();
+  status = 'IDENTITY_PENDING';
+  version = 4;
+  await comeBack(page);
+  await expect(news).toContainText(
+    'Acme Heating LLC: your status is now “Identity check pending”.',
+  );
+  await expect(submit).toHaveCount(0);
+  await expect(page.locator('main article')).toBeFocused();
+  await checkAccessibility();
+
+  // and where a check fails, the focus stays in its part of the card
+  await check.focus();
+  credentialsUp = false;
+  await comeBack(page);
+  await expect(page.getByTestId('credential-status-unavailable')).toBeVisible();
+  await expect(page.getByTestId('credential-status')).toBeFocused();
+  await expect(page.getByTestId('credential-live')).toHaveText(
+    'Your credential status is not available here.',
+  );
 });
 
 test('a read from before a step was sent never takes back what the step did', async ({
