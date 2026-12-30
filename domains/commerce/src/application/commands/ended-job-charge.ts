@@ -4,11 +4,13 @@ import type { Transaction } from '@fixora/platform-database';
 import type { Payment, ReconciliationItem } from '../../domain/aggregates/model.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor } from '../ports/ports.js';
+import { WORK_ORDER_STATES_WORK_COMPLETED } from './assignment-standing.js';
 import { isGivenBack, isRecordedCharge } from './given-back.js';
+import type { JobEnd } from './hold-release.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { handOver } from './runtime.js';
+import { approvedScopeOf, handOver, portUnavailable } from './runtime.js';
 
-/** The item that says that the card was charged for a job that ended before its work was completed. */
+/** The item that says that the card was charged for a job that ended and has no completed work on record. */
 export const CHARGED_JOB_ITEM = 'CHARGED_JOB_ENDED';
 
 type Records = Pick<
@@ -42,8 +44,47 @@ export async function isChargeWithoutWork(
 }
 
 /**
+ * How long the news of a completion may take to reach Commerce before a person is told. It takes seconds when
+ * all goes well, and failed deliveries are repeated by hand, which can take a weekend.
+ */
+export const COMPLETION_OVERDUE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether Service Execution says that the work was completed, and that news has not reached Commerce although it
+ * had time enough: since the payment last changed its state, and since the assignment ended when it did. No payout can be
+ * made without it, so without this nobody would hear of the charge. Asked outside any transaction, and only for a
+ * charge without a completion on record. While the assignment is live nothing says when the work was completed:
+ * a person may then be told as soon as an old charge is found, and can close the item once the news is there.
+ */
+export async function isCompletionOverdue(
+  runtime: PayoutRuntime,
+  payment: Payment,
+  end: JobEnd,
+  now: Date,
+): Promise<boolean> {
+  if (end !== 'COMPLETED_FIRST' && end !== 'RUNNING') return false;
+  const isOverdue = (since: Date): boolean =>
+    now.getTime() - since.getTime() >= COMPLETION_OVERDUE_MS;
+  if (!isOverdue(payment.stateChangedAt)) return false;
+  const scope = await approvedScopeOf(runtime, payment.workOrderId);
+  if (scope === undefined || !WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState)) {
+    return false;
+  }
+  if (runtime.parties === undefined) throw portUnavailable();
+  let endedAt: Date | null;
+  try {
+    const { serviceRequestId, assignmentId } = scope;
+    const parties = await runtime.parties.partiesOfRequest(serviceRequestId, assignmentId, true);
+    endedAt = parties?.assignmentEndedAt ?? null;
+  } catch {
+    throw portUnavailable();
+  }
+  return endedAt === null || isOverdue(endedAt);
+}
+
+/**
  * Tells a person, under the payment's lock; false when nothing was written. The caller found out just before,
- * outside this transaction, that the job ended. One open item for each payment, beside any other: another one
+ * outside this transaction, that the job ended, or that its completion is overdue. One open item for each payment, beside any other: another one
  * says nothing about the job. It opens again when a refund that had closed the case turns out not to be paid.
  */
 export async function tellOfChargedJob(

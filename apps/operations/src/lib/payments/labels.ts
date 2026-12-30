@@ -163,8 +163,8 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   // G-COM-002-27; this wording waits for approval
   CHARGED_JOB_ENDED: kind(
-    'The card was charged, and the job ended before the work was completed',
-    'The job was taken back from the company or cancelled, or Fixora could not tell how it ended. The company is not paid for this charge, and Fixora gives nothing back by itself. When the customer should get the money back, refund it on this page: the whole charge takes two refunds, a part first and then the rest. This item stays until the customer has everything back, or until the completion of the work is on record. When work was started and the company may be owed something, nobody has decided yet how it is paid: leave the item open and tell the commerce lead.',
+    'The card was charged, and no completed work is on record',
+    'The job was taken back from the company or cancelled, or Fixora could not tell how it ended, or the work was completed and the record of that never arrived here. Look at the job first. When it says that the work was completed, do not refund because of this item: tell the commerce lead, so that the record arrives. Until then the company is not paid for this charge, and Fixora gives nothing back by itself. When the work was not completed and the customer should get the money back, refund it on this page: the whole charge takes two refunds, a part first and then the rest. This item stays until the customer has everything back, or until the completion of the work is on record. When work was started and the company may be owed something, nobody has decided yet how it is paid: leave the item open and tell the commerce lead.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

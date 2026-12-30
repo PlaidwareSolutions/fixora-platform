@@ -10,7 +10,7 @@ import {
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
 import { chargeJobOf } from './false-charge.js';
-import { isChargeWithoutWork, tellOfChargedJob } from './ended-job-charge.js';
+import { isChargeWithoutWork, isCompletionOverdue, tellOfChargedJob } from './ended-job-charge.js';
 import { type JobEnd, RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
@@ -28,7 +28,8 @@ import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
  * 3. looks at the charges that two people took into the record (G-COM-005-16), and corrects what each is for
  *    when its job ended or was completed after that. What the homeowner and the company are shown follows;
  * 4. looks at the ordinary charges of jobs whose completion Commerce has not heard of, and tells a person of
- *    each whose job ended, during the charge or after it (G-COM-002-27). Nothing is paid or given back.
+ *    each whose job ended, during the charge or after it (G-COM-002-27), and of each whose work reads completed
+ *    for days while that news never reached Commerce. Nothing is paid or given back.
  *
  * A run is bounded and goes on where the last one of this process stopped, so rows that stay as they are
  * never keep later ones from being looked at. A job that ended whose hold cannot be freed reaches a person
@@ -320,11 +321,14 @@ export function createReleaseHoldsSweep(
         if (await database.transaction((tx) => isChargeWithoutWork(runtime, tx, payment))) {
           const end = await jobEndOf(runtime, payment.workOrderId);
           count(`charged_job_${end.toLowerCase()}`);
-          // completed first: the completion is on its way to Commerce, and the company did the work
           const ended = end === 'ENDED' || end === 'WORK_MAY_HAVE_STARTED' || end === 'UNKNOWN';
+          // completed: that news is on its way to Commerce, unless it takes too long
+          const overdue = !ended && (await isCompletionOverdue(runtime, payment, end, now));
+          if (overdue) count('charged_job_completion_overdue');
           const tellNow = (tx: Transaction) =>
             tellOfChargedJob(runtime, tx, payment.id, RELEASE_COMMAND, ACTOR);
-          if (ended && (await database.transaction(tellNow))) count('item_charged_job_ended');
+          if ((ended || overdue) && (await database.transaction(tellNow)))
+            count('item_charged_job_ended');
         }
         failures.delete(payment.id);
       } catch (error) {

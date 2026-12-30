@@ -160,7 +160,8 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // charge is in the way, or when the work was completed first
   'HOLD_NOT_RELEASED',
   // G-COM-002-27: the card was charged, and the job ended before its work was completed (taken back or
-  // cancelled during the charge or after it). The payout is refused, and nobody decided who gets the money
+  // cancelled during the charge or after it), or its completion has not reached Commerce for days. The payout is
+  // refused, and nobody decided who gets the money
   'CHARGED_JOB_ENDED',
   // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
   // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
