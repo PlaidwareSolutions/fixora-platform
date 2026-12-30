@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import { UNPROVEN_PAYMENT_CASES } from '../unproven-cases.js';
 import { stripeStandIn } from './stripe-stand-in.js';
 import { differences, main } from './test-mode-run.js';
 
@@ -46,14 +47,8 @@ async function run(
   return { code, text, record: (text.startsWith('{') ? JSON.parse(text) : {}) as Printed };
 }
 
-const RAISES = [
-  'SUCCEEDED',
-  'PENDING',
-  'DECLINED',
-  'OTHER_AMOUNT',
-  'PROVIDER_INVALID_RESPONSE',
-].map((one) => `adjustAuthorization: ${one}`);
-const NEVER = [...RAISES, 'capture: DECLINED'];
+/** `unproven-cases.json`: that it is what the run calls out of reach is `unproven-cases.test.ts`. */
+const NEVER = UNPROVEN_PAYMENT_CASES.map((one) => one.case);
 
 describe('the port suite in test mode', () => {
   test('runs every case of the suite, and says which ones no run can reach', async () => {

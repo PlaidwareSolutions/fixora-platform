@@ -79,6 +79,7 @@ import {
   checkManifestSet,
   emailSendCapsOf,
   PRODUCTION_ADAPTERS_OFF,
+  checkProduction,
   productionUnset,
   composedSections,
   declaredSecretKeys,
@@ -4377,6 +4378,46 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
     });
   }
+
+  describe('while a payment case is unproven (FIX-COM-006 box 4)', () => {
+    const PROVIDER = ['PAYMENT', 'PROVIDER'].join('_');
+    const reasons = (change, unproven) => {
+      const manifest = production();
+      change(manifest);
+      return checkProduction(manifest, unproven).filter(({ message }) =>
+        message.includes('are unproven'),
+      );
+    };
+    const changes = {
+      'a provider switched on': (m) => (byName(m, 'fixora-api').variables[PROVIDER] = 'stripe'),
+      'a sealed payment key': (m) =>
+        byName(m, 'fixora-worker').sealedVariables === undefined
+          ? (byName(m, 'fixora-worker').sealedVariables = [`${PROVIDER}_SECRET`])
+          : byName(m, 'fixora-worker').sealedVariables.push(`${PROVIDER}_SECRET`),
+      'a publishable key as a plain value': (m) =>
+        (byName(m, 'fixora-api').variables.PAYMENT_PUBLISHABLE_KEY = 'some-value'),
+    };
+    for (const [label, change] of Object.entries(changes)) {
+      test(`refuses ${label} for that reason, with the list of this repository too`, () => {
+        assert.equal(reasons(change, ['capture: DECLINED']).length, 1);
+        assert.equal(reasons(change, undefined).length, 1);
+        assert.equal(reasons(change, []).length, 0);
+      });
+    }
+
+    test('the manifest as it is holds none of them', () => {
+      assert.deepEqual(
+        reasons(() => undefined, undefined),
+        [],
+      );
+    });
+
+    test('an empty list lifts no other rule: a provider stays refused', () => {
+      const manifest = production();
+      byName(manifest, 'fixora-api').variables[PROVIDER] = 'stripe';
+      assert.equal(checkProduction(manifest, []).length, 1);
+    });
+  });
 
   test('a test environment may not put Production in its shared budget (FIX-DEP-003 D-3)', () => {
     const staging = otherManifests[1];

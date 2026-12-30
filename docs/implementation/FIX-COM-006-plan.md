@@ -589,3 +589,29 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 - **What the run does not show.** That Stripe raises a hold or refuses a charge after the hold (not reached), or that Stripe itself gives any `ALTERED` outcome. **The box stays open.** The independent review approved the change and ruled that item 4 as worded is not met without the six cases. Closing it needs those cases, or a dated owner decision that amends the criterion.
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.
+
+## The unproven cases keep live payments closed (2026-12-29)
+
+Box 4 stays open and the requirement stays IN PROGRESS. Until now, that six cases were never reached was only written down. This makes it a rule, whatever the owner decides about the box.
+
+| Part | What it does |
+| --- | --- |
+| `platform/payments-stripe/src/unproven-cases.json` | The one list: six cases, each with its register entry |
+| `unproven-cases.test.ts` | Fails when a listed case is not in the port suite, when the run can reach it, or when a case out of reach is not listed |
+| `liveKeyRefusal` (`config.ts`) | Refuses a live key while the list is not empty, also where `LIVE_KEY_ENVIRONMENTS` names the environment |
+| `productionProvider` (`environments.ts`) | Refuses a provider in Production while the list is not empty, also with an approval |
+| `checkProduction` (`scripts/railway/rules.mjs`) | Refuses a provider and any payment key in the Production manifest for this reason too. A publishable key as a plain value was not refused there before |
+| RG-21 (`scripts/release-gates/`) | Every listed case holds the gate open. A list that is missing or not sound stops the check (exit 2) |
+
+**No gate is new and none is weaker.** Each rule is added to the lock that was there. With an empty list, every earlier refusal is as it was.
+
+**Limits.**
+
+- The list is kept by hand. The test compares it with what the run's own code calls out of reach, against a stand-in. It proves nothing about Stripe.
+- To close a case, a run in test mode must reach it. Then it leaves `LASTING` in `test-support/test-mode-host.ts` and the list together. The test cannot see whether that run took place; the reviewer reads its record.
+- The list names only what was not reached at all. The cases marked `ALTERED` in the second run are not on it, although Stripe did not send those outcomes.
+- The release gate check is run by hand before a release, not by CI. The refusals in the adapter and in the deployment rules do not depend on it.
+
+**Broken by hand, each caught by a named test:** the approval and the live key each ignoring the list; the key check going round the rule; a case dropped; a proven case listed; an unknown case listed; a case the run can make still listed; the release check not reading the list; its register entry no longer holding the gate; an unsound list taken as empty; the manifest rule without the provider, the plain key, the sealed key or the list.
+
+**Rollback:** revert; no data, setting or contract changes. The earlier locks stay.

@@ -75,9 +75,13 @@ import {
 } from '../cloudflare/rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
+import { readUnprovenCaseNames } from '../unproven-payment-cases.mjs';
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 
 export const MANIFEST_DIR = 'deploy/railway';
+
+/** This repository: the unproven payment cases are read from it, whatever tree is checked. */
+const repositoryRoot = join(import.meta.dirname, '../..');
 
 /** The manifest of one environment (FIX-DEP-002 D3). */
 export const manifestPathOf = (environment) => `${MANIFEST_DIR}/${environment}.json`;
@@ -1698,6 +1702,9 @@ const PRODUCTION_NO_STORAGE = Object.freeze([
   'PUBLIC_EVIDENCE_ORIGIN',
 ]);
 
+/** A payment key: every payment setting but the selector itself. */
+const PAYMENT_KEY = /^PAYMENT_(?!PROVIDER$)/;
+
 /** The sealed migration login `db:migrate` requires in Production (FIX-DEP-008 D-2). */
 export const PRODUCTION_MIGRATION_SEALED = 'DATABASE_MIGRATION_URL';
 
@@ -1716,11 +1723,14 @@ export const PRODUCTION_SEALED_ALLOWED = Object.freeze({
 /**
  * `RAILWAY_PRODUCTION` (FIX-DEP-003 D-5): the rules a Production manifest meets beyond every other
  * rule. Every adapter starts off (`PRODUCTION_ADAPTERS_OFF`), no service holds a storage key, and
- * `fixora-api` seals the migration login (FIX-DEP-008 D-2). Empty for any other environment.
+ * `fixora-api` seals the migration login (FIX-DEP-008 D-2). While a payment case is unproven
+ * (FIX-COM-006 box 4), a payment provider and a sealed payment key are refused for that reason also,
+ * so that neither list above opens live payments when it is widened. Empty for any other environment.
  */
-export function checkProduction(manifest) {
+export function checkProduction(manifest, unproven = undefined) {
   if (manifest?.environment?.name !== PRODUCTION) return [];
   const findings = [];
+  const unprovenCount = (unproven ?? readUnprovenCaseNames(repositoryRoot)).length;
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   for (const service of services) {
     const value = service?.variables;
@@ -1739,6 +1749,20 @@ export function checkProduction(manifest) {
       if (Object.hasOwn(variables, key)) {
         fail(
           `${key} is set: Production has no object store until the owner's R2 exists (OD-W11-03)`,
+        );
+      }
+    }
+    if (unprovenCount > 0) {
+      const held = [
+        ...(![undefined, 'unselected'].includes(variables.PAYMENT_PROVIDER)
+          ? ['PAYMENT_PROVIDER']
+          : []),
+        ...Object.keys(variables).filter((key) => PAYMENT_KEY.test(key)),
+        ...sealedNamesOf(service).filter((key) => /^PAYMENT_/.test(key)),
+      ];
+      for (const key of held) {
+        fail(
+          `holds ${key}: no payment provider and no live key in Production while ${String(unprovenCount)} payment case(s) are unproven (FIX-COM-006, unproven-cases.json)`,
         );
       }
     }
