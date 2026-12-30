@@ -121,6 +121,11 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** C for the alpha with A's server side built and tested; B is a sequencing decision for the owner. Window length and any auto-close are the founder's and counsel's; no number is proposed.
 - **Placeholder until decided (fails closed).** The work order stays `COMPLETED`; no automatic sign-off, no automatic close; the reminder job does not run.
 
+### G-W5-09-1 Who may record something for the homeowner (engineering; area: staff records on a completed job; built 2026-12-30)
+
+- **The rule.** Whoever records the homeowner's sign-off, the outcome or the closing of a job is independent of the job, by the one rule of the staff close and of the confirmed path (OD-SVC-003-04): not the technician, not the person who asked for the job or their household, and nobody of the technician's company, with or without a technician row. The recommended option, taken under the part-owner's standing instruction.
+- **No honest case is stuck.** The homeowner's own sign-off is unchanged and asks for no staff member (one question about it is the owner's: OD-HO-014-04). Any other staff member can record all three. A fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`, with nothing written: the same person sends it again. What was recorded before keeps its effect.
+
 ### OD-W5-10 What the homeowner sees during and after the visit (founder (product mechanic); carried from FIX-HO-010 hand-off H-7)
 
 **Decided 2026-11-16 (founder, round 17): option A. The homeowner sees a plain-words work status derived only from server-confirmed WorkOrder states, and the arrived card stays until work starts (closing hand-off H-7). Evidence shown to the homeowner remains a separate privacy decision.**

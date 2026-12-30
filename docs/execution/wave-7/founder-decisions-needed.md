@@ -663,6 +663,14 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Placeholder until decided (fails closed).** The OD-W7-07 placeholder: the completion page is read-only with no sign-off button; the OD-W5-09 audited person path stays the only way to record sign-off.
 - **Note 2026-11-29 (FIX-HO-014 Part 2 built on its branch; not merged).** Server only: key `work-order.signoff` (household owner role) seeded by Customer & Identity migration `0096`, the homeowner path `recordCustomerSignoffAsHomeowner`, `can_sign_off` on `GetServiceOutcome`, and the OD-W7-13 refusal (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`: production serves no statement). The G-HO-014-1 key is not in `0096` (lead ruling 2026-11-29, below under G-HO-014-1). The completion page still offers no sign-off (the client control is a later part); `docs/implementation/FIX-HO-014-plan.md` section 9.
 
+### OD-HO-014-04 Who signs off a job when the homeowner and the technician's company are connected (owner; area: homeowner sign-off; raised by the G-W5-09-1 build, 2026-12-30)
+
+- **Question.** The sign-off says that the household is content with the work. Who says that when the homeowner belongs to the company that did it?
+- **Blocks.** Nothing in the build. The rule for what staff record for a homeowner is a different one and is built (G-W5-09-1, `docs/execution/wave-5/founder-decisions-needed.md`).
+- **Options.** (A) The homeowner, as for every job. (B) Somebody at Fixora who is independent of the job, at the homeowner's instruction (OD-W5-09). (C) Nobody signs off, and a person decides about the company's payout.
+- **Engineering recommendation.** B: the path exists, and no honest job is stuck.
+- **Placeholder until decided.** As built. The payout check knows no reason about a connection between people, so it gets none here; payouts stay under the release rule, which is not decided (OD-W6-07, FD-10).
+
 ### OD-HO-ADDRESS-1 May the address of a home be changed while a visit there is open (founder; raised by the independent review of the homeowner app, 2026-12-27)
 
 - **Question.** A visit is booked with the address the home had then. May a homeowner still correct the address while that visit is open, and if so, who tells the technician?
