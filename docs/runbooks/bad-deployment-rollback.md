@@ -58,7 +58,9 @@ service that does not start, or work that waits and is not done.
    and UTC time. On Production: **[owner]**.
 3. **A migration lies between them:** never go back to the older build, and never change or remove a
    migration file. Repair it with a new commit, first on Staging. On Production the new commit needs its own
-   approval record: **[owner]**.
+   approval record: **[owner]**. One more reason, once voice input is open (FIX-ID-010; closed today): after the
+   first person has agreed to it, an older build that does not know this consent cannot read that person's consent
+   history or build the copy of their data.
 4. **The migration itself failed.** The failed file was undone as a whole; files of the same release that ran
    before it stay. With `DATABASE_COMMIT_UNKNOWN` nobody knows yet. Redeploy the **same** commit of
    `fixora-api`: its pre-deploy step runs `migrate --plan` with the right files, and applies only what is missing.

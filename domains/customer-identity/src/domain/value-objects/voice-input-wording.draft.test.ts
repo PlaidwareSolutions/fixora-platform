@@ -2,11 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, test } from 'vitest';
+import type { Database } from '@fixora/platform-database';
+import { describe, expect, test, vi } from 'vitest';
 
 import { isVersionIdentifier } from './identifiers.js';
 import { VOICE_INPUT_WORDING_DRAFT } from './voice-input-wording.draft.js';
 import { assertWordingVersion } from '../../application/commands/command-support.js';
+import { createCustomerIdentityFacade } from '../../contracts/public.js';
 
 /** FIX-ID-010 Primary Flow 1: the draft exists with a version and its mark, and nothing uses it. */
 describe('the draft wording of the voice_input consent', () => {
@@ -21,6 +23,14 @@ describe('the draft wording of the voice_input consent', () => {
     expect(assertWordingVersion('voice-input-test-1')).toBe('voice-input-test-1');
     expect(assertWordingVersion(undefined)).toBeUndefined();
     expect(() => assertWordingVersion('')).toThrow(TypeError);
+    // the facade FIX-PLAT-012 asks refuses it as well, before any read
+    const database = { transaction: vi.fn() } as unknown as Database;
+    expect(() =>
+      createCustomerIdentityFacade({
+        database,
+        voiceInputWordingVersion: VOICE_INPUT_WORDING_DRAFT.version,
+      }),
+    ).toThrow(/not marked not-for-release/);
   });
 
   test('no source file but the check above names the draft', () => {
