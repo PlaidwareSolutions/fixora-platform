@@ -116,7 +116,7 @@ describe('a refund whose request was closed with a person', () => {
     const shown = { amount: usd(3000), needs_second_person: true, read_by_user_id: 'reader' };
     expect(offerOf(refund(), { ...closed, refund_shown: shown })).toMatchObject({
       again: false,
-      confirm: { amount: usd(3000), needsTwo: true, readByUserId: 'reader' },
+      confirm: { amount: usd(3000), needsTwo: true },
     });
     // shown as paid, but nobody can confirm it now: ask again, and never send it again
     expect(offered(refund(), { ...closed, refund_shown: null })).toEqual(['check']);

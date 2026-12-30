@@ -120,6 +120,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     | {
         readonly target: Target;
         readonly reference: string;
+        /** The approved scope whose price the person saw when the card was entered (G-COM-005-33). */
+        readonly seen: string;
         /** Why the send waits: a stale sign-in, or the device was offline before it (MINOR-5). */
         readonly reason: 'sign_in' | 'offline';
       }
@@ -342,6 +344,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       setNotice({ kind: 'not_available' });
       return;
     }
+    // the same card waiting once more: the price that was seen first still counts
+    const seenFirst = stepUp?.reference === reference ? stepUp.seen : seen;
     sending.current = true;
     setBusy(true);
     setNotice(undefined);
@@ -350,13 +354,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setBusy(false);
     if (result.kind === 'step_up') {
       setEntering(undefined);
-      setStepUp({ target, reference, reason: 'sign_in' });
+      setStepUp({ target, reference, seen: seenFirst, reason: 'sign_in' });
       return;
     }
     if (result.kind === 'offline') {
       // review MINOR-5: nothing was sent; the entered reference is kept for the person's own send
       setEntering(undefined);
-      setStepUp({ target, reference, reason: 'offline' });
+      setStepUp({ target, reference, seen: seenFirst, reason: 'offline' });
       return;
     }
     setStepUp(undefined);
@@ -431,6 +435,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {waiting === undefined ? null : (
         <StepUp
           step={waiting.reason === 'offline' ? 'offline' : 'authorize'}
+          priceChanged={seen !== undefined && seen !== waiting.seen}
           busy={busy || status === 'session_expired'}
           onResend={() => {
             void send(waiting.target, waiting.reference);

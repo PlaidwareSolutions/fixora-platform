@@ -946,6 +946,56 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
   });
 
   test.each([
+    ['something of the charge is left', 6_000, { amount_minor: 6_000 }],
+    ['nothing is left', 7_000, null],
+  ] as const)(
+    'beside an amount left aside for a dispute, %s: money given back another way counts there as well',
+    async (_name, disputed, aside) => {
+      const paidPart = await paid(2_000);
+      const { paymentId } = paidPart;
+      const of = await declined(5_000, paymentId, [
+        shown(paidPart.reference, 'SUCCEEDED', usd(2_000n)),
+      ]);
+      await propose(of, 4_000);
+      await confirmOutside(of);
+      await report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        amount: usd(BigInt(disputed)),
+        occurredAt: AT,
+        dispute: { stage: 'CLOSED_LOST', disputedReference: await chargeOf(paymentId) },
+      });
+      const checker = randomUUID();
+      await closeItems(paymentId, checker, ['PROVIDER_FACT_REFUSED']);
+      // the provider's whole list does not show that dispute
+      fake.scripts.listDisputes.script(succeed({ complete: true, disputes: [] }));
+      const { version } = await paymentOf(paymentId);
+      const { checkFollowUp } = await inTx((tx) =>
+        app.commands.checkPaymentDisputes(tx, {
+          actor: person(checker),
+          paymentId,
+          expectedVersion: version,
+          reason: 'the report was refused',
+        }),
+      );
+      expect(await app.disputeChecks.run(checkFollowUp)).toBe('MISSING_DISPUTE');
+      // the charge is $125.50; $20 and $40 are back already
+      expect(await paymentOf(paymentId)).toMatchObject({ dispute_left_aside: aside });
+      if (aside === null) {
+        expect(await refused(propose(of, 1))).toEqual({ precondition: 'DISPUTE_REPORTED' });
+        return;
+      }
+      expect((await appRejection(propose(of, 551))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await propose(of, 550);
+      await confirmOutside(of);
+      expect(await paymentOf(paymentId)).toMatchObject({ dispute_left_aside: null });
+    },
+  );
+
+  test.each([
     ['tomorrow', { givenBackOn: '2999-01-01' }, 'given_back_on'],
     ['long before the refund', { givenBackOn: '2020-01-01' }, 'given_back_on'],
     ['no real day', { givenBackOn: '2026-02-30' }, 'given_back_on'],

@@ -96,8 +96,10 @@ const toItem = (row: ItemRow): ReconciliationItem =>
   });
 
 const SELECT_ITEM_SQL = `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE id = $1`;
+// `updated_at` is the start of the transaction, as everywhere; `closed_at` is the moment of the act, and only
+// `CLOSED_SINCE_REPEAT` reads it
 const RESOLVE_ITEM_SQL = `UPDATE commerce.reconciliation_items SET status = 'RESOLVED',
-  resolved_by_user_id = $2, resolved_at = $3, updated_at = now(), version = version + 1
+  resolved_by_user_id = $2, resolved_at = $3, closed_at = clock_timestamp(), updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
 /**
  * G-COM-004-9 (plan D-3): `i`, an item about no payment, covers the report `f` of the event `e`: it is
@@ -120,6 +122,34 @@ const CAPTURE_RECORDED = `EXISTS (SELECT 1 FROM commerce.payment_captures c
 const DISPUTE_JOINED = `(e.payment_id IS NOT NULL OR ${CAPTURE_RECORDED}
   OR EXISTS (SELECT 1 FROM commerce.disputes d
     WHERE d.provider = e.provider AND d.provider_reference = e.provider_object_reference))`;
+/**
+ * G-COM-005-23: whether a person's act came after a repeat of a release was asked for. `param` is the
+ * repeat's id, or null for "at any time". On the database's clock: the act has the moment it was written,
+ * the repeat the start of its transaction. An act written before that start was seen by the repeat's
+ * checks, or was not committed yet: an item that held the payout was then still open to them, and they
+ * refused. They read the release conditions first and the people after them, so a closing that made the
+ * conditions hold is always among the acts they see.
+ *
+ * An id that no repeat has (`NEXT_REPEAT`) stands for a repeat that is not asked for yet: only an act without
+ * a moment counts as after it.
+ */
+const SINCE_REPEAT = (instant: string, param: string): string =>
+  `(${param}::uuid IS NULL OR ${instant} >= COALESCE((
+    SELECT p.created_at FROM commerce.payout_release_repeats p WHERE p.id = ${param}::uuid), 'infinity'))`;
+/** The same for the closing of the item `i`. One closed by an older version has no moment: it counts as after. */
+const CLOSED_SINCE_REPEAT = (param: string): string =>
+  SINCE_REPEAT("COALESCE(i.closed_at, 'infinity')", param);
+const assertRepeatId = (operation: string, id: string | undefined): void => {
+  assertThat(id === undefined || isUuid(id), operation, 'sinceRepeatId', 'a lowercase uuid');
+};
+/** The company of each payout report that the item `item` is about: its own, or of the same payout. */
+const COMPANIES_OF_REPORT = (item: string): string => `SELECT DISTINCT p.payee_organization_id
+  FROM commerce.provider_events own
+  JOIN commerce.provider_events e ON e.id = own.id OR (e.provider = own.provider
+    AND e.provider_object_reference = own.provider_object_reference)
+  JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+  JOIN commerce.payee_provider_references p ON p.id = f.payee_provider_reference_id
+ WHERE own.id = ${item}.provider_event_id AND ${item}.kind = 'UNMATCHED_PAYOUT'`;
 const ITEM_VERSION_SQL = 'SELECT version FROM commerce.reconciliation_items WHERE id = $1';
 
 /** Whether a check of payment `$1`, whichever, listed a loss or found something that does not rule one out. */
@@ -128,7 +158,7 @@ const POSSIBLE_LOSS = `EXISTS (
                LEFT JOIN commerce.dispute_check_returns lr ON lr.check_id = l.id
               WHERE l.payment_id = $1
                 AND (l.finding IN ('LOST', 'OPEN', 'UNKNOWN_DISPUTE')
-                  OR (l.finding = 'MISSING_DISPUTE' AND lr.check_id IS NULL)))`;
+                  OR (l.finding = 'MISSING_DISPUTE' AND COALESCE(lr.amount_minor, 1) > 0)))`;
 
 export function createReconciliationRepository(): ReconciliationRepository {
   const loadById = async (tx: Transaction, id: string): Promise<ReconciliationItem | undefined> => {
@@ -329,7 +359,8 @@ export function createReconciliationRepository(): ReconciliationRepository {
                      JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
                     WHERE o.reconciliation_item_id = reconciliation_items.id),
                   (SELECT s.payee_organization_id FROM commerce.payee_status_items s
-                    WHERE s.reconciliation_item_id = reconciliation_items.id)
+                    WHERE s.reconciliation_item_id = reconciliation_items.id),
+                  (${COMPANIES_OF_REPORT('reconciliation_items')} ORDER BY 1 LIMIT 1)
                 ) AS payee_organization_id
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1) i
@@ -405,16 +436,17 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return row?.id;
     },
 
-    async closedDisputeItem(tx: Transaction, paymentId, userId) {
+    async closedDisputeItem(tx: Transaction, paymentId, userId, sinceRepeatId) {
       const operation = 'closedDisputeItem';
       assertTransaction(tx, operation);
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      assertRepeatId(operation, sinceRepeatId);
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
              SELECT 1 FROM commerce.reconciliation_items i
                LEFT JOIN commerce.provider_event_facts f ON f.provider_event_id = i.provider_event_id
-              WHERE i.resolved_by_user_id = $2
+              WHERE i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND ((i.payment_id = $1
                     AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
                       OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE')))
@@ -423,24 +455,26 @@ export function createReconciliationRepository(): ReconciliationRepository {
            ) OR EXISTS (
              SELECT 1 FROM commerce.dispute_checks k
               WHERE k.payment_id = $1 AND k.asked_by_user_id = $2
+                AND ${SINCE_REPEAT('k.created_at', '$3')}
            ) AS found`,
-        [paymentId, userId],
+        [paymentId, userId, sinceRepeatId ?? null],
       );
       return rows[0]?.found === true;
     },
 
-    async closedRefundItem(tx: Transaction, paymentId, userId) {
+    async closedRefundItem(tx: Transaction, paymentId, userId, sinceRepeatId) {
       const operation = 'closedRefundItem';
       assertTransaction(tx, operation);
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      assertRepeatId(operation, sinceRepeatId);
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
              SELECT 1 FROM commerce.provider_call_intents r
                LEFT JOIN commerce.reconciliation_item_operations o ON o.operation_id = r.operation_id
                JOIN commerce.reconciliation_items i
                  ON i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)
-              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2
+              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'CONFIRMATION_REQUIRED')
            ) OR EXISTS (
              SELECT 1 FROM commerce.provider_event_facts f
@@ -450,40 +484,72 @@ export function createReconciliationRepository(): ReconciliationRepository {
                  ON s.provider_event_id = f.provider_event_id
                JOIN commerce.reconciliation_items i
                  ON i.id = coalesce(s.reconciliation_item_id, f.reconciliation_item_id)
-              WHERE i.kind = 'UNMATCHED_REFUND' AND i.resolved_by_user_id = $2
+              WHERE i.kind = 'UNMATCHED_REFUND' AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND ${UNPLACED_REFUND_REPORT}
                 AND EXISTS (
                   SELECT 1 FROM commerce.refunds held
                    WHERE held.payment_id = p.id AND held.requested_at <= i.resolved_at)
+           ) OR EXISTS (
+             SELECT 1 FROM (
+               SELECT c.confirmed_by_user_id, c.confirmed_at FROM commerce.refund_confirmations c
+                WHERE c.payment_id = $1
+               UNION ALL
+               SELECT t.confirmed_by_user_id, t.confirmed_at FROM commerce.refund_take_backs t
+                WHERE t.payment_id = $1
+               UNION ALL
+               SELECT n.confirmed_by_user_id, n.confirmed_at FROM commerce.not_taken_confirmations n
+                 JOIN commerce.provider_call_intents r ON r.operation_id = n.operation_id
+                WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL
+             ) judged
+              WHERE judged.confirmed_by_user_id = $2 AND ${SINCE_REPEAT('judged.confirmed_at', '$3')}
            ) AS found`,
-        [paymentId, userId],
+        [paymentId, userId, sinceRepeatId ?? null],
       );
       return rows[0]?.found === true;
     },
 
-    async closedItemOfOperation(tx: Transaction, operationId, userId) {
+    async closedItemOfOperation(tx: Transaction, operationId, userId, sinceRepeatId) {
       const operation = 'closedItemOfOperation';
       assertTransaction(tx, operation);
       assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
       assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      assertRepeatId(operation, sinceRepeatId);
       const { rows } = await tx.query(
         `SELECT 1 FROM commerce.reconciliation_items i
            JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
-          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 LIMIT 1`,
-        [operationId, userId],
+          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')} LIMIT 1`,
+        [operationId, userId, sinceRepeatId ?? null],
       );
       return rows.length > 0;
     },
 
-    async closedPayoutConflict(tx: Transaction, payoutId, userId) {
+    async companiesOfPayoutReport(tx: Transaction, reconciliationItemId) {
+      const operation = 'companiesOfPayoutReport';
+      assertTransaction(tx, operation);
+      assertThat(
+        isUuid(reconciliationItemId),
+        operation,
+        'reconciliationItemId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<{ readonly payee_organization_id: string } & QueryRow>(
+        `SELECT c.payee_organization_id FROM commerce.reconciliation_items i
+          CROSS JOIN LATERAL (${COMPANIES_OF_REPORT('i')}) c WHERE i.id = $1`,
+        [reconciliationItemId],
+      );
+      return Object.freeze(rows.map((row) => row.payee_organization_id));
+    },
+
+    async closedPayoutConflict(tx: Transaction, payoutId, userId, sinceRepeatId) {
       const operation = 'closedPayoutConflict';
       assertTransaction(tx, operation);
       assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
       assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      assertRepeatId(operation, sinceRepeatId);
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT EXISTS (
              SELECT 1 FROM commerce.reconciliation_items i
-              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2
+              WHERE i.kind = 'PROVIDER_ANSWER_CONFLICT' AND i.resolved_by_user_id = $2 AND ${CLOSED_SINCE_REPEAT('$3')}
                 AND (i.payout_id = $1 OR EXISTS (
                   SELECT 1 FROM commerce.payout_release_intents r
                     LEFT JOIN commerce.reconciliation_item_operations o
@@ -491,7 +557,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
                    WHERE r.payout_id = $1
                      AND i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)))
            ) AS found`,
-        [payoutId, userId],
+        [payoutId, userId, sinceRepeatId ?? null],
       );
       return rows[0]?.found === true;
     },
@@ -567,7 +633,7 @@ const FACT_OUTCOMES: readonly string[] = Object.freeze(['CONFIRMED', 'DECLINED',
 
 const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
-  f.ask_operation_echoed, f.named_request, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
+  f.ask_operation_echoed, f.named_request, f.payee_provider_reference_id, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
   f.disposition, f.reconciliation_item_id,
   f.recorded_at`;
 /** The report names the payout request: by its call, by the echoed key, or in the payout's own data. */
@@ -588,6 +654,7 @@ interface FactRow extends QueryRow {
   readonly ask_operation_id: string | null;
   readonly ask_operation_echoed: boolean | null;
   readonly named_request: string | null;
+  readonly payee_provider_reference_id: string | null;
   readonly dispute_stage: ProviderDisputeStage | null;
   readonly disputed_reference: string | null;
   readonly needs_confirmation: boolean;
@@ -615,6 +682,7 @@ function toEventFact(row: FactRow): ProviderEventFact {
         : amountOf(row.amount_minor, row.currency),
     echoedOperationId: row.echoed_operation_id,
     namedRequest: row.named_request,
+    payeeProviderReferenceId: row.payee_provider_reference_id,
     ask,
     dispute:
       row.dispute_stage === null
@@ -658,6 +726,14 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
     operation,
     'namedRequest',
     'on a payout fact a lowercase uuid or UNCLEAR, or null',
+  );
+  assertThat(
+    input.payeeProviderReferenceId === null ||
+      ((input.subject === 'PAYOUT_RELEASE' || input.subject === 'PAYOUT_PAID') &&
+        isUuid(input.payeeProviderReferenceId)),
+    operation,
+    'payeeProviderReferenceId',
+    'on a payout fact a lowercase uuid, or null',
   );
   assertThat(isRecord(input.ask), operation, 'ask', 'an ask');
   if (input.ask.kind === 'RECORDED') {
@@ -1008,8 +1084,9 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `INSERT INTO commerce.provider_event_facts
            (provider_event_id, subject, outcome, echoed_operation_id, ask_kind, ask_operation_id,
             needs_confirmation, disposition, reconciliation_item_id, recorded_at,
-            ask_operation_echoed, dispute_stage, disputed_reference, named_request)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING provider_event_id`,
+            ask_operation_echoed, dispute_stage, disputed_reference, named_request,
+            payee_provider_reference_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING provider_event_id`,
         [
           input.providerEventId,
           input.subject,
@@ -1025,6 +1102,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.dispute?.stage ?? null,
           input.dispute?.disputedReference ?? null,
           input.namedRequest,
+          input.payeeProviderReferenceId,
         ],
       );
       if (input.amount !== null) {
@@ -1656,6 +1734,61 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.operation_id;
     },
 
+    async listUnplacedPayoutReports(tx: Transaction, input) {
+      const operation = 'listUnplacedPayoutReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isUuid(input.payeeProviderReferenceId),
+        operation,
+        'payeeProviderReferenceId',
+        'a lowercase uuid',
+      );
+      assertThat(isDate(input.since), operation, 'since', 'a valid date');
+      assertRepeatId(operation, input.sinceRepeatId);
+      const { rows } = await tx.query<
+        {
+          readonly reference: string | null;
+          readonly open: boolean;
+          readonly closed: boolean;
+          readonly closed_by: readonly string[] | null;
+        } & QueryRow
+      >(
+        // a plain SELECT: the check in the claim of a send runs nothing else
+        `SELECT e.provider_object_reference AS reference,
+                bool_or(i.status = 'OPEN') IS TRUE AS open,
+                bool_or(i.status = 'RESOLVED') IS TRUE AS closed,
+                array_agg(DISTINCT i.resolved_by_user_id::text)
+                  FILTER (WHERE i.status = 'RESOLVED'
+                    AND ${CLOSED_SINCE_REPEAT('$4')}) AS closed_by
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
+           LEFT JOIN (commerce.reconciliation_items i
+             JOIN commerce.provider_events ie ON ie.id = i.provider_event_id)
+             ON i.kind = 'UNMATCHED_PAYOUT' AND ${COVERS_REPORT}
+          WHERE e.provider = $1 AND f.payee_provider_reference_id = $2 AND e.occurred_at >= $3
+            AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID') AND f.outcome <> 'DECLINED'
+            AND f.ask_kind = 'HELD' AND s.restored_operation_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM commerce.payout_release_intents r
+              WHERE r.provider = e.provider AND ${NAMES_REQUEST('f', 'r')})
+          GROUP BY f.provider_event_id, e.provider_object_reference
+          ORDER BY f.provider_event_id`,
+        [input.provider, input.payeeProviderReferenceId, input.since, input.sinceRepeatId ?? null],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            providerReference: row.reference,
+            waits: row.open || !row.closed,
+            closedByUserIds: Object.freeze([...(row.closed_by ?? [])]),
+          }),
+        ),
+      );
+    },
+
     async findPayoutRequestOfReference(tx: Transaction, input) {
       const operation = 'findPayoutRequestOfReference';
       assertTransaction(tx, operation);
@@ -1780,10 +1913,13 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly confirmed: boolean;
           readonly item_open: boolean;
           readonly received_at: Date;
+          readonly currency: string | null;
+          readonly amount_minor: string | null;
         } & QueryRow
       >(
         `SELECT e.id, f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
                 e.occurred_at, e.created_at AS received_at,
+                a.currency, a.amount_minor::text AS amount_minor,
                 CASE
                   WHEN f.disposition IN ('APPLIED', 'ALREADY_APPLIED') THEN true
                   WHEN f.disposition <> 'KEPT' THEN false
@@ -1800,6 +1936,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
            JOIN commerce.provider_events e ON e.id = held.id
            JOIN commerce.provider_event_facts f
              ON f.provider_event_id = e.id AND f.subject = 'DISPUTE'
+           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
            LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
           ORDER BY e.occurred_at, e.id`,
         [paymentId],
@@ -1810,6 +1947,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
             id: row.id,
             stage: row.stage,
             providerReference: row.provider_reference,
+            amount:
+              row.amount_minor === null || row.currency === null
+                ? null
+                : amountOf(row.amount_minor, row.currency),
             occurredAt: row.occurred_at,
             recorded: row.recorded,
             confirmed: row.confirmed,
@@ -1850,13 +1991,15 @@ export function createProviderEventRepository(): ProviderEventRepository {
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
         [input.paymentId, input.askedByUserId, input.finding, input.startedAt, input.knownReports],
       );
-      if (input.returned === null) return;
+      // of a list that lacks a known dispute the row holds the most that can have been given back
+      const kept = input.returned ?? input.most;
+      if (kept === null) return;
       await insertOne(
         tx,
         operation,
         `INSERT INTO commerce.dispute_check_returns (check_id, currency, amount_minor)
          VALUES ($1, $2, $3) RETURNING check_id`,
-        [id, input.returned.currency, input.returned.amountMinor],
+        [id, kept.currency, kept.amountMinor],
       );
     },
 
@@ -1878,23 +2021,25 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
            FROM commerce.dispute_checks k
            LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
-                AND NOT (k.finding = 'MISSING_DISPUTE' AND ${POSSIBLE_LOSS})
+                AND NOT (k.finding = 'MISSING_DISPUTE' AND r.amount_minor = 0 AND ${POSSIBLE_LOSS})
           WHERE k.payment_id = $1
           ORDER BY k.started_at DESC, k.id DESC LIMIT 1`,
         [paymentId],
       );
       const row = rows[0];
-      return row === undefined
-        ? null
-        : Object.freeze({
-            finding: row.finding,
-            startedAt: row.started_at,
-            knownReports: row.known_reports,
-            returned:
-              row.amount_minor === null || row.currency === null
-                ? null
-                : amountOf(row.amount_minor, row.currency),
-          });
+      if (row === undefined) return null;
+      const kept =
+        row.amount_minor === null || row.currency === null
+          ? null
+          : amountOf(row.amount_minor, row.currency);
+      const isMost = row.finding === 'MISSING_DISPUTE' && kept !== null && kept.amountMinor > 0n;
+      return Object.freeze({
+        finding: row.finding,
+        startedAt: row.started_at,
+        knownReports: row.known_reports,
+        returned: isMost ? null : kept,
+        most: isMost ? kept : null,
+      });
     },
 
     async hasCheckOfPossibleLoss(tx: Transaction, paymentId) {
@@ -1903,6 +2048,21 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<{ found: boolean } & QueryRow>(
         `SELECT ${POSSIBLE_LOSS} AS found`,
+        [paymentId],
+      );
+      return rows[0]?.found === true;
+    },
+
+    async hasCheckBeyondReports(tx: Transaction, paymentId) {
+      const operation = 'hasCheckBeyondReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.dispute_checks l
+             LEFT JOIN commerce.dispute_check_returns lr ON lr.check_id = l.id
+            WHERE l.payment_id = $1 AND l.finding <> 'NOT_READ'
+              AND (l.finding <> 'MISSING_DISPUTE' OR lr.check_id IS NULL)) AS found`,
         [paymentId],
       );
       return rows[0]?.found === true;
