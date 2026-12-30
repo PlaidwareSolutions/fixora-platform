@@ -15,12 +15,8 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import {
-  holdInDoubt,
-  holdReadForGone,
-  isHoldReportedCharged,
-  namedHolds,
-} from './provider-record.js';
+import { namedHolds } from './holds.js';
+import { holdInDoubt, holdReadForGone, isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -141,6 +137,8 @@ export async function judgeEveryHold(
       provider,
       operationIds: [intent.operationId],
       holdReferences: references,
+      // a first request: the payment has no other hold
+      otherHolds: [],
       since: null,
     })) ||
       (await runtime.providerEvents.isDisputedCharge(tx, { provider, references })));

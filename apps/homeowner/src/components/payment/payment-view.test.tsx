@@ -336,6 +336,18 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
         onRetry={noop}
       />,
     );
+    // once one of two holds was charged, the other one is not shown as a second charge
+    const charged = (newHolds: boolean) =>
+      renderToStaticMarkup(
+        <StatusSection
+          payment={view({ state: 'CAPTURED', holds: [12500, 18550], newHolds, capture: 18550 })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    expect(charged(true)).toContain('A hold is not a charge, and it ends by itself.');
+    expect(charged(false)).not.toContain('payment-other-hold');
+    expect(replaced).not.toContain('payment-other-hold');
     expect(replaced).toContain('the newest hold');
     expect(replaced).toContain('Your bank may still show an earlier one');
     expect(one).not.toContain('never charges both');
@@ -732,6 +744,18 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     expect(section('WAITING', true, newHold)).not.toContain('<button');
     expect(section('NEEDED', false, newHold)).not.toContain('<button');
     expect(section('NEEDED')).not.toContain('payment-raise-other-card');
+  });
+
+  it('a card that was not accepted: another card and support are offered, not the same card again', () => {
+    const html = section('NOT_RAISED', true, {
+      reason: 'NEW_TOTAL',
+      bothMayShow: true,
+      cardNotAccepted: 'EARLIER_CARD',
+    });
+    expect(html).toContain(NEW_HOLD_WORDS.notRaised.cardNotAccepted);
+    expect(html).toContain('payment-raise-other-card');
+    expect(html).toContain('data-testid="payment-support"');
+    expect(html).not.toContain('payment-raise-ask');
   });
 
   it('G-HO-013-H5-1: a hold that ran out is not shown as held', () => {

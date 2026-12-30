@@ -5,7 +5,7 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import {
   type ReleaseStanding,
-  latestHold,
+  isHoldReplaced,
   requestAuthorizationRelease,
 } from '../../domain/state-machines/payment-operations.js';
 import type { ApprovedScopeView, CommerceEventActor } from '../ports/ports.js';
@@ -220,8 +220,15 @@ export async function requireReleaseStillSafe(
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (isReplacedHoldRelease(intent)) {
     // RH-13: nothing about the job or its charge holds it back, but the hold that counts is never freed so
-    const latest = latestHold(await runtime.payments.listAuthorizations(tx, intent.paymentId));
-    if (latest === undefined || latest.id === intent.paymentAuthorizationId) {
+    const authorizations = await runtime.payments.listAuthorizations(tx, intent.paymentId);
+    const [charge] = await runtime.payments.listCaptures(tx, intent.paymentId);
+    if (
+      !isHoldReplaced(
+        authorizations,
+        intent.paymentAuthorizationId,
+        charge?.providerReference ?? null,
+      )
+    ) {
       throw new ReleaseBlocked(false);
     }
     return;

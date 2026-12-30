@@ -15,7 +15,7 @@ import {
 import { COMPLAINT_STEP_KEY, complaintOffer } from '../../lib/complaints/offer';
 import { useComplaint } from '../../lib/complaints/use-complaint-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { readableCode } from '../../lib/words';
+import { complaintCategory } from '../../lib/risk-lists';
 import { ClaimCommand, type ClaimContext } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
@@ -83,7 +83,7 @@ export function ComplaintBody({
                 {COMPLAINT_STATUS[complaint.status]}
               </Fact>
               <Fact label="About">{SUBJECT_KIND[complaint.subject_kind]}</Fact>
-              <Fact label="Category">{readableCode(complaint.category_code)}</Fact>
+              <Fact label="Category">{complaintCategory(complaint.category_code)}</Fact>
               <Fact label="Opened">
                 <When iso={complaint.opened_at} />
               </Fact>

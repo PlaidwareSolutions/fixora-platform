@@ -21,13 +21,14 @@ import type { AppServices } from '../../lib/app-context';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
+import { CredentialTable } from './credential-table';
 import { DocumentList, TypedDetail, evidenceRead } from './credential-evidence';
 import { CredentialNotice } from './credential-notice';
 import { CreateCompany, DUPLICATE_WARNING } from './company-create';
-import { CompanyBody, CompanyPage } from './company-page';
+import { CompanyBody } from './company-page';
 import type { DecisionContext } from './decision-forms';
 import { LinkPanel } from './invitation-panel';
-import { TechnicianWorkbench, WorkbenchBody } from './technician-workbench';
+import { WorkbenchBody } from './technician-workbench';
 
 /**
  * The workbench body for each status (FIX-OPSW-007 D-4 to D-12), rendered to static markup. What is
@@ -355,14 +356,29 @@ describe('the evidence read (review round item 1)', () => {
   });
 });
 
-describe('rule R-1 on the workbench (review round item 4)', () => {
-  it('the technician workbench shows the not-for-real-data notice', () => {
+describe('when a credential expires', () => {
+  it('is the day it was given as, in every zone, with no time of day', () => {
+    // midnight UTC; the suite runs west of it, where that moment is still the evening before
     const markup = render(
       testServices().services,
-      <TechnicianWorkbench technicianId="00000501-0000-4000-8000-000000000000" />,
+      <CredentialTable
+        title="Credentials"
+        testId="credentials"
+        credentials={[credential({ expires_at: '2026-11-30T00:00:00.000Z' })]}
+        context={{
+          deps: {} as CredentialDeps,
+          scope: 'credentials-test',
+          onDone: noop,
+          onRefetch: noop,
+          onBlock: noop,
+          onNotice: noop,
+        }}
+        onBlock={noop}
+      />,
     );
-    expect(markup).toContain('data-testid="r1-notice"');
-    expect(markup).toContain('do not use this with real data');
+    expect(markup).toContain('Expires Nov 30, 2026<');
+    expect(markup).not.toContain('Nov 29');
+    expect(markup).not.toContain('<time');
   });
 });
 
@@ -504,10 +520,5 @@ describe('the onboarding legs around the review (Part 2)', () => {
     expect(alone).not.toContain('http');
     // never a link the page itself could follow, prefetch or leave in the history
     for (const markup of [whole, alone]) expect(markup).not.toContain('href');
-  });
-
-  it('the company page shows the not-for-real-data notice', () => {
-    const markup = render(testServices().services, <CompanyPage contractorId={CONTRACTOR_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
   });
 });

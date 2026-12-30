@@ -3594,6 +3594,7 @@ export type PaymentStatusResponse = {
       readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
       readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
       readonly both_holds_may_show: boolean;
+      readonly method_not_accepted?: "EARLIER_CARD" | "ENTERED_CARD" | "BOTH_CARDS";
     } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
@@ -3623,6 +3624,30 @@ export type ContractorPayoutsResponse = {
       readonly amount_minor: number;
       readonly currency: string;
     } | null;
+    readonly decided_at: string;
+  }>;
+  readonly pay_waiting: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly since: string;
+  }>;
+};
+
+/** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
+export type ContractorPayoutsV2Response = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly has_more: boolean;
+  readonly payouts: ReadonlyArray<{
+    readonly payout_id: string;
+    readonly work_order_id: string;
+    readonly status: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly status_changed_at: string;
+    readonly recorded_at: string;
+    readonly amount: PositiveMoney;
+  }>;
+  readonly unfinished_jobs: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly outcome: "NOTHING_CHARGED" | "BEING_CHARGED" | "BEING_CHECKED" | "CHARGED";
     readonly decided_at: string;
   }>;
   readonly pay_waiting: ReadonlyArray<{
@@ -5426,6 +5451,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorPayoutsResponse;
+  };
+  readonly listContractorPayoutsV2: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorPayoutsV2Response;
   };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };

@@ -1148,6 +1148,8 @@ export interface ProviderEventRepository {
       readonly provider: string;
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
+      /** The other holds of the payment: a report that names one of them is about that one (ADR-0023 RH-14). */
+      readonly otherHolds: readonly string[];
       /** Only reports recorded from this moment on (the database's clock); null: every report. */
       readonly since: Date | null;
     },
@@ -1880,6 +1882,13 @@ export interface NewKeptHoldDecision {
   readonly decided: boolean;
 }
 
+/** A read of one hold that two people confirmed: it was not charged (FIX-COM-005 box 4). */
+export interface FalseChargeFinding {
+  readonly providerReadId: string;
+  readonly operationId: string;
+  readonly readAt: Date;
+}
+
 /** What a read showed of a hold that was reported as charged: `FALSE`, it was not; `CHARGED`, it was. */
 export interface FalseChargeRead {
   readonly providerReadId: string;
@@ -1901,15 +1910,15 @@ export interface PayeeWaitingPay {
   readonly paymentId: string;
   /** The charge stands beside another payment of the job, which waits until it was given back. */
   readonly besideLive: boolean;
+  /** It reads as refunded in whole. Its last refund may have failed since. */
+  readonly readsGivenBack: boolean;
   readonly workOrderId: string;
   readonly since: Date;
 }
 
 /** A charge that only the provider reported and two people took into the record, as the company sees it. */
 export interface PayeeReportedCharge {
-  readonly paymentId: string;
   readonly workOrderId: string;
-  readonly captured: Money;
   readonly capturedAt: Date;
 }
 
@@ -1918,8 +1927,8 @@ export interface PayeeKeptHoldDecision {
   readonly decision: KeptHoldDecision;
   readonly workOrderId: string;
   readonly paymentState: PaymentState;
-  /** What the provider really charged; `null` while no charge is recorded. */
-  readonly captured: Money | null;
+  /** Whether a charge is recorded. How much is the homeowner's matter: the company never reads it (OD-W6-20). */
+  readonly charged: boolean;
   /** The request of the decision ended without an outcome, so a person looks at it. */
   readonly withPerson: boolean;
 }
@@ -1973,8 +1982,11 @@ export interface KeptHoldRepository {
     providerReadId: string,
     input: { readonly userId: string; readonly at: Date; readonly job?: RecordedChargeJob },
   ): Promise<boolean>;
-  /** When the latest confirmed read that showed no charge of the payment began; null when there is none. */
-  falseChargeReadAt(tx: Transaction, paymentId: string): Promise<Date | null>;
+  /**
+   * The confirmed reads that showed no charge of a hold of the payment, each with the request it was made for:
+   * that says which hold it was about.
+   */
+  listFalseChargeReads(tx: Transaction, paymentId: string): Promise<readonly FalseChargeFinding[]>;
   /** What the payment's charge is for, when two people took it into the record without a fee; else `null`. */
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
   /** The payments with such a charge that is for the job itself, by id, for the regular check. */
@@ -1996,12 +2008,16 @@ export interface KeptHoldRepository {
   ): Promise<readonly PayeeReportedCharge[]>;
   /**
    * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
-   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`.
+   * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`. A charge beside another
+   * payment is there also when it was given back, after all the others: the reader asks whether the money is
+   * really back (`isGivenBack`), because a refund can fail after it was recorded as paid (G-COM-005-37). The next
+   * page starts after the last row of the one before.
    */
   listWaitingPayOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,
     limit: number,
+    after?: PayeeWaitingPay,
   ): Promise<readonly PayeeWaitingPay[]>;
 }
 
