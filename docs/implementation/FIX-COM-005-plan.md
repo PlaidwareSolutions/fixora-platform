@@ -929,10 +929,12 @@ Tier HIGH, test money only. No migration. **Before:** a company's pay could wait
 | PW-2 | A lost dispute, once no item about a dispute is open. A won one tells nobody | `disputeReturnOf` | DF "the bank decided for the homeowner ...", "the bank decided for Fixora ..." |
 | PW-3 | A refund that was paid, a part or all of it. One that was only asked for, declined, or reported as failed since is none | `undecidedPayOf` | DF "a refund was paid before the company was ...", "a refund that was only asked for ..." |
 | PW-4 | PW-2 and PW-3 only when the work is owed: the completion is on record, or two people charged the work of an unfinished job. The dividing line to the charge of a job that ended (G-COM-002-27), so no payment has both | `isWorkOwed` | DF "nobody said that the work is completed ..." |
-| PW-5 | One item for each payment. The lost dispute goes before the refund, and the refund follows once the first item is closed | `tell` | DF "both hold ..." |
+| PW-5 | One item for each payment, also with two workers. The lost dispute goes before the refund, and the refund follows once the first item is closed | `tell` | DF "both hold ...", "two workers look at the same moment ..." |
 | PW-6 | A payout that a dispute check holds back keeps its own item and gets no second one | `heldPayouts` | DF "a dispute check holds the payout back ..." |
 | PW-7 | The item cannot be closed while its cause holds, and Fixora never closes it. It stops no refund | `isSignOfUndecidedPay`, `readRefundStanding` | DF and EC, the same tests |
 | PW-8 | The database picks the payments that can have a cause and have no such item, 100 at a time to the end, so pay that waits only for its review period costs nothing. One that fails keeps no other from being told, and makes the run `partial` | `createTellOfUndecidedPay` | DF "a run that is stopped goes on from there ..."; the worker's "pay that waits for a rule ..." |
+
+**Broken by hand, one at a time, each caught and restored (10).** The item can be closed; the completion is not asked for; a declined refund is not sent again beside the item; a held payout gets a second item; the charge of an ended job counts; another charged payment is ignored; a charge that was given back whole still counts; a second item beside the first; a won dispute counts; a refund that was only asked for counts.
 
 **Deployment.** The worker that knows the three kinds must run before anything publishes them.
 

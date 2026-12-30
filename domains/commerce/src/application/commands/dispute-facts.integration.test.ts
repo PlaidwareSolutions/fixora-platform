@@ -2052,10 +2052,12 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           await stays(paymentId);
         });
 
-        test('the bank decided for Fixora: no rule is missing, and nobody is told', async () => {
+        test('the bank decided for Fixora, and a refund was asked for and never paid: no rule is missing, and nobody is told', async () => {
           const { job, paymentId, report } = await charged();
           await workDone(job);
+          const asked = await askRefund(paymentId, 500n);
           await report('OPENED');
+          await app.providerCalls.advance(followUpOf(asked));
           await report('CLOSED_WON', 1);
           await closeDisputes(paymentId);
           expect(await told(paymentId)).toEqual([]);
@@ -2101,6 +2103,27 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             { kind: 'SWEEP_ADVANCE_FAILED' },
           ]);
           expect(await told(paymentId)).toEqual([]);
+        });
+
+        test('two workers look at the same moment: one item', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          await refund(paymentId, 500n);
+          let runs: Promise<unknown> = Promise.resolve();
+          await inTx(async (tx) => {
+            await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [paymentId]);
+            runs = Promise.all([app.jobs.tellOfUndecidedPay(), app.jobs.tellOfUndecidedPay()]);
+            // both have read which payments to look at, and wait for this one
+            await vi.waitFor(async () => {
+              await tx.query('SELECT pg_stat_clear_snapshot()');
+              const { rows: waits } = await tx.query(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+              );
+              expect(waits).toHaveLength(2);
+            }, 20_000);
+          });
+          await runs;
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
         });
 
         test('a run that is stopped goes on from there, and one payment that fails keeps no other from being told', async () => {

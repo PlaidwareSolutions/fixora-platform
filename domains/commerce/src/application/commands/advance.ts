@@ -95,7 +95,6 @@ import {
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { holdsOf, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
-import { isUndecidedPayItem } from './undecided-pay-item.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -2663,8 +2662,6 @@ async function keepFalseChargeRead(
     (item) =>
       item.status === 'OPEN' &&
       item.kind !== KEPT_HOLD_ITEM &&
-      // that the company's pay waits for a rule says nothing about this request
-      !isUndecidedPayItem(item) &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';
