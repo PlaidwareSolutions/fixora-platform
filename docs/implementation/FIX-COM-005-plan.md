@@ -1523,7 +1523,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Read as written, this does not tick box 4.** Still without a command: a request sent more often than payouts are named for it, a payout nobody named, a released one that holds the reference of another one, one of another amount, and two that were paid. Each stays blocked with an open item. The first two may be settled by a complete list of the account's payouts at the provider; that is the next step. The last two need a rule of the owner for the difference.
 
-## A raise or a refund that stays "pending" (2026-12-30, G-COM-002-16 and G-COM-002-33, its own pull request)
+## A raise or a refund that stays pending (2026-12-30, G-COM-002-16 and G-COM-002-33, its own pull request)
 
 **Test money only.** Recommended option under the part-owner's standing instruction.
 

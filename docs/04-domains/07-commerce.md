@@ -1324,7 +1324,7 @@ PARTIALLY_REFUNDED -> CAPTURED
 
 # Amendment 2026-12-30: a raise or a refund that the provider answered with "pending" (G-COM-002-16, G-COM-002-33; sections 7, 8 and 15)
 
-**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No action, state, event, table or permission is new.
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, part "A raise or a refund that stays pending". No action, state, event, table or permission is new.
 
 **The case.** The provider took a raise or a refund, answered "pending" and never reported on it. The request stayed open, and nobody could ask.
 
