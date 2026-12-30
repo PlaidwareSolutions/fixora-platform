@@ -1,9 +1,10 @@
 'use client';
 
 import type { SignInFailureReason, SignInOutcome, SignInRequest } from '@fixora/auth-client';
-import { type SyntheticEvent, useRef, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './services.js';
+import { takeFocus } from './use-confirm-focus.js';
 
 /**
  * The sign-in form of the composed provider, shown inside the gate (FIX-OPSW-001 D2). Offers the
@@ -33,11 +34,18 @@ export function SignInForm() {
   const [token, setToken] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const [notSent, setNotSent] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SignInFailureReason | undefined>(undefined);
   /** The code itself was refused: only then is a new one offered. */
   const [refused, setRefused] = useState(false);
   const [sentAgain, setSentAgain] = useState(false);
+
+  // a button that was off while it was sending has lost the focus, and can take it again only now
+  useEffect(() => {
+    if (notSent > 0) takeFocus(again.current);
+  }, [notSent]);
 
   async function run(request: SignInRequest): Promise<SignInOutcome> {
     setBusy(true);
@@ -69,7 +77,10 @@ export function SignInForm() {
 
   async function sendAgain(): Promise<void> {
     const outcome = await run({ method: 'email_code', step: 'send', email });
-    if (outcome.kind !== 'code_sent') return;
+    if (outcome.kind !== 'code_sent') {
+      setNotSent((n) => n + 1);
+      return;
+    }
     setCode('');
     setRefused(false);
     setSentAgain(true);
@@ -126,6 +137,7 @@ export function SignInForm() {
             {refused ? (
               <p>
                 <button
+                  ref={again}
                   type="button"
                   className="secondary"
                   disabled={busy}
