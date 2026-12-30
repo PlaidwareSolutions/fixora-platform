@@ -63,6 +63,7 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 
 - The person's screen-reader and keyboard pass has its sheet: `docs/runbooks/staff-screen-reader-check.md` (seven parts of 20 to 30 minutes). What was fixed before it: section 11 of `docs/implementation/FIX-OPSW-015-plan.md`.
 - Page titles, fixed 2026-12-29: every page has a title of its own (`docs/implementation/FIX-OPSW-015-plan.md`, section 10).
+- Every page checked by itself, added 2026-12-30: `every-page.spec.ts` takes each page of `e2e/screens.ts` by keyboard, in a window of 320 pixels, signed out, with each read refused and with nothing to show. `tests/e2e/src/specs/mgmt-015-staff-journeys.spec.ts` runs four staff journeys on the real API. No flag is declared and every model switch is refused (RG-34), so neither has a journey.
 - Carried: OD-W8-26 A (Chromium only, G-MGMT-001-3), rule R-1, FIX-SEC-005 Part 3 (OD-W8-13).
 
 ## 6. Implementation record
