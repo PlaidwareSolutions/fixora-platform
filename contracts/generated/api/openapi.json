@@ -28042,7 +28042,7 @@
       "post": {
         "operationId": "escalateManualDispatch",
         "summary": "Escalate to manual dispatch",
-        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID. A person who asked for the job, or who belongs to the household of its home, is refused 403 FULFILLMENT_ACTOR_NOT_PERMITTED.",
         "security": [
           {
             "bearerAuth": []
@@ -28147,6 +28147,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -36422,7 +36423,7 @@
       "post": {
         "operationId": "confirmRejectionPath",
         "summary": "Confirm the path after a rejection",
-        "description": "ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). Permission work-order.rejection-path.confirm.",
+        "description": "ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). By a person independent of the job, as for the staff close (closeWorkOrderAfterAssignmentEnded): anyone else is refused 403, and another staff member confirms it. Permission work-order.rejection-path.confirm.",
         "security": [
           {
             "bearerAuth": []

@@ -156,6 +156,7 @@ import {
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePropertyAccessAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
   createServiceTradeAdapter,
@@ -980,6 +981,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ),
     technicians: createServiceTechnicianAdapter(fulfillmentSupply),
     trades: createServiceTradeAdapter(fulfillmentSupply),
+    // as the bootstrap: without it no path is confirmed and no work order closed by staff
+    propertyAccess: createServicePropertyAccessAdapter(identityFacade),
     // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
     objectStore: storage.store,
     evidenceLimits: {
