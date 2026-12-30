@@ -44478,7 +44478,7 @@ components:
               type: [string, 'null']
               enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
             hold_replacement:
-              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. Null: no new hold is needed, or it cannot be asked now.'
+              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
               type: [object, 'null']
               required: [reason, standing, both_holds_may_show]
               additionalProperties: false
@@ -44486,6 +44486,8 @@ components:
                 reason: { type: string, enum: [NEW_TOTAL, HOLD_RAN_OUT] }
                 standing: { type: string, enum: [NEEDED, WAITING, NOT_RAISED, CHECKING] }
                 both_holds_may_show: { type: boolean }
+                method_not_accepted:
+                  { type: string, enum: [EARLIER_CARD, ENTERED_CARD, BOTH_CARDS] }
             hold_release:
               description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
               type: [string, 'null']

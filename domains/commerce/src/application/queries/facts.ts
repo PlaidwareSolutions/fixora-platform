@@ -250,7 +250,7 @@ async function notTakenOf(
 async function refundsShownOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { payment, intents, refunds, captures }: PaymentFacts,
+  { payment, intents, refunds, captures, recordedChargeJob }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReadonlyMap<string, RefundShownDto>> {
   const found = new Map<string, RefundShownDto>();
@@ -262,7 +262,8 @@ async function refundsShownOf(
     const amount = shown?.fact.amount ?? null;
     if (shown === undefined || amount === null || !shown.confirmable) continue;
     // RS-7: the whole charge, given back for a part of it: no command records that yet
-    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount })) continue;
+    const recordedCharge = recordedChargeJob !== null;
+    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount, recordedCharge })) continue;
     found.set(
       intent.operationId,
       Object.freeze({

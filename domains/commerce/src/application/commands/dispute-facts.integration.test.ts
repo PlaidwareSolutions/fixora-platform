@@ -3954,6 +3954,52 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
         // that money did go out, whatever the refund's own record says (G-COM-005-28 must not free it)
         await refused(ready, ['REFUND_RECORDED']);
+        // two people record it from the provider's record, and it stays refused for that refund
+        const providerRefund = `re_${ready.reference}`;
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'REFUND',
+            status: 'SUCCEEDED',
+            providerReference: providerRefund,
+            amount: usd(500n),
+            occurredAt: AT,
+          }),
+        );
+        fake.scripts.listRefunds.script(
+          succeed({
+            complete: true,
+            refunds: [
+              { providerReference: providerRefund, status: 'SUCCEEDED', amount: usd(500n) },
+            ],
+          }),
+        );
+        const settle = async (userId: string, action: 'READ' | 'CONFIRM') => {
+          const { version, intents } = await app.queries.getPaymentAsStaff(ready.paymentId);
+          const request = intents.find((i) => i.operation_id === asked.operationId);
+          return inTx((tx) =>
+            app.commands.reconcilePayment(tx, {
+              actor: person(userId),
+              paymentId: ready.paymentId,
+              operationId: asked.operationId,
+              action,
+              reason: 'the provider shows it as paid',
+              expectedVersion: version,
+              ...(action === 'READ' ? {} : { providerReadId: request?.provider_read?.id }),
+            }),
+          );
+        };
+        const read = await settle(CHECKER, 'READ');
+        await app.providerCalls.advance(followUpOf(read), { resolverUserId: CHECKER });
+        expect((await appRejection(settle(CHECKER, 'CONFIRM'))).details).toEqual({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await settle(OTHER_STAFF, 'CONFIRM');
+        expect(await app.queries.getPaymentAsStaff(ready.paymentId)).toMatchObject({
+          state: 'DISPUTED',
+          refunds: [{ status: 'COMPLETED' }],
+        });
+        await refused(ready, ['REFUND_RECORDED']);
         expect(fake.scripts.refund.callCount).toBe(1);
       });
 

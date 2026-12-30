@@ -1542,3 +1542,19 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - An unchanged payment is not locked. `GetPaymentStatus` asks Service Execution for the approved price before that lock, never under it.
 - Commands answer after they locked or saved the payment. Those that only ask the provider do neither, so their answer is read in the same way: `CheckCaptureAgain`, `CheckPaymentDisputes`, and `ReconcilePayment` with `READ` or `SEND_AGAIN`. What they decide does not change.
 - The homeowner's page reads the status and then the payment. Both carry the payment's version. When the two differ, the page reads both again at once, at most twice; if they still differ it shows the last answer and reads again after five seconds.
+
+# Amendment 2026-12-30: a refund that was paid while a dispute was being reported (G-COM-002-26; sections 5, 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last parts. No state, arrow, event, permission or table is new.
+
+- **When.** A refund was sent, and the dispute of the same charge was recorded before the provider's answer. The payment reads `DISPUTED`, and the answer that the refund was paid is refused: a report or an answer alone records no refund beside a dispute.
+- **Section 7: `READ` and `CONFIRM` by two people.** Another person than the one who asked the provider confirms it (`SECOND_PERSON_NEEDED`), also when the provider shows exactly what was asked, and only when the provider's list of refunds was read to its end. For a charge that two people recorded (G-COM-005-16) one person is enough, as before.
+- **Section 5.** The payment stays `DISPUTED`. `REFUND_COMPLETED` says how much of the charge was refunded. When that refund fails afterwards, its record is taken back by two people (G-COM-005-37), and the payment stays `DISPUTED` too.
+- **What does not change.** No refund can be asked for or sent beside a dispute. Together never more than was charged, and the whole charge as one refund is refused as on a `CAPTURED` payment (OD-COM-003-01). The payout stays refused (`REFUND_RECORDED`). Who bears a lost dispute is not decided (G-COM-005-6).
+
+# Amendment 2026-12-30: a card that does not accept the raise of a hold (G-HO-013-H5-1; sections 7 and 8; ADR-0023 RH-11)
+
+**Status: in force for test money only; looked at again before live keys.**
+
+- **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
+- **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.

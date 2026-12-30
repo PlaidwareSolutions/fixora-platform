@@ -482,7 +482,8 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
   test.each(
     PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const))
       // G-COM-005-5: a further dispute, which moves no state (`openFurtherDispute` below)
-      .filter(([s, o]) => !(s === 'DISPUTED' && o === 'openDispute')),
+      // and a record taken back beside a dispute (G-COM-002-26): the payment stays DISPUTED
+      .filter(([s, o]) => !(s === 'DISPUTED' && (o === 'openDispute' || o === 'takeBackRefund'))),
   )('Payment %s x %s', (state: PaymentState, operation: PaymentOperation) => {
     const to = targetOf(PAYMENT_MACHINE, state, operation);
     const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
@@ -511,6 +512,13 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
       }
     },
   );
+
+  test('G-COM-002-26: a refund that failed afterwards is taken back beside a dispute without a move', () => {
+    expect(PAYMENT_RUNS.takeBackRefund(payment('DISPUTED'))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+  });
 
   test('the refusal names the machine, the state and the operation; on a provider path it asks for reconciliation (review M2)', () => {
     try {

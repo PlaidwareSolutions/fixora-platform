@@ -164,7 +164,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | When the provider shows it gone, two people end it since 2026-12-28. When it really was charged, still open. Yes, also after the payment ended |
 | A refund of another amount, or sent more than once and then refused | G-COM-005-17 | Two people settle it since 2026-12-29 (RS-2, RS-9). **Another amount:** not closable once the provider's record shows it (`CONFIRMATION_WAITING`, RS-11). **Sent more than once and then refused:** closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back |
 | A refund shown as paid under a reference that another refund holds | G-COM-005-13, point 6 | Yes (`CONFIRMATION_WAITING`): CF "one refund at the provider is recorded for one refund here only" |
-| A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Closable on purpose,** as every refund's alert. No refund can be recorded on a disputed payment, so it stays `REQUESTED`. The payment itself reads `DISPUTED` |
+| A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Built 2026-12-30 (last part of this file):** two people record it from the provider's own record, and the payment stays `DISPUTED`. Until then it stays `REQUESTED`, and its alert is closable on purpose, as every refund's alert |
 | A refund that was tried twice, could not be reached, or was tried before an earlier one was reported paid | G-COM-002-29 | **Closable on purpose,** for the same reason. The amount keeps counting, so never too much goes back, until two people end it with the provider's record. RA "tried twice, and every item closed: closing alone does not free the amount" |
 | A tried refund of a partly refunded payment that is then disputed | G-COM-002-29 | Yes (`INTENT_OPEN`). Only the open item of the dispute holds the send back: D "a real dispute of a partly refunded payment: no single person ends the waiting refund, and it is not sent". Two people end it (G-COM-002-29) |
 | A payout in one of the other orders of G-COM-005-19: reported paid and then failed, "made" dated after "failed", a report without our number, an attempt without its answer | G-COM-005-19, G-COM-005-26 | **Built 2026-12-29:** two people settle it on the provider's own record (last part of this file). Where nothing can be read it stays blocked, with an open item (`PAYOUT_STUCK`) |
@@ -881,3 +881,37 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **A raise to another amount than asked** has a way on already: the earlier hold stays the recorded one, a person closes the item after a look, and the raise can be asked for again.
 
 Tests: `every-hold.integration.test.ts`; `not-taken.test.ts` (Commerce and Operations); `hold-raise.integration.test.ts` "raised to %s"; the list in the adapter's own tests and the port suite; the page in `never-arrived.spec.ts`.
+
+# Box 4: a refund that was paid while a dispute was being reported (G-COM-002-26, 2026-12-30)
+
+Tier HIGH, test money only. **Recommended option taken under the part-owner's standing instruction; looked at again before live keys.** The rules are in `docs/04-domains/07-commerce.md`, amendment of that day. No migration, state, arrow, event, route or permission is new.
+
+**The case.** Staff ask for a refund of $50 and it is sent. In that moment the bank reports a dispute of the same charge, so the payment reads `DISPUTED`. The provider then answers that the $50 were paid. Fixora refused to record it, for good: the customer had the money, and the record said "asked for".
+
+| # | Rule | Held by | Proven in |
+| --- | --- | --- | --- |
+| RD-1 | The provider's answer alone still records no refund beside a dispute; a person gets the item | `completeRefund` | DF "sent again and paid while a dispute is being recorded"; the unit test of G-COM-002-26 |
+| RD-2 | One person asks the provider, another one confirms that read, also when it shows exactly what was asked. The provider's whole list of refunds is needed | `refundShownPaid` | RF "one person asks the provider and another one records it", "the provider's list was not read to its end" |
+| RD-3 | The payment stays `DISPUTED`. No new refund becomes possible | `completeRefund`; the states of `prepareRefund` | the same |
+| RD-4 | Never more than was charged. The whole charge as one refund stays impossible, as on a `CAPTURED` payment (OD-COM-003-01), and is not offered | `isWholeRefundOfCaptured` | RF "the provider paid the whole charge for it"; the unit test |
+| RD-5 | The payout stays refused (`REFUND_RECORDED`), also when the homeowner lost the dispute | The rules of a payout, unchanged | DF "a refund that was paid while the dispute was being reported" |
+| RD-6 | When that refund fails later, two people take the record back (G-COM-005-37), and the payment stays `DISPUTED` | `takeBackRefund` | RF "it fails afterwards" |
+
+A charge that two people took into the record keeps its own rule (G-COM-005-16): there one person is enough.
+
+**What this does not settle.** The bank may give the same money back a second time; who bears that is not decided (G-COM-005-6). The whole charge refunded in one step beside a dispute stays with a person.
+
+RF = `refund-failed.integration.test.ts`, DF = `dispute-facts.integration.test.ts`.
+
+# A raise that the card provider refused outright (G-HO-013-H5-1, 2026-12-30)
+
+Tier HIGH, test money only. **The defect:** when the provider refused to raise a hold at all, instead of declining it, the homeowner was offered the same raise of the same card again, and could press it without end. A test showed that first.
+
+| # | Rule | Held by | Proven in `replacement-hold.integration`, "where the account can raise a hold" |
+| --- | --- | --- | --- |
+| RC-1 | A raise that the provider refused counts like a declined one: the next request is a new hold, never the same raise again | `isAnsweredNo` | "the provider refuses the raise itself ..." |
+| RC-2 | The payer's status names which cards were declined for this total: the card of the earlier hold, the one entered since, or both (`method_not_accepted`). Only a decline says that. A request that the provider refused for another reason, for example a wrong access or a card that could not be read, says nothing about the card | `isCardDeclined`, `askedOffer` | "declined: the page is told which card ...", "only the entered card was declined ..." and the one above |
+| RC-3 | The page says plainly that this card did not accept it. It offers another card or support, and the earlier card only while that one was not declined. When nothing is known about the card, the words stay as they were and the earlier card stays on offer | The homeowner's page | `status.test.ts`; `ho-013-payment-states.spec.ts` |
+| RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isAnsweredNo` | "a raise that never arrived says nothing about the card ..." |
+
+**Both parts of 2026-12-30 broken by hand, one at a time, each caught and restored (9).** Beside a dispute: two people cannot record it; the provider's answer alone records it; one person is enough; the whole charge in one step is recorded; a refund that failed later cannot be taken back. The raise: one that never arrived counts as refused; the two cards change places; a refused raise is offered again; the first request counts and not the last (caught only after a step was added to the test).
