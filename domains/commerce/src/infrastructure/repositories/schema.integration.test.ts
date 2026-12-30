@@ -147,6 +147,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'refund_confirmations',
         // G-COM-005-37 (migration 0178)
         'refund_take_backs',
+        // OD-COM-002-06 (migration 0179)
+        'payee_setup_people',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -422,7 +424,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-16: what a check of the disputes showed as given back by the bank (0175), CONFIDENTIAL
     // G-COM-005-17: what two people settled about a refund (0177), CONFIDENTIAL
     // G-COM-005-37: a refund's record that two people took back (0178), CONFIDENTIAL
-    expect(comments).toHaveLength(40);
+    // OD-COM-002-06: who set up a company's account (0179), CONFIDENTIAL
+    expect(comments).toHaveLength(41);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -479,6 +482,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002 Part 11 (0146)
         'payee_onboarding_intents.payee_organization_id',
         'payee_onboarding_intents.asked_by_user_id',
+        'payee_setup_people.payee_organization_id',
+        'payee_setup_people.user_id',
         // FIX-COM-005 box 4 (0169)
         'kept_hold_decisions.proposed_by_user_id',
         'kept_hold_decisions.decided_by_user_id',
@@ -692,6 +697,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'updated_at',
       ],
       // FIX-COM-002 Part 11 (0146): what a staff member's onboarding start asked; no reference
+      payee_setup_people: ['payee_organization_id', 'provider', 'user_id', 'first_at'],
       payee_onboarding_intents: [
         'operation_id',
         'payee_organization_id',

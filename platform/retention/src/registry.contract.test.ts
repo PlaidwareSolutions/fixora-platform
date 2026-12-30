@@ -457,6 +457,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-payee-setup-person',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_setup_people',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-check-failure',
         'deferred',
         '@fixora/domain-commerce',
@@ -1537,6 +1544,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-payout-release-repeat',
         'commerce-customer-reference-intent',
         'commerce-payee-onboarding-intent',
+        'commerce-payee-setup-person',
         'commerce-check-failure',
         'commerce-kept-hold-charge',
         'commerce-kept-hold-decision',

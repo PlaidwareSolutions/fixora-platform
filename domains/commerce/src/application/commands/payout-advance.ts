@@ -46,6 +46,7 @@ import {
   earlierAnswerInConflict,
   eligibilityFactsOf,
   releaseRuleOf,
+  wasSetUpBySender,
 } from './payout-commands.js';
 import {
   isLaterAttemptTurnedDown,
@@ -542,6 +543,8 @@ async function withholdIfNotEligible(
       if (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId)) {
         return 'NOT_ELIGIBLE';
       }
+      // OD-COM-002-06: nor may one who sends it have had a hand in setting up the company's account
+      if (await wasSetUpBySender(runtime, tx, intent)) return 'NOT_ELIGIBLE';
       const { repeat } = intent;
       if (
         repeat !== null &&
@@ -695,6 +698,9 @@ async function advanceInContext(
         // Part 14 (P14-D3): once more in the claim itself, the last moment before the send
         const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
         if (intent !== undefined && (await earlierAnswerInConflict(runtime, tx, intent.payoutId))) {
+          throw new SendWithheld();
+        }
+        if (intent !== undefined && (await wasSetUpBySender(runtime, tx, intent))) {
           throw new SendWithheld();
         }
         // G-COM-005-9: the window and every other condition of a repeat, on Fixora's own records

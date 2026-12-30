@@ -37,6 +37,7 @@ import {
 } from '../../lib/payments/payment-api';
 import { readOffer } from '../../lib/payments/read-offer';
 import {
+  isRefundJudgedBy,
   isWithBank,
   refundInWords,
   refundItemText,
@@ -346,6 +347,7 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
+  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -412,6 +414,7 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
+            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
@@ -475,9 +478,17 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
+        {judged && holds('refund') ? (
+          <p data-testid="refund-judged-by-you">
+            Another staff member must ask for the next refund of this payment. You confirmed that an
+            earlier one paid nothing, and whoever confirms that does not also send the money. The
+            colleague who asked the provider about it can do it. Give them the address of this page.
+          </p>
+        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
+        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}

@@ -147,6 +147,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
   'commerce.payee_provider_references': none(ORGANIZATION),
+  'commerce.payee_setup_people': none(ORGANIZATION, { user_id: STAFF }),
   'commerce.payment_authorizations': linked(PAYMENT, COMMERCE),
   'commerce.payment_captures': linked(PAYMENT, COMMERCE),
   'commerce.payments': leaves([id({ kept: FD14_2_RECORDS })]),

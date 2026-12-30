@@ -22,7 +22,12 @@ import {
   COMMERCE_PAYEE_SETUP_FINISHED,
 } from '../../domain/errors/commerce-application-errors.js';
 import { hasDifferentAnswers, heldItemOf } from './held-asks.js';
-import { type PayeeOnboardingRuntime, requireOutsider } from './payee-onboarding.js';
+import {
+  type PayeeOnboardingRuntime,
+  recordSetupPerson,
+  requireNoPayoutSentBy,
+  requireOutsider,
+} from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import { observed, readId, requireDatabase, requireProviders, userActor } from './runtime.js';
 
@@ -124,7 +129,11 @@ export async function renewPayeeOnboardingAddressCommand(
         after: { provider, ...more },
       });
 
-    const payeeReference = await database.transaction(account);
+    const payeeReference = await database.transaction(async (tx) => {
+      // asked again when this person is recorded; here so that nobody waits for the provider in vain
+      await requireNoPayoutSentBy(runtime, tx, actor, { payeeOrganizationId, provider });
+      return account(tx);
+    });
     const status = await ask(() => readPayeeStatus(providers, { payeeReference }, context));
     if (status === undefined) throw noAddress();
     if (status.status === 'ACTIVE') throw new AppError(COMMERCE_PAYEE_SETUP_FINISHED);
@@ -144,6 +153,7 @@ export async function renewPayeeOnboardingAddressCommand(
     // written and committed before the request goes out, and only if the account still stands alone
     await database.transaction(async (tx) => {
       await account(tx);
+      await recordSetupPerson(runtime, tx, actor, { payeeOrganizationId, provider });
       await audit(tx, 'payee.onboarding.address', {}, reason);
     });
     const address: OnboardingAddress | undefined = await ask(() =>

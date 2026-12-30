@@ -19,6 +19,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { tookNothing } from './capture-attempts.js';
+import { type RefundsNow, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -211,6 +212,16 @@ export async function isRefundListAsked(
   return (await refundListToCheck(runtime, tx, payment)) !== undefined;
 }
 
+/**
+ * Whether refunds that are recorded as paid gave this money back since it is owed: the newest try of the same
+ * refund, or others by the one rule (`isRefundCovered`).
+ */
+export function isPaidSince(owed: Refund, now: RefundsNow): boolean {
+  const next = now.refunds.find((r) => r.replacesRefundId === owed.id);
+  if (next !== undefined) return next.status === 'COMPLETED' || isPaidSince(next, now);
+  return isRefundCovered(owed, now, { paidOnly: true });
+}
+
 type InTheWay = Extract<Precondition, 'EARLIER_REFUND_NOT_CHECKED' | 'SECOND_PERSON_NEEDED'>;
 
 /** `askedBy` is `null` when nobody is known, and then no other person can be told apart. */
@@ -254,7 +265,9 @@ async function wasPlainlyRefused(
 async function refundCheckInTheWay(
   runtime: Pick<CommerceRuntime, 'providerEvents'>,
   tx: Transaction,
-  refund: Pick<Refund, 'status'>,
+  refund: Refund,
+  /** Refunds that are recorded as paid gave this money back since it is owed (`isPaidSince`). */
+  isPaidInstead: boolean,
   intent: ProviderCallIntent,
   ofPayment: readonly RefundCheck[],
   reported: Date | null,
@@ -264,6 +277,11 @@ async function refundCheckInTheWay(
   const call = await readPaymentCallStanding(tx, intent.operationId);
   // never sent: it cannot have been paid
   if (call === undefined) return undefined;
+  // OD-COM-002-05: whoever confirmed that it took nothing judged a doubt, so another person asks for that money
+  // again. The one who only asked the provider may
+  if (askedBy !== null && intent.notTakenByUserId === askedBy && !isPaidInstead) {
+    return 'SECOND_PERSON_NEEDED';
+  }
   // two people saw at the provider that it never arrived (G-COM-002-16), and nothing was said since
   const { notTakenAt } = intent;
   if (notTakenAt !== null && !(await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
@@ -289,7 +307,7 @@ async function refundCheckInTheWay(
  * the same rule.
  */
 export async function uncheckedRefundInTheWay(
-  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
+  runtime: CommerceRuntime,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
   by: { readonly askedBy: string | null; readonly except?: string },
@@ -299,6 +317,7 @@ export async function uncheckedRefundInTheWay(
   // The other way round its request would be seen without it
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const notPaid = await refundsNotPaidOf(runtime, tx, intents);
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
   for (const intent of intents) {
@@ -309,6 +328,7 @@ export async function uncheckedRefundInTheWay(
       runtime,
       tx,
       refund,
+      isPaidSince(refund, { refunds, notPaid }),
       intent,
       checks,
       reported,
@@ -322,7 +342,7 @@ export async function uncheckedRefundInTheWay(
 
 /** Refuses a new refund of the payment while an earlier one still needs a check. */
 export async function requireEarlierRefundsChecked(
-  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
+  runtime: CommerceRuntime,
   tx: Transaction,
   payment: Pick<Payment, 'id' | 'provider'>,
   askedBy: string,

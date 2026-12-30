@@ -211,6 +211,28 @@ describe('payment refusals (D-8)', () => {
     );
   });
 
+  it('PAYEE_SET_UP_BY_YOU says why this person cannot send the payout, and who can (OD-COM-002-06)', () => {
+    const refusal = paymentRefusalOf(
+      api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYEE_SET_UP_BY_YOU' }),
+    );
+    expect(refusal.effect).toBe('keep');
+    expect(titleOf(refusal)).toBe('Another staff member must send this payout');
+    expect(paymentCopy(refusal.id).body).toContain('You helped to set up this company');
+    expect(paymentCopy(refusal.id).body).toContain('Nothing was sent');
+  });
+
+  it('PAYOUT_SENT_BY_YOU says why this person cannot set the company up, and who can (OD-COM-002-06)', () => {
+    const refusal = paymentRefusalOf(
+      api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'PAYOUT_SENT_BY_YOU' }),
+    );
+    expect(refusal.effect).toBe('keep');
+    expect(titleOf(refusal)).toBe('Another staff member must do this setup');
+    expect(paymentCopy(refusal.id).body).toContain(
+      'You have already sent a payout to this company',
+    );
+    expect(paymentCopy(refusal.id).body).toContain('Nothing was asked for');
+  });
+
   it('every eligibility reason has its text, and one it does not know is named', () => {
     const reasons = listOf('domain/state-machines/payout-operations.ts', 'ELIGIBILITY_REASONS');
     expect(Object.keys(ELIGIBILITY_REASON)).toEqual(reasons);

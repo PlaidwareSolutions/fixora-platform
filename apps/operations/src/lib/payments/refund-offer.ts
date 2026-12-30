@@ -152,6 +152,24 @@ export const isWithBank = ({ dispute_return: byBank }: StaffPaymentResponse): bo
   byBank !== null && (byBank.undecided || !isNoAmount(byBank.amount));
 
 /**
+ * OD-COM-002-05: this person confirmed that a refund took nothing, and it is not given back yet. The server refuses
+ * them every further refund of the payment until it is, so the page says so instead of offering one.
+ */
+export const isRefundJudgedBy = (
+  payment: StaffPaymentResponse,
+  userId: string | undefined,
+): boolean =>
+  userId !== undefined &&
+  payment.refunds.some(
+    (refund) =>
+      refund.completed_at === null &&
+      payment.intents.some(
+        (intent) => intent.refund_id === refund.id && intent.not_taken_by_user_id === userId,
+      ) &&
+      refund.given_back !== true,
+  );
+
+/**
  * The words for the open item of a refund that was not paid: still owed, given back by another one, or recorded as
  * paid and said to have failed since. Not for one
  * of another refund that only waits. A request about a payout has a text of its own.

@@ -83,7 +83,7 @@ export interface RefundDto {
   readonly in_question?: true;
   /** Staff only: another refund gives this money back, so nothing is owed for this one any more. */
   readonly covered?: true;
-  /** Staff only, beside `covered`: what gives it back was paid, not only asked for. */
+  /** Staff only, beside `covered` or `failed_at` (sent again): what gives it back was paid, not only asked for. */
   readonly given_back?: true;
   /** Only beside `not_paid`, when others gave back a part of it since: what is left. */
   readonly still_owed_amount?: MoneyWire;
@@ -242,6 +242,8 @@ export interface IntentDto {
   readonly refund_failed?: { readonly read_by_user_id: string };
   /** When two people had seen at the provider that it took nothing; else `null`. */
   readonly not_taken_at: string | null;
+  /** The second of them, who confirmed it: that person does not ask for a refund again (OD-COM-002-05). */
+  readonly not_taken_by_user_id: string | null;
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -486,11 +488,14 @@ export function toPayerRefundDto(refund: Refund, facts: PaymentFacts): RefundDto
 export function toStaffRefundDto(refund: Refund, facts: PaymentFacts): RefundDto {
   const { refundsNotPaid, refundsCovered, refundsStillOwed, refundsGivenBack } = facts;
   const covered = refund.status === 'REQUESTED' && refundsCovered.has(refund.id);
+  const givenBack = refundsGivenBack.has(refund.id) ? { given_back: true as const } : {};
+  if (refund.status === 'FAILED')
+    return Object.freeze({ ...toRefundDto(refund, {}), ...givenBack });
   return covered
     ? Object.freeze({
         ...toRefundDto(refund, { notPaid: 'CLOSED' }),
         covered: true,
-        ...(refundsGivenBack.has(refund.id) ? { given_back: true } : {}),
+        ...givenBack,
       })
     : toRefundDto(refund, {
         notPaid: refundsNotPaid.get(refund.id),
@@ -731,6 +736,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
           not_taken: facts.notTaken.get(i.operationId) ?? null,
           not_taken_at: isoOrNull(i.notTakenAt),
+          not_taken_by_user_id: i.notTakenByUserId,
           refund_shown: facts.refundsShown.get(i.operationId) ?? null,
           ...(failed === undefined ? {} : { refund_failed: failed }),
           provider_answer: answerTo(facts, i.operationId),

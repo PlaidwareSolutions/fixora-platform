@@ -3483,6 +3483,7 @@ export type StaffPayoutResponse = {
   readonly way_out: "SEND_SAME_AGAIN" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
+  readonly set_up_by_user_ids?: readonly string[];
 };
 
 /** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
@@ -3630,6 +3631,7 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly not_taken_by_user_id?: string | null;
     readonly refund_shown: {
       readonly amount: PositiveMoney;
       readonly needs_second_person: boolean;

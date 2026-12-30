@@ -1042,7 +1042,7 @@ No state, arrow, event, permission or table changes.
 - **Finished, but not held** (added 2026-12-29). When the provider says that the setup is finished but does not confirm that only Fixora starts the company's payouts, the answer is `COMMERCE_PAYEE_PAYOUTS_NOT_HELD`, and no address is asked for. A person changes the setting at the provider.
 - **Refused for good.** When the provider refuses the status or the address for good, or setup is withheld, the answer is `COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED`. It is not retryable: asking again does not help while nothing else has changed (the company's account at the provider, or Fixora's setting). Fixora does not claim that it can never succeed later.
 - **The address is never stored, logged or audited.** Section 15: `payee.onboarding.address` (with the reason, written before the request goes out) and `payee.onboarding.address-answer` (whether an address came).
-- **Not decided.** Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).
+- **Not decided.** ~~Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).~~ For test money it is refused: amendment 2026-12-29, "whoever sets up a company's account does not pay it".
 
 # Amendment 2026-12-25: a second, different customer record or company account is found again (G-COM-002-28; section 7)
 
@@ -1294,6 +1294,15 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Other domains** are not told with an event that a published `REFUND_COMPLETED` no longer holds. None of them keeps an amount from it today; one that does must read the payment.
 - **Section 15.** `payment.refund.take-back` names both people, the reason, the read and the time of the record that was taken back.
 - **Section 16.** `commerce.refund_take_backs` (migration `0178`): which read, who asked, who confirmed. The database lets a refund leave `COMPLETED` only with such a row, and refuses the same person twice. Rows are never changed.
+
+# Amendment 2026-12-29: whoever sets up a company's account does not pay it, and whoever confirms a refund took nothing does not repeat it (OD-COM-002-06, OD-COM-002-05; sections 7, 8 and 16)
+
+**Status: in force for test money only; the final rule is the owner's, before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
+
+- **Section 7: `ReleasePayout`, `RetryFailedPayout`, `RepeatPayoutRelease` and `StartPayoutAgain`** refuse a person who had a hand in setting up the company's account at the provider (`PAYEE_SET_UP_BY_YOU`), for good and for that company only. The first two now also refuse the homeowner who pays for the job, as the other two did.
+- **Section 7: `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount`** (not its `LOOK`) record that person before the provider is asked. They refuse a person who released or repeated a payout of that company (`PAYOUT_SENT_BY_YOU`), so the rule holds in both orders; another staff member does the setup.
+- **Section 16.** `commerce.payee_setup_people` (migration `0179`): company, provider, person, since when. Rows are never changed. The database itself refuses such a release and such a repeat, and the record of a person who already released or repeated. Commands and database take one lock per company and provider, so that a release and a setup at the same moment cannot both pass. Just before the money is sent Fixora looks once more at who released and who repeated; if one of them is in this list, nothing is sent (`PROVIDER_CALL_NOT_SENT`) and another person starts the payout again.
+- **Refunds (OD-COM-002-05).** Whoever confirmed that a refund took nothing (`CONFIRM_NOT_TAKEN`), or that a recorded refund failed (G-COM-005-37), is refused by `RefundPayment` and `RetryDeclinedRefund` on that payment (`SECOND_PERSON_NEEDED`), until later refunds that are recorded as paid cover it. The one who asked the provider is not refused for that. Staff see who confirmed it (`not_taken_by_user_id`). The check of earlier refunds stays as it is.
 
 - **Section 16.** `commerce.refund_confirmations` (migration `0177`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
 
