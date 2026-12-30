@@ -66,6 +66,7 @@ import { differingCapture, showsDifference } from './capture-check.js';
 import {
   type SettlementStep,
   evidenceOfItem,
+  lockItemAsRead,
   settledBy,
   twoNeededFor,
 } from './alert-settlement.js';
@@ -2391,10 +2392,10 @@ export async function closeItemOfPayment(
       if (meaning !== null) throw notApplicable('OUTSIDE_NEEDS_TWO');
     } else {
       if (meaning === null) throw notApplicable('ONE_PERSON_CLOSES');
-      await runtime.settlements.lockItem(tx, item.id);
+      await lockItemAsRead(runtime, tx, item);
       settled = await step(tx, {
         item,
-        evidence: await evidenceOfItem(runtime, tx, meaning, about),
+        evidence: await evidenceOfItem(runtime, tx, item, meaning, about),
         operationId,
       });
       if (settled === undefined) return item;

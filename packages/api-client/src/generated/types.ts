@@ -3992,6 +3992,15 @@ export type ReconciliationItemListResponse = {
         readonly currency: string;
       } | null;
       readonly occurred_at: string;
+      readonly later?: {
+        readonly count: number;
+        readonly outcome: "CONFIRMED" | "DECLINED" | "UNKNOWN";
+        readonly amount: {
+          readonly amount_minor: number;
+          readonly currency: string;
+        } | null;
+        readonly occurred_at: string;
+      };
     } | null;
   }>;
   readonly truncated: boolean;

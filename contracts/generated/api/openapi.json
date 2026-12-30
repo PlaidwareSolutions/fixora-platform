@@ -66472,6 +66472,57 @@
                     "occurred_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "later": {
+                      "description": "Present when more reports of the same kind about the same record came after the first one: how many, and what the newest one says. A statement that was made before one of them was added to the item does not stand any more.",
+                      "type": "object",
+                      "required": [
+                        "count",
+                        "outcome",
+                        "amount",
+                        "occurred_at"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "DECLINED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "amount": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "required": [
+                            "amount_minor",
+                            "currency"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount_minor": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "currency": {
+                              "type": "string",
+                              "pattern": "^[A-Z]{3}$"
+                            }
+                          }
+                        },
+                        "occurred_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }

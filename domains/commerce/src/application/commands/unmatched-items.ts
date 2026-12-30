@@ -15,6 +15,7 @@ import type { ReconciliationKind } from './advance.js';
 import {
   type SettlementStep,
   evidenceOfReport,
+  lockItemAsRead,
   meaningOfUnmatched,
   notApplicable,
   settledBy,
@@ -224,7 +225,7 @@ export async function closeUnmatchedItem(
     if (about !== null) {
       await runtime.reconciliation.lockProviderObject(tx, about.provider, about.reference);
     }
-    await runtime.settlements.lockItem(tx, item.id);
+    await lockItemAsRead(runtime, tx, item);
     const evidence = await evidenceOfReport(runtime, tx, item.id);
     settled = await step(tx, { item, evidence, operationId: null });
     if (settled === undefined) return item;

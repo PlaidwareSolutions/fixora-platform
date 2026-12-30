@@ -77,7 +77,7 @@ export async function outsideOfPaymentItems(
     found.set(
       item.id,
       await toOutside(runtime, tx, waiting.get(item.id), () =>
-        evidenceOfItem(runtime, tx, meaning, about),
+        evidenceOfItem(runtime, tx, item, meaning, about),
       ),
     );
   }

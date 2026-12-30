@@ -19,7 +19,7 @@ import type {
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { isRefundListAgreedSince } from './refund-checks.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
-import type { CommerceRuntime } from './runtime.js';
+import { type CommerceRuntime, requireExpectedVersion } from './runtime.js';
 
 /**
  * Alerts that say that money may be in the wrong place (FIX-COM-005 box 4, recommended option taken under the
@@ -167,6 +167,21 @@ const digestOf = (known: readonly string[]): string =>
     .digest('hex');
 
 /**
+ * The item as it is once nobody else can change it. A report that joined it, or a closing, may have come between the
+ * first read and this lock: then the person has read another version than the one that a statement would be about.
+ */
+export async function lockItemAsRead(
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'settlements'>,
+  tx: Transaction,
+  read: ReconciliationItem,
+): Promise<void> {
+  await runtime.settlements.lockItem(tx, read.id);
+  const now = await runtime.reconciliation.loadReconciliationItem(tx, read.id);
+  if (now === undefined) throw new Error('an open item vanished');
+  requireExpectedVersion(now.version, read.version);
+}
+
+/**
  * Everything Fixora knows about the case, as one value. A statement stands only while this is what it was, so any
  * report, answer, item, request, amount or new finding in between voids it. What is compared is what each
  * transaction can see, not a time or a number, so it does not matter in which order two of them committed.
@@ -174,10 +189,15 @@ const digestOf = (known: readonly string[]): string =>
 export async function evidenceOfItem(
   runtime: Pick<CommerceRuntime, 'settlements'>,
   tx: Transaction,
+  item: Pick<ReconciliationItem, 'version'>,
   meaning: AlertMeaning,
   { payment, request, release }: ItemRequest,
 ): Promise<string> {
-  const known = [meaning as string, ...(await runtime.settlements.knownOfPayment(tx, payment.id))];
+  const known = [
+    meaning as string,
+    `version:${String(item.version)}`,
+    ...(await runtime.settlements.knownOfPayment(tx, payment.id)),
+  ];
   const operationId = request?.operationId ?? release?.operationId;
   if (operationId !== undefined) {
     known.push(`answers:${String((await listOwnAnswers(tx, operationId)).length)}`);

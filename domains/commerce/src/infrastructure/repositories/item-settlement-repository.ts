@@ -93,6 +93,10 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
     SELECT finding FROM commerce.dispute_checks WHERE payment_id = $1
      ORDER BY ${checkPlaceSql('dispute_checks')} DESC, id LIMIT 1) c`;
 
+/**
+ * A report is kept before the sweep adds it to the open item, and until then the page of whoever has the item open does
+ * not show it. The item's version changes when it is added, so what was stated without having seen it falls then.
+ */
 const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     SELECT e.id, e.provider, e.provider_object_reference FROM commerce.reconciliation_items i
       JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1),
@@ -104,7 +108,7 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = f.provider_event_id
    WHERE f.provider_event_id IN (SELECT id FROM same)
   UNION ALL
-  SELECT 'item:' || id FROM commerce.reconciliation_items
+  SELECT 'item:' || id || ':' || version FROM commerce.reconciliation_items
    WHERE provider_event_id IN (SELECT id FROM same)`;
 
 /**

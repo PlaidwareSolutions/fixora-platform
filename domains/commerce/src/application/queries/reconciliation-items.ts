@@ -2,7 +2,7 @@ import { type MoneyWire, toWire } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
 import { UNREADABLE_EVENT_ID_PATTERN } from '@fixora/platform-payments';
 
-import type { ItemUnreadableEvent } from '../../domain/aggregates/model.js';
+import type { ItemUnreadableEvent, LaterReports } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { ReconciliationItemStatus } from '../../domain/value-objects/vocabulary.js';
 import {
@@ -80,6 +80,13 @@ export interface ListedReconciliationItemDto {
     readonly reference: string | null;
     readonly amount: MoneyWire | null;
     readonly occurred_at: string;
+    /** Present when more reports of the same kind about the same record came: what the newest one says. */
+    readonly later?: {
+      readonly count: number;
+      readonly outcome: 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
+      readonly amount: MoneyWire | null;
+      readonly occurred_at: string;
+    };
   } | null;
 }
 
@@ -88,6 +95,14 @@ export interface ReconciliationItemsDto {
   /** True when more open items exist than the answer lists. */
   readonly truncated: boolean;
 }
+
+const toLater = ({ count, outcome, amount, occurredAt }: LaterReports) =>
+  Object.freeze({
+    count,
+    outcome,
+    amount: amount === null ? null : toWire(amount),
+    occurred_at: occurredAt.toISOString(),
+  });
 
 export async function listReconciliationItems(
   runtime: CommerceRuntime,
@@ -144,6 +159,9 @@ export async function listReconciliationItems(
                     reference: providerRecord.reference,
                     amount: providerRecord.amount === null ? null : toWire(providerRecord.amount),
                     occurred_at: providerRecord.occurredAt.toISOString(),
+                    ...(providerRecord.later === null
+                      ? {}
+                      : { later: toLater(providerRecord.later) }),
                   }),
             unreadable_events: Object.freeze(
               events.filter((event) => event.reconciliationItemId === item.id).map(toEvent),

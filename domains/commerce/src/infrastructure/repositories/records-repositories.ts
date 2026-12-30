@@ -408,9 +408,14 @@ export function createReconciliationRepository(): ReconciliationRepository {
           readonly record_occurred_at: Date | null;
           readonly record_currency: string | null;
           readonly record_amount_minor: string | null;
+          readonly later_count: number | null;
+          readonly later_outcome: ProviderEventFact['outcome'];
+          readonly later_occurred_at: Date;
+          readonly later_currency: string | null;
+          readonly later_amount_minor: string | null;
         }
       >(
-        `SELECT i.*, e.provider_object_reference AS record_reference,
+        `WITH open_items AS (SELECT i.*, e.provider_object_reference AS record_reference,
                 e.occurred_at AS record_occurred_at, a.currency AS record_currency,
                 a.amount_minor::text AS record_amount_minor
            FROM (SELECT ${ITEM_COLUMNS},
@@ -431,8 +436,24 @@ export function createReconciliationRepository(): ReconciliationRepository {
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
           ORDER BY detected_at, id LIMIT $1) i
            LEFT JOIN commerce.provider_events e ON e.id = i.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id),
+         later AS (SELECT DISTINCT ON (o.id) o.id, count(*) OVER (PARTITION BY o.id)::int AS later_count,
+                f.outcome AS later_outcome, e.occurred_at AS later_occurred_at,
+                a.currency AS later_currency, a.amount_minor::text AS later_amount_minor
+           FROM open_items o
+           JOIN commerce.provider_events own ON own.id = o.provider_event_id
+           JOIN commerce.provider_event_facts own_fact ON own_fact.provider_event_id = own.id
+           JOIN commerce.provider_events e ON e.provider = own.provider
+            AND e.provider_object_reference = own.provider_object_reference
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+            AND split_part(f.subject, '_', 1) = split_part(own_fact.subject, '_', 1)
+            AND ${eventOrderSql('f.stored_no', 'f.created_at')}
+              > ${eventOrderSql('own_fact.stored_no', 'own_fact.created_at')}
            LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
-          ORDER BY i.detected_at, i.id`,
+          ORDER BY o.id, ${eventOrderSql('f.stored_no', 'f.created_at')} DESC, e.id)
+         SELECT o.*, later_count, later_outcome, later_occurred_at, later_currency, later_amount_minor
+           FROM open_items o LEFT JOIN later l ON l.id = o.id
+          ORDER BY o.detected_at, o.id`,
         [limit],
       );
       return Object.freeze(
@@ -452,6 +473,18 @@ export function createReconciliationRepository(): ReconciliationRepository {
                         ? null
                         : amountOf(row.record_amount_minor, row.record_currency),
                     occurredAt: row.record_occurred_at,
+                    later:
+                      row.later_count === null
+                        ? null
+                        : Object.freeze({
+                            count: row.later_count,
+                            outcome: row.later_outcome,
+                            amount:
+                              row.later_amount_minor === null || row.later_currency === null
+                                ? null
+                                : amountOf(row.later_amount_minor, row.later_currency),
+                            occurredAt: row.later_occurred_at,
+                          }),
                   }),
           }),
         ),
