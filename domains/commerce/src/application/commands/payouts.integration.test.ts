@@ -2025,8 +2025,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       const { code, details } = pressed.error as AppError;
       if (code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') expect(hint).toBe('SEND_SAME_AGAIN');
       // these two are about the person who presses, not about the payout
-      const ofPerson = ['SECOND_PERSON_NEEDED', 'PAYEE_SET_UP_BY_YOU'];
-      if (details?.precondition !== undefined && !ofPerson.includes(String(details.precondition))) {
+      const ofPerson: readonly unknown[] = ['SECOND_PERSON_NEEDED', 'PAYEE_SET_UP_BY_YOU'];
+      if (details?.precondition !== undefined && !ofPerson.includes(details.precondition)) {
         expect(hint).toBeNull();
       }
       throw pressed.error;
