@@ -2414,6 +2414,220 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
+    test.each([
+      ['no newer decision', false],
+      ['a newer proposal that waits', true],
+    ] as const)(
+      'G-COM-005-21: a decided charge that was made as decided, with a fee that fits no try, and %s: recorded without a fee, and still told as decided by Fixora',
+      async (_name, newer) => {
+        const of = await kept(usd(20_000n));
+        await propose(of, 6_003n);
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(ask);
+        if (newer) await propose(of, 5_000n);
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'CAPTURE' as const,
+            status: 'SUCCEEDED' as const,
+            providerReference: of.hold,
+            amount: usd(6_003n),
+            occurredAt: AT,
+            platformFee: usd(1n),
+          }),
+        );
+        await look(of.paymentId, ask.operationId);
+        const readId = await latestRead(ask.operationId);
+        expect(
+          await refused(of.paymentId, () =>
+            reconcile(of.paymentId, ask.operationId, 'CONFIRM', STAFF, readId),
+          ),
+        ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+        await reconcile(of.paymentId, ask.operationId, 'CONFIRM', OTHER_STAFF, readId);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect(await fees(of.paymentId)).toEqual([]);
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(await statuses(of.paymentId)).toEqual(
+          newer ? ['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN'] : ['CHARGE:DECIDED'],
+        );
+        // staff read that it was decided, not that it took nothing, although its request had been declined
+        expect((await view(of.paymentId)).kept_hold_decisions.map((d) => d.status).sort()).toEqual(
+          newer ? ['DECIDED', 'OVERTAKEN'] : ['DECIDED'],
+        );
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        const told = (await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge;
+        expect(told?.amount).toEqual(wire(usd(6_003n)));
+        // `null` would say that nobody at Fixora decided it
+        expect(told?.charged_for).not.toBeNull();
+        const company = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
+        expect(company.unfinished_jobs).toMatchObject([
+          { outcome: 'CHARGED', amount: wire(usd(6_003n)) },
+        ]);
+      },
+    );
+
+    test.each([
+      ['its number had carried another request, for exactly that amount', 6_003n, true],
+      ['another amount was charged', 6_002n, false],
+    ] as const)(
+      'a decided charge was not made as decided, %s: the decision ended, and nobody is told that staff decided it',
+      async (_name, charged, numberUsed) => {
+        const of = await kept(usd(20_000n));
+        await propose(of, 6_003n);
+        const ask = followUpOf(await confirm(of));
+        if (numberUsed) {
+          fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+          await callPaymentProvider(
+            db(),
+            fake.providers,
+            {
+              operation: 'capture',
+              input: {
+                operationId: ask.operationId,
+                authorizationReference: of.hold,
+                amount: usd(6_003n),
+                platformFee: usd(0n),
+              },
+            },
+            { correlationId: 'test', cancellation: NEVER_CANCELLED },
+          );
+        } else {
+          fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        }
+        await app.providerCalls.advance(ask);
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'CAPTURE' as const,
+            status: 'SUCCEEDED' as const,
+            providerReference: of.hold,
+            amount: usd(charged),
+            occurredAt: AT,
+          }),
+        );
+        await look(of.paymentId, ask.operationId);
+        const readId = await latestRead(ask.operationId);
+        await reconcile(of.paymentId, ask.operationId, 'CONFIRM', OTHER_STAFF, readId);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect(await fees(of.paymentId)).toEqual([]);
+        expect(await statuses(of.paymentId)).toEqual(['CHARGE:NOT_CHARGED']);
+        expect((await view(of.paymentId)).kept_hold_decisions.map((d) => d.status)).toEqual([
+          'NOT_CHARGED',
+        ]);
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        expect(
+          (await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge,
+        ).toMatchObject({ amount: wire(usd(charged)), charged_for: null });
+      },
+    );
+
+    describe('two decisions of one payment: only the one whose request two people confirmed was carried out', () => {
+      const showsCharged = (of: Kept, amount: bigint) =>
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: of.hold,
+          amount: usd(amount),
+          occurredAt: AT,
+          platformFee: usd(1n),
+        });
+      const decidedAndRejected = async (of: Kept, amount: bigint, chargedFor: string) => {
+        await propose(of, amount, { chargedFor });
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(ask);
+        later(60_000);
+        return ask;
+      };
+      const recorded = async (of: Kept, operationId: string, amount: bigint) => {
+        fake.scripts.getPaymentStatus.script(showsCharged(of, amount));
+        await look(of.paymentId, operationId);
+        const readId = await latestRead(operationId);
+        await reconcile(of.paymentId, operationId, 'CONFIRM', OTHER_STAFF, readId);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      };
+      /** What staff read of each charge that was decided, and what the homeowner is told. */
+      const told = async (of: Kept) => {
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        const { unfinished_work_charge: charge } = await app.queries.getPayment(
+          payer,
+          of.paymentId,
+        );
+        return {
+          staff: (await view(of.paymentId)).kept_hold_decisions
+            .filter((d) => d.charge !== null)
+            .map((d) => [d.status, d.ended_at === null]),
+          for: charge?.charged_for,
+          at: charge?.decided_at,
+        };
+      };
+
+      test('both of the charged amount: the homeowner is told of the second one, and staff see no end of it', async () => {
+        const of = await kept(usd(20_000n));
+        await decidedAndRejected(of, 6_003n, 'WORK');
+        const ask = await decidedAndRejected(of, 6_003n, 'MATERIALS');
+        // a newer proposal ended the second one, as it had taken nothing
+        await propose(of, 5_000n);
+        await recorded(of, ask.operationId, 6_003n);
+        const second = (await view(of.paymentId)).kept_hold_decisions.find(
+          (d) => d.charge?.charged_for === 'MATERIALS',
+        );
+        expect(await told(of)).toEqual({
+          staff: [
+            ['NOT_CHARGED', false],
+            ['DECIDED', true],
+            ['OVERTAKEN', false],
+          ],
+          for: 'MATERIALS',
+          at: second?.decided_at,
+        });
+      });
+
+      test('the hold was to be freed after a declined charge, and was charged for that amount: nobody decided it', async () => {
+        const of = await kept(usd(20_000n));
+        await decidedAndRejected(of, 6_003n, 'WORK');
+        const freeing = followUpOf(await free(of.paymentId));
+        fake.scripts.releaseAuthorization.script(answer('DECLINED', of.hold, null));
+        await app.providerCalls.advance(freeing);
+        expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+        await recorded(of, freeing.operationId, 6_003n);
+        expect(await told(of)).toMatchObject({ staff: [['NOT_CHARGED', false]], for: null });
+      });
+
+      test('the number of the last request had carried another one, for the amount of an older declined decision: nobody decided it', async () => {
+        const of = await kept(usd(20_000n));
+        await decidedAndRejected(of, 6_003n, 'WORK');
+        await propose(of, 5_000n, { chargedFor: 'MATERIALS' });
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+        await callPaymentProvider(
+          db(),
+          fake.providers,
+          {
+            operation: 'capture',
+            input: {
+              operationId: ask.operationId,
+              authorizationReference: of.hold,
+              amount: usd(6_003n),
+              platformFee: usd(0n),
+            },
+          },
+          { correlationId: 'test', cancellation: NEVER_CANCELLED },
+        );
+        await app.providerCalls.advance(ask);
+        await recorded(of, ask.operationId, 6_003n);
+        expect(await told(of)).toMatchObject({
+          staff: [
+            ['NOT_CHARGED', false],
+            ['NOT_CHARGED', false],
+          ],
+          for: null,
+        });
+      });
+    });
+
     /** What the homeowner and the company are shown about a recorded charge. */
     const shownTo = async (of: Kept) => {
       const payer = { kind: 'payer' as const, userId: of.job.payerUserId };

@@ -8,6 +8,7 @@ import type { ServicePayment } from './load';
 import {
   HOLD_RAISES,
   NEW_HOLD_REASONS,
+  REFUSED_CARDS,
   type PaymentView,
   PAYMENT_STATES,
   parsePayment,
@@ -216,7 +217,12 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
               payment: {
                 properties: {
                   hold_raise: { enum: (string | null)[] };
-                  hold_replacement: { properties: { reason: { enum: string[] } } };
+                  hold_replacement: {
+                    properties: {
+                      reason: { enum: string[] };
+                      method_not_accepted: { enum: string[] };
+                    };
+                  };
                 };
               };
             };
@@ -227,6 +233,9 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
     const { properties } = spec.components.schemas.PaymentStatusResponse.properties.payment;
     expect([...HOLD_RAISES, null]).toEqual(properties.hold_raise.enum);
     expect([...NEW_HOLD_REASONS]).toEqual(properties.hold_replacement.properties.reason.enum);
+    expect([...REFUSED_CARDS]).toEqual(
+      properties.hold_replacement.properties.method_not_accepted.enum,
+    );
     expect(Object.keys(RAISE_COPY)).toEqual([...HOLD_RAISES]);
   });
 
@@ -279,6 +288,32 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
       }
       expect(HOLD_RAISES.filter((k) => /person/i.test(copy(k).text))).toEqual(['CHECKING']);
       expect(copy('NOT_RAISED').text).toContain('no confirmation');
+    });
+
+    it('the card provider said no: said plainly, with another card and support, and never the refused card again', () => {
+      for (const reason of NEW_HOLD_REASONS) {
+        for (const [bothMayShow, card, same] of [
+          [true, 'EARLIER_CARD', undefined],
+          [false, 'EARLIER_CARD', undefined],
+          [true, 'ENTERED_CARD', NEW_HOLD_WORDS.again],
+          [true, 'BOTH_CARDS', undefined],
+          [false, 'BOTH_CARDS', undefined],
+        ] as const) {
+          const { text, ask, askText, otherCard, support } = raiseCopyOf({
+            standing: 'NOT_RAISED',
+            paymentId: PAY,
+            version: 2,
+            newHold: { reason, bothMayShow, cardNotAccepted: card },
+          });
+          expect(text).toContain('did not accept');
+          expect(text).toContain('charged nothing');
+          expect(text).not.toMatch(/still holds|earlier hold/);
+          expect(ask).toBe(same);
+          expect(askText).toContain('another card');
+          expect(askText?.includes(NEW_HOLD_WORDS.twoHolds)).toBe(bothMayShow);
+          expect([otherCard, support]).toEqual([NEW_HOLD_WORDS.otherCard, true]);
+        }
+      }
     });
 
     it('where the hold can be raised, the words stay as they were', () => {

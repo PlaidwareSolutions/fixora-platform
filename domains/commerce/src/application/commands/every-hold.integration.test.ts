@@ -726,10 +726,61 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     close();
     // nobody has looked at the second one: the item stays, and the person closes it once they have
     expect(await appRejection(closing)).toMatchObject({ code: 'VERSION_CONFLICT' });
-    expect(await openItems(of)).toEqual([item]);
+    expect(await openItems(of)).toEqual([{ ...item, version: (item?.version ?? 0) + 1 }]);
     await cardRefused(of);
     await closeItems(of);
     await cardWorks(of);
+  });
+
+  test.each([
+    ['another hold', 'pi_fourth', undefined],
+    ['a hold without its name', null, undefined],
+    ['the hold that was seen gone', undefined, undefined],
+    ['a charge of that hold', undefined, 'CAPTURE'],
+  ] as const)(
+    '%s is reported after the person loaded the page: the old page closes nothing',
+    async (_name, reference, subject) => {
+      const of = await twoHolds();
+      await ended(of, bothGone(of));
+      await report(of, { reference: 'pi_third' });
+      const [seen] = await openItems(of);
+      await report(of, {
+        ...(reference === undefined ? {} : { reference }),
+        ...(subject === undefined ? {} : { subject }),
+      });
+      const close = () =>
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: of.id,
+            reconciliationItemId: seen?.id,
+            reason: 'looked at the provider',
+            expectedVersion: seen?.version,
+          }),
+        );
+      expect(await appRejection(close())).toMatchObject({ code: 'VERSION_CONFLICT' });
+      const now = await openItems(of);
+      expect(now).toHaveLength(1);
+      expect(now[0]).toMatchObject({ id: seen?.id, status: 'OPEN' });
+      await cardRefused(of);
+    },
+  );
+
+  test('the regular check looks at the same reports once more: that is no news, and the page still closes the item', async () => {
+    const of = await twoHolds();
+    await ended(of, bothGone(of));
+    await report(of);
+    await report(of);
+    await report(of, { reference: 'pi_third' });
+    await report(of, { subject: 'CAPTURE' });
+    const before = await openItems(of);
+    expect(before).toHaveLength(1);
+    expect(before[0]?.version).toBe(4);
+    const { facts } = await app.jobs.reconcileProviderFacts({
+      now: new Date(world.now.getTime() + 60 * 60_000),
+    });
+    expect(JSON.stringify(facts)).toMatch(/[1-9]/);
+    expect(await openItems(of)).toEqual(before);
   });
 
   describe('a hold that only the list showed', () => {
