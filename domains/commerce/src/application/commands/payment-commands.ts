@@ -33,7 +33,7 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
-import { isEndedPaymentCharged } from './ended-payments.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
@@ -425,6 +425,10 @@ export async function capturePaymentCommand(
     const fee = await feePolicyOf(runtime, payment, actor);
     // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
     if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+    // G-COM-005-24: this hold was said to be charged. A report locks the payment too: it is seen here, or
+    // comes after this ask, and then the claim of the call sees it
+    await runtime.payments.lockPayment(tx, paymentId);
+    if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {

@@ -425,12 +425,12 @@ export async function tellOfChargedHold(
     (await findCallOfAnswer(tx, { ...hold, operation: 'authorize' })) ??
     (await runtime.providerEvents.findHoldRequestOfReference(tx, hold));
   if (operationId === undefined) return undefined;
-  if (disputed && !(await isOfEndedPayment(runtime, tx, operationId))) return undefined;
+  if (disputed && !(await mayMeetACharge(runtime, tx, operationId))) return undefined;
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) return undefined;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   const goesOn = payment?.state !== 'AUTH_FAILED';
-  if (goesOn && intent.resolution === 'APPLIED') return undefined;
+  if (goesOn && (disputed || intent.resolution === 'APPLIED')) return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
     (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
@@ -443,17 +443,19 @@ export async function tellOfChargedHold(
 }
 
 /**
- * Read without a lock, because an ended payment stays ended: a dispute of a payment that goes on is joined
- * by its charge, and must not wait for that payment.
+ * Whether a dispute of this hold locks its payment: an ended one, which gets an item, and one whose hold can be
+ * charged, so the claim of a charge sees the dispute or was committed before it (G-COM-005-24). Every other
+ * dispute is joined by its charge and waits for nothing. Read without a lock.
  */
-async function isOfEndedPayment(
+async function mayMeetACharge(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
 ): Promise<boolean> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent === undefined) return false;
-  return (await runtime.payments.loadPayment(tx, intent.paymentId))?.state === 'AUTH_FAILED';
+  const state = (await runtime.payments.loadPayment(tx, intent.paymentId))?.state;
+  return state === 'AUTH_FAILED' || state === 'AUTHORIZED' || state === 'CAPTURE_PENDING';
 }
 
 export async function recordProviderWebhook(
