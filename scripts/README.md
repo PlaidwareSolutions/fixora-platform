@@ -381,8 +381,10 @@ source, `deploy/`, the edge baseline and the tools' environment lists (`detect.m
 each find with `register.json` and with the paid-pilot checklist
 (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
 entry that matches nothing and a checklist row that disagrees all block. It is read only, contacts
-nothing, needs no secret and prints no code line or value. It is not a CI check; its tests use their
-own small trees.
+nothing, needs no secret and prints no code line or value. Its exit code is not a CI check, because open
+gates block it. `register-current.test.mjs` is (`pnpm workspace:test`): it runs the same check over this
+repository and fails on a line nobody registered, a stale entry or a checklist row that disagrees, never
+on an open gate. The other tests use their own small trees.
 
 **When it reports a line that is not in the register:** add a site (file and exact line without
 comments, or a setting name) to an entry, or a new entry. The class decides what it means:

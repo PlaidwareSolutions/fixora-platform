@@ -1738,7 +1738,7 @@
       "id": "PR-11",
       "class": "protection",
       "title": "A sample minimum job price sets no minimum in Production",
-      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01).",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01). Every price entered on the price page of the management app is saved and shown as an example (OD-W9-19), and that page says that the live service does not accept one.",
       "code": [
         {
           "file": "apps/api/src/composition/service-execution.ts",
@@ -1771,6 +1771,14 @@
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
           "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or settles two minimums of which neither is the more specific (one narrower by area, one by trade); or the area of the job is not known while a minimum is in force somewhere, or its trade is not known while a minimum for a single trade is in force. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-list.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
+          "file": "apps/management/src/lib/pricing/price-refusals.ts",
+          "text": "body: `${NOTHING} This price is marked (Placeholder), so it can be used for testing only. Next: open \"Throw this price away\" here, and try it in the test service. A real price has to be approved by the owners first.`,"
         }
       ]
     },
@@ -2091,6 +2099,14 @@
         {
           "file": "domains/marketplace-fulfillment/src/application/queries/queries.ts",
           "text": "const NO_ACTIONS: ReadonlySet<VisitAction> = new Set<VisitAction>();"
+        },
+        {
+          "file": "apps/management/src/components/policies/policy-screen.tsx",
+          "text": "const NO_VERSIONS: readonly VersionSummary[] = Object.freeze([]);"
+        },
+        {
+          "file": "apps/management/src/components/pricing/pricing-screen.tsx",
+          "text": "const NO_VERSIONS: readonly PricedVersion[] = Object.freeze([]);"
         }
       ]
     },
