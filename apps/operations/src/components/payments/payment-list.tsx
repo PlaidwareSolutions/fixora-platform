@@ -197,7 +197,11 @@ function ReportCompany({ report }: { readonly report: UnreadableReport }) {
     </>
   ) : (
     <>
-      , of <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>.
+      , of{' '}
+      <Link className="in-text" href={companyHref(companyId)}>
+        company {shortRef(companyId)}
+      </Link>
+      .
     </>
   );
 }
@@ -334,8 +338,10 @@ function UnmatchedItem({
       {companyId === undefined ? null : (
         <p>
           It came from the account of{' '}
-          <Link href={companyHref(companyId)}>company {shortRef(companyId)}</Link>. A member of that
-          company cannot close this item.
+          <Link className="in-text" href={companyHref(companyId)}>
+            company {shortRef(companyId)}
+          </Link>
+          . A member of that company cannot close this item.
         </p>
       )}
       <CloseUnmatchedForm context={context} item={item} />
