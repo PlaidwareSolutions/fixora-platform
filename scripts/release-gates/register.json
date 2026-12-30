@@ -285,7 +285,7 @@
       "code": [
         {
           "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
+          "text": "homes and jobs only. (Placeholder)"
         },
         {
           "file": "apps/management/src/components/management-home.tsx",
@@ -293,11 +293,7 @@
         },
         {
           "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
-        },
-        {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "not for release."
+          "text": "homes and jobs only. (Placeholder)"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",

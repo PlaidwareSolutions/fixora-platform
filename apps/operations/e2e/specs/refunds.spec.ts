@@ -498,11 +498,11 @@ test('a refund that is not owed any more keeps its record on the page: not count
   const ps = owedRefund({ cents: 5000, by: OTHER_STAFF_ID });
   const payment = ps.payments[0];
   if (payment === undefined) throw new Error('the stub has one payment');
-  payment.refunds = payment.refunds.map(({ not_paid: _owed, ...r }) => ({
-    ...r,
-    status: 'COMPLETED',
-    completed_at: AT,
-  }));
+  payment.refunds = payment.refunds.map((refund) => {
+    const paid = { ...refund, status: 'COMPLETED' as const, completed_at: AT };
+    delete paid.not_paid;
+    return paid;
+  });
   await open(page, ps);
   await expect(page.getByTestId('refunds')).toContainText(
     'Not counted: check whether the customer got this money twice',

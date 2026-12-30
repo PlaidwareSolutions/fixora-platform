@@ -1128,9 +1128,7 @@ export function prepareRefund(
 /** The record of that refund that nobody confirmed or withdrew yet: only the newest one can still be decided. */
 export const outsideWaiting = ({ outside = [] }: Pick<Refund, 'outside'>) => {
   const newest = outside.at(-1);
-  return newest !== undefined && newest.confirmedAt === null && newest.withdrawnAt === null
-    ? newest
-    : undefined;
+  return newest?.confirmedAt === null && newest.withdrawnAt === null ? newest : undefined;
 };
 
 /** What people gave back outside the provider and a second one confirmed (G-COM-005-40), for these refunds. */
