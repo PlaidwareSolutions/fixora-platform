@@ -1929,7 +1929,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
                 (SELECT count(*)::int FROM platform.audit_events e
                   WHERE e.actor_type = 'user' AND e.actor_id = i.resolved_by_user_id::text
                     AND e.resource_id IN (i.payment_id::text, i.payout_id::text)
-                    AND e.occurred_at = i.updated_at) AS steps
+                    -- the event has the start of its transaction, the item the moment it was closed
+                    AND e.occurred_at BETWEEN i.updated_at - interval '1 minute' AND i.updated_at) AS steps
            FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
         [job.paymentId],
       );
