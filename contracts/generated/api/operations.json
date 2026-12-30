@@ -485,6 +485,36 @@
       ]
     },
     {
+      "operationId": "listContractorPayoutsV2",
+      "method": "GET",
+      "path": "/api/v1/contractors/{contractorId}/payouts/v2",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_REQUEST_INVALID",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "updateContractorProfile",
       "method": "POST",
       "path": "/api/v1/contractors/{contractorId}/profile",
@@ -9842,6 +9872,7 @@
         "FULFILLMENT_IDEMPOTENCY_MISMATCH",
         "FULFILLMENT_INVALID_STATE_TRANSITION",
         "FULFILLMENT_OPEN_OFFER_EXISTS",
+        "FULFILLMENT_PORT_UNAVAILABLE",
         "FULFILLMENT_PRECONDITION_NOT_MET",
         "FULFILLMENT_REQUEST_INVALID",
         "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",

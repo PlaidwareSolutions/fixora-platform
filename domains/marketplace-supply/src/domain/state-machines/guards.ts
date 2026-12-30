@@ -77,10 +77,15 @@ export function requireSatisfiedGate(
   return gate;
 }
 
-/** The person deciding; `contractorIds` is `null` when the scope could not be read (D-7). */
-export interface Decider {
+/** A person behind a decision; `contractorIds` is `null` when the scope could not be read (D-7). */
+export interface DecidingPerson {
   readonly userId: string;
   readonly contractorIds: readonly string[] | null;
+}
+
+/** The person deciding, and whoever proposed and approved it when it is an approved manual action. */
+export interface Decider extends DecidingPerson {
+  readonly alsoDecidedBy?: readonly DecidingPerson[];
 }
 
 export interface DecisionSubject {
@@ -91,7 +96,9 @@ export interface DecisionSubject {
 
 /**
  * G-3, invariant 4: a contractor's own people, whatever their role is called, cannot decide its
- * eligibility requirements, and a technician cannot decide their own. An unknown scope fails closed.
+ * eligibility requirements, and a technician cannot decide their own. An unknown scope fails closed. The
+ * same for whoever proposed or approved the decision (G-OPS-006-4); a known tie of one of them comes before a
+ * scope that could not be read.
  */
 export function requireIndependentDecider(
   decider: Decider,
@@ -99,14 +106,18 @@ export function requireIndependentDecider(
   operation: string,
 ): void {
   assertThat(isRecord(decider), operation, 'decider', 'an object');
-  assertThat(isUuid(decider.userId), operation, 'decider.userId', 'a lowercase uuid');
-  if (!Array.isArray(decider.contractorIds) || !decider.contractorIds.every(isUuid)) {
-    throw new AppError(SUPPLY_DECIDER_SCOPE_UNKNOWN);
+  const people = [decider, ...(decider.alsoDecidedBy ?? [])];
+  let unknown = false;
+  for (const { userId, contractorIds } of people) {
+    assertThat(isUuid(userId), operation, 'decider.userId', 'a lowercase uuid');
+    const known = Array.isArray(contractorIds) && contractorIds.every(isUuid);
+    if (
+      userId === subject.technicianUserId ||
+      (known && contractorIds.includes(subject.contractorId))
+    ) {
+      throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
+    }
+    unknown ||= !known;
   }
-  if (
-    decider.contractorIds.includes(subject.contractorId) ||
-    decider.userId === subject.technicianUserId
-  ) {
-    throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
-  }
+  if (unknown) throw new AppError(SUPPLY_DECIDER_SCOPE_UNKNOWN);
 }

@@ -146,3 +146,7 @@ The API suite was not broken by hand: it proves server behaviour this row does n
 - **D-2:** what an access answer does is now `afterAccessAnswer()` in `lib/use-access.ts`, unit tested in `use-access.test.ts`: a refusal of the person clears the drafts, the transient and staff-rule denials keep them (mutation M12).
 - **D-3:** the shell writes `data-actions="on|off"` around the screens (the value of `actionsAllowed`), and the offline browser test reads it before, during and after offline (mutation M7).
 - **D-5:** the wording of D1, G-MGMT-001-2 and the README: OD-W8-28 A is adopted; this copy is the interim state under A, and FIX-SEC-005 step 2 does the extraction.
+
+## Dated note (2026-12-30): where rule R-1 is said on the screen
+
+By `docs/01-business/founder-decisions/owner-decision-2026-12-26-placeholder-wording.md`, statement 4, "Test version: do not use with real data" stands once, small, on the sign-in page and under "About this app" at the end of every page, no longer at the top of the pages of work. Both apps take it from `packages/staff-shell/src/about-app.tsx`. Rule R-1 itself is unchanged.

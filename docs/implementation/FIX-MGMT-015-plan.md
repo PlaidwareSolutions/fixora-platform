@@ -63,6 +63,7 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 
 - The person's screen-reader and keyboard pass has its sheet: `docs/runbooks/staff-screen-reader-check.md` (seven parts of 20 to 30 minutes). What was fixed before it: section 11 of `docs/implementation/FIX-OPSW-015-plan.md`.
 - Page titles, fixed 2026-12-29: every page has a title of its own (`docs/implementation/FIX-OPSW-015-plan.md`, section 10).
+- Every page checked by itself, added 2026-12-29: `every-page.spec.ts` takes each page of `e2e/screens.ts` by keyboard, in a window of 320 pixels, signed out, while it reads, with each read refused and with nothing to show; a page without one of these checks has its reason written in the spec, and `global-error.tsx` has its own test. `tests/e2e/src/specs/mgmt-015-staff-journeys.spec.ts` runs four staff journeys on the real API, each with its audit entries. That a person cannot approve their own policy version is proven by `domains/trust-risk/src/infrastructure/repositories/policy-version-lifecycle.integration.test.ts` ("self-approval is refused outside Development and allowed for a Development sole holder"), not by the journey. No flag is declared and every model switch is refused (RG-34), so neither has a journey.
 - Carried: OD-W8-26 A (Chromium only, G-MGMT-001-3), rule R-1, FIX-SEC-005 Part 3 (OD-W8-13).
 
 ## 6. Implementation record

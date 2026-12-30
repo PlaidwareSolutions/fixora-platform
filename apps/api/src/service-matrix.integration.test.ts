@@ -1713,6 +1713,14 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
         );
         const relative = await closeOver(r, householdStaff.principal, row?.work_order_version);
         expect(answer(relative)).toBe(await forbiddenAnswer());
+        // the same facade, 2026-12-30: a member of the technician's company without a technician row
+        const officeStaff = await world.staffUser();
+        await sql(
+          'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+          [companyA.id, officeStaff.userId],
+        );
+        const office = await closeOver(r, officeStaff.principal, row?.work_order_version);
+        expect(answer(office)).toBe(await forbiddenAnswer());
         expect(await fingerprint(r)).toBe(before);
         const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
         expect(closed.status, JSON.stringify(closed.body)).toBe(200);
