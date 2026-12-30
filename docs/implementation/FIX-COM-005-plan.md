@@ -1391,6 +1391,7 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 | RF-13 | Who may ask for the money again after two people settled a refund is one rule for both commands, OD-COM-002-05. It is not part of this change: it comes with the next one of this requirement, which keeps on the request who confirmed it. **Deadline:** before live keys | One rule in one place, not half of it here |
 | RF-14 | An answer "paid" is not recorded once the provider reported that this very refund failed (`applyEstablished`): two people settle it | A repeat under the same id gives the first answer back unchanged (sandbox, 2026-12-29), so it may be older than the report. It was recorded as paid when the report named only the provider's refund and not our request |
 | RF-15 | A refund that was answered as paid or pending, was never recorded, and failed afterwards is ended by two people with `CONFIRM_NOT_TAKEN`. The answer proves nothing then; a report that it was paid still does, and refuses it | It counted for good, with no command to end it |
+| RF-16 | A repeated report that a refund failed opens no new item once two people settled that it took nothing, nor when it was received before the read that shows the refund as paid. RF-14 also holds for a kept report "paid" | It tells nobody anything new, and an open item stops every further refund |
 
 **What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
 

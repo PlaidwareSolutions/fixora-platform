@@ -509,7 +509,16 @@ async function decide(
   }
   let settled: Settled;
   if (await isStepRecorded(runtime, tx, intent)) {
-    settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+    settled = await onAppliedIntent(
+      runtime,
+      tx,
+      intent,
+      fact,
+      source,
+      kept.event.id,
+      RUN,
+      kept.event.createdAt,
+    );
   } else if (intent.resolution === 'RECONCILIATION') {
     settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {

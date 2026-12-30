@@ -8,6 +8,7 @@ import {
   findCallOfAnswer,
   heldOperationIdOf,
   isPaymentProviderFact,
+  latestClosedCallRead,
   markAnswerCompared,
   readPaymentCall,
 } from '@fixora/platform-payments';
@@ -45,6 +46,7 @@ import {
   namedRequestToKeep,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
+import { paidRefundOf } from './refund-paid.js';
 import { type CommerceRuntime, handOver } from './runtime.js';
 
 /**
@@ -249,6 +251,26 @@ export async function onOpenIntent(
 }
 
 /**
+ * Whether a kept report that a refund failed was received before the newest read of the provider's record, which
+ * shows this very refund as paid: whoever recorded it knew more than the report. One received since is news.
+ */
+async function isFailureLookedAt(
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  receivedAt: Date,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund' || fact.outcome !== 'DECLINED') return false;
+  const read = await latestClosedCallRead(tx, intent.operationId);
+  return (
+    read !== undefined &&
+    read.readAt > receivedAt &&
+    fact.providerReference !== null &&
+    paidRefundOf(read)?.providerReference === fact.providerReference
+  );
+}
+
+/**
  * The intent already applied (review MAJOR-2, lead ruling 2026-11-28): the fact is compared, never
  * applied. The same fact again (a confirmation or a decline) changes nothing; anything else goes to a
  * person as an item naming the event (PC-9: nothing picks one of the two).
@@ -261,7 +283,12 @@ export async function onAppliedIntent(
   source: FactSource,
   providerEventId: string,
   run: AdvanceRun = RUN,
+  /** When a report that was kept until now was received. */
+  receivedAt?: Date,
 ): Promise<Settled> {
+  if (receivedAt !== undefined && (await isFailureLookedAt(tx, intent, fact, receivedAt))) {
+    return settled('ALREADY_APPLIED');
+  }
   const compared = await compareWithApplied(runtime, tx, intent, fact, source, {
     actor: run.actor,
     providerEventId,
@@ -396,8 +423,8 @@ export async function onIntentWithPerson(
   if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
     return settled('KEPT', linked.id);
   }
-  // the same news once more, after two people acted on it
-  if (fact.outcome === 'DECLINED' && takenBack && linked === undefined) return settled('KEPT');
+  // the same news once more, after two people settled that it took nothing: it agrees with them
+  if (fact.outcome === 'DECLINED' && takenBack) return settled('KEPT', linked?.id ?? null);
   const itemId = await openUnlinkedItem(
     runtime,
     tx,

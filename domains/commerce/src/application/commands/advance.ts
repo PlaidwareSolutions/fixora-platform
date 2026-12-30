@@ -1130,7 +1130,7 @@ export async function applyEstablished(
   const before = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (before === undefined) throw new Error('advance: the intent names no payment');
   if (
-    how === undefined &&
+    how?.confirmer === undefined &&
     intent.providerOperation === 'refund' &&
     fact.providerReference !== null &&
     (await runtime.providerEvents.latestRefundDeclineAt(tx, {
@@ -1139,7 +1139,8 @@ export async function applyEstablished(
     })) !== null
   ) {
     // the provider already reported that this very refund failed. A repeat under the same id gives the first
-    // answer back unchanged, so "paid" may be older than that: nothing is recorded, two people look
+    // answer back unchanged, and a kept report may be looked at after a newer one, so "paid" may be older than
+    // that: nothing is recorded, two people look
     return handToPersonBeside(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       fact,
       actor,
