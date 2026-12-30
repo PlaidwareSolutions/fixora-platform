@@ -11,7 +11,9 @@ import {
   latestHold,
   prepareAuthorizationAdjustment,
 } from '../../domain/state-machines/payment-operations.js';
+import { precondition } from '../../domain/state-machines/common.js';
 import { earlierRequestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
+import { isEverSaidCharged } from './ended-payments.js';
 import {
   type CommerceRuntime,
   type UserActor,
@@ -50,6 +52,8 @@ export async function prepareHoldRaise(
     authorizations,
     approvedPrice: price,
   });
+  // a hold that may have been charged is not raised; the claim asks again (G-COM-005-24)
+  if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
   await requireNoEarlierRequest(runtime, tx, 'adjustAuthorization', payment);
   const held = latestHold(authorizations);
   if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');

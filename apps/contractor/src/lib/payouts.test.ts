@@ -10,6 +10,7 @@ import {
   type PayoutReport,
   amountText,
   csvCell,
+  moneyInWords,
   nextLastGood,
   payoutsCsv,
   payoutsDisplay,
@@ -58,6 +59,15 @@ const good = (): PayoutReport => {
   if (report === undefined) throw new Error('fixture unreadable');
   return report;
 };
+
+describe('an amount on the page', () => {
+  it('US dollars have their sign, any other currency its code', () => {
+    expect(moneyInWords('40.50', 'USD')).toBe('$40.50');
+    expect(moneyInWords('1250.00', 'USD')).toBe('$1,250.00');
+    expect(moneyInWords('1234567.05', 'USD')).toBe('$1,234,567.05');
+    expect(moneyInWords('40.50', 'CAD')).toBe('40.50 CAD');
+  });
+});
 
 describe('the status words are pinned to the contract (D-10)', () => {
   it('names every payout state of the contract and nothing else, each with words', () => {
@@ -164,7 +174,7 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
         job({ given_back: null }),
         job({ given_back: { amount_minor: 1_250, currency: 'USD' } }),
       )?.map((row) => row.givenBack),
-    ).toEqual([undefined, undefined, '12.50 USD']);
+    ).toEqual([undefined, undefined, '$12.50']);
     for (const given_back of [{ amount_minor: 1, currency: 'EUR' }, 'some', 0]) {
       expect(jobs(job({ given_back })), JSON.stringify(given_back)).toBeUndefined();
     }

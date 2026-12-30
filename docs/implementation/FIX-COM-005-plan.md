@@ -1243,10 +1243,10 @@ Tier HIGH, test money only. Recommended option taken under the part-owner's stan
 
 | # | Decision | Rejected |
 | --- | --- | --- |
-| N-1 | Every charge asks, at the button and again when the call is claimed, whether anything said that this hold was charged. The payment is locked first, as a report locks it: the news is seen, or it comes after the send | Asking only at the button: the news can come in between |
+| N-1 | Every charge asks, at the button and again when the call is claimed, whether anything said that this hold was charged. The payment is locked first, as a report and a dispute lock it: the news is seen, or it comes after the send | Asking only at the button: the news can come in between |
 | N-2 | A charge that is stopped this way is closed as not sent and stays with a person | Sending it later by itself |
-| N-3 | The way out is the one of a kept hold, also while the job goes on: one person asks the provider, another confirms. Charged: recorded, with what was authorized as the measure (O-1 to O-4). Still on the card: the report is set aside, and the card can be charged. Gone: the report is set aside, and the payment then ends as for any hold that ran out | A way of its own, with other rules |
-| N-4 | The homeowner reads that a person at Fixora is checking the payment, and that no charge is recorded. A new total is not offered to be held meanwhile | Saying nothing: "Nothing has been charged" may be untrue |
+| N-3 | The way out is the one of a kept hold, also while the job goes on: one person asks the provider, another confirms. Charged: recorded, with what was authorized as the measure (O-1 to O-4). Still on the card: the report is set aside, and the card can be charged. A charge that was already asked for stays owed, and an open item goes on saying so. Gone: the report is set aside and the payment ends, unless the job has ended: staff then decide | A way of its own, with other rules. Closing every item: nobody would be told that the charge is owed, and once the hold ran out nothing could end the payment |
+| N-4 | The homeowner reads that a person at Fixora is checking the payment, and that no charge is recorded. A new total is not offered to be held meanwhile; the command refuses it, and a raise that was already asked for is not sent | Saying nothing: "Nothing has been charged" may be untrue |
 
 A dispute is never set aside: when the provider does not show a charge, the payment waits. Until two people settled it the company's payout waits as well, because no charge is recorded.
 

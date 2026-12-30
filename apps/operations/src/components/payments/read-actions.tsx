@@ -168,7 +168,7 @@ const PAY_WAITS =
   'No payout to the company follows from it: its pay for this job waits for a decision of the commerce lead.';
 
 /** What another staff member confirms about a hold that was reported as charged, by what the provider showed. */
-function reportedWords(
+export function reportedWords(
   payment: StaffPaymentResponse,
   { command, amount: asked }: ReadOffer['request'],
   hold: string,
@@ -227,8 +227,10 @@ function reportedWords(
           )
         ? 'After that staff decide what becomes of the hold.'
         : shown === 'HELD'
-          ? 'The payment goes on, and the card can be charged when the work is completed.'
-          : 'The payment goes on without a hold: a charge of it will be declined, and after that a check with the provider can end it.';
+          ? payment.state === 'CAPTURE_PENDING'
+            ? 'The charge that was asked for is still owed: an open item says so until somebody tries the charge again.'
+            : 'The payment goes on, and the card can be charged when the work is completed.'
+          : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
   return {
     shown: `the hold of ${hold} is ${where} and was not charged`,
     title: `Confirm that the reported charge of ${hold} was not made`,
