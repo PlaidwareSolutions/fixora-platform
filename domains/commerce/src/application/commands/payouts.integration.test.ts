@@ -4948,6 +4948,33 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             },
           );
 
+          test.each(['SUCCEEDED', 'PENDING'] as const)(
+            'PL-2: a payout of the same amount that was made by hand carries no request (%s): it settles nothing, the payout stays blocked and its item open',
+            async (status) => {
+              const { s, operationId } = await nobodyNamed();
+              const before = calls();
+              const byHand = { reference: po(), status, names: null };
+              const readId = await listAs(s, operationId, [byHand]);
+              expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+              expect(await why(settle(s, operationId, 'CONFIRM', OTHER_STAFF, readId))).toBe(
+                'NOTHING_TO_CONFIRM',
+              );
+              const now = await payoutNow(s.payout.id);
+              expect(now.state).toBe('RELEASE_PENDING');
+              expect(now.providerPayoutReference).not.toBe(byHand.reference);
+              expect((await itemsOf(s.payout.id)).some((item) => item.status === 'OPEN')).toBe(
+                true,
+              );
+              // nothing goes out beside it, whoever asks
+              expect(await why(retry(s.payout.id, randomUUID()))).toBeTypeOf('string');
+              expect(await why(tryClose(s))).toBe('INTENT_OPEN');
+              expect(calls()).toBe(before);
+              // also not once a failed one is listed beside it that does carry the request
+              await listAs(s, operationId, [{ reference: po(), status: 'DECLINED' }, byHand]);
+              expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+            },
+          );
+
           test('a report since the read refuses the confirmation, also one that agrees; the list is read again', async () => {
             const { s, operationId } = await nobodyNamed();
             const x = po();

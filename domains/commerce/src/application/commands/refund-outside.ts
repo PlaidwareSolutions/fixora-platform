@@ -1,4 +1,4 @@
-import { type Money, isZero } from '@fixora/money';
+import { type Money, add, isZero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { readPaymentCallStanding } from '@fixora/platform-payments';
@@ -26,7 +26,13 @@ import {
 import { looksLikeCardNumber, reasonText } from './reason-text.js';
 import { intentOfRefund, isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
-import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
+import {
+  amountsStillOwed,
+  isRefundCovered,
+  outsideRoom,
+  refundsNotPaidOf,
+} from './refund-cover.js';
+import { coverOwedRefunds } from './refund-owed-again.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -53,6 +59,9 @@ import {
  * While a record waits for the second person, no refund of the payment is asked for, sent again or sent
  * (`requireNoOutsideRecord`): people first settle whether the customer has that money. So a wrong record can be
  * withdrawn, whatever became of its refund, and no record is written while a refund is on its way.
+ *
+ * It can also be written down after a refund made by hand was recorded that covers this one (G-COM-005-47): the
+ * customer may have got both. It is as if this record had come first, so that refund then covers what else is owed.
  *
  * Whoever may not ask for a refund may not write one down either: every check of `RefundPayment` runs, at both
  * steps. A report that the refund was paid after all opens an item, as for every refund that was not paid.
@@ -172,10 +181,7 @@ async function requireOwed(
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
   // one that a staff member closed as not owed is not owed
-  const stillOwed =
-    notPaid.get(refund.id) === 'OWED'
-      ? (amountsStillOwed({ refunds, notPaid }).get(refund.id) ?? null)
-      : null;
+  const room = outsideRoom({ refunds, notPaid }).get(refund.id);
   const { tookNothing, givenBack } = await refundsNotCounted(runtime, tx, payment.id, refunds);
   giveBackOutside(payment, {
     actor: personOf(actor),
@@ -185,7 +191,7 @@ async function requireOwed(
     ),
     refund,
     amount,
-    stillOwed,
+    stillOwed: room === undefined ? null : add(room.owed, room.byHand),
     outside: outsideTotal(payment.currency, refunds),
     ...(await returnedOf(runtime, tx, payment)),
   });
@@ -262,20 +268,23 @@ export async function confirmRefundOutsideCommand(
     if (record?.id !== recordId) throw precondition('OUTSIDE_RECORD_REPLACED');
     if (record.proposedByUserId === actor.userId) throw precondition('SECOND_PERSON_NEEDED');
     await requireOwed(runtime, tx, asked, record.amount, actor, record.proposedByUserId);
-    await runtime.payments.decideRefundOutside(tx, paymentId, payment.version, {
-      recordId,
-      refundId,
-      proposedByUserId: record.proposedByUserId,
-      outcome: 'CONFIRMED',
-      decidedByUserId: actor.userId,
-      decidedAt: runtime.clock(),
+    // one made by hand that covered this refund can cover another one from here on (G-COM-005-47)
+    const covered = await coverOwedRefunds(runtime, tx, paymentId, actor.userId, async () => {
+      await runtime.payments.decideRefundOutside(tx, paymentId, payment.version, {
+        recordId,
+        refundId,
+        proposedByUserId: record.proposedByUserId,
+        outcome: 'CONFIRMED',
+        decidedByUserId: actor.userId,
+        decidedAt: runtime.clock(),
+      });
     });
     // nothing is left to do for a refund that is given back as a whole
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
     const notPaid = await refundsNotPaidOf(runtime, tx, intents);
     const left = amountsStillOwed({ refunds, notPaid }).get(refundId);
-    const closed: string[] = [];
+    const closed = [...covered];
     if (left !== undefined && isZero(left)) {
       for (const item of await runtime.reconciliation.listItemsOfOperation(
         tx,

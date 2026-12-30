@@ -50,14 +50,20 @@ const REFERENCE_MAX_LENGTH = 100;
 /** Which ways are allowed, and who allows one, is an owner's rule that is still open. */
 export const APPROVED_WAY = 'another way that the commerce lead approved (Placeholder)';
 
+/** G-COM-005-47: of a refund that one made by hand covers. */
+const BOTH_ONLY =
+  'A refund made by hand at the card provider already counts for this money. Go on only if the customer got both: that refund, and this payment another way.';
+
 function ProposeForm({
   context,
   payment,
   refund,
   owed,
   waiting,
+  madeByHand,
 }: OutsideProps & {
   readonly owed: Refund['amount'];
+  readonly madeByHand: boolean;
   readonly waiting: OutsideRecord | undefined;
 }) {
   const id = `refund-given-back-${refund.id}`;
@@ -74,6 +80,9 @@ function ProposeForm({
   const isReference = sentReference !== '' && sentReference.length <= REFERENCE_MAX_LENGTH;
   const shown = amount === undefined ? 'nothing' : formatAmount(amount);
   const left = amountText(owed);
+  const until = madeByHand
+    ? `${BOTH_ONLY} It counts once another staff member has confirmed it: until then no refund of this payment is sent.`
+    : `It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}, and no refund of this payment is sent.`;
   return (
     <PaymentCommand
       context={context}
@@ -84,7 +93,7 @@ function ProposeForm({
           ? `Write down that Fixora gave the money back another way: refund of ${amountText(refund.amount)}`
           : `Write it down again: refund of ${amountText(refund.amount)}`
       }
-      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back ${APPROVED_WAY}. You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} It counts once another staff member has confirmed it: until then the customer still reads that Fixora owes ${left}, and no refund of this payment is sent.${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Use this only when the card provider cannot give this money back to the card, and Fixora has already given it back ${APPROVED_WAY}. You are writing down that the customer got ${shown} on ${isDay ? day : 'no day yet'}. ${MOVES_NO_MONEY} ${until}${waiting === undefined ? '' : ' The record that waits now is replaced by this one.'} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={fits && isDay && isReference && reason.valid}
       send={() =>
         amount === undefined
@@ -115,9 +124,15 @@ function ProposeForm({
         error={
           amount === undefined
             ? 'Write an amount above zero with digits and one point, for example 50.00. No comma and no currency sign.'
-            : `That is more than the customer still has to get. Write ${left} or less.`
+            : madeByHand
+              ? `That is more than can be written down for this refund. Write ${left} or less.`
+              : `That is more than the customer still has to get. Write ${left} or less.`
         }
-        hint={`At most ${left}: the customer still has to get that for this refund.`}
+        hint={
+          madeByHand
+            ? `At most ${left} for this refund.`
+            : `At most ${left}: the customer still has to get that for this refund.`
+        }
         onChange={setTyped}
       />
       <CheckedField
@@ -149,7 +164,8 @@ function ConfirmForm({
   payment,
   refund,
   record,
-}: OutsideProps & { readonly record: OutsideRecord }) {
+  madeByHand,
+}: OutsideProps & { readonly record: OutsideRecord; readonly madeByHand: boolean }) {
   const id = `refund-given-back-confirm-${refund.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}:${record.id}`);
   const shown = amountText(record.amount);
@@ -159,7 +175,7 @@ function ConfirmForm({
       id={id}
       reportAs="confirm_refund_given_back"
       title={`Confirm that the customer got ${shown} another way`}
-      statement={`Confirm this only when you have found this payment yourself: ${shown} on ${record.given_back_on}, reference ${record.reference}. The customer then reads that Fixora gave back ${shown} on that day, Fixora owes that much less, and that much less can still be refunded. It cannot be undone. ${MOVES_NO_MONEY} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      statement={`Confirm this only when you have found this payment yourself: ${shown} on ${record.given_back_on}, reference ${record.reference}. ${madeByHand ? `${BOTH_ONLY} ` : ''}The customer then reads that Fixora gave back ${shown} on that day, ${madeByHand ? 'the refund made by hand then counts for other money that Fixora owes on this payment, if there is any' : 'Fixora owes that much less'}, and that much less can still be refunded. It cannot be undone. ${MOVES_NO_MONEY} ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() =>
         confirmRefundOutside(
@@ -259,16 +275,24 @@ function RecordFacts({
 }
 
 export function RefundOutsideActions({
-  offer: { waiting, owed },
+  offer: { waiting, owed, madeByHand: byHand },
   ...props
 }: OutsideProps & { readonly offer: OutsideOffer }) {
   const isOwed = owed !== undefined;
+  const madeByHand = byHand === true;
   return (
     <>
+      {isOwed && madeByHand ? (
+        <p data-testid={`refund-given-back-both-${props.refund.id}`}>
+          About the refund of {amountText(props.refund.amount)}. {BOTH_ONLY}
+        </p>
+      ) : null}
       {waiting === undefined ? null : (
         <>
           <RecordFacts refund={props.refund} record={waiting} owed={isOwed} />
-          {isOwed ? <ConfirmForm key={waiting.id} {...props} record={waiting} /> : null}
+          {isOwed ? (
+            <ConfirmForm key={waiting.id} {...props} record={waiting} madeByHand={madeByHand} />
+          ) : null}
           <WithdrawRecordForm
             key={`withdraw:${waiting.id}`}
             {...props}
@@ -277,7 +301,9 @@ export function RefundOutsideActions({
           />
         </>
       )}
-      {owed === undefined ? null : <ProposeForm {...props} owed={owed} waiting={waiting} />}
+      {owed === undefined ? null : (
+        <ProposeForm {...props} owed={owed} waiting={waiting} madeByHand={madeByHand} />
+      )}
     </>
   );
 }

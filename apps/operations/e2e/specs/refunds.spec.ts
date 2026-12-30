@@ -594,6 +594,39 @@ test('money given back another way is written down by one person, whose own conf
   expect(ps.violations).toEqual([]);
 });
 
+test('G-COM-005-47: a refund made by hand covers it: the page asks whether the customer got both before it is written down', async ({
+  page,
+}) => {
+  const ps = owedRefund();
+  const payment = ps.payments[0];
+  if (payment === undefined) throw new Error('the stub has one payment');
+  payment.refunds = payment.refunds.map((refund) => ({
+    ...refund,
+    not_paid: 'CLOSED' as const,
+    covered: true,
+    given_back: true,
+    outside_limit_amount: usd(4000),
+  }));
+  await open(page, ps);
+  await expect(page.getByTestId(`refund-given-back-both-${REFUND}`)).toContainText(
+    'Go on only if the customer got both',
+  );
+  const form = panel(page, 'given-back');
+  await form.getByLabel('Amount the customer got (USD)').fill('50.00');
+  await expect(form).toContainText('Write $40.00 or less');
+  await form.getByLabel('Amount the customer got (USD)').fill('40.00');
+  await form.getByLabel('Day the customer got it').fill('2026-12-22');
+  await form.getByLabel('Reference of that payment').fill('BOOK-17');
+  const statement = await review(page, 'given-back');
+  await expect(statement).toContainText(
+    'A refund made by hand at the card provider already counts',
+  );
+  await expect(statement).not.toContainText('Fixora owes');
+  await axe(page);
+  expect(posts(ps)).toEqual([]);
+  expect(ps.violations).toEqual([]);
+});
+
 for (const by of [ME_ID, OTHER_STAFF_ID]) {
   test(`a record that waits is withdrawn by ${by === ME_ID ? 'whoever wrote it' : 'a colleague'}, and the refund can be asked for again`, async ({
     page,

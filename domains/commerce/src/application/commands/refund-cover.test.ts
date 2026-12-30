@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Refund } from '../../domain/aggregates/model.js';
 import type { NotPaid } from '../queries/dto.js';
-import { amountsStillOwed, isRefundCovered } from './refund-cover.js';
+import { amountsStillOwed, isRefundCovered, outsideRoom } from './refund-cover.js';
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 1, 10, minute));
 
@@ -401,6 +401,118 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
       expect(owed([part([1_500, 2], [1_000, 6]), taken(3, 5, 3_000), rest], { a: 'OWED' })).toEqual(
         { a: 0 },
       );
+    });
+
+    describe('G-COM-005-47: written down after a refund made by hand that covered it was recorded', () => {
+      const a = (minor: number, on?: number) =>
+        refund('a', 1, 4_500, on === undefined ? {} : outside([minor, on]));
+      const b = refund('b', 2, 2_500);
+      const hand = (id: string, recorded: number, minor: number, until?: number) =>
+        refund(id, recorded, minor, {
+          isFound: true,
+          ...(until === undefined ? { paid: recorded } : { ...failed(until), isTakenOut: true }),
+        });
+      const both = { a: 'OWED', b: 'OWED' } as const;
+      const room = (refunds: readonly Refund[], notPaid: Readonly<Record<string, NotPaid>>) =>
+        Object.fromEntries(
+          [...outsideRoom({ refunds, notPaid: new Map(Object.entries(notPaid)) })].map(
+            ([id, { owed: left, byHand }]) => [
+              id,
+              [Number(left.amountMinor), Number(byHand.amountMinor)],
+            ],
+          ),
+        );
+
+      test.each([
+        ['all of it, and nothing else is owed', 4_500, [4_500], { a: 0, b: 2_500 }, false],
+        [
+          'all of it: the one made by hand is for the other one',
+          4_500,
+          [4_500],
+          { a: 0, b: 0 },
+          true,
+        ],
+        ['a part of it', 1_000, [4_500], { a: 0, b: 1_500 }, true],
+        ['a part, and the one made by hand covered both', 2_000, [6_000], { a: 0, b: 0 }, true],
+        ['more than two made by hand leave', 4_500, [3_000, 1_500], { a: 0, b: 0 }, true],
+      ] as const)('the order makes no difference: %s', (_name, minor, hands, wanted, withB) => {
+        const beside = withB ? [b] : [];
+        const by = (from: number) => hands.map((m, i) => hand(`h${String(i)}`, from + i, m));
+        const want = withB ? wanted : { a: 0 };
+        const states = withB ? both : ({ a: 'OWED' } as const);
+        expect(owed([a(minor, 3), ...beside, ...by(5)], states)).toEqual(want);
+        expect(owed([a(minor, 8), ...beside, ...by(5)], states)).toEqual(want);
+      });
+
+      // which of the two owed refunds an amount stands at can differ, never how much is owed in all
+      test('nor when made by hand ones fail later, or the other record is taken back, before or after it: the same is owed in all', () => {
+        const total = (refunds: readonly Refund[]) =>
+          Object.values(owed(refunds, both)).reduce((all, one) => all + one, 0);
+        const amounts = [1_000, 1_500, 2_500, 4_500, 6_000];
+        const ends = [undefined, 7, 9, 11];
+        const others = [b, ...[4, 7, 10].map((minute) => ({ ...b, takenBackAt: at(minute) }))];
+        const differ: unknown[] = [];
+        let compared = 0;
+        for (const minor of [1_000, 3_000, 4_500]) {
+          for (const [f, g] of amounts.flatMap((x) => amounts.map((y) => [x, y] as const))) {
+            for (const [x, y] of ends.flatMap((m) => ends.map((n) => [m, n] as const))) {
+              for (const other of others) {
+                const rest = [other, hand('f', 5, f, x), hand('g', 6, g, y)];
+                const [first, last] = [
+                  total([a(minor, 3), ...rest]),
+                  total([a(minor, 8), ...rest]),
+                ];
+                if (first !== last) {
+                  differ.push([minor, f, g, x, y, other.takenBackAt?.getUTCMinutes(), first, last]);
+                }
+                compared += 1;
+              }
+            }
+          }
+        }
+        expect(differ.slice(0, 5)).toEqual([]);
+        expect(compared).toBe(4_800);
+      });
+
+      test('failed after that: nothing comes back for money that the customer has another way', () => {
+        expect(owed([a(4_500, 5), hand('h', 3, 4_500, 7)], { a: 'OWED' })).toEqual({ a: 0 });
+        expect(owed([a(1_500, 5), hand('h', 3, 4_500, 7)], { a: 'OWED' })).toEqual({ a: 3_000 });
+        // what it covered of the other one instead is owed again
+        expect(owed([a(4_500, 5), b, hand('h', 3, 4_500, 7)], both)).toEqual({ a: 0, b: 2_500 });
+      });
+
+      test('what is free of it covers what is owed again later', () => {
+        const back = { ...b, takenBackAt: at(7) };
+        expect(owed([a(4_500, 5), back, hand('h', 3, 4_500)], both)).toEqual({ a: 0, b: 0 });
+        expect(owed([a(1_000, 5), back, hand('h', 3, 4_500)], both)).toEqual({ a: 0, b: 1_500 });
+      });
+
+      test('it covers no refund that was asked for only after it', () => {
+        const since = refund('c', 4, 2_000);
+        expect(owed([a(4_500, 5), hand('h', 3, 4_500), since], { a: 'OWED', c: 'OWED' })).toEqual({
+          a: 0,
+          c: 2_000,
+        });
+      });
+
+      test('how much can be written down: what is owed, and what only one made by hand covers', () => {
+        expect(room([a(0), b], both)).toEqual({ a: [4_500, 0], b: [2_500, 0] });
+        expect(room([a(0), hand('h', 3, 3_000)], { a: 'OWED' })).toEqual({ a: [1_500, 3_000] });
+        expect(room([a(0), hand('h', 3, 4_500)], { a: 'CLOSED' })).toEqual({ a: [0, 4_500] });
+        expect(room([a(1_500, 5), hand('h', 3, 4_500)], { a: 'CLOSED' })).toEqual({
+          a: [0, 3_000],
+        });
+        expect(room([a(4_500, 5), hand('h', 3, 4_500)], { a: 'CLOSED' })).toEqual({});
+      });
+
+      test('never what a refund that Fixora asked for covers, nor one that a person closed, nor one taken back', () => {
+        expect(room([a(0), refund('c', 3, 4_500, { paid: 4 })], { a: 'CLOSED' })).toEqual({});
+        expect(
+          room([a(0), hand('h', 3, 1_000), refund('c', 5, 3_500, { paid: 6 })], { a: 'CLOSED' }),
+        ).toEqual({ a: [0, 1_000] });
+        expect(room([a(0), hand('h', 3, 3_000)], { a: 'CLOSED' })).toEqual({});
+        expect(room([a(0), hand('h', 3, 4_500, 5)], { a: 'OWED' })).toEqual({ a: [4_500, 0] });
+      });
     });
 
     test('paid after all: what went out another way covers no other refund', () => {

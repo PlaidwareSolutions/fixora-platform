@@ -99,12 +99,23 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
 
 const smaller = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 
+/** What one that Fixora never asked for covers of another one, `until` it failed; `null` while it stands. */
+interface Cover {
+  readonly until: Date | null;
+  readonly of: Line;
+  /** Which one covers it; `null` for one whose own record was taken back: nothing covered that. */
+  readonly by: Line | null;
+  readonly amount: bigint;
+}
+
+/** For each line what is left to give back, and what refunds that Fixora never asked for cover of it now. */
+interface Allocation {
+  readonly left: ReadonlyMap<Line, bigint>;
+  readonly byHand: ReadonlyMap<Line, bigint>;
+}
+
 /** What is left to give back for each line, when those in `setAside` took no other one's place. */
-function allocate(
-  lines: readonly Line[],
-  asking: bigint,
-  setAside: ReadonlySet<Line>,
-): ReadonlyMap<Line, bigint> {
+function allocate(lines: readonly Line[], asking: bigint, setAside: ReadonlySet<Line>): Allocation {
   const left = new Map(lines.map((l) => [l, l.amount]));
   const take = (line: Line, upTo: bigint): bigint => {
     const has = left.get(line) ?? 0n;
@@ -121,21 +132,26 @@ function allocate(
   // what one that was taken back covered while it counted. It is owed again since, whole: what was asked for in
   // between was asked for beside it. One whose own record was taken back is owed since then too: nothing comes
   // back to it, but what is left of a found one can go against it from there
-  let held: readonly { readonly until: Date; readonly of: Line; readonly amount: bigint }[] = lines
+  let held: readonly Cover[] = lines
     .filter(({ askedAt, owedSince }) => owedSince > askedAt)
-    .map((of) => ({ until: of.owedSince, of, amount: 0n }));
+    .map((of) => ({ until: of.owedSince, of, by: null, amount: 0n }));
   // what each found one gave beyond what was owed when it was recorded. It covers what is owed again after that: so it
   // makes no difference which of two is settled first, the one that failed or the one that was made in its place
   const free = new Map<Line, bigint>();
   const giveBack = (at?: Date): void => {
     for (;;) {
       const [next] = held
-        .filter(({ until }) => at === undefined || until <= at)
+        .flatMap((one) =>
+          one.until === null || (at !== undefined && one.until > at)
+            ? []
+            : [{ one, until: one.until }],
+        )
         .sort((a, b) => a.until.getTime() - b.until.getTime());
       if (next === undefined) return;
-      const { until, of } = next;
-      held = held.filter((one) => one !== next);
-      left.set(of, (left.get(of) ?? 0n) + next.amount);
+      const { one, until } = next;
+      const { of } = one;
+      held = held.filter((other) => other !== one);
+      left.set(of, (left.get(of) ?? 0n) + one.amount);
       for (const [found, has] of free) {
         const failedAt = found.last.failedAt;
         // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one, unless
@@ -144,7 +160,36 @@ function allocate(
         if (!wasOwed(of, of.askedAt, until)) continue;
         const amount = take(of, has);
         free.set(found, has - amount);
-        if (failedAt !== null) held = [...held, { until: failedAt, of, amount }];
+        held = [...held, { until: failedAt, of, by: found, amount }];
+      }
+    }
+  };
+  // Money of `of` went out another way as well, although one made by hand covered it (G-COM-005-47). So that one was
+  // never for this money: it goes against the others that were owed when it was recorded, or owed again since, as if
+  // the record had come first, and the rest of it is free. The newest one gives way first, as it would have found the least left then
+  const giveWay = (of: Line, amount: bigint, at: Date): void => {
+    let rest = amount;
+    for (const by of lines.toReversed()) {
+      for (const cover of held.filter((one) => one.of === of && one.by === by)) {
+        let freed = smaller(rest, cover.amount);
+        if (freed === 0n) continue;
+        rest -= freed;
+        held = held.map((one) =>
+          one === cover ? { ...cover, amount: cover.amount - freed } : one,
+        );
+        for (const other of lines) {
+          if (other === by || other === of || other.standing === 'TAKEN_OUT') continue;
+          const isOwedAgain =
+            other.askedAt < by.askedAt &&
+            other.owedSince <= at &&
+            wasOwed(other, other.askedAt, at);
+          if (!isOwedAgain && !wasOwed(other, other.owedSince, by.askedAt)) continue;
+          const goes = take(other, freed);
+          if (goes === 0n) continue;
+          freed -= goes;
+          held = [...held, { until: cover.until, of: other, by, amount: goes }];
+        }
+        free.set(by, (free.get(by) ?? 0n) + freed);
       }
     }
   };
@@ -157,7 +202,8 @@ function allocate(
   const settle = (until?: Date): void => {
     while (outside[0] !== undefined && (until === undefined || outside[0].at < until)) {
       giveBack(outside[0].at);
-      take(outside[0].line, outside[0].amount);
+      const { line, amount, at } = outside[0];
+      giveWay(line, amount - take(line, amount), at);
       outside.shift();
     }
     giveBack(until);
@@ -199,9 +245,8 @@ function allocate(
       }
       const amount = take(earlier, gives);
       gives -= amount;
-      const until = later.last.failedAt;
-      if (later.standing === 'TAKEN_OUT' && until !== null) {
-        held = [...held, { until, of: earlier, amount }];
+      if (later.standing === 'TAKEN_OUT' || later.last.isFound === true) {
+        held = [...held, { until: later.last.failedAt, of: earlier, by: later, amount }];
       }
     }
     if (later.last.isFound === true) free.set(later, gives);
@@ -209,7 +254,30 @@ function allocate(
   settle();
   let rest = asking;
   for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
-  return left;
+  const byHand = new Map<Line, bigint>();
+  // whatever is still in `held` now was made by hand and stands
+  for (const { of, amount } of held) byHand.set(of, (byHand.get(of) ?? 0n) + amount);
+  return { left, byHand };
+}
+
+/** `allocate`, once every one that a person closed or withdrew without it being given back stands in for nothing. */
+function allocateNow(
+  now: RefundsNow,
+  { asking = 0n, paidOnly = false }: { readonly asking?: bigint; readonly paidOnly?: boolean },
+): Allocation & { readonly lines: readonly Line[] } {
+  const lines = linesOf(now, paidOnly);
+  const setAside = new Set<Line>();
+  for (;;) {
+    const allocation = allocate(lines, asking, setAside);
+    const isClosed = (l: Line): boolean =>
+      l.standing === 'WITHDRAWN' ||
+      (l.standing === 'UNPAID' && (paidOnly || now.notPaid.get(l.last.id) === 'CLOSED'));
+    const next = lines.findLast(
+      (l) => isClosed(l) && !setAside.has(l) && (allocation.left.get(l) ?? 0n) > 0n,
+    );
+    if (next === undefined) return { ...allocation, lines };
+    setAside.add(next);
+  }
 }
 
 /**
@@ -239,26 +307,44 @@ function allocate(
  */
 export function amountsStillOwed(
   now: RefundsNow,
-  { asking = 0n, paidOnly = false } = {},
+  options: { readonly asking?: bigint; readonly paidOnly?: boolean } = {},
 ): ReadonlyMap<string, Money> {
-  const lines = linesOf(now, paidOnly);
-  const setAside = new Set<Line>();
-  for (;;) {
-    const left = allocate(lines, asking, setAside);
-    // one that a person closed, or withdrew, while nothing gave it back stands in for nothing
-    const isClosed = (l: Line): boolean =>
-      l.standing === 'WITHDRAWN' ||
-      (l.standing === 'UNPAID' && (paidOnly || now.notPaid.get(l.last.id) === 'CLOSED'));
-    const next = lines.findLast((l) => isClosed(l) && !setAside.has(l) && (left.get(l) ?? 0n) > 0n);
-    if (next === undefined) {
-      return new Map(
-        lines
-          .filter((l) => l.standing === 'UNPAID')
-          .map((l) => [l.last.id, money(left.get(l) ?? 0n, l.last.amount.currency)]),
-      );
-    }
-    setAside.add(next);
-  }
+  const { lines, left } = allocateNow(now, options);
+  return new Map(
+    lines
+      .filter((l) => l.standing === 'UNPAID')
+      .map((l) => [l.last.id, money(left.get(l) ?? 0n, l.last.amount.currency)]),
+  );
+}
+
+/** What two people can still write down as given back another way for one refund that was not paid. */
+export interface OutsideRoom {
+  /** What is still owed for it. */
+  readonly owed: Money;
+  /** What only refunds made by hand, which Fixora never asked for, cover of it. */
+  readonly byHand: Money;
+}
+
+/**
+ * The refunds of which money can have been given back another way (G-COM-005-40), and how much. A refund made by hand
+ * that was recorded first does not tell for which refund it was made, so what it covers can still be written down for
+ * this one (G-COM-005-47): whichever of the two staff settle first, the end is the same. Never what a refund that
+ * Fixora asked for covers. One that a person closed while something was left of it is not owed.
+ */
+export function outsideRoom(now: RefundsNow): ReadonlyMap<string, OutsideRoom> {
+  const { lines, left, byHand } = allocateNow(now, {});
+  return new Map(
+    lines.flatMap((l): [string, OutsideRoom][] => {
+      const standing = l.standing === 'UNPAID' ? now.notPaid.get(l.last.id) : undefined;
+      const owed = left.get(l) ?? 0n;
+      const covered = byHand.get(l) ?? 0n;
+      if (standing === undefined || owed + covered === 0n) return [];
+      // covered as a whole, its items are closed, and nobody said that it is not owed
+      if (standing === 'CLOSED' && owed > 0n) return [];
+      const { currency } = l.last.amount;
+      return [[l.last.id, { owed: money(owed, currency), byHand: money(covered, currency) }]];
+    }),
+  );
 }
 
 /** Whether nothing is owed any more for this refund that was not paid (`amountsStillOwed`). */

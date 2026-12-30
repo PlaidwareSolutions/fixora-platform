@@ -342,6 +342,52 @@ describe('the buttons on the page', () => {
     for (const id of [CONFIRM, FORM]) expect(held).not.toContain(id);
   });
 
+  it('G-COM-005-47: a refund made by hand covers it: the page asks whether the customer got both, and never says that it is owed', () => {
+    const covered = (waiting: boolean) =>
+      page({
+        ...closed('UNKNOWN'),
+        refunds: [
+          refund({
+            not_paid: 'CLOSED',
+            covered: true,
+            given_back: true,
+            outside_limit_amount: usd(4000),
+            ...(waiting
+              ? {
+                  outside_records: [
+                    {
+                      id: READ_ID,
+                      standing: 'WAITING' as const,
+                      amount: usd(2000),
+                      given_back_on: '2026-12-22',
+                      reference: 'BOOK-17',
+                      proposed_by_user_id: OTHER_REFUND,
+                      proposed_at: '2026-12-22T09:30:00.000Z',
+                      confirmed_by_user_id: null,
+                      confirmed_at: null,
+                      withdrawn_by_user_id: null,
+                      withdrawn_at: null,
+                    },
+                  ],
+                }
+              : {}),
+          }),
+        ],
+      });
+    const [none, waits] = [covered(false), covered(true)];
+    const FORM = `refund-given-back-${REFUND_ID}`;
+    expect(actions(none)).toContain(FORM);
+    expect(actions(waits)).toContain(`refund-given-back-confirm-${REFUND_ID}`);
+    for (const markup of [none, waits]) {
+      expect(markup).toContain('Go on only if the customer got both');
+      expect(markup).toContain('At most $40.00 for this refund.');
+      expect(markup).not.toContain('still has to get');
+      expect(markup).not.toContain('Fixora owes $');
+      expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    }
+    expect(waits).toContain('Whoever wrote this record down cannot confirm it');
+  });
+
   it('while a record waits, both refund forms name it instead, also once its refund is not owed', () => {
     const record = {
       id: READ_ID,

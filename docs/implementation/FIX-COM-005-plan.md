@@ -761,9 +761,15 @@ Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; th
 | RO-13 | A record that waits can be withdrawn, with a reason, by whoever wrote it or by another person who may refund: also once its refund is not owed any more. The row stays and reads "withdrawn". A record is decided once: the database holds one decision for it | A wrong record must not hold refunds for ever, and nothing disappears |
 | RO-14 | A record that nobody confirmed stays on the page once its refund is not owed any more, and says that it is not counted and that staff check what the customer got. Both refund forms name the record that waits, and name money that was given back another way | It must not vanish while a question is left |
 | RO-15 | The customer reads that another refund is for the rest, once one is; only a refund that staff closed with a part left names the way to ask | Nothing is left to ask then |
-| RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged. **Known limit:** one above what is left stays refused for good, and the order of the two records matters (G-COM-005-45, G-COM-005-40; before live keys) |
+| RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged. **Known limit:** one above what is left stays refused for good (G-COM-005-45; before live keys) |
+| RO-17 | Money given back another way can also be written down after a refund made by hand was recorded that covers this one (G-COM-005-47). The most is what is still owed for it plus what only refunds made by hand cover of it; never what a refund that Fixora asked for covers, and never for one that a person closed while something was left. All of RO-1 to RO-16 holds as before | A refund made by hand does not tell what it was for, and the customer may have got both. Otherwise Fixora believes that less was given back than really was |
+| RO-18 | From the confirmation on, that refund made by hand stands for the other refunds that were owed when it was recorded or are owed again since, the oldest first, and what is left of it for one that is owed again later. So in all the same amount is owed, whichever of the two is recorded first. Which of two owed refunds it stands at can differ | No new rule about money: the end that the other order already had |
+| RO-19 | When the refund made by hand fails later and its record is taken back, only what it still covered is owed again | The customer has the rest another way |
+| RO-20 | The page says, before anything is typed, that a refund made by hand already counts for this money, and to go on only if the customer got both. It does not say that Fixora owes it | Nobody must write the same money down twice |
 
 **Open, by area.** Which way is allowed and who does it. A confirmed record that turns out to be wrong has no command yet; the commerce lead settles it. A refund of which a part was given back another way still counts as a whole against the charge when a further one is asked for: too strict, never too loose (register G-COM-005-40). What becomes of Fixora's fee is G-COM-005-41, next part.
+
+No migration was needed for RO-17 to RO-20: the database already holds a record to the refund's own amount.
 
 Tests: RO = `refund-outside.integration.test.ts`, `refund-cover.test.ts`, `machines.test.ts`; the pages `refund-offer.test.ts`, `refunds.test.tsx`, `payment-view.test.tsx`; in the browser `refunds.spec.ts`.
 
@@ -858,7 +864,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | # | Rule | Held by | Proven in `payouts.integration`, "the account's whole payout list" (P), and `calls.integration` (C) |
 | --- | --- | --- | --- |
 | PL-1 | Only a complete list counts; a named payout that is missing from it settles nothing | The read | C "a read of the whole list ..."; P "the provider shows %s: that proves nothing" |
-| PL-2 | A payout belongs to the request when it is named for it or carries its operation id. One of the same amount that did not fail and carries no id settles nothing | The read | the same |
+| PL-2 | A payout belongs to the request when it is named for it or carries its operation id. One of the same amount that did not fail and carries no id settles nothing | The read | the same; P "PL-2: a payout of the same amount that was made by hand carries no request (%s)" |
 | PL-3 | Two people, also for a stuck payout | The command, and the table's own checks | P |
 | PL-4 | A list without a payout of the request is no proof that nothing was paid | The read | the same |
 | PL-5 | The finding falls when the request is sent again or something is reported | The kept number of attempts and of reports | P |

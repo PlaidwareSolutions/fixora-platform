@@ -122,8 +122,10 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
 export type OutsideRecord = NonNullable<Refund['outside_records']>[number];
 
 export interface OutsideOffer {
-  /** What the customer still has to get for this refund; `undefined` when nobody can say that it is owed now. */
+  /** The most that can be written down or confirmed; `undefined` when nobody can say that it is owed now. */
   readonly owed: Refund['amount'] | undefined;
+  /** A refund that Fixora never asked for covers some of it, or all: the customer may have got both (G-COM-005-47). */
+  readonly madeByHand?: true;
   /** Written down by one staff member, and confirmed or withdrawn by nobody yet. */
   readonly waiting: OutsideRecord | undefined;
 }
@@ -134,6 +136,10 @@ const waitingOf = (refund: Refund): OutsideRecord | undefined =>
 /** Whether the customer still has to get money for this refund, and no bank may be giving it back. */
 const isOwed = (refund: Refund, withBank: boolean): boolean =>
   refund.not_paid === 'OWED' && refund.covered !== true && !withBank;
+
+/** Whether money of it can be recorded as given back another way: also when only one made by hand covers it. */
+const canBeRecorded = (refund: Refund, withBank: boolean): boolean =>
+  isOwed(refund, withBank) || (refund.outside_limit_amount !== undefined && !withBank);
 
 /**
  * Why no refund of this payment is asked for or sent again now: a record that money was given back another way waits.
@@ -148,7 +154,7 @@ export function settleFirst({ refunds }: StaffPaymentResponse): string | undefin
 
 /**
  * G-COM-005-40: the provider did not pay a refund out, so staff may have given the money back another way. Only for
- * one that is still owed and was really sent; whether the provider can still pay it is the server's answer. A record
+ * one that is still owed, or that a refund made by hand covers, and that was really sent; whether the provider can still pay it is the server's answer. A record
  * that waits stays here whatever became of the refund: people must settle it.
  */
 export function outsideOffer(
@@ -158,10 +164,14 @@ export function outsideOffer(
   const request = payment.intents.find((intent) => intent.refund_id === refund.id);
   const waiting = waitingOf(refund);
   const isOpen =
-    isOwed(refund, isWithBank(payment)) &&
+    canBeRecorded(refund, isWithBank(payment)) &&
     request?.resolution === 'RECONCILIATION' &&
     !['NOT_ASKED', 'IN_PROGRESS'].includes(request.provider_answer.status);
-  if (isOpen) return { owed: refund.still_owed_amount ?? refund.amount, waiting };
+  if (isOpen) {
+    return refund.outside_limit_amount === undefined
+      ? { owed: refund.still_owed_amount ?? refund.amount, waiting }
+      : { owed: refund.outside_limit_amount, waiting, madeByHand: true };
+  }
   return waiting === undefined ? undefined : { owed: undefined, waiting };
 }
 
@@ -283,7 +293,7 @@ export function refundInWords(
   const told =
     outside === '' ? words : `${words}. Given back another way than to the card: ${outside}`;
   const waiting = waitingOf(refund);
-  return waiting === undefined || isOwed(refund, withBank)
+  return waiting === undefined || canBeRecorded(refund, withBank)
     ? told
     : `${told}. A record that ${amountText(waiting.amount)} was given back another way on ${waiting.given_back_on} was never confirmed. ${NOT_COUNTED}`;
 }
