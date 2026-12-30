@@ -305,6 +305,23 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     return (error.details as { reason?: string } | undefined)?.reason ?? error.code;
   }
 
+  /**
+   * No single hold can be asked about: only every hold of the homeowner, by two people, and not before the
+   * request can no longer arrive (`every-hold.ts`). A question before that asks the provider nothing.
+   */
+  async function onlyEveryHold(of: Asked): Promise<void> {
+    const asks = () => fake.scripts.getPaymentStatus.callCount + fake.scripts.listHolds.callCount;
+    const before = asks();
+    const result = await reconcile(of, 'READ');
+    await app.providerCalls.advance(followUpOf(result), { resolverUserId: STAFF });
+    expect(asks()).toBe(before);
+    const payment = await paymentOf(of.paymentId);
+    expect(payment.state).toBe('AUTHORIZATION_PENDING');
+    expect(
+      payment.intents.find((i) => i.operation_id === of.ask.operationId)?.not_taken,
+    ).toMatchObject({ every_hold: true, read: null });
+  }
+
   test('READ sees the hold gone and moves nothing; CONFIRM ends the payment, and a new card works', async () => {
     const of = await wronglyHeld();
     const before = await paymentOf(of.paymentId);
@@ -426,7 +443,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         of,
         other === 'another hold' ? { reference: 'pi_second' } : { amount: of.job.price },
       );
-      expect(await refused(of, () => reconcile(of, 'READ'))).toBe('RESOLVED');
+      await onlyEveryHold(of);
       expect(await refused(of, () => confirm(of, read.id))).toBe('RESOLVED');
       expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
     }
@@ -438,7 +455,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       (of: Asked) => answer(of.hold, of.job.price),
     ]) {
       const of = await answeredLate(own);
-      expect(await refused(of, () => reconcile(of, 'READ'))).toBe('RESOLVED');
+      await onlyEveryHold(of);
       expect(await refused(of, () => confirm(of, randomUUID()))).toBe('RESOLVED');
     }
     const agrees = await answeredLate((of) => answer(of.hold, wrong(of)));
@@ -477,7 +494,8 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         }),
       );
       if (reason !== undefined) {
-        expect(await refused(of, () => reconcile(of, 'READ'))).toBe(reason);
+        await onlyEveryHold(of);
+        expect(await refused(of, () => confirm(of, randomUUID()))).toBe(reason);
         return;
       }
       const read = await look(of, shows(of, 'DECLINED'));
@@ -489,7 +507,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
   test("the call's own answer is still pending: about another hold nothing is read or ended, about the same one it is", async () => {
     // the first hold is gone, but the second one may still be made
     const two = await answeredLate(() => pending('pi_second'));
-    expect(await refused(two, () => reconcile(two, 'READ'))).toBe('RESOLVED');
+    await onlyEveryHold(two);
     expect(await refused(two, () => confirm(two, randomUUID()))).toBe('RESOLVED');
     expect((await kindsOf(two)).some((kind) => kind.endsWith(':OPEN'))).toBe(true);
     const error = await appRejection(asked(two.job));
