@@ -33,7 +33,7 @@ import { alreadyListed, refundItemText, settleFirst } from '../../lib/payments/r
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
-import { when } from '../review/labels';
+import { shortRef, when } from '../review/labels';
 import {
   ANSWER_UNREADABLE,
   ASKED,
@@ -282,6 +282,7 @@ export function CloseItemForm({
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}`}
+      review={`Review and confirm: Close item ${shortRef(item.id)}`}
       statement={`${before} ${text.dispute ? `${disputeCloseEffect(payment)} ` : ''}This closes the item under your name and cannot be undone. It changes nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeItem(context.deps, payment.id, item.id, item.version, reason.toSend)}
@@ -291,7 +292,9 @@ export function CloseItemForm({
         return 'The item is closed.';
       }}
     >
-      <p>Opened {when(item.detected_at)}.</p>
+      <p>
+        Item {shortRef(item.id)}, opened {when(item.detected_at)}.
+      </p>
       <p>{before}</p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>

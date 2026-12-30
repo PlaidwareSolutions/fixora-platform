@@ -626,6 +626,10 @@ test('the floor: no result is offered without a usable upload or while one is ar
   await expect(page.getByTestId('result-not-offered')).toContainText('an upload is still arriving');
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('arriving-count')).toHaveText('1');
+  // waiting is the way on here, so the send-back is not a button to press by mistake
+  await expect(panel(page, 'send-back')).toBeHidden();
+  await unfold(page, MORE_EVIDENCE);
+  await expect(panel(page, 'send-back')).toBeVisible();
   expect(rs.requestsTo(/conclude-with-result$/)).toHaveLength(0);
 });
 
@@ -848,6 +852,68 @@ test('send back for more evidence: the request, and the server refusing it at it
   await expect(refusal(page)).toContainText('cannot go back for more evidence');
   await expect(form.getByLabel(/Private note/)).toHaveValue('kept note');
   await axe(page);
+  noViolations(rs);
+});
+
+for (const [name, before, after] of [
+  ['an upload became usable', { hold_reasons: HELD_PERSON, usable: 0 }, { usable: 1 }],
+  ['the case was held for a person', {}, { hold_reasons: HELD_PERSON }],
+] as const) {
+  test(`a send-back refused because ${name}: its line stays open, and the focus returns to its button`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const rs = new ReviewStub();
+    rs.reviews = [review(1, before)];
+    const { stubs } = await enter(page, rs, open(1));
+    const form = panel(page, 'send-back');
+    await expect(form).toHaveCount(1);
+    if (!(await form.isVisible())) await unfold(page, MORE_EVIDENCE);
+    stubs.handler = (request) => {
+      const current = rs.find(1);
+      if (request.method === 'POST' && current?.case_version === 7)
+        Object.assign(current, after, { case_version: 8 });
+      const answer = rs.handler(request);
+      return answer === undefined ? answer : { ...answer, delayMs: 300 };
+    };
+    await press(form, REVIEW['send-back']).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(refusal(page)).toBeVisible();
+    await expect(panel(page, 'conclude')).toBeVisible();
+    await expect(press(form, REVIEW['send-back'])).toBeEnabled();
+    await expect(press(form, REVIEW['send-back'])).toBeFocused();
+  });
+}
+
+test('a send-back that needed the code: its line is open again after the code, with nothing typed in it', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await unfold(page, MORE_EVIDENCE);
+  rs.failNext = {
+    match: /\/complete$/,
+    answer: {
+      status: 403,
+      body: {
+        error: {
+          code: 'AUTH_MULTI_FACTOR_REQUIRED',
+          message: 'SERVER PROSE',
+          retryable: false,
+          details: {},
+        },
+      },
+    },
+  };
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  await page.getByRole('button', { name: 'Enter the code' }).click();
+  await expect(press(panel(page, 'send-back'), REVIEW['send-back'])).toBeVisible();
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   noViolations(rs);
 });
 

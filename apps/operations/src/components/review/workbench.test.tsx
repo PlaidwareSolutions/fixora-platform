@@ -25,6 +25,7 @@ function body(
     appEnv?: 'development' | 'production';
     degraded?: boolean;
     drafts?: Record<string, string>;
+    lastCommand?: string;
   } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), {
@@ -51,6 +52,7 @@ function body(
         onNotice={noop}
         onSend={noop}
         notice={undefined}
+        lastCommand={options.lastCommand}
       />
     </ShellContext.Provider>,
   );
@@ -220,13 +222,29 @@ describe('each action is told from the others before it is pressed', () => {
     }
   });
 
-  it('an action that is the way on is not folded; the safety close beside a send-back is', () => {
+  it('the send-back is open only where nothing else can be done; waiting for an upload is something else', () => {
     const nothingUsable = { ...held, usable_media_count: 0 };
-    expect(fold(body(nothingUsable), 'send-back')).toBeUndefined();
+    expect(fold(body(nothingUsable), 'send-back')).toBe('open');
+    expect(fold(body({ ...nothingUsable, uploads_in_progress_count: 1 }), 'send-back')).toBe(
+      'closed',
+    );
+    expect(fold(body({ ...held, uploads_in_progress_count: 1 }), 'send-back')).toBe('closed');
     expect(fold(body(nothingUsable), 'safety-close')).toBe('closed');
     const begun = { drafts: { [`review-${REVIEW_ID}:guidance-id`]: 'G' } };
     expect(fold(body(nothingUsable, begun), 'safety-close')).toBe('open');
     expect(fold(body({ safety_escalation_recorded: true }), 'safety-close')).toBeUndefined();
+  });
+
+  it('the last command of the page keeps its line open when this part is built again', () => {
+    const nothingUsable = { ...held, usable_media_count: 0 };
+    for (const [offer, command, action] of [
+      [held, 'send_back', 'send-back'],
+      [{}, 'send_back', 'send-back'],
+      [nothingUsable, 'safety_close', 'safety-close'],
+    ] as const) {
+      expect(fold(body(offer, { lastCommand: command }), action), action).toBe('open');
+      expect(fold(body(offer, { lastCommand: 'conclude' }), action), action).toBe('closed');
+    }
   });
 
   it('beside a button that is off stands what is still missing, and only that', () => {
@@ -249,6 +267,13 @@ describe('each action is told from the others before it is pressed', () => {
     expect(missing(body(refused, { drafts: id }), 'safety-close')).toBe(
       'To go on, fill in: the guidance version.',
     );
+    // filled in and not usable: the field says why, and the line does not ask for it as if it were empty
+    const wrong = body(held, { drafts: { [`review-${REVIEW_ID}:code`]: 'code one' } });
+    expect(missing(wrong, 'conclude')).toBe(
+      'To go on, fill in: the trade the household can book; correct: the recommendation code.',
+    );
+    expect(wrong).toContain('id="rec-code-error"');
+    expect(wrong).toContain('Use capital letters, digits and underscores only.');
   });
 });
 

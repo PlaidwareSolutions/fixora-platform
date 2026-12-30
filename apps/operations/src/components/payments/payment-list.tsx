@@ -291,6 +291,7 @@ export function CloseUnmatchedForm({
       id={id}
       reportAs="close_item"
       title={`Close the item: ${text.label}, opened ${when(item.detected_at)}`}
+      review={`Review and confirm: Close item ${shortRef(item.id)}`}
       statement={`${before} ${text.dispute ? `${UNMATCHED_DISPUTE_CLOSE_EFFECT} ` : ''}This closes the item under your name and cannot be undone. It changes no payment, no payout and nothing at the provider. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => closeUnmatchedItem(context.deps, item.id, item.version, reason.toSend)}
@@ -301,7 +302,8 @@ export function CloseUnmatchedForm({
       }}
     >
       <p>
-        {before} Write in the reason what you looked at and what you found.
+        Item {shortRef(item.id)}. {before} Write in the reason what you looked at and what you
+        found.
         {isNoAmount(item.difference) ? '' : ` Amount: ${amountText(item.difference)}.`}
       </p>
       {/* a report that came since is another version of the item: what was read is then dropped */}

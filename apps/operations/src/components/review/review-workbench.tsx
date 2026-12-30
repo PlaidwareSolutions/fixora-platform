@@ -265,6 +265,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
             onNotice={setNotice}
             onSend={onSend}
             notice={notice}
+            lastCommand={last?.command}
             deps={deps}
           />
         </ShellContext.Provider>
@@ -292,6 +293,7 @@ export function WorkbenchBody({
   onNotice,
   onSend,
   notice,
+  lastCommand,
 }: {
   readonly entry: HumanReviewQueueEntry;
   readonly userId: string | undefined;
@@ -302,14 +304,18 @@ export function WorkbenchBody({
   readonly onNotice: (refusal: Refusal | undefined) => void;
   readonly onSend: (last: LastSend | undefined) => void;
   readonly notice: Refusal | undefined;
+  /** The last command of this page; it outlives this part of it, which the code screen replaces. */
+  readonly lastCommand?: string | undefined;
 }) {
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice, onSend };
-  const sendBackInstead = (
+  const sendBack = (wayOn = false) => (
     <OtherWay
       entry={entry}
       summary="Not enough evidence? Ask the household for more"
       fields={['send-back-notes']}
+      used={lastCommand === 'send_back'}
+      wayOn={wayOn}
     >
       <SendBackAction {...props} />
     </OtherWay>
@@ -377,23 +383,18 @@ export function WorkbenchBody({
               <>
                 <p data-testid="held-intro">{heldIntro(offer)}</p>
                 {offer.result.offered ? (
-                  <>
-                    <ConcludeAction {...props} />
-                    {sendBackInstead}
-                  </>
+                  <ConcludeAction {...props} />
                 ) : (
-                  <>
-                    <p data-testid="result-not-offered">
-                      {WHY_RESULT_NOT_OFFERED[offer.result.why]}
-                    </p>
-                    <SendBackAction {...props} />
-                  </>
+                  <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
                 )}
+                {/* one place whatever is offered above, so that it is never built anew under a person */}
+                {sendBack(!offer.result.offered && offer.result.why === 'no_usable_media')}
                 {offer.safetyClose === true ? (
                   <OtherWay
                     entry={entry}
                     summary="Close the case instead"
                     fields={['guidance-id', 'guidance-version']}
+                    used={lastCommand === 'safety_close'}
                   >
                     <SafetyCloseAction {...props} heldForPerson />
                   </OtherWay>
@@ -403,7 +404,7 @@ export function WorkbenchBody({
             {offer.kind === 'ordinary' ? (
               <>
                 <CompleteAction {...props} />
-                {sendBackInstead}
+                {sendBack()}
               </>
             ) : null}
           </section>

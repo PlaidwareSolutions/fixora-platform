@@ -38,7 +38,7 @@ export function ActionPanel({
    * The words of the button that shows the statement. They name the action, so that no two buttons of
    * a page read the same: by default with the title, and a panel may give shorter words of its own.
    */
-  readonly review?: string;
+  readonly review?: string | undefined;
   /** What must still be filled in while the button is off, shown beside it. */
   readonly missing?: string | undefined;
   readonly action: Pick<
