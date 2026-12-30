@@ -10,7 +10,7 @@ import {
   itemsAbout,
 } from './capture-attempts.js';
 import { isGivenBack } from './given-back.js';
-import { isHoldReportedCharged } from './provider-record.js';
+import { isHoldReportedCharged, isOwnHoldSaidChargedByOther } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -43,6 +43,8 @@ export async function isEverSaidCharged(
   // a hold that Fixora never recorded: only its request was read
   if (authorizations.length === 0) return isHoldShownCharged(runtime, tx, payment.id, since);
   const attempts = intents.filter(isCaptureAttempt);
+  const holds = authorizations.map((hold) => hold.providerReference);
+  if (await isOwnHoldSaidChargedByOther(runtime, tx, attempts, holds, since)) return true;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
   const about = await itemsAbout(runtime, tx, attempts, items);
   return isChargeReported(runtime, tx, payment, authorizations, attempts, about, since);

@@ -647,6 +647,20 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       expect(await itemsOf(of)).toEqual(['PROVIDER_CALL_MISMATCH:RESOLVED']);
     });
 
+    test('the other request answered that it charged this hold, and it is gone: two people end the payment', async () => {
+      const of = await charge((o) => answer('SUCCEEDED', o.hold, usd(100n)));
+      await look(of, shows(of, 'DECLINED'));
+      expect((await paymentOf(of.id)).reported_charge).toMatchObject({
+        operation_id: of.ask.operationId,
+        read_by_user_id: STAFF,
+        shown: 'GONE',
+      });
+      expect(await refusal(of, () => confirm(of, STAFF))).toBe('SECOND_PERSON_NEEDED');
+      await confirm(of);
+      // the card may have been charged all the same: a person closes the item after looking
+      await endedAndNewCard(of, ['PROVIDER_CALL_MISMATCH:OPEN']);
+    });
+
     test('the other request took nothing by its one answer: nothing is left to tell', async () => {
       const of = await charge((o) => answer('DECLINED', o.hold, null));
       await look(of, shows(of, 'DECLINED'));

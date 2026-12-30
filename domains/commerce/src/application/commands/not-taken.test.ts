@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { requestInTheWay } from './earlier-requests.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
+import { isOwnHoldSaidChargedByOther } from './provider-record.js';
 
 /**
  * Two people may end a request that never arrived only while nothing at all says that it did (NT-4, NT-6). In a
@@ -14,7 +15,7 @@ const said = vi.hoisted(() => ({
   uncompared: undefined as { conflict: boolean } | undefined,
   lastShown: null as string | null,
   doubts: [] as string[],
-  own: [] as { state: string }[],
+  own: [] as { state: string; providerReference?: string | null; savedAt?: Date }[],
   recorded: 'UNKNOWN',
   /** What its number had carried, when that was another kind of request. */
   carried: null as string | null,
@@ -130,6 +131,40 @@ const request = (providerOperation: Kind, over: Partial<ProviderCallIntent> = {}
 };
 const arrived = (kind: Kind, holdGone = false) =>
   isSaidToHaveArrived(runtime(), tx, payment, request(kind), { startedAt: READ_AT, holdGone });
+
+describe('the other charge under the number of a charge said that it charged (G-COM-005-29)', () => {
+  const EARLIER = new Date(READ_AT.getTime() - 1);
+  const saidIt = async (
+    {
+      state = 'SUCCEEDED',
+      reference = 'hold-1',
+      savedAt = READ_AT,
+    }: { state?: string; reference?: string | null; savedAt?: Date } = {},
+    since: Date | null = null,
+    over: Partial<ProviderCallIntent> = {},
+  ) => {
+    kept.items = [{ kind: 'PROVIDER_CALL_MISMATCH', status: 'RESOLVED' }];
+    said.own = [{ state, providerReference: reference, savedAt }];
+    const intent = request('capture', { resolution: 'RECONCILIATION', ...over });
+    return isOwnHoldSaidChargedByOther(runtime(), tx, [intent], ['hold-1'], since);
+  };
+
+  test('this hold, or none that it names; not another hold, nor a refusal', async () => {
+    expect(await saidIt()).toBe(true);
+    expect(await saidIt({ reference: null })).toBe(true);
+    expect(await saidIt({ reference: 'hold-2' })).toBe(false);
+    expect(await saidIt({ state: 'DECLINED' })).toBe(false);
+    said.carried = 'authorize';
+    expect(await saidIt()).toBe(false);
+  });
+
+  test('two people set aside only what was saved before they looked', async () => {
+    expect(await saidIt({ savedAt: EARLIER }, READ_AT)).toBe(false);
+    expect(await saidIt({ savedAt: READ_AT }, READ_AT)).toBe(true);
+    expect(await saidIt({ savedAt: EARLIER }, null, { notTakenAt: READ_AT })).toBe(false);
+    expect(await saidIt({ savedAt: READ_AT }, null, { notTakenAt: READ_AT })).toBe(true);
+  });
+});
 
 const KINDS = ['authorize', 'adjustAuthorization', 'capture', 'refund'] as const;
 const CONFLICT = { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'RESOLVED' };

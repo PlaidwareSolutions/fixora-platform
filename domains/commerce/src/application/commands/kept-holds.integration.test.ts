@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -11,7 +12,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { callPaymentProvider, readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -2014,6 +2015,10 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
           shown === 'NOTHING' ? succeed({ found: false as const }) : holdReads(of, 'DECLINED'),
         );
         await look(of.paymentId, operationId);
+        // the page offers no confirmation that is always refused
+        if (shown === 'DISPUTED') {
+          expect((await view(of.paymentId)).reported_charge).toMatchObject({ operation_id: null });
+        }
         const why = await refused(of.paymentId, async () =>
           reconcile(
             of.paymentId,
@@ -2063,6 +2068,54 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     const decisionEnds = async (of: Kept) => statuses(of.paymentId);
     const rowsOf = async (of: Kept, table: string) =>
       rows(`SELECT 1 FROM commerce.${table} WHERE payment_id = $1`, [of.paymentId]);
+
+    test('the number of its charge had carried another request: that alert stays open after a false report and a decided charge', async () => {
+      const of = await held();
+      const charge = followUpOf(await captureAsk(of.paymentId));
+      const { operationId } = charge;
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'capture',
+          input: {
+            operationId,
+            authorizationReference: of.hold,
+            amount: usd(100n),
+            platformFee: usd(0n),
+          },
+        },
+        { correlationId: 'test', cancellation: NEVER_CANCELLED },
+      );
+      await app.providerCalls.advance(charge);
+      await inTx((tx) => ageTestPaymentCall(tx, operationId, 23 * 3_600 + 1));
+      const stands = succeed({ found: false as const, holdStands: true as const });
+      fake.scripts.getPaymentStatus.script(stands, stands);
+      await look(of.paymentId, operationId);
+      const { intents, version } = await view(of.paymentId);
+      await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          operationId,
+          action: 'CONFIRM_NOT_TAKEN',
+          reason: 'looked at the provider',
+          expectedVersion: version,
+          providerReadId: intents.find((i) => i.operation_id === operationId)?.not_taken?.read?.id,
+        }),
+      );
+      await endStarted(of);
+      await chargeReported(of);
+      await settle(of, await shows(of, 'HELD'));
+      expect(await itemsOf(of.paymentId)).toEqual(['HOLD_NOT_RELEASED', 'PROVIDER_CALL_MISMATCH']);
+      await propose(of, 500n, { actor: THIRD_STAFF });
+      const asked = followUpOf(await confirm(of, randomUUID()));
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(500n)));
+      await app.providerCalls.advance(asked);
+      expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      expect(await itemsOf(of.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH']);
+    });
 
     test.each([
       ['the whole hold', null],

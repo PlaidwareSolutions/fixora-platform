@@ -378,9 +378,13 @@ async function confirmFalseCharge(
       readByUserId,
     );
   }
+  // that this hold was not charged says nothing about another request that the number of a charge had carried
+  const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
   const items = (
     await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
-  ).filter((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
+  ).filter(
+    (item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM && !toldOfOther.has(item.id),
+  );
   for (const { id } of items) await closeItem(runtime, tx, id, actor.userId);
   await auditPayment(runtime, tx, {
     actor,
