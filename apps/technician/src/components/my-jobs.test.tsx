@@ -22,12 +22,12 @@ const card = (j: JobView, onVisitPage = false) =>
   renderToStaticMarkup(<JobCard job={j} onVisitPage={onVisitPage} />);
 
 describe('a job (FIX-TECH-020 D-4)', () => {
-  it('shows trade, area and the homeowner windows in UTC; the request id only inside links', () => {
+  it('shows trade, area and the homeowner windows in the zone of the device when the server states none; the request id only inside links', () => {
     const out = card(job());
     expect(out).toContain('PLUMBING');
     expect(out).toContain('77406');
-    expect(out).toContain('data-testid="job-zone">UTC</span>');
-    expect(out).toContain('Sat, Jan 5, 2:00 PM UTC');
+    expect(out).toContain('data-testid="job-zone">Central Time (America/Winnipeg)</span>');
+    expect(out).toContain('Sat, Jan 5, 8:00 AM CST');
     expect(out).toContain('dateTime="2030-01-05T14:00:00Z"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
   });
@@ -93,7 +93,7 @@ describe('the list (D-2, D-12)', () => {
   const body = (answer: Parameters<typeof JobsBody>[0]['answer']) =>
     renderToStaticMarkup(<JobsBody answer={answer} refreshButton={null} freshness={null} />);
 
-  it('lists the jobs, says times are UTC, and reuses no app-wide state selector', () => {
+  it('lists the jobs, says whose zone the times are in, and reuses no app-wide state selector', () => {
     const out = body({ kind: 'jobs', jobs: [job(), job({ assignmentId: 'a2' })], more: false });
     expect(out).toContain('Your jobs (2)');
     expect(out).toContain('data-testid="my-jobs-list"');
