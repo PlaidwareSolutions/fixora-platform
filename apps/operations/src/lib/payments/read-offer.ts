@@ -59,6 +59,23 @@ export const isHoldInDoubt = (payment: StaffPaymentResponse): boolean =>
   payment.state === 'AUTHORIZATION_PENDING' &&
   payment.reconciliation_items.some(({ kind }) => DOUBT.has(kind));
 
+/** The server says that no read at the provider settles this one, so nothing is offered (G-COM-005-29). */
+export const isBeyondReading = (payment: StaffPaymentResponse): boolean =>
+  payment.reported_charge !== null && payment.reported_charge.operation_id === null;
+
+/**
+ * The number of this request had already carried another one, so this one was never sent (G-COM-005-29). What the
+ * provider answered under the number is about that other request.
+ */
+export const isNumberUsed = (
+  payment: Pick<StaffPaymentResponse, 'reconciliation_items'>,
+  { reconciliation_item_id: linked }: Pick<ProviderRequest, 'reconciliation_item_id'>,
+): boolean =>
+  linked !== null &&
+  payment.reconciliation_items.some(
+    ({ id, kind }) => id === linked && kind === 'PROVIDER_CALL_MISMATCH',
+  );
+
 function subjectOf(
   payment: StaffPaymentResponse,
 ): Pick<ReadOffer, 'subject' | 'request'> | undefined {

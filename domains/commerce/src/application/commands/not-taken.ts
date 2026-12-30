@@ -20,7 +20,12 @@ import {
   tookNothing,
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
-import { holdInDoubt, isHoldReportedCharged, namedHolds } from './provider-record.js';
+import {
+  holdInDoubt,
+  isHoldReportedCharged,
+  isHoldUnnamed,
+  namedHolds,
+} from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -65,7 +70,8 @@ export async function isNumberUsedForUnknownHold(
 ): Promise<boolean> {
   if ((await holdInDoubt(runtime, tx, intent)) !== 'NUMBER_USED') return false;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
-  return payment !== undefined && (await namedHolds(runtime, tx, payment, intent)).length === 0;
+  if (payment === undefined || (await isHoldUnnamed(runtime, tx, payment, intent))) return false;
+  return (await namedHolds(runtime, tx, payment, intent)).length === 0;
 }
 
 async function waitsForOutcome(

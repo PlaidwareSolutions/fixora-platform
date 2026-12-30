@@ -36,7 +36,7 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
-import { readOffer } from '../../lib/payments/read-offer';
+import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
   isOwedRefundItem,
   isWithBank,
@@ -220,7 +220,10 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
-              {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {when(intent.asked_at)}.{' '}
+              {isNumberUsed(payment, intent)
+                ? 'It was never sent: its number had already carried another request.'
+                : requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -356,7 +359,13 @@ export function PaymentBody({
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}
-        {offered === 0 ? (
+        {isBeyondReading(payment) ? (
+          <p data-testid="beyond-reading">
+            What the provider said about this payment does not fit together, and this page cannot
+            settle it now. Tell the commerce lead.
+          </p>
+        ) : null}
+        {offered === 0 && !isBeyondReading(payment) ? (
           <p data-testid="no-action">There is nothing to do on this payment now.</p>
         ) : null}
         {shown < offered ? (

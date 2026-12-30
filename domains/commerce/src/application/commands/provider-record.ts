@@ -210,8 +210,86 @@ async function doubtfulHoldReference(
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   const call = await readPaymentCall(tx, intent.operationId);
   if (payment === undefined || call?.operation !== 'authorize') return undefined;
+  if (await isHoldUnnamed(runtime, tx, payment, intent)) return undefined;
   const holds = new Set(await namedHolds(runtime, tx, payment, intent));
   return holds.size === 1 ? [...holds][0] : undefined;
+}
+
+/**
+ * Whether an answer or a report says that a hold of this request was made, or may yet be, without naming it. A
+ * named one that is gone says nothing about that one.
+ */
+export async function isHoldUnnamed(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION',
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  if (reports.some((r) => r.outcome === 'CONFIRMED' && r.providerReference === null)) return true;
+  return (await listOwnAnswers(tx, intent.operationId)).some(
+    (own) =>
+      (own.state === 'SUCCEEDED' || own.state === 'PENDING') && own.providerReference === null,
+  );
+}
+
+/**
+ * Whether the other request that the number of this charge had carried may have moved money that this payment
+ * does not show (G-COM-005-29). It may have been about another homeowner's hold, and nothing here says whose, so
+ * the item that tells of it stays open when this payment is settled. Settled with it is only one that took
+ * nothing by its own single answer, or that charged this payment's own hold. For a hold request it never
+ * applies: there the hold itself, or the whole list under the number, was read.
+ */
+async function mayOtherRequestStand(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!(await isNumberOfOtherCharge(runtime, tx, intent))) return false;
+  const { operationId } = intent;
+  const call = await readPaymentCall(tx, operationId);
+  const standing = await readPaymentCallStanding(tx, operationId);
+  if (call === undefined || standing === undefined) return false;
+  const tookNone = standing.ownAnswer === 'DECLINED' || standing.ownAnswer === 'NOT_APPLIED';
+  if (standing.attempts === 1 && tookNone) return false;
+  if (call.operation !== 'capture') return true;
+  const holds = (await runtime.payments.listAuthorizations(tx, payment.id)).map(
+    (hold) => hold.providerReference,
+  );
+  const isOwn = (reference: string | null) => reference !== null && holds.includes(reference);
+  const answers = await listOwnAnswers(tx, operationId);
+  if (answers.some((own) => own.state === 'SUCCEEDED' && isOwn(own.providerReference)))
+    return false;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'CAPTURE',
+    operationIds: [operationId],
+    providerReference: null,
+  });
+  return !reports.some((r) => r.outcome === 'CONFIRMED' && isOwn(r.providerReference));
+}
+
+/** Of the items that a settled case would close, those that go on telling of another request (above). */
+export async function stillTellsOfOtherRequest(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
+  tx: Transaction,
+  payment: Payment,
+): Promise<ReadonlySet<string>> {
+  const kept = new Set<string>();
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    const told = (await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId)).filter(
+      (item) => item.kind === 'PROVIDER_CALL_MISMATCH' && item.status === 'OPEN',
+    );
+    if (told.length === 0 || !(await mayOtherRequestStand(runtime, tx, payment, intent))) continue;
+    for (const { id } of told) kept.add(id);
+  }
+  return kept;
 }
 
 /** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */

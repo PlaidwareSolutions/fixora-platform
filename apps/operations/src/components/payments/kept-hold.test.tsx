@@ -285,6 +285,47 @@ describe('a charge that only a report tells of', () => {
     expect(more).not.toContain('nobody at Fixora charged it');
   });
 
+  it('of a charge whose number had carried another request: never sent, and no payout follows (G-COM-005-29)', () => {
+    const { intents } = reported('somebody-else');
+    const mismatch = item({ kind: 'PROVIDER_CALL_MISMATCH' });
+    const html = page(
+      reported(
+        'somebody-else',
+        {
+          state: 'CAPTURE_PENDING',
+          reconciliation_items: [mismatch],
+          intents: intents.map((intent) => ({
+            ...intent,
+            command: 'CapturePayment' as const,
+            resolution: 'RECONCILIATION' as const,
+            reconciliation_item_id: mismatch.id,
+          })),
+        },
+        { shown: 'CHARGED', charged_amount: usd(30000) },
+      ),
+      ['payment.reconcile'],
+    );
+    expect(html).toContain('was never sent');
+    expect(html).toContain('It was never sent: its number had already carried another request.');
+    expect(html).not.toContain('The provider confirmed it');
+    expect(html).toContain('No payout to the company follows');
+  });
+
+  it('what no read settles is not offered: the page sends staff to the commerce lead (G-COM-005-29)', () => {
+    const { intents } = reported('somebody-else');
+    const data = (operation_id: string | null) =>
+      reported(
+        'somebody-else',
+        { state: 'AUTHORIZATION_PENDING', intents },
+        { operation_id, read_by_user_id: null, shown: null },
+      );
+    const html = page(data(null), ['payment.reconcile']);
+    expect(actions(html)).toEqual([]);
+    expect(html).toContain('Tell the commerce lead.');
+    expect(html).not.toContain('There is nothing to do on this payment now');
+    expect(page(data(OPERATION), ['payment.reconcile'])).not.toContain('beyond-reading');
+  });
+
   it('of an ended payment: the charge can be recorded, and what is owed back is said', () => {
     const html = page(
       reported('somebody-else', {}, { shown: 'CHARGED', charged_amount: usd(30000) }),

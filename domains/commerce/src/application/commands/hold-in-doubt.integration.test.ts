@@ -165,7 +165,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
     over: {
       readonly subject?: 'AUTHORIZATION' | 'CAPTURE';
       readonly outcome?: 'CONFIRMED' | 'DECLINED';
-      readonly reference?: string;
+      readonly reference?: string | null;
       readonly amount?: Money | null;
     } = {},
   ) {
@@ -176,7 +176,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       paymentWebhookData({
         subject,
         outcome,
-        providerReference: over.reference ?? of.hold,
+        providerReference: over.reference === undefined ? of.hold : over.reference,
         amount: over.amount === undefined ? of.job.price : over.amount,
         occurredAt: AT,
         ...(subject === 'CAPTURE' ? {} : { operationId: of.ask.operationId }),
@@ -219,7 +219,12 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
   const lost = () => scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize');
 
   /** The provider's record of the hold itself. */
-  const shows = (of: Asked, status: Status, amount: Money | null = null): Step =>
+  const shows = (
+    of: Asked,
+    status: Status,
+    amount: Money | null = null,
+    platformFee?: Money,
+  ): Step =>
     succeed({
       found: true as const,
       subject: 'CAPTURE' as const,
@@ -227,6 +232,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       providerReference: of.hold,
       amount,
       occurredAt: AT,
+      ...(platformFee === undefined ? {} : { platformFee }),
     });
   const stands = (of: Asked): Step =>
     succeed({ found: false as const, holdStands: true as const, heldAmount: of.job.price });
@@ -278,10 +284,25 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
     return (error.details as { reason?: string } | undefined)?.reason ?? error.code;
   }
 
+  const closeByHand = async (of: Asked, kind: string) => {
+    const item = (await paymentOf(of.id)).reconciliation_items.find((i) => i.kind === kind);
+    return inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId: of.id,
+        reconciliationItemId: item?.id,
+        reason: 'looked at it',
+        expectedVersion: item?.version,
+      }),
+    );
+  };
+  /** What the page gets when nothing can be asked or confirmed. */
+  const NOBODY = { operation_id: null, read_by_user_id: null, shown: null, charged_amount: null };
+
   /** The payment ended without a charge, and the homeowner gets a hold with another card. */
-  async function endedAndNewCard(of: Asked): Promise<void> {
+  async function endedAndNewCard(of: Asked, stillOpen: readonly string[] = []): Promise<void> {
     expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
-    expect((await itemsOf(of)).filter((item) => item.endsWith(':OPEN'))).toEqual([]);
+    expect((await itemsOf(of)).filter((item) => item.endsWith(':OPEN'))).toEqual(stillOpen);
     const next = await askHold(of.job);
     fake.scripts.authorize.script(answer('SUCCEEDED', next.hold, next.job.price));
     expect(await app.providerCalls.advance(next.ask)).toMatchObject({ kind: 'APPLIED' });
@@ -363,6 +384,7 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       await look(of, shows(of, 'SUCCEEDED', usd(100n)));
       expect(await refusal(of, () => confirm(of))).toBe('NOT_CONFIRMABLE');
       expect(await itemsOf(of)).toContain('PROVIDER_CALL_MISMATCH:OPEN');
+      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
     });
 
     test('reported again after the read, as held or as charged: the read is older news', async () => {
@@ -416,24 +438,24 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       // the same request reported under another reference
       await report(of, { reference: `pi_${randomUUID().slice(0, 12)}` });
       expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
+      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
+    });
+
+    test('a report that names no hold beside a named one: nobody can ask, and nothing ends', async () => {
+      const of = await disagree('SUCCEEDED');
+      await look(of, shows(of, 'DECLINED'));
+      await report(of, { reference: null });
+      expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
+      expect(await refusal(of, () => confirm(of))).toBe('RESOLVED');
+      expect((await paymentOf(of.id)).state).toBe('AUTHORIZATION_PENDING');
+      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
     });
 
     test('the last alert still cannot be closed by hand', async () => {
       const of = await disagree('DECLINED');
-      const item = (await paymentOf(of.id)).reconciliation_items[0];
-      expect(
-        await refusal(of, () =>
-          inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
-              actor: person(STAFF),
-              paymentId: of.id,
-              reconciliationItemId: item?.id,
-              reason: 'looked at it',
-              expectedVersion: item?.version,
-            }),
-          ),
-        ),
-      ).toBe('REQUEST_STUCK');
+      expect(await refusal(of, () => closeByHand(of, 'PROVIDER_ANSWER_CONFLICT'))).toBe(
+        'REQUEST_STUCK',
+      );
     });
   });
 
@@ -530,11 +552,16 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       expect(await itemsOf(of)).toEqual(['PROVIDER_CALL_MISMATCH:OPEN']);
       expect(await refusal(of, () => reconcile(of, 'READ', STAFF))).toBe('RESOLVED');
       expect((await requestOf(of)).not_taken).toBeNull();
+      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
     });
   });
 
   describe('the number of a charge had carried another request', () => {
-    async function charge(was: (of: Asked) => MoneyStep): Promise<Asked> {
+    async function charge(
+      was: (of: Asked) => MoneyStep,
+      amount = usd(100n),
+      carried: 'capture' | 'authorize' = 'capture',
+    ): Promise<Asked> {
       const of = await asked();
       fake.scripts.authorize.script(answer('SUCCEEDED', of.hold, of.job.price));
       await app.providerCalls.advance(of.ask);
@@ -549,16 +576,20 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
           }),
         ),
       );
-      fake.scripts.capture.script(was(of));
-      await sendAs({
-        operation: 'capture',
-        input: {
-          operationId: ask.operationId,
-          authorizationReference: of.hold,
-          amount: usd(100n),
-          platformFee: usd(0n),
-        },
-      });
+      fake.scripts[carried].script(was(of));
+      await sendAs(
+        carried === 'authorize'
+          ? holdRequest({ ...of, ask }, amount)
+          : {
+              operation: 'capture',
+              input: {
+                operationId: ask.operationId,
+                authorizationReference: of.hold,
+                amount,
+                platformFee: usd(0n),
+              },
+            },
+      );
       expect(await app.providerCalls.advance(ask)).toMatchObject({
         reconciliationKind: 'PROVIDER_CALL_MISMATCH',
         resolved: true,
@@ -576,7 +607,8 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       await confirmNotTaken(of);
       expect(sends()).toBe(sent);
       expect(await itemsOf(of)).toEqual([
-        'PROVIDER_CALL_MISMATCH:RESOLVED',
+        // it goes on telling of the other request, which may have charged another hold
+        'PROVIDER_CALL_MISMATCH:OPEN',
         'PROVIDER_NOT_APPLIED:OPEN',
       ]);
       const { version } = await paymentOf(of.id);
@@ -594,27 +626,97 @@ describe('G-COM-005-29: nobody knows what became of a hold or a charge', () => {
       await app.providerCalls.advance(again);
       expect((await paymentOf(of.id)).state).toBe('CAPTURED');
       expect(sends()).toBe(sent + 1);
+      expect(await itemsOf(of)).toEqual([
+        'PROVIDER_CALL_MISMATCH:OPEN',
+        'PROVIDER_NOT_APPLIED:RESOLVED',
+      ]);
+      await closeByHand(of, 'PROVIDER_CALL_MISMATCH');
+      expect(await itemsOf(of)).toContain('PROVIDER_CALL_MISMATCH:RESOLVED');
     });
 
-    test('the hold is gone: the payment ends, and a new card works', async () => {
+    test('the hold is gone: the payment ends, a new card works, and the other request is still told of', async () => {
       const of = await charge(lostCharge);
+      await look(of, shows(of, 'DECLINED'));
+      await confirm(of);
+      const [last] = (await readAuditEvents(db(), { actorId: OTHER_STAFF })).filter(
+        (row) => row.resource_id === of.id && row.action === 'payment.reconcile.confirm',
+      );
+      expect(last).toMatchObject({ after_summary: { closed_reconciliation_item_ids: '' } });
+      await endedAndNewCard(of, ['PROVIDER_CALL_MISMATCH:OPEN']);
+      await closeByHand(of, 'PROVIDER_CALL_MISMATCH');
+      expect(await itemsOf(of)).toEqual(['PROVIDER_CALL_MISMATCH:RESOLVED']);
+    });
+
+    test('the other request took nothing by its one answer: nothing is left to tell', async () => {
+      const of = await charge((o) => answer('DECLINED', o.hold, null));
       await look(of, shows(of, 'DECLINED'));
       await confirm(of);
       await endedAndNewCard(of);
     });
+
+    const recordedWithoutFee = async (of: Asked, minor: bigint) => {
+      expect(await refusal(of, () => confirm(of, STAFF))).toBe('SECOND_PERSON_NEEDED');
+      const sent = sends();
+      await confirm(of);
+      expect(sends()).toBe(sent);
+      expect(await paymentOf(of.id)).toMatchObject({
+        state: 'CAPTURED',
+        capture: { amount: { amount_minor: Number(minor) } },
+        fee_splits: [],
+        payouts: [],
+      });
+    };
 
     test.each([100n, 12_550n])(
       'the hold was charged with %s, not as this request asked: two people record it, without a fee',
       async (minor) => {
         const of = await charge((o) => answer('SUCCEEDED', o.hold, usd(100n)));
         await look(of, shows(of, 'SUCCEEDED', usd(minor)));
-        expect(await refusal(of, () => confirm(of, STAFF))).toBe('SECOND_PERSON_NEEDED');
-        await confirm(of);
-        const after = await paymentOf(of.id);
-        expect(after.state).toBe('CAPTURED');
-        expect(after.capture).toMatchObject({ amount: { amount_minor: Number(minor) } });
+        await recordedWithoutFee(of, minor);
         expect(await itemsOf(of)).not.toContain('PROVIDER_CALL_MISMATCH:OPEN');
       },
     );
+
+    test.each<readonly [string, Money | undefined]>([
+      ['no fee named', undefined],
+      ['no fee taken', usd(0n)],
+      ['another fee named', usd(700n)],
+      ['exactly the fee of this request named', usd(1_255n)],
+    ])(
+      'the lost request charged exactly the amount of this one, %s: two people record it, without a fee',
+      async (_name, platformFee) => {
+        const of = await charge(lostCharge, usd(12_550n));
+        const { price } = of.job;
+        await look(of, shows(of, 'SUCCEEDED', price, platformFee));
+        expect((await paymentOf(of.id)).reported_charge).toMatchObject({
+          operation_id: of.ask.operationId,
+          read_by_user_id: STAFF,
+          shown: 'CHARGED',
+        });
+        await recordedWithoutFee(of, price.amountMinor);
+        expect(await itemsOf(of)).toContain('PROVIDER_CALL_MISMATCH:OPEN');
+      },
+    );
+
+    test('the number carried a request for a hold: a standing hold proves nothing, a hold that is gone ends the payment', async () => {
+      const of = await charge(lost, usd(100n), 'authorize');
+      await inTx((tx) => ageTestPaymentCall(tx, of.ask.operationId, WINDOW + 1));
+      expect((await requestOf(of)).not_taken).toBeNull();
+      await look(of, stands(of));
+      expect(await refusal(of, () => confirm(of))).toBe('NOTHING_TO_CONFIRM');
+      await look(of, shows(of, 'DECLINED'));
+      await confirm(of);
+      // a hold of somebody may stand under that number
+      await endedAndNewCard(of, ['PROVIDER_CALL_MISMATCH:OPEN']);
+    });
+
+    test('the number carried a charge of another hold: what is read of this one is never confirmed, and nobody is told to try', async () => {
+      const other = `pi_${randomUUID().slice(0, 12)}`;
+      const of = await charge(() => answer('SUCCEEDED', other, usd(100n)));
+      await look(of, shows(of, 'SUCCEEDED', of.job.price));
+      expect(await refusal(of, () => confirm(of))).toBe('REPORT_DISAGREES');
+      expect((await paymentOf(of.id)).reported_charge).toEqual(NOBODY);
+      expect(await itemsOf(of)).toContain('PROVIDER_CALL_MISMATCH:OPEN');
+    });
   });
 });
