@@ -1900,6 +1900,10 @@ test('G-ID-009-4: an answer without a clear result keeps the question and its ke
   await expect(question).toContainText('Your answer was not sent');
   await context.setOffline(false);
   await readAgain(page);
-  await expect(page.getByTestId('request-title')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(question).toHaveAttribute('data-step', 'ask_not_sent');
+  // back online nothing goes out by itself: the person presses again
   expect(stub.posted).toEqual([]);
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'thanks');
 });

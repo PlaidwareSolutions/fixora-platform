@@ -32,7 +32,7 @@ export function answeredAs(outcome: CommandOutcome<unknown>): Answered {
     // a refusal that is not Fulfillment's own says nothing of an earlier try that got no answer
     return own || !mayBeCarriedOut(outcome) ? 'not_needed' : 'unclear';
   }
-  return outcome.state === 'offline' && !mayBeCarriedOut(outcome) ? 'not_sent' : 'unclear';
+  return outcome.failure.kind === 'aborted' && !mayBeCarriedOut(outcome) ? 'not_sent' : 'unclear';
 }
 
 /** One question, one answer: the key is kept while no clear answer came, and nothing resends it by itself. */
@@ -60,13 +60,19 @@ export function useKeepLooking(requestId: string) {
           session: owner,
           ...(known === undefined ? {} : { intent: known }),
           earlier: last.current?.about === signature ? last.current.outcome : undefined,
-          send: (intent) =>
-            api.call('answerHomeownerQuestion', {
-              params: { requestId },
-              body: { question_id: questionId, answer: 'KEEP_LOOKING' },
-              idempotencyKey: intent.idempotencyKey,
-              correlationId: intent.correlationId,
-            }),
+          // without a connection it is not sent at all, so the person can be told so
+          send: async (intent) =>
+            !navigator.onLine
+              ? {
+                  ok: false,
+                  failure: { kind: 'aborted', correlationId: intent.correlationId, notSent: true },
+                }
+              : api.call('answerHomeownerQuestion', {
+                  params: { requestId },
+                  body: { question_id: questionId, answer: 'KEEP_LOOKING' },
+                  idempotencyKey: intent.idempotencyKey,
+                  correlationId: intent.correlationId,
+                }),
         });
         last.current = { about: signature, outcome };
         const as = answeredAs(outcome);

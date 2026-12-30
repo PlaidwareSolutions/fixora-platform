@@ -26,6 +26,12 @@ describe('what came of "yes, keep looking" (G-ID-009-4)', () => {
   ])('%s: nobody needs it any more', (code, status) => {
     expect(failed(api(code, status), 'error')).toBe('not_needed');
   });
+  it('without a connection it was not sent, unless an earlier try may have arrived', () => {
+    const offline: ApiFailure = { kind: 'aborted', correlationId: 'c', notSent: true };
+    expect(failed(offline, 'aborted')).toBe('not_sent');
+    expect(failed(offline, 'aborted', true)).toBe('unclear');
+    expect(failed({ kind: 'network', correlationId: 'c' }, 'offline')).toBe('unclear');
+  });
   it('after a try without an answer only a refusal of Fulfillment itself settles it', () => {
     expect(failed(api('AUTH_FORBIDDEN', 403), 'forbidden', true)).toBe('unclear');
     expect(failed(api('FULFILLMENT_PRECONDITION_NOT_MET', 409), 'error', true)).toBe('not_needed');
