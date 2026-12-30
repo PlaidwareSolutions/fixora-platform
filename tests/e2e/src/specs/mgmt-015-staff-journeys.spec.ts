@@ -22,8 +22,9 @@ import { CONTROL_ORIGIN } from '../harness/ports.js';
  * FIX-MGMT-015 and FIX-OPSW-015, section 22 item 3, on this machine: critical staff journeys on the
  * built Management and Operations apps, the real E2E API and PostgreSQL. No request is intercepted
  * and no answer is stubbed; the identity provider's backend alone is a stand-in, as in every spec.
- * The three Management journeys end with their entries in the audit history (item 5). It is not the
- * Staging run.
+ * Every journey ends with its entries in the audit history (item 5). That nobody approves their own
+ * policy version is proven by `policy-version-lifecycle.integration.test.ts` ("self-approval is
+ * refused outside Development ..."), not here. It is not the Staging run.
  *
  * What it leaves behind changes no other suite: a trade that is retired, a policy version for one
  * state without homes that is retired, a role that is taken away, and one concluded case.
@@ -281,6 +282,16 @@ test.describe('critical staff journeys on the real API', () => {
       }),
     ]);
     expect(result.scope.content.summary).toBe('Inspect the blower');
+    // the page has no area for reviews: they are listed among all areas, newest first
+    // (what the screens read of the case is recorded too, as often as they read it)
+    const reviews = (await history('', first)).filter(
+      (entry) => entry.startsWith('Diagnostic') && !entry.endsWith(' read'),
+    );
+    expect(reviews).toEqual([
+      'Diagnostic review conclude with result',
+      'Diagnostic review start',
+      'Diagnostic case route to review',
+    ]);
     await staff.context().close();
   });
 });

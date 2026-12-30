@@ -10,7 +10,9 @@ import {
   type MeAnswer,
   type Stubs,
   axe,
+  breakTheLayout,
   expectConsoleErrors,
+  holdReads,
   signInWithEmailCode,
   stub,
   test,
@@ -85,16 +87,44 @@ const emptied =
     return { ...answer, body: { ...body, data } };
   };
 
+/** Why a page has no check of one kind. Every row has the check or this reason, never neither. */
+interface NotHere {
+  readonly notHere: string;
+}
+
+/** The pages with no read of their own: none can be slow or refused beside the access check. */
+const NO_READ: Readonly<Record<string, string>> = {
+  '/manage': 'links only; what it shows came with the access check',
+  '/manage/policies':
+    'its list is the read the access check makes (`shell.spec.ts` refuses that one)',
+};
+
 /** A page with nothing to show. A setting nobody has set is an entry with no value, not a missing one. */
 function nothing(row: Row): Handler {
+  if (row.page === '/manage/policies') {
+    const real = row.handler();
+    return (request) =>
+      request.path === row.path.replace('/manage', '/api/v1/manage')
+        ? { status: 200, body: { data: { policies: [] }, meta: {} } }
+        : real(request);
+  }
+  if (row.page.startsWith('/manage/analytics')) {
+    // the list of what is measured is part of the program: on the first day only the figures miss
+    const real = row.handler();
+    const none = emptied(real);
+    return (request) =>
+      request.path === '/api/v1/manage/analytics/catalog' ? real(request) : none(request);
+  }
   if (row.page !== '/manage/config') return emptied(row.handler());
   const config = new ConfigStub();
   config.versions.length = 0;
   return config.handler;
 }
 
-/** What each page says when its lists are empty; the audit history's is in `baseline.spec.ts`. */
-const EMPTY: Readonly<Record<string, string>> = {
+/** What each page says when its lists are empty. */
+const EMPTY: Readonly<Record<string, string | NotHere>> = {
+  '/manage': { notHere: 'it holds no list' },
+  '/manage/policies': 'No policies.',
   '/manage/markets': 'No market yet.',
   '/manage/trades': 'No trades yet.',
   '/manage/policies/[policyName]': 'No versions yet.',
@@ -105,23 +135,40 @@ const EMPTY: Readonly<Record<string, string>> = {
   '/manage/ai': 'No rollout is recorded for this environment.',
   '/manage/campaigns': 'No campaign exists yet.',
   '/manage/campaigns/[campaignId]': 'No run is scheduled.',
+  '/manage/analytics': 'No figure is stored.',
+  '/manage/analytics/[metricKey]': 'No figure is stored.',
   '/manage/access': 'None is waiting.',
   '/manage/access/[userId]': 'No role.',
+  '/manage/audit': 'No entry matches.',
 };
 
-/** The pages whose forms mark a field that is filled in wrongly. */
-const MARKS_FIELDS: readonly string[] = [
-  '/manage/markets',
-  '/manage/trades',
-  '/manage/policies/[policyName]',
-  '/manage/pricing',
-  '/manage/config',
-  '/manage/partners',
-  '/manage/flags',
-  '/manage/ai',
-  '/manage/campaigns',
-  '/manage/audit',
-];
+/** The length limit is held by the field itself, and a field of one line takes no line break. */
+const FREE_REASON = {
+  notHere: 'its only text fields are reasons in free words, and any words are right',
+} as const;
+
+/** Whether the forms of each page mark a field that is filled in with "!". */
+const MARKS_FIELDS: Readonly<Record<string, true | NotHere>> = {
+  '/manage': { notHere: 'no form' },
+  '/manage/policies': {
+    notHere: 'its one field keeps the button off until it holds an identifier, and marks nothing',
+  },
+  '/manage/markets': true,
+  '/manage/trades': true,
+  '/manage/policies/[policyName]': true,
+  '/manage/pricing': true,
+  '/manage/config': true,
+  '/manage/partners': true,
+  '/manage/flags': true,
+  '/manage/ai': true,
+  '/manage/campaigns': true,
+  '/manage/campaigns/[campaignId]': FREE_REASON,
+  '/manage/analytics': FREE_REASON,
+  '/manage/analytics/[metricKey]': FREE_REASON,
+  '/manage/access': FREE_REASON,
+  '/manage/access/[userId]': FREE_REASON,
+  '/manage/audit': true,
+};
 
 async function enter(page: Page, row: Row, handler: Handler): Promise<Stubs> {
   const stubs = await stub(page, row.me);
@@ -135,8 +182,9 @@ async function enter(page: Page, row: Row, handler: Handler): Promise<Stubs> {
 }
 
 /**
- * Opens the first record of a list that shows one, then every closed line once, and checks the page. Some pages keep one change open at a time, so a
- * change that closed again is opened, and the page checked, once more for each.
+ * Opens the first record of a list that shows one, then every closed line once, and checks the page.
+ * Some pages keep one change open at a time, so a change that closed again is opened, and the page
+ * checked, once more for each.
  */
 async function opened(
   page: Page,
@@ -192,6 +240,19 @@ test('every page of the app has a row, and every row names a page that exists (D
   expect(ROWS.map((row) => row.page).sort()).toEqual(pages.sort());
 });
 
+test('every row says what its empty page and its wrong fields show, or why there is nothing to check', () => {
+  const rows = ROWS.map((row) => row.page).sort();
+  expect(Object.keys(EMPTY).sort()).toEqual(rows);
+  expect(Object.keys(MARKS_FIELDS).sort()).toEqual(rows);
+  // a page has a read of its own, or a reason why it has none
+  const reads = SCREENS.map((screen) => screen.page);
+  expect([...reads, ...Object.keys(NO_READ)].sort()).toEqual(rows);
+  const reasons = [...Object.values(EMPTY), ...Object.values(MARKS_FIELDS)].flatMap((entry) =>
+    typeof entry === 'object' ? [entry.notHere] : [],
+  );
+  expect([...reasons, ...Object.values(NO_READ)].filter((why) => why.trim() === '')).toEqual([]);
+});
+
 for (const row of ROWS) {
   test.describe(row.page, () => {
     test('by keyboard, and in a window of 320 pixels, with everything open', async ({ page }) => {
@@ -224,7 +285,9 @@ for (const row of ROWS) {
         await axe(page);
         await expectReflow(page);
       });
-      if (MARKS_FIELDS.includes(row.page)) expect(marked).toBeGreaterThan(0);
+      // the reason why a page marks nothing has to stay true as well
+      if (MARKS_FIELDS[row.page] === true) expect(marked).toBeGreaterThan(0);
+      else expect(marked).toBe(0);
     });
 
     test('signed out: the sign-in screen, and nothing asked of the API', async ({ page }) => {
@@ -238,28 +301,28 @@ for (const row of ROWS) {
       expect(stubs.apiRequests).toEqual([]);
     });
 
-    test('while it reads: it says so, and passes axe', async ({ page }) => {
-      const real = row.handler();
-      let slow = false;
-      const stubs = await stub(page, row.me);
-      stubs.handler = (request) => {
-        const answer = real(request);
-        return answer === undefined || !slow || ADMISSION.includes(request.path)
-          ? answer
-          : { ...answer, delayMs: 4_000 };
-      };
-      await page.goto(row.path);
-      slow = true;
-      await signInWithEmailCode(page);
-      await expect(page.getByRole('navigation').first()).toBeVisible();
-      const reads = SCREENS.some((screen) => screen.page === row.page);
-      if (reads) await expect(reading(page).first()).toBeVisible();
-      await axe(page);
-      if (reads) await expect(reading(page).first()).toBeVisible();
-    });
+    const noRead = NO_READ[row.page];
+    if (noRead !== undefined) {
+      test(`reads nothing of its own: ${noRead}`, async ({ page }) => {
+        expect(await readsOf(page, row)).toEqual([]);
+      });
+    } else {
+      test('while it reads: it says so, and passes axe', async ({ page }) => {
+        const paths = await readsOf(page, row);
+        expect(paths).not.toEqual([]);
+        await page.goto('about:blank');
+        const letGo = await Promise.all(paths.map((path) => holdReads(page, path)));
+        await enter(page, row, row.handler());
+        await expect(reading(page).first()).toBeVisible();
+        await axe(page);
+        await expect(reading(page).first()).toBeVisible();
+        for (const go of letGo) go();
+        await expect(reading(page)).toHaveCount(0);
+      });
+    }
 
     const said = EMPTY[row.page];
-    if (said !== undefined) {
+    if (typeof said === 'string') {
       test('with nothing to show: it says so, and passes axe', async ({ page }) => {
         await enter(page, row, nothing(row));
         await expect(reading(page)).toHaveCount(0);
@@ -271,11 +334,12 @@ for (const row of ROWS) {
       });
     }
 
+    if (noRead !== undefined) return;
     test('each of its reads refused on its own: it says so, and passes axe', async ({ page }) => {
       test.setTimeout(120_000);
       expectConsoleErrors(/^Failed to load resource/);
       const paths = await readsOf(page, row);
-      if (SCREENS.some((screen) => screen.page === row.page)) expect(paths).not.toEqual([]);
+      expect(paths).not.toEqual([]);
       for (const path of paths) {
         await page.goto('about:blank');
         const real = row.handler();
@@ -378,5 +442,18 @@ test('a page that cannot be drawn, and an address that is no page', async ({ pag
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expectKeyboard(page);
   await expectReflow(page);
+  await axe(page);
+});
+
+test('the layout itself cannot be drawn: the last page says so, without the app around it', async ({
+  page,
+}) => {
+  expectConsoleErrors(/./);
+  await stub(page, ADMIN_ME);
+  await page.goto('/manage');
+  await breakTheLayout(page);
+  await signInWithEmailCode(page);
+  await expect(page.getByText('Fixora management could not be shown. Try again.')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
   await axe(page);
 });
