@@ -104,7 +104,7 @@ export async function readPaymentFacts(
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
         ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
-        : null,
+        : await runtime.keptHolds.chargedDecision(tx, paymentId),
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -215,7 +215,7 @@ async function reportedChargeOf(
         : await readOfHold(tx, intent, latest.id);
     const isOlderNews =
       ofHold !== undefined &&
-      (await isAnyReportedSince(runtime, tx, payment, intent, several, ofHold.readAt, recorded));
+      (await isAnyReportedSince(runtime, tx, payment, intent, several, ofHold.readOrder, recorded));
     // a read from before the dispute is not an answer to it: the provider is asked again
     const confirmable =
       waitsForTwo &&

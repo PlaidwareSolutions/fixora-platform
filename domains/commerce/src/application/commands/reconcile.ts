@@ -1,6 +1,7 @@
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
+  type EventOrder,
   type ClosedCallRead,
   type PaymentProviderFact,
   isClosedCallReadReplaced,
@@ -99,6 +100,7 @@ import {
 } from './false-charge.js';
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isUndecidedCharge } from './ended-job-charge.js';
 import { isClosedBeforeNews, isStrayHoldReported, showsOwnHoldGone } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
@@ -311,7 +313,7 @@ async function confirmHoldGone(
       provider: payment.provider,
       intent,
       holdReference,
-      readAt: read.readAt,
+      readOrder: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -381,7 +383,7 @@ async function confirmHoldMade(
       provider: payment.provider,
       intent,
       holdReference,
-      readAt: read.readAt,
+      readOrder: read.readOrder,
     })) ||
     (intent.providerOperation === 'authorize' &&
       (await isStrayHoldReported(runtime, tx, payment, intent)))
@@ -470,6 +472,8 @@ async function confirmHoldEnded(
       actor: personActor(actor),
     });
   }
+  // no hold is left to charge: a newer proposal is over
+  await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
   return endPayment(runtime, tx, input, read, ended, readBy);
 }
 
@@ -523,7 +527,7 @@ async function setReportsAside(
       operationIds: intents.map((i) => i.operationId),
       holdReferences,
       otherHolds: referencesOf(holds, hold),
-      since: read.readAt,
+      since: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -745,15 +749,15 @@ async function releaseReportedSince(
     providerReference: null,
   });
   return reports.some(
-    (report) => report.outcome === outcome && report.storedAt.getTime() >= read.readAt.getTime(),
+    (report) => report.outcome === outcome && report.storedOrder >= read.readOrder,
   );
 }
 
 /**
  * The open items that end when two people settled the hold of this request: every one of the payment, or all but
  * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
- * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation. `of`: the hold
- * that was settled, when its request made more than one (RH-16).
+ * (ADR-0023 RH-14). When no other is open, one is opened for this confirmation. What is settled already was refused
+ * before (`intentOf`). `of`: the hold that was settled, when its request made more than one (RH-16).
  */
 async function openItemsOf(
   runtime: CommerceRuntime,
@@ -765,7 +769,6 @@ async function openItemsOf(
   const open = items.filter(
     (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
   );
-  if (open.length === 0) throw notApplicable('RESOLVED');
   const holds = await holdsOf(runtime, tx, payment);
   const settledHold = of ?? holdOfRequest(holds, intent);
   const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
@@ -789,9 +792,9 @@ async function openItemsOf(
 const contradictsSince = (
   report: RequestReport,
   fact: Pick<PaymentProviderFact, 'providerReference' | 'amount'>,
-  readAt: Date,
+  readOrder: EventOrder,
 ): boolean =>
-  report.storedAt.getTime() >= readAt.getTime() &&
+  report.storedOrder >= readOrder &&
   (report.outcome === 'DECLINED' ||
     (report.outcome === 'CONFIRMED' &&
       (report.providerReference !== fact.providerReference ||
@@ -821,7 +824,7 @@ async function refundToConfirm(
     operationIds: [intent.operationId],
     providerReference: fact.providerReference,
   });
-  if (reports.some((report) => contradictsSince(report, fact, read.readAt))) {
+  if (reports.some((report) => contradictsSince(report, fact, read.readOrder))) {
     throw notApplicable('REPORT_DISAGREES');
   }
   if (!shown.confirmable || readByUserId === null) throw notApplicable('NOTHING_TO_CONFIRM');
@@ -864,7 +867,7 @@ async function confirmChargeRead(
   const saysOtherwise = reports.some(
     (report) =>
       !(report.providerReference !== null && others.includes(report.providerReference)) &&
-      contradictsSince(report, fact, read.readAt),
+      contradictsSince(report, fact, read.readOrder),
   );
   const toFree = payment.state === 'VOID_PENDING';
   if (
@@ -1058,7 +1061,7 @@ async function confirmOneOfSeveral(
   if (about === undefined || hold === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
   const captures = await runtime.payments.listCaptures(tx, payment.id);
   const recorded = captures.map((charge) => charge.providerReference);
-  const since = about.readAt;
+  const since = about.readOrder;
   if (await isAnyReportedSince(runtime, tx, payment, intent, several, since, recorded)) {
     throw notApplicable('REPORT_DISAGREES');
   }
@@ -1135,7 +1138,14 @@ async function confirmHoldCharged(
     throw notApplicable('REPORT_DISAGREES');
   }
   const { provider } = payment;
-  if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt: read.readAt })) {
+  if (
+    await reportDisagreesWithRead(runtime, tx, {
+      provider,
+      intent,
+      fact,
+      readOrder: read.readOrder,
+    })
+  ) {
     throw notApplicable('REPORT_DISAGREES');
   }
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
@@ -1299,7 +1309,7 @@ async function confirmRefundFailed(
     operationIds: [intent.operationId],
     providerReference,
   });
-  if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedAt >= read.readAt)) {
+  if (reports.some((r) => r.outcome !== 'DECLINED' && r.storedOrder >= read.readOrder)) {
     throw notApplicable('REPORT_DISAGREES');
   }
   const check = await runtime.providerEvents.loadRefundCheckOfRead(tx, read.id);
@@ -1322,6 +1332,7 @@ async function confirmRefundFailed(
     completedAt: back.completedAt,
     takenBackAt: runtime.clock(),
     readAt: read.readAt,
+    readOrder: read.readOrder,
   });
   await handOver(runtime, tx, intent.command, back.transitions, personActor(actor));
   // what else was reported under this request, or shown in the provider's list, is not settled by this
@@ -1534,7 +1545,7 @@ async function confirmRead(
       provider: payment.provider,
       intent,
       fact,
-      readAt: read.readAt,
+      readOrder: read.readOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1549,6 +1560,10 @@ async function confirmRead(
       : { refundRead: { id: read.id, readByUserId: readBy } }),
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  if (intent.providerOperation === 'capture') {
+    // this is the charge of the hold: a newer proposal, written while it was said to have taken nothing, is over
+    await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
+  }
   if (intent.resolution === null) {
     await runtime.intents.resolveIntent(tx, operationId, {
       resolution: 'APPLIED',
@@ -1826,7 +1841,7 @@ async function confirmFoundRefund(
     await runtime.providerEvents.isRefundReported(tx, 'FAILED', {
       provider,
       providerReference,
-      since: found.startedAt,
+      since: found.startedOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1928,7 +1943,7 @@ async function confirmFoundRefundFailed(
     await runtime.providerEvents.isRefundReported(tx, 'OTHERWISE', {
       provider: payment.provider,
       providerReference: look.providerReference,
-      since: look.startedAt,
+      since: look.startedOrder,
     })
   ) {
     throw notApplicable('REPORT_DISAGREES');
@@ -1943,7 +1958,7 @@ async function confirmFoundRefundFailed(
   const { openedItemIds } = await takeOutRefund(
     runtime,
     tx,
-    { paymentId, recordedAt: back.completedAt },
+    { paymentId, recordedOrder: look.recordedOrder },
     personActor(actor),
     async () => {
       const saved = await runtime.payments.savePayment(tx, back.change);
@@ -2395,6 +2410,8 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
+    // G-COM-002-27: nobody decided yet who gets the charge of an ended job, and this item is all that says so
+    if (await isUndecidedCharge(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
     if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;

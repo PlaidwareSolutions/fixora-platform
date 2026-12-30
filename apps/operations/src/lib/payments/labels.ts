@@ -187,6 +187,11 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'The job ended, and the card hold is not freed',
     'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. When work was started and not completed, a person decides on this page: free the whole hold, or propose a charge for the work done, which a second person confirms. When the hold was reported as charged, first check that with the provider on this page; a second person confirms what it shows. When the work was completed, charge it as usual.',
   ),
+  // G-COM-002-27; this wording waits for approval
+  CHARGED_JOB_ENDED: kind(
+    'The card was charged, and no completed work is on record',
+    'The job was taken back from the company or cancelled, or Fixora could not tell how it ended, or the work was completed and the record of that has not arrived here. Look at the job first. When it says that the work was completed, do not refund because of this item: tell the commerce lead, so that the record arrives. Until then the company is not paid for this charge, and Fixora gives nothing back by itself. When the work was not completed and the customer should get the money back, refund it on this page: the whole charge takes two refunds, a part first and then the rest. This item stays until the customer has everything back, or until the completion of the work is on record. When work was started and the company may be owed something, nobody has decided yet how it is paid: leave the item open and tell the commerce lead.',
+  ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
     'The provider showed another amount, or the card fee is larger than the company’s share. Fixora does not try again by itself, and closing it does not create the payout. While the amounts differ it cannot be closed: once the provider shows the right amount, use “Read the charge again at the provider” on the payment. Otherwise tell the commerce lead first.',

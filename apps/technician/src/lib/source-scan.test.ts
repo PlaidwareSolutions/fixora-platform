@@ -54,23 +54,49 @@ const PRICE_FILES: readonly string[] = [
 ];
 /** FIX-TECH-013: the earnings screen's files, which may name the earnings read (never an amount). */
 const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnings.tsx'];
-/** Every way the app makes a date: from now or from milliseconds, at once an instant again. */
-const INSTANTS = [
-  'new Date().toISOString()',
-  'new Date(ms).toISOString()',
-  'new Date(at).toISOString()',
-  'new Date(now()).toISOString()',
-];
-const INSTANTS_OF: Readonly<Record<string, readonly string[]>> = {
-  // milliseconds here, not typed texts
+/**
+ * Every place the app makes a date or reads a text as one, by file: from now, from milliseconds, or from
+ * an instant the server or this device wrote. None is a typed text: that is read by `instantOfLocal`.
+ */
+const DATES_OF: Readonly<Record<string, readonly string[]>> = {
+  'components/findings.tsx': ['new Date().toISOString()'],
+  'components/parts.tsx': ['new Date().toISOString()'],
+  'components/sync-center.tsx': ['new Date(ms).toISOString()'],
+  'components/tasks.tsx': ['new Date().toISOString()'],
+  // two instants, the second one made by the shared rule
+  'components/typed-time-note.tsx': ['Date.parse(iso)', "Date.parse(instantOfLocal(text) ?? '')"],
+  'components/visit-time.tsx': [
+    'new Date(at).toISOString()',
+    'new Date(starts[0] ?? 0).toISOString()',
+  ],
+  // both made by the shared rule just before
+  'lib/appointment-actions.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/availability.ts': ['Date.parse(end)', 'Date.parse(start)'],
+  'lib/brief.ts': ['Date.parse(expires)'],
+  'lib/evidence.ts': ['new Date(expires)', 'Date.parse(value)'],
+  'lib/findings.ts': ['Date.parse(value)'],
+  'lib/offers.ts': ['Date.parse(offer.expiresAt)', 'Date.parse(expiresAt)'],
+  'lib/offline-queue.ts': [
+    'new Date(now()).toISOString()',
+    'Date.parse(value)',
+    'Date.parse(a.created_at)',
+    'Date.parse(b.created_at)',
+  ],
+  'lib/offline-replay.ts': ['Date.parse(operation.created_at)'],
+  'lib/parts.ts': ['Date.parse(value)'],
+  'lib/scope.ts': ['Date.parse(value)'],
+  'lib/scope-change.ts': ['Date.parse(value)'],
+  'lib/tasks.ts': ['Date.parse(value)'],
+  'lib/time.ts': ['new Date(ms).toISOString()'],
   'lib/visit-time.ts': [
     'new Date(start).toISOString()',
     'new Date(end).toISOString()',
     'new Date(startMs).toISOString()',
     'new Date(startMs + arrivalMinutes * 60_000).toISOString()',
+    'Date.parse(iso)',
+    'Date.parse(String(payload.ends_at))',
+    'Date.parse(String(payload.starts_at))',
   ],
-  'components/visit-time.tsx': ['new Date(starts[0] ?? 0).toISOString()'],
-  'lib/evidence.ts': ['new Date(expires)'],
 };
 
 const code = (file: string): string =>
@@ -422,17 +448,17 @@ describe('FIX-TECH-001 source scans', () => {
           /Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day|Month|FullYear)\(|to(Time|Date)String/,
         );
         // the shared texts would leave out whose zone it is; a day is read in a named zone
-        expect(text, name).not.toMatch(/\b(whenText|clockText)\b/);
+        expect(text, name).not.toMatch(/\b(whenText|clockText|utcText)\b/);
         for (const use of text.matchAll(/\bdayText\(([^)]*)\)/g)) {
           expect(use[1], use[0]).toMatch(/, 'UTC'$/);
         }
-        // a date is made only of now or of milliseconds, never of a typed or a served text, and is
-        // written only as an instant
-        const own = [...INSTANTS, ...(INSTANTS_OF[name] ?? [])];
+        // a date is made, or a text read as one, only where the list above says so, and every entry is used
+        const own = DATES_OF[name] ?? [];
+        for (const use of own) expect(text, name).toContain(use);
         expect(
-          own.reduce((left, instant) => left.replaceAll(instant, ''), text),
+          own.reduce((left, use) => left.replaceAll(use, ''), text),
           name,
-        ).not.toMatch(/new Date\b/);
+        ).not.toMatch(/new Date\b|\bDate\.parse\b/);
       }
     }
     const zoned = code(join(SRC, 'lib/zoned-time.ts'));

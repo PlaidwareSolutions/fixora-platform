@@ -1551,6 +1551,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    onboardsPayees: onboarding !== null,
 
     async onboardPayee(
       input: OnboardPayeeInput,

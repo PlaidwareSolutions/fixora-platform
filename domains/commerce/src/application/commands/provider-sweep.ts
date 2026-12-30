@@ -522,7 +522,7 @@ async function decide(
       source,
       kept.event.id,
       RUN,
-      kept.event.createdAt,
+      kept.fact.storedOrder,
     );
   } else if (intent.resolution === 'RECONCILIATION') {
     settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);

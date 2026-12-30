@@ -3,8 +3,6 @@
 -- about, and the read keeps in which status that hold was seen. `MADE` is a value of its own on purpose: the finding
 -- `SUCCEEDED` of a read about a hold says that the hold was CHARGED, so a hold that was made never carries it. For
 -- a version that does not know this column such a read establishes nothing.
---
--- The provisional number 0193: the last commit of the branch, renamed at landing.
 
 ALTER TABLE platform.payment_closed_call_reads
   ADD COLUMN hold_shown text CONSTRAINT payment_closed_call_reads_hold_shown_check

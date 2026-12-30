@@ -46,6 +46,8 @@ import {
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -1452,6 +1454,15 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await one.ended;
       }
     }
+    /** Why each refund of the payment was closed instead of sent, as the audit keeps it. */
+    const whyNotSent = async (paymentId: string) =>
+      (
+        await readAuditEvents(db(), {
+          actorId: COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'],
+        })
+      )
+        .filter((row) => row.resource_id === paymentId && row.action === 'payment.refund.not-sent')
+        .map((row) => (row.after_summary as { reason_code: string }).reason_code);
     const waitsForCheck = async (paymentId: string) => {
       for (const userId of [STAFF, CLOSER, CHECKER]) {
         expect((await appRejection(askRefund(paymentId, 500n, userId))).details).toEqual({
@@ -1832,6 +1843,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           } else await checkList(paymentId, won, STAFF);
           expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
           expect(fake.scripts.refund.callCount).toBe(1);
+          // the refund could leave: the record says that the person was the reason
+          expect(await whyNotSent(paymentId)).toEqual(['SAME_PERSON']);
           expect((await appRejection(askRefund(paymentId, 600n))).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',
           });
@@ -1850,6 +1863,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           amount: job.price,
         });
         expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
+        expect(await whyNotSent(paymentId)).toEqual(['DISPUTE']);
         await closeDisputes(paymentId);
         await waitsForCheck(paymentId);
         expect(fake.scripts.refund.callCount).toBe(1);
@@ -2221,6 +2235,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             precondition: 'DISPUTE_REPORTED',
           });
           expect(await checkList(paymentId, [])).toBe('MISSING_DISPUTE');
+          // the refund could leave now, but whoever asked for it closed that item: it is not sent by itself, and
+          // the request stays open for another person
+          const providerWasAsked = fake.scripts.refund.callCount;
+          expect(await app.providerCalls.advance(asked)).toMatchObject({
+            kind: 'RECONCILIATION',
+            resolved: false,
+          });
+          expect(fake.scripts.refund.callCount).toBe(providerWasAsked);
+          expect(isOpen(await requestOf(asked.operationId))).toBe(true);
+          expect(await whyNotSent(paymentId)).toEqual([]);
           const byTheCloser = askAgain(paymentId, asked.operationId, 'SEND_AGAIN', STAFF);
           expect((await appRejection(byTheCloser)).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',
@@ -3433,6 +3457,31 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         expect(await first).toBe('ALL_WON');
         expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
         await refused(ready);
+      });
+      test('G-COM-005-39: the clock is set back: the newer check is the latest, and a report after it is news', async () => {
+        const ready = await inDoubt();
+        await check(ready, listed([ready.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, ready.paymentId));
+        expect(await check(ready, listed([ready.reference, 'LOST']))).toBe('LOST');
+        expect(await shown(ready)).toMatchObject({ finding: 'LOST' });
+        await refused(ready);
+
+        const other = await inDoubt();
+        await check(other, listed([other.reference, 'WON']));
+        await inTx((tx) => clockWasAhead(tx, other.paymentId));
+        await other.report('UPDATED', CLOSED_AT + 30);
+        await closeAll(other.paymentId);
+        await refused(other);
+      });
+      test('G-COM-005-39: a check that the version before the counter makes during a deploy ends the one before it, and allows nothing itself', async () => {
+        const ready = await inDoubt();
+        for (const result of ['LOST', 'WON'] as const) {
+          await check(ready, listed([ready.reference, 'WON']));
+          await check(ready, listed([ready.reference, result]));
+          await inTx((tx) => keptByOldVersion(tx, ready));
+          expect(await shown(ready)).toMatchObject({ finding: 'NOT_READ', allows_payout: false });
+          await refused(ready);
+        }
       });
       test.each([
         ['open', 'UPDATED', 'same'],

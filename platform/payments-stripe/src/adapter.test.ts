@@ -1905,6 +1905,10 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       ),
     ).toBe('PROVIDER_REJECTED');
     expect(p.sent).toHaveLength(0);
+    // so nobody is offered it: it says so exactly while the configuration is there
+    expect(p.payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: null }).payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: ONBOARDING }).payouts.onboardsPayees).toBe(true);
   });
 
   test('with a decided configuration: the account under the key, its payouts held, then a hosted onboarding link', async () => {

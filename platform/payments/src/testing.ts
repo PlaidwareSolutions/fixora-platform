@@ -34,6 +34,7 @@ import { type VerifiedWebhook, verifyDelivery, webhookSource } from '@fixora/pla
 import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
+import { startAsking } from './ask-start.js';
 import {
   type PaymentFactAsk,
   type PaymentFactOrigin,
@@ -53,9 +54,12 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
+import { keepListedRecord } from './record-answers.js';
 import {
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
+  PAYMENT_CLOSED_CALL_READS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
   WEBHOOK_RECEIPT_OPERATION_PREFIX,
 } from './sql.js';
 
@@ -102,6 +106,8 @@ export function createScriptedPaymentProvider(
     readonly provider?: string;
     /** `false`: an account that cannot raise a hold, as every deployable has today. */
     readonly raisesHolds?: boolean;
+    /** `false`: an environment where no company account can be made, as every deployable has today. */
+    readonly onboardsPayees?: boolean;
   } = {},
 ): ScriptedPaymentProvider {
   const provider = options.provider ?? SCRIPTED_PROVIDER;
@@ -130,6 +136,7 @@ export function createScriptedPaymentProvider(
   const payouts = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['onboardsPayees', options.onboardsPayees ?? true],
       ...PAYOUT_PROVIDER_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as MarketplacePayoutProvider;
@@ -312,6 +319,33 @@ export async function ageTestPaymentCall(
 }
 
 /**
+ * TEST-ONLY (G-COM-005-39): dates every kept read of these calls an hour later, as a clock that was ahead when they
+ * were kept had done. Their numbers stay.
+ */
+export async function postdateTestCallReads(
+  tx: Transaction,
+  operationIds: readonly string[],
+): Promise<void> {
+  await tx.query(
+    "UPDATE platform.payment_closed_call_reads SET started_at = started_at + interval '1 hour' WHERE operation_id = ANY($1::uuid[])",
+    [operationIds],
+  );
+}
+
+/**
+ * TEST-ONLY (G-COM-005-39): takes the number of its start from the newest kept read of a call, as the version before
+ * the counter keeps one during a deploy. The caller has the tables' guards off.
+ */
+export async function forgetTestReadStart(tx: Transaction, operationId: string): Promise<void> {
+  for (const table of [PAYMENT_CLOSED_CALL_READS_TABLE, PAYMENT_PAYOUT_READS_TABLE]) {
+    await tx.query(
+      `UPDATE ${table} SET started_no = NULL WHERE id = (SELECT max(id) FROM ${table} WHERE operation_id = $1::uuid)`,
+      [operationId],
+    );
+  }
+}
+
+/**
  * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
  * through the port.
  * - `STALLED`: the call went out again and its process stopped; its lease has passed.
@@ -385,6 +419,13 @@ export async function keptCallAnswers(
   return rows.map((row) => row.compared);
 }
 
+/** G-COM-002-28: a second reference of the call is saved and nobody compared it yet, as after a server that stopped. */
+export const saveUncomparedReference = (
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> => keepListedRecord(tx, operationId, reference);
+
 /** G-COM-005-13: makes the kept answers of a call look like ones saved before their amount was kept. */
 export async function forgetAnswerAmounts(tx: Transaction, operationId: string): Promise<void> {
   const { rowCount } = await tx.query(
@@ -437,15 +478,16 @@ export async function keepTestClosedCallRead(
   operationId: string,
   showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
 ): Promise<void> {
-  const { rows } = await tx.query<{ readonly now: Date }>('SELECT clock_timestamp() AS now');
+  const { startedAt, startedOrder } = await startAsking(tx);
   await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
     operationId,
     'NOTHING',
     null,
     null,
-    rows[0]?.now ?? null,
+    startedAt,
     showed,
     showed === null ? null : 're_shown',
+    startedOrder,
     null,
   ]);
 }

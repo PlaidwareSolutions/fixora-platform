@@ -848,6 +848,7 @@ async function askAboutSilentPayout(
           finding: kept.finding,
           paidReference: kept.paidReference,
           readAt: kept.readAt,
+          readOrder: kept.readOrder,
           readByUserId: reader,
         })
       : Promise.resolve();

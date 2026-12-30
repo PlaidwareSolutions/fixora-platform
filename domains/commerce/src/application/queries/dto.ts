@@ -486,8 +486,9 @@ export interface PaymentFacts {
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
   /**
-   * The decision whose charge two people recorded exactly as staff decided it, only its fee is not known
-   * (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was written.
+   * The decision whose charge was made: with its fee, or recorded by two people exactly as staff decided it, only
+   * its fee is not known (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was
+   * written.
    */
   readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
@@ -772,7 +773,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
-  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  // the charge that staff decided was made as decided, also when it was first said to have taken nothing
   const asDecided =
     standingRelease(facts) !== undefined
       ? undefined
