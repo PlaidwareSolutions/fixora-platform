@@ -45,7 +45,7 @@ import {
   ResolveForm,
   TakeForm,
 } from './case-forms';
-import { Cell, Done, Fact, Loading, Records, When } from '../blocks';
+import { Cell, DoneHere, type DoneMessage, Fact, Loading, Records, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 
@@ -342,7 +342,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const shell = useShell();
   const { reporter, session, notices } = useServices();
   const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/cases' });
@@ -363,7 +363,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           userId: shell.userId,
           onDone: (message) => {
             setNotice(undefined);
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefusal: (refusal) => {
@@ -416,7 +416,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           typed is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {notice === undefined ? null : (
         <CaseNotice refusal={notice} reads={{ failed: readFailed, running: busy }} />
       )}

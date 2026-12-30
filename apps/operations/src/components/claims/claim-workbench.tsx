@@ -13,7 +13,7 @@ import { shortRef } from '../review/labels';
 import { ClaimActionForm, type ClaimContext } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS, EVIDENCE_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
+import { Coded, DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -178,7 +178,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
@@ -197,7 +197,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
           deps,
           scope: claimScope(claimId),
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
@@ -232,7 +232,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
           is kept.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a claim reference.
