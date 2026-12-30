@@ -5,6 +5,7 @@ import type {
   RecoverPayeeAccountResponse,
   UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
+import { takeFocus } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -216,16 +217,23 @@ export function UnreadableReports({
   const [read, setRead] = useState<UnreadableProviderEventListResponse>();
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<PaymentRefusal>();
-  // the button goes once everything is shown: a keyboard user goes on at the line that says so
   const count = useRef<HTMLParagraphElement>(null);
-  const done = read?.next_after === null;
+  const button = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
   useEffect(() => {
-    if (done) count.current?.focus();
-  }, [done]);
+    if (busy || !asked.current) return;
+    asked.current = false;
+    // The button was off while it read, which takes the focus from it. A keyboard user goes on there,
+    // and the page stays at the new reports. Once everything is shown the button is gone, and they go on
+    // at the line that says so. A person who went on to something else, such as the reason, stays there.
+    if (button.current === null) takeFocus(count.current);
+    else takeFocus(button.current, { preventScroll: true });
+  }, [busy]);
   const reports = read?.events ?? listed.reports;
   const total = read?.total ?? listed.total;
   if (reports.length === 0) return null;
   const more = (): void => {
+    asked.current = true;
     setBusy(true);
     setRefusal(undefined);
     void readUnreadableReports(context.deps, item.id, read?.next_after ?? null).then((answer) => {
@@ -254,7 +262,7 @@ export function UnreadableReports({
       </ul>
       {all ? null : (
         <p>
-          <button type="button" className="secondary" onClick={more} disabled={busy}>
+          <button type="button" className="secondary" ref={button} onClick={more} disabled={busy}>
             {read === undefined ? 'Show every report' : 'Show more reports'}
           </button>
         </p>

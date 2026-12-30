@@ -652,7 +652,7 @@ Not a founder decision. Example: staff refund $50 and Stripe's answer never arri
 - **Remedy (owed before any live provider key is composed).** A staff command that ends such a request once Stripe itself confirms that it never took it, with a reason, audited, and with another person than the one who then asks again (OD-COM-002-05).
 - **Built 2026-12-29 (test money; recommended option under the standing instruction),** for a first hold, a raise, a charge and a refund. 23 hours after the first try, one person asks Stripe. If its own record shows that nothing arrived, another person confirms it with a reason. No money moves. Afterwards the homeowner can enter a card again, or the raise, charge or refund can be asked for again. It is refused when anything ever said that the money moved. A question no longer sends anything: sending again is an order of its own. A raise is also ended when Stripe shows its hold as gone and never charged; its payment ends with it, and the homeowner enters a card again.
 - **Differs from the remedy above:** the second person is the one who confirms, not the one who asks again. Two people have then looked, before anything can be asked for.
-- **Still open:** a raise or a refund that Stripe answered with "pending" and never reports on. It did arrive, so this command does not serve it. A raise that did arrive, but whose answer and report were both lost, waits until its hold ends. Also the sandbox run (Z-63). **It goes on blocking live keys until both are done.**
+- **Still open:** a raise or a refund that Stripe answered with "pending" and never reports on. It did arrive, so this command does not serve it. A raise that did arrive, but whose answer and report were both lost, waits until its hold ends; it cannot happen while raises are withheld, and is a condition for switching them on (2026-12-30, G-HO-013-H5-2). Also the sandbox run (Z-63). **It goes on blocking live keys until both are done.**
 
 ### G-COM-002-17 After a stop, a refund's only item still says "declined" although Stripe answered that it was made (lead item; raised by the review of pull request #803). **Blocks live keys.**
 
@@ -1380,7 +1380,9 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 - "Send again" after a retry that was too busy is possible, unless a report is about that retry or names no request of the payout.
 - An open item stays until the outcome is recorded; nobody can close it away.
 
-**Still without a command:** a request sent more often than payouts are named for it; a request for which nobody named a payout; a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid. In each the payout stays blocked and in sight. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
+**Built 2026-12-29 for test money, a second pull request:** a request sent more often than payouts are named for it, and a request for which nobody named a payout. One person asks Stripe for the complete list of the company's payouts since the request, another one confirms what it shows (the next amendment of that day in `docs/04-domains/07-commerce.md`). When the list shows no payout of the request, nothing is settled and the payout stays blocked.
+
+**Still without a command:** a released payout that holds the reference of another one at Stripe; a payout of another amount; two that were paid; a payout that a report names for this request and its own data for another; and a payout of the same amount that somebody made by hand in Stripe's dashboard, which blocks the request for good unless it failed. Each needs a rule of the owner. In each the payout stays blocked and in sight. The same holds while Stripe's list shows no payout of the request. **Still needed before live keys:** the owner's confirmation, and the sandbox proof (Z-66).
 
 **What Fixora cannot see (a way to pay twice):**
 
@@ -1399,7 +1401,7 @@ Ana releases $400 and no answer ever comes back. Stripe then reports that payout
 
 **Remedy (owed before live keys):** the command named under G-COM-005-19, which reads every payout named for the request at Stripe and lets a second person confirm it. It must also settle a request that a later one replaced: the read of today works only on the last one. **Owner:** the lead. Not a question to the owner.
 
-**Built 2026-12-29 for test money** with G-COM-005-19 (see "Built 2026-12-29" there): the unanswered request is read at Stripe by one person and confirmed by another, also after a retry replaced it. If nobody ever named a payout for it, there is nothing to read, and it stays blocked. Still needed: the owner's confirmation and the sandbox proof (Z-66).
+**Built 2026-12-29 for test money** with G-COM-005-19 (see "Built 2026-12-29" there): the unanswered request is read at Stripe by one person and confirmed by another, also after a retry replaced it. If nobody ever named a payout for it, Stripe's complete list of the company's payouts is read instead (second pull request, G-COM-005-19); it stays blocked only when that list shows none. Still needed: the owner's confirmation and the sandbox proof (Z-66).
 
 ### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
@@ -1433,6 +1435,22 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
 
 **Sandbox run of 2026-12-29 (platform account, test money):** the account does not have it, and Stripe then refuses the hold itself when the hold asks for raises, also `if_available`. So no hold asks for them any more, and every raise is refused before any send (`holdRaises` in `PAYMENT_ENVIRONMENTS`, withheld). It is switched on by reviewed code once Stripe has switched the feature on for the accounts that charge; until then see G-HO-013-H5-1.
+
+**Condition for ever switching raises on (2026-12-30; blocks raises, not live keys by itself).** A raise that arrived while its answer and its report were both lost cannot be told apart from one that never arrived: the adapter answers "not found" to every read of a raise. It cannot happen while raises are withheld, because no raise is sent. Before `holdRaises` changes in any environment, the way out must be built and every case below shown in the provider's test mode, on a connected account:
+
+| Case | Do | Must show |
+| --- | --- | --- |
+| R0 | A hold that asks for raises (`if_available`), on a test card that allows them | Held, and `incremental_authorization.status` is `available` on its charge. Refused, as on 2026-12-29: stop |
+| R1 | Raise it, throw the answer away, read the hold | The raise's operation id in the metadata and the new amount, at the first read |
+| R2 | The same raise again, with the same key | The first answer again, the same amount |
+| R3 | A raise that the card declines | The earlier amount, and the operation id is **not** in the metadata. This case decides: if it is there, the id proves nothing |
+| R4 | A second raise with another operation id | Only the second id |
+| R5 | The reports of R1 and R3 | R1: `payment_intent.amount_capturable_updated` with the key of the raise |
+| R6 | Cancel the raised hold | Cancelled; whether the id stays is written down |
+
+- **The way out, not built.** A read of a raise by its hold and its operation id. Its id with the amount asked for: it arrived, and it is settled as a lost first hold is. Its id with another amount: a person looks. Another id, or none, with a changed amount: not proven. The earlier amount without its id: two people end it, as today. A hold that is gone: as today.
+- **Limits in the provider's documentation (read 2026-12-30).** At most 10 raise attempts per hold, declined ones included. Each raise at most 500 USD, or 500%, above the amount held before, whichever is higher. The feature belongs to interchange-plus pricing; with standard pricing it must be asked for. Fixora has no rule for the two limits yet; it needs one before raises are switched on.
+- **What holds it closed:** `environments.test.ts` fails when an environment has raises switched on while a case of `adjustAuthorization` is still in `unproven-cases.json`.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 

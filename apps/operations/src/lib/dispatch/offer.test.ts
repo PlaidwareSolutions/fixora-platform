@@ -26,6 +26,7 @@ const read = (...path: string[]): string => readFileSync(join(DOMAIN, ...path), 
 const TABLE = read('domain', 'state-machines', 'transitions.ts');
 const VOCABULARY = read('domain', 'value-objects', 'vocabulary.ts');
 const MATCHING = read('application', 'commands', 'matching-commands.ts');
+const CLOSING = read('application', 'commands', 'close-before-work-commands.ts');
 const ASSIGNMENT = read('domain', 'state-machines', 'assignment-operations.ts');
 
 const STATES: string[] = [
@@ -59,7 +60,7 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
     ]);
   });
 
-  it('the two command checks the table does not show are still there', () => {
+  it('the command checks the table does not show are still there', () => {
     // offerJob acts only on an OFFERING request
     expect(MATCHING).toContain(
       "if (request.state !== 'OFFERING') throw precondition('REQUEST_NOT_OFFERING');",
@@ -67,6 +68,10 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
     // the manual assignment acts only on a MANUAL_DISPATCH request (the OFFERING row is the accepted offer's)
     expect(ASSIGNMENT).toContain("if (request.state !== 'MANUAL_DISPATCH') {");
     expect(ASSIGNMENT).toContain("throw precondition('REQUEST_NOT_MANUAL_DISPATCH');");
+    // a try to reach the customer is recorded only then too (G-FUL-002-1, Q7a)
+    expect(CLOSING).toContain(
+      "if (request.state !== 'MANUAL_DISPATCH') throw precondition('REQUEST_NOT_MANUAL_DISPATCH');",
+    );
   });
 
   it('every state offers exactly the staff commands the sources allow from it', () => {
@@ -80,6 +85,8 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
           ? 'assign'
           : undefined,
         fromStates('takeOverAssignment').includes(state) ? 'take_over' : undefined,
+        state === 'MANUAL_DISPATCH' ? 'record_contact' : undefined,
+        fromStates('closeRequestBeforeWork').includes(state) ? 'close_asked' : undefined,
       ].filter((action): action is DispatchAction => action !== undefined);
     for (const state of STATES) {
       expect([...dispatchOffer(state)].sort(), state).toEqual(allowed(state).sort());
@@ -92,6 +99,7 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
     expect(fromStates('escalateToManualDispatch').sort()).toEqual(['MATCHING', 'OFFERING']);
     expect(fromStates('takeOverAssignment').sort()).toEqual(['ASSIGNED', 'SCHEDULED']);
     expect(fromStates('assignRequest')).toContain('MANUAL_DISPATCH');
+    expect(fromStates('closeRequestBeforeWork')).toEqual(['MANUAL_DISPATCH']);
   });
 
   it('a terminal, unknown or inherited-name state offers nothing', () => {
