@@ -16,6 +16,8 @@ export interface ClientSettings {
   readonly providerPublicToken?: string;
   /** The one storage origin evidence photos go to (FIX-TECH-010 D-6); unset, no upload is offered. */
   readonly storageOrigin?: string;
+  /** FIX-TECH-023 D-1: whether the parts screen offers to read a label from a photo. */
+  readonly labelPhoto: boolean;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
   /** FIX-TECH-015 D9: the rest of the build identity (section 11), shown in "About this app". */
   readonly release: { readonly deployedAt: string; readonly apiContractRange: string };
@@ -29,6 +31,7 @@ export interface SettingsInput {
   readonly PUBLIC_AUTH_PROVIDER: AuthProviderSetting;
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
   readonly PUBLIC_STORAGE_ORIGIN?: string | undefined;
+  readonly PUBLIC_LABEL_PHOTO?: 'off' | 'on' | undefined;
   readonly SERVICE_VERSION: string;
   /** FIX-TECH-015: Next's build id (`.next/BUILD_ID`); absent in tests and before a build. */
   readonly BUILD_ID?: string | undefined;
@@ -97,6 +100,11 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     }
     storageOrigin = storage.origin;
   }
+  const labelPhoto = input.PUBLIC_LABEL_PHOTO === 'on';
+  if (labelPhoto && !development) {
+    // OD-W12-04: the server reads a technician's photo as synthetic test data in development only
+    throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');
+  }
   const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
   const identity = buildIdentityFrom({
     version,
@@ -112,6 +120,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
     ...(storageOrigin === undefined ? {} : { storageOrigin }),
+    labelPhoto,
     // FIX-TECH-015 D9: `b` + Next's build id when there is one; the release identifier otherwise
     client: Object.freeze({
       app: identity.appName,

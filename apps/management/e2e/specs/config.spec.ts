@@ -146,6 +146,38 @@ test('where examples are not accepted the approval says so and cannot be sent; t
   await expect(now(page)).toContainText('No contact yet');
 });
 
+test('where examples are not accepted no contact is offered to be set, and the page says why', async ({
+  page,
+}) => {
+  const cs = new ConfigStub();
+  cs.examplesAccepted = false;
+  await enter(page, cs);
+  await expect(page.getByTestId('contact-examples-only')).toContainText(
+    'A contact cannot be set here yet',
+  );
+  await expect(panel(page, 'Set a contact')).toHaveCount(0);
+  await expect(page.getByLabel('Changes to the contact')).toHaveCount(0);
+  await axe(page);
+  // two examples from before: neither a change nor the way back is offered
+  for (const since of ['2026-12-01T10:00:00.000Z', '2026-12-02T10:00:00.000Z'])
+    cs.versions.push({ value: FIRST, since });
+  await page.reload();
+  await expect(now(page)).toContainText('(512) 555-0142');
+  await expect(page.getByTestId('contact-examples-only')).toContainText(
+    'A new contact cannot be entered here yet: this page',
+  );
+  await expect(panel(page, 'Change the contact')).toHaveCount(0);
+  await expect(panel(page, 'Go back to the contact before this one')).toHaveCount(0);
+  await expect(page.getByLabel('Changes to the contact')).toHaveCount(0);
+  // an earlier contact that is no example can come back
+  const real = { ...FIRST, phone: '+19992345678', email: 'help@fixora.zz', placeholder: false };
+  for (const value of [real, { ...real, hours: 'Every day' }])
+    cs.versions.push({ value, since: '2026-12-03T10:00:00.000Z' });
+  await page.reload();
+  await expect(panel(page, 'Go back to the contact before this one')).toHaveCount(1);
+  await expect(page.getByTestId('contact-examples-only')).toContainText('A new contact');
+});
+
 test('a contact somebody else moved on is read again, and an old sign-in is asked for in place', async ({
   page,
 }) => {
