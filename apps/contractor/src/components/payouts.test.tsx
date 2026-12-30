@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrgView } from '../lib/org-context';
 import { type PayoutReport, readPayouts } from '../lib/payouts';
 import { render, testServices } from '../lib/test-services';
-import { NONE_YET, PayoutsBody, PayoutsFrame } from './payouts';
+import { EXPORT_NOTE, NONE_YET, PayoutsBody, PayoutsFrame } from './payouts';
 
 const ORG = '33333333-3333-4333-8333-333333333333';
 const noop = () => undefined;
@@ -143,6 +143,26 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup.match(/data-testid="pay-waiting-job"/g)).toHaveLength(1);
     expect(markup).not.toContain('payouts-export');
     expect(body({ kind: 'current', report: report([row]) })).not.toContain('pay-waiting');
+  });
+
+  it('beside other lists the page says that the export holds the payouts only', () => {
+    const waiting = [{ work_order_id: row.work_order_id, since: '2026-11-30T10:00:00.000Z' }];
+    const ended = [
+      {
+        work_order_id: row.work_order_id,
+        outcome: 'CHARGED',
+        decided_at: '2026-11-30T10:00:00.000Z',
+      },
+    ];
+    for (const lists of [{ pay_waiting: waiting }, { unfinished_jobs: ended }]) {
+      expect(body({ kind: 'current', report: report([row], lists) })).toContain(EXPORT_NOTE);
+      // no export is offered, so there is nothing to say about it
+      expect(body({ kind: 'current', report: report([], lists) })).not.toContain(EXPORT_NOTE);
+      expect(
+        body({ kind: 'stale', reason: 'offline', report: report([row], lists) }),
+      ).not.toContain(EXPORT_NOTE);
+    }
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain(EXPORT_NOTE);
   });
 
   it('older payouts beyond the bound are said to be left out of the screen and the export', () => {

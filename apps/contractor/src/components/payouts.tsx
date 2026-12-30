@@ -46,6 +46,10 @@ export const NONE_YET = 'No payout recorded yet.';
 export const MORE_NOTE =
   'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
 
+/** Beside the export when the page has other lists too: they are not in the file. */
+export const EXPORT_NOTE =
+  'The export holds your payouts only, not the other jobs listed on this page.';
+
 const STALE_WORDS: Readonly<Record<StaleReason, string>> = Object.freeze({
   offline: 'You are offline, so this report may be out of date.',
   read_failed: 'We could not check with Fixora just now, so this report may be out of date.',
@@ -263,6 +267,7 @@ export function PayoutsBody({
     case 'current':
     case 'stale': {
       const { report } = display;
+      const offersExport = display.kind === 'current' && report.rows.length > 0;
       return (
         <>
           {display.kind === 'stale' ? (
@@ -284,7 +289,7 @@ export function PayoutsBody({
               >
                 Refresh
               </button>
-              {display.kind === 'current' && report.rows.length > 0 ? (
+              {offersExport ? (
                 <button
                   type="button"
                   data-testid="payouts-export"
@@ -297,6 +302,11 @@ export function PayoutsBody({
               ) : null}
             </div>
           </div>
+          {offersExport && report.payWaiting.length + report.unfinishedJobs.length > 0 ? (
+            <p className="help" data-testid="payouts-export-note">
+              {EXPORT_NOTE}
+            </p>
+          ) : null}
           <PayoutTable report={report} />
           {report.hasMore ? (
             <p className="help" data-testid="payouts-more">

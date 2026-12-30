@@ -235,6 +235,33 @@ test('AC: the export is a CSV of exactly the rows on screen, every cell quoted',
   for (const line of lines) expect(line.startsWith('"')).toBe(true);
 });
 
+test('AC: beside other lists the page says that the export holds the payouts only, and it does', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const others = {
+    pay_waiting: [{ work_order_id: id(8, '6'), since: '2026-11-30T10:00:00.000Z' }],
+    unfinished_jobs: [
+      { work_order_id: id(9, '6'), outcome: 'CHARGED', decided_at: '2026-11-30T10:00:00.000Z' },
+    ],
+  };
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, { ...EVERY, ...others }));
+  await signIn(page);
+  await page.goto('/payouts');
+  await expect(page.getByTestId('payouts-export-note')).toHaveText(
+    'The export holds your payouts only, not the other jobs listed on this page.',
+  );
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click(),
+  ]);
+  const text = readFileSync(await file.path(), 'utf8');
+  expect(text.trimEnd().split('\r\n')).toHaveLength(9);
+  expect(text).not.toContain(id(8, '6'));
+  expect(text).not.toContain(id(9, '6'));
+  await checkAccessibility();
+});
+
 test('AC: a state newer than this app reads as words with its code, never blank or an error (D-10)', async ({
   page,
   checkAccessibility,

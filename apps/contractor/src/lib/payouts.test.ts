@@ -173,6 +173,23 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
     expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
   });
 
+  it('the export holds the payouts only: jobs that ended unfinished are not in it', () => {
+    const report = readPayouts(
+      body({
+        unfinished_jobs: [
+          {
+            work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000902',
+            outcome: 'CHARGED',
+            decided_at: '2026-11-30T10:00:00.000Z',
+          },
+        ],
+      }),
+      ORG,
+    );
+    expect(report?.unfinishedJobs).toHaveLength(1);
+    expect(report === undefined ? '' : payoutsCsv(report)).toBe(payoutsCsv(good()));
+  });
+
   it('G-COM-005-16: the jobs whose pay waits are read whole or not at all, and never exported', () => {
     const job = (over: Record<string, unknown> = {}) => ({
       work_order_id: '0a1b2c3d-4e5f-4a6b-8c7d-000000000901',
