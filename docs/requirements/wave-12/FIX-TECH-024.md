@@ -38,6 +38,7 @@ Every dependency is DONE. A decision named after `Part 2:` or `live:` gates only
 - The microphone opens only on a press and closes on stop, on leaving the screen and at the length limit.
 - Offline, the button says it needs a connection; typing and the offline queue work as today. No recording is kept on the phone.
 - Prices are typed, not spoken.
+- "Turn it off" is offered to a person who may withdraw but not read: without the `homeowner` role the state of the consent answers 403, while withdrawing still works (FIX-ID-010, ADR-0012 amendment of 2026-12-29).
 - The microphone is allowed by `Permissions-Policy` on these screens only.
 
 ## Policy Decisions

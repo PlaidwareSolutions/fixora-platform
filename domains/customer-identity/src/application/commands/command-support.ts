@@ -25,7 +25,8 @@ import {
   IDENTITY_USER_VERSION_CONFLICT,
 } from '../../domain/errors/identity-errors.js';
 import { isReason } from '../../domain/state-machines/account.js';
-import { isUuid } from '../../domain/value-objects/identifiers.js';
+import { isUuid, isVersionIdentifier } from '../../domain/value-objects/identifiers.js';
+import { WORDING_NOT_FOR_RELEASE } from '../../domain/value-objects/voice-input-wording.draft.js';
 import type { IdentityStore } from './store.js';
 
 /**
@@ -130,6 +131,12 @@ export interface CommandRuntimeOptions {
    * until the owner-cued deployment change (runbook `account-erasure.md`, export section).
    */
   readonly privacyExport?: PrivacyExportRuntime;
+  /**
+   * FIX-ID-010 D-4: the version of the current wording of the `voice_input` consent. Absent, which is
+   * every composition that ships, the consent cannot be granted and voice input is not offered. No
+   * environment variable supplies it: opening it is a reviewed change with counsel's wording.
+   */
+  readonly voiceInputWordingVersion?: string;
 }
 
 /** The export storage and the bound on one storage call (an engineering bound, not a business value). */
@@ -168,6 +175,22 @@ export interface CommandRuntime {
   /** Milliseconds, or `undefined` while OD-W3-08 is open. */
   readonly organizationInvitationLifetimeMs: number | undefined;
   readonly privacyExport: PrivacyExportRuntime | undefined;
+  /** `undefined` while the `voice_input` consent is not offered (FIX-ID-010 D-4). */
+  readonly voiceInputWordingVersion: string | undefined;
+}
+
+/**
+ * The current wording version a composition passes, or `undefined` (FIX-ID-010 D-4). A version marked
+ * not for release is refused, so the draft in the repository cannot be opened by naming it.
+ */
+export function assertWordingVersion(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (!isVersionIdentifier(value) || value.includes(WORDING_NOT_FOR_RELEASE)) {
+    throw new TypeError(
+      'voiceInputWordingVersion must be a version identifier of at most 64 characters, not marked not-for-release, when given',
+    );
+  }
+  return value;
 }
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
@@ -182,6 +205,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     organizationInvitationLifetimeMs,
     privacyExport,
   } = options;
+  const voiceInputWordingVersion = assertWordingVersion(options.voiceInputWordingVersion);
   if (
     organizationInvitationLifetimeMs !== undefined &&
     (!Number.isSafeInteger(organizationInvitationLifetimeMs) ||
@@ -241,6 +265,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     systemActors,
     organizationInvitationLifetimeMs,
     privacyExport,
+    voiceInputWordingVersion,
   });
 }
 
