@@ -326,6 +326,13 @@ export type EffectiveConsentResponse = {
   }>;
 };
 
+/** The consent to voice input of the acting user (FIX-ID-010). */
+export type VoiceInputConsentResponse = {
+  readonly offered: boolean;
+  readonly current_version: string | null;
+  readonly status: "NOT_GRANTED" | "GRANTED" | "WITHDRAWN" | "OUTDATED";
+};
+
 /** Every consent record of the acting user, oldest first. */
 export type ConsentHistoryResponse = {
   readonly history: ReadonlyArray<{
@@ -7253,6 +7260,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
+  };
+  readonly getVoiceInputConsent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VoiceInputConsentResponse;
   };
   readonly listNotifications: {
     readonly params: undefined;

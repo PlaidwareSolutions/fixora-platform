@@ -368,7 +368,9 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
       timeout: 30_000,
     });
     await expect(page.getByTestId('payment-earlier-hold')).toHaveText('$125.50');
-    await expect(raise).toHaveCount(0);
+    // the page reads the status and then the payment: when the hold is made in between, the words of the ask
+    // stand until its next read, 5 s later (`PAYMENT_POLL.waitingMs`), which is also the default limit here
+    await expect(raise).toHaveCount(0, { timeout: 30_000 });
     await checkAccessibility();
     const now = await paymentOf(job);
     expect(now.state).toBe('AUTHORIZED');

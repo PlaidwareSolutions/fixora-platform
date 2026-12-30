@@ -45,7 +45,7 @@ If the beta includes contractors doing real work, the contractor and job-wording
 - **Met:** the evidence was read in this repository and is named. **Blocking:** not true yet, or decided only in part. **Waived in writing:** the owner accepted a named risk in a decision record; none exists. **Not checked:** the reason is given.
 - **Adopted by the lead:** a working rule the lead adopted under the standing delegation, not decided by the owner, who may object. It is counted apart and is never "met".
 - Engineering never marks an item of the owner, counsel, the CPA, the broker or a supplier as met without that person's recorded decision.
-- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. It is not a CI check yet.
+- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. CI does not fail on an open gate; it fails on a line nobody registered, an entry that is gone, or a disagreement with section 3.
 - Steps 5 and 6 of the requirement, the pilot evidence and the owner's signature, are Part 2.
 
 ## 3. Gates found in the code and the Production settings
@@ -478,3 +478,4 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-11 | A sample minimum job price sets no minimum in Production | Protection |
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
+| PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |
