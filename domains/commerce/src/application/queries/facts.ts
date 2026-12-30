@@ -18,6 +18,7 @@ import {
 } from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
+import { needsEveryHold } from '../commands/every-hold.js';
 import {
   isDisputedChargeDenied,
   isNeverConfirmed,
@@ -225,6 +226,7 @@ async function notTakenOf(
       intent.operationId,
       Object.freeze({
         possible_from: until.toISOString(),
+        every_hold: await needsEveryHold(runtime, tx, intent),
         read:
           check === undefined
             ? null

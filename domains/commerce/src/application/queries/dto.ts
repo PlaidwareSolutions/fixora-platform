@@ -228,13 +228,16 @@ export interface IntentDto {
   /**
    * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
    * cannot arrive any more, and a read by one person that shows that nothing was taken can be confirmed by another.
+   * `every_hold` (G-COM-005-15): a hold was told of and no single one can be asked about, so the read looks at
+   * every hold of the payer since the request, and proves only that all of them are gone.
    */
   readonly not_taken: {
     readonly possible_from: string;
+    readonly every_hold: boolean;
     readonly read: {
       readonly id: string;
       readonly nothing_taken: boolean;
-      /** A raise: its hold is gone and was never charged, so confirming it also ends a payment that still stood. */
+      /** The hold of a raise, or every hold of `every_hold`, is gone and was never charged, so confirming it also ends a payment that still stood. */
       readonly hold_gone: boolean;
       readonly read_at: string;
       readonly read_by_user_id: string;

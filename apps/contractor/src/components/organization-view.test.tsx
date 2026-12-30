@@ -39,6 +39,9 @@ describe('OrganizationView (AC: a signed-in contractor sees their organization; 
   it('shows nothing of an organization when it is ambiguous', () => {
     const markup = html({ phase: 'ambiguous' });
     expect(markup).toContain('data-state="ambiguous"');
+    expect(markup).toMatch(
+      /only one\. <a class="in-text"[^>]*>Contact Fixora support<\/a> for help/,
+    );
     expect(markup).not.toContain('organization-name');
   });
 
