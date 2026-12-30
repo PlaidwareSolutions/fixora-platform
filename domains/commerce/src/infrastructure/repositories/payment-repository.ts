@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, basisPoints, splitFee } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { countedOrNull, eventOrderSql } from '@fixora/platform-payments';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -84,8 +85,8 @@ const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_m
     ORDER BY c.confirmed_at DESC, c.provider_read_id LIMIT 1) AS confirmed_minor,
   (SELECT max(t.taken_back_at) FROM commerce.refund_take_backs t
     WHERE t.refund_id = refunds.id) AS taken_back_at,
-  EXISTS (SELECT 1 FROM commerce.found_refund_records f
-    WHERE f.refund_id = refunds.id) AS is_found,
+  (SELECT ${eventOrderSql('f.recorded_no', 'refunds.created_at')} FROM commerce.found_refund_records f
+    WHERE f.refund_id = refunds.id) AS recorded_order,
   EXISTS (SELECT 1 FROM commerce.found_refund_take_backs t
     WHERE t.refund_id = refunds.id) AS is_taken_out,
   (SELECT json_agg(json_build_object('id', o.id, 'amount', o.amount_minor::text,
@@ -205,7 +206,7 @@ interface RefundRow extends QueryRow {
   readonly replaces_refund_id: string | null;
   readonly confirmed_minor: string | null;
   readonly taken_back_at: Date | null;
-  readonly is_found: boolean;
+  readonly recorded_order: number | null;
   readonly is_taken_out: boolean;
   readonly outside: readonly OutsideRow[] | null;
   readonly created_at: Date;
@@ -336,7 +337,9 @@ const toRefund = (row: RefundRow): Refund =>
     requestedAt: row.requested_at,
     completedAt: row.completed_at,
     ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
-    ...(row.is_found ? { isFound: true as const } : {}),
+    ...(row.recorded_order === null
+      ? {}
+      : { isFound: true as const, recordedOrder: row.recorded_order }),
     ...(row.is_taken_out ? { isTakenOut: true as const } : {}),
     ...(row.outside === null ? {} : { outside: Object.freeze(row.outside.map(toOutside)) }),
     failedAt: row.failed_at,
@@ -469,6 +472,37 @@ export function createPaymentRepository(): PaymentRepository {
       const { rows } = await tx.query<PaymentRow>(
         `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments
           WHERE provider = $3 AND state IN ('AUTHORIZED', 'CAPTURE_PENDING')
+            AND ($1::uuid IS NULL OR (created_at, id) >
+                 (SELECT a.created_at, a.id FROM commerce.payments a WHERE a.id = $1::uuid))
+          ORDER BY created_at, id
+          LIMIT $2`,
+        [after, input.limit, input.provider],
+      );
+      return Object.freeze(rows.map(toPayment));
+    },
+
+    async listChargesWithoutCompletion(tx: Transaction, input) {
+      const operation = 'listChargesWithoutCompletion';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const after = input.afterPaymentId ?? null;
+      assertThat(after === null || isUuid(after), operation, 'afterPaymentId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // the creation time never changes, so a payment that moved meanwhile keeps its place
+      const { rows } = await tx.query<PaymentRow>(
+        `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments
+          WHERE provider = $3 AND state IN ('CAPTURED', 'PARTIALLY_REFUNDED', 'DISPUTED')
+            AND NOT EXISTS (SELECT 1 FROM commerce.work_order_service_facts s
+                 WHERE s.work_order_id = payments.work_order_id AND s.kind = 'WORK_COMPLETED')
+            AND NOT EXISTS (SELECT 1 FROM commerce.reconciliation_items i
+                 WHERE i.payment_id = payments.id AND i.status = 'OPEN'
+                   AND i.kind = 'CHARGED_JOB_ENDED')
             AND ($1::uuid IS NULL OR (created_at, id) >
                  (SELECT a.created_at, a.id FROM commerce.payments a WHERE a.id = $1::uuid))
           ORDER BY created_at, id
@@ -960,8 +994,8 @@ export function createPaymentRepository(): PaymentRepository {
         operation,
         `INSERT INTO commerce.refund_take_backs
            (refund_id, payment_id, operation_id, provider_read_id, read_by_user_id,
-            confirmed_by_user_id, completed_at, taken_back_at, read_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING refund_id`,
+            confirmed_by_user_id, completed_at, taken_back_at, read_at, read_no)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING refund_id`,
         [
           input.refundId,
           paymentId,
@@ -972,6 +1006,7 @@ export function createPaymentRepository(): PaymentRepository {
           input.completedAt,
           input.takenBackAt,
           input.readAt,
+          countedOrNull(input.readOrder),
         ],
       );
       const row = (

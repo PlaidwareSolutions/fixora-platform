@@ -56,6 +56,96 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payout-evaluation.ts',
 ]);
 
+/** Time windows, and the comparisons that docs/implementation/FIX-COM-005-plan.md lists under G-COM-005-39. */
+const TIMES_THAT_STAY: readonly string[] = [
+  'application/commands/earlier-payouts.ts: askedAt.getTime() - REPORT_CLOCK_TOLERANCE_MS',
+  'application/commands/earlier-requests.ts: item.updatedAt < call.answerPossibleUntil',
+  'application/commands/earlier-requests.ts: item.updatedAt > request.updatedAt',
+  'application/commands/every-hold.ts: item.updatedAt.getTime() >= lastAt',
+  'application/commands/not-taken.ts: read.startedAt > call.answerPossibleUntil',
+  'application/commands/not-taken.ts: read.startedAt >= until',
+  'application/commands/payout-commands.ts: request.updatedAt >= answer.savedAt',
+  'application/commands/payout-facts.ts: one.askedAt.getTime() - other.askedAt.getTime',
+  'application/commands/payout-facts.ts: one.createdAt.getTime() - other.createdAt.getTime',
+  'application/commands/provider-sweep.ts: kept.fact.recordedAt.getTime() >= decision.now.getTime(',
+  'application/commands/refund-checks.ts: c.startedAt > call.answerPossibleUntil',
+  'application/commands/refund-checks.ts: r.updatedAt < startedAt',
+  'application/commands/refund-checks.ts: refund.updatedAt < startedAt',
+  'application/commands/refund-cover.ts: a.askedAt.getTime() - b.askedAt.getTime',
+  'application/commands/refund-cover.ts: of.askedAt >= found.askedAt',
+  'application/commands/refund-cover.ts: other.askedAt < by.askedAt',
+  'application/commands/refund-cover.ts: owedSince > askedAt',
+  'application/commands/refund-news.ts: settledAt >= own.createdAt',
+  'application/commands/saved-answers.ts: answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs',
+  'application/queries/kept-hold.ts: b.recordedAt.getTime() - a.recordedAt.getTime',
+  'application/queries/queries.ts: b.createdAt.getTime() - a.createdAt.getTime',
+  'domain/state-machines/dispute-result.ts: report.receivedAt.getTime() < startedAt.getTime(',
+  'infrastructure/repositories/customer-reference-repository.ts: ORDER BY asked_at',
+  'infrastructure/repositories/intent-repository.ts: ORDER BY asked_at',
+  'infrastructure/repositories/intent-repository.ts: ORDER BY asked_at',
+  'infrastructure/repositories/intent-repository.ts: ORDER BY i.asked_at',
+  'infrastructure/repositories/intent-repository.ts: ORDER BY i.asked_at',
+  'infrastructure/repositories/intent-repository.ts: ORDER BY i.resolved_at',
+  'infrastructure/repositories/intent-repository.ts: asked_at < $1',
+  'infrastructure/repositories/intent-repository.ts: i.asked_at < $1',
+  'infrastructure/repositories/intent-repository.ts: i.resolved_at < $2',
+  'infrastructure/repositories/intent-repository.ts: i.resolved_at >= $1',
+  'infrastructure/repositories/intent-repository.ts: max(t.confirmed_at',
+  'infrastructure/repositories/kept-hold-repository.ts: ORDER BY confirmed_at',
+  'infrastructure/repositories/kept-hold-repository.ts: max(r.confirmed_at',
+  'infrastructure/repositories/operation-repository.ts: ORDER BY recorded_at',
+  'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
+  'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
+  'infrastructure/repositories/payee-onboarding-repository.ts: ORDER BY asked_at',
+  'infrastructure/repositories/payee-status-repository.ts: ORDER BY asked_at',
+  'infrastructure/repositories/payee-status-repository.ts: ORDER BY i.detected_at',
+  'infrastructure/repositories/payee-status-repository.ts: asked_at > clock_timestamp(',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY c.confirmed_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payment-repository.ts: ORDER BY recorded_at',
+  'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.asked_at',
+  'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.resolved_at',
+  'infrastructure/repositories/payout-release-repository.ts: ORDER BY r.resolved_at',
+  'infrastructure/repositories/payout-release-repository.ts: i.detected_at >= r.resolved_at',
+  'infrastructure/repositories/payout-release-repository.ts: r.resolved_at < $1',
+  'infrastructure/repositories/payout-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/payout-repository.ts: ORDER BY p.created_at',
+  'infrastructure/repositories/payout-repository.ts: ORDER BY recorded_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY f.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY f.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY f.recorded_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY known.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.created_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY r.recorded_at',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at < $1',
+  'infrastructure/repositories/records-repositories.ts: f.recorded_at <= i.detected_at',
+  'infrastructure/repositories/records-repositories.ts: held.requested_at <= i.resolved_at',
+  'infrastructure/repositories/records-repositories.ts: max(item.updated_at',
+  'infrastructure/repositories/unreadable-event-repository.ts: ORDER BY created_at',
+  'infrastructure/repositories/unreadable-event-repository.ts: ORDER BY i.detected_at',
+  'infrastructure/repositories/unreadable-event-repository.ts: ORDER BY u.created_at',
+  'infrastructure/repositories/unreadable-event-repository.ts: ORDER BY u.created_at',
+  'payments: silent-payouts.ts: read.started_at < from',
+  'payments: sql.ts: ORDER BY a.saved_at',
+  'payments: sql.ts: ORDER BY a.saved_at',
+  'payments: sql.ts: ORDER BY a.saved_at',
+  'payments: sql.ts: ORDER BY created_at',
+  'payments: sql.ts: a.saved_at <= $2',
+  'payments: sql.ts: a.saved_at <= $2',
+  'payments: sql.ts: clock_timestamp() < created_at',
+  'payments: sql.ts: created_at > clock_timestamp(',
+];
+
 /** The index ranges inside the parentheses of every `.transaction(` call. */
 function transactionRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
@@ -221,7 +311,7 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
     // that a refund is of no disputed payment and not sent by whoever dealt with a dispute of it (G-COM-002-26, G-COM-005-34), then the refunds this one replaces; G-COM-005-40: that no record of money given back another way waits; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId, sentAgainBy\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await noOutsideRecordOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('OUTSIDE_RECORD_WAITING'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*const stop = await disputeStopsRefund\(runtime, tx, operationId, sentAgainBy\);\s*if \(stop !== undefined\) throw new RefundRetryBlocked\(stop\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await noOutsideRecordOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('OUTSIDE_RECORD_WAITING'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -261,6 +351,50 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
   });
 });
 
+describe('G-COM-005-39: what came first is counted, and not read from a clock', () => {
+  const TIME =
+    '(?:asked|created|updated|started|stored|closed|read|saved|confirmed|recorded|received|kept|notTaken|settled|detected|resolved)(?:At|_at)';
+  const COMPARED = new RegExp(
+    `[\\w.]*\\b${TIME}(?:\\.getTime\\(\\))?\\s*[<>]=?\\s*[\\w.$(]+|[\\w.]+(?:\\(\\))?\\s*[<>]=?\\s*[\\w.]*\\b${TIME}\\b|(?:max\\(|ORDER BY )[\\w.]*\\b${TIME}\\b|[\\w.]*\\b${TIME}(?:\\.getTime\\(\\))?\\s*-\\s*[\\w.]+`,
+    'g',
+  );
+  const comparedIn = (text: string) => [...text.matchAll(COMPARED)].map(([found]) => found);
+  const base = fileURLToPath(new URL('../../', import.meta.url));
+  const found = [
+    ['', base],
+    ['payments: ', `${base}../../../platform/payments/src/`],
+  ]
+    .flatMap(([where = '', dir = '']) =>
+      readdirSync(dir, { recursive: true, encoding: 'utf8' })
+        .filter(
+          (name) =>
+            name.endsWith('.ts') && !/(\.(test|test-support)|(^|\/)testing)\.ts$/.test(name),
+        )
+        .flatMap((name) =>
+          comparedIn(stripComments(readFileSync(`${dir}${name}`, 'utf8'))).map(
+            (one) => `${where}${name}: ${one}`,
+          ),
+        ),
+    )
+    .sort();
+
+  test('the probe is real: a report beside a read is found, in code and in SQL', () => {
+    expect(comparedIn('return read.readAt > receivedAt;')).toHaveLength(1);
+    expect(comparedIn('reported !== null && reported > read.startedAt')).toHaveLength(1);
+    expect(comparedIn('AND f.created_at >= $3')).toHaveLength(1);
+    expect(comparedIn('SELECT max(k.created_at) FROM')).toHaveLength(1);
+    expect(comparedIn('ORDER BY c.started_at DESC LIMIT 1')).toHaveLength(1);
+    expect(comparedIn('ORDER BY r.asked_at, r.created_at, r.id')).toHaveLength(1);
+    expect(comparedIn('(a, b) => a.askedAt.getTime() - b.askedAt.getTime()')).toHaveLength(1);
+    expect(comparedIn('report.storedOrder >= read.readOrder')).toEqual([]);
+  });
+
+  test('no new comparison of these times: which of two things came first is asked of their orders', () => {
+    // each of these asks how long ago something was, or is named in the plan as one that stays a time
+    expect(found).toEqual(TIMES_THAT_STAY);
+  });
+});
+
 describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
   const askers = (name: string): string[] =>
     sources
@@ -287,6 +421,8 @@ describe('G-COM-002-33: whether a refund was paid is answered in one place', () 
     expect(askers('wasRefundSaidPaid').sort()).toEqual([
       'commands/earlier-requests.ts',
       'commands/not-taken.ts',
+      // a refund that was pending and then shown as failed is owed again (G-COM-002-16)
+      'commands/reconcile.ts',
       'commands/refund-attempts.ts',
       'commands/refund-checks.ts',
       'commands/refund-found.ts',

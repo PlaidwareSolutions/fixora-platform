@@ -1,5 +1,6 @@
 import { type Money, isZero, money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
+import type { EventOrder } from '@fixora/platform-payments';
 
 import type {
   ProviderCallIntent,
@@ -28,18 +29,57 @@ export interface NotPaidNow {
 export const saysOwed = ({ kind }: Pick<ReconciliationItem, 'kind'>): boolean =>
   kind !== 'PROVIDER_ANSWER_CONFLICT';
 
-type ItemTimes = Pick<ReconciliationItem, 'detectedAt' | 'resolvedAt'>;
+type ItemTimes = Pick<
+  ReconciliationItem,
+  'openedOrder' | 'closedOrder' | 'detectedAt' | 'resolvedAt'
+>;
 
-export function closedSpansOf(items: readonly ItemTimes[]): readonly ClosedSpan[] {
-  const isOpenAt = (at: Date) => (item: ItemTimes) =>
-    item.detectedAt <= at && (item.resolvedAt === null || item.resolvedAt > at);
+/**
+ * What came first is counted (G-COM-005-39). The amounts are worked out on the clock of the refunds, so an item is
+ * placed there on the side of each refund made by hand on which it was closed or opened, whatever its own time says.
+ */
+function placed(order: EventOrder, at: Date, found: readonly Refund[]): Date {
+  let place = at.getTime();
+  for (const { recordedOrder, requestedAt } of found) {
+    if (recordedOrder !== undefined && recordedOrder > order) {
+      place = Math.min(place, requestedAt.getTime() - 1);
+    }
+  }
+  for (const { recordedOrder, requestedAt } of found) {
+    if (recordedOrder !== undefined && recordedOrder <= order) {
+      place = Math.max(place, requestedAt.getTime());
+    }
+  }
+  return new Date(place);
+}
+
+export function closedSpansOf(
+  items: readonly ItemTimes[],
+  refunds: readonly Refund[],
+): readonly ClosedSpan[] {
+  const found = refunds.filter((r) => r.isFound === true);
   const closings = items
-    .flatMap(({ resolvedAt }) => (resolvedAt === null ? [] : [resolvedAt]))
-    .sort((a, b) => a.getTime() - b.getTime())
-    .filter((at, index, all) => at.getTime() !== all[index - 1]?.getTime())
-    .filter((at) => !items.some(isOpenAt(at)));
-  const openings = items.map((item) => item.detectedAt).sort((a, b) => a.getTime() - b.getTime());
-  return closings.map((from) => ({ from, until: openings.find((at) => at > from) ?? null }));
+    .flatMap(({ closedOrder: order, resolvedAt: at }) =>
+      order === null || at === null ? [] : [{ order, at }],
+    )
+    .filter(
+      ({ order }) =>
+        !items.some(
+          (item) =>
+            item.openedOrder <= order && (item.closedOrder === null || item.closedOrder > order),
+        ),
+    )
+    .sort((a, b) => a.order - b.order);
+  const openings = items
+    .map(({ openedOrder: order, detectedAt: at }) => ({ order, at }))
+    .sort((a, b) => a.order - b.order);
+  return closings.map(({ order, at }) => {
+    const next = openings.find((one) => one.order > order);
+    return {
+      from: placed(order, at, found),
+      until: next === undefined ? null : placed(next.order, next.at, found),
+    };
+  });
 }
 
 /**
@@ -58,6 +98,7 @@ export async function refundsNotPaidOf(
   const notPaid = new Map<string, NotPaid>();
   const closedSpans = new Map<string, readonly ClosedSpan[]>();
   if (paymentId === undefined) return { notPaid, closedSpans };
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const tookNothing = await refundsThatTookNothing(runtime, tx, paymentId, { andDeclined: true });
   for (const { refundId, operationId } of intents) {
     if (refundId === null || !tookNothing.has(refundId)) continue;
@@ -66,7 +107,7 @@ export async function refundsNotPaidOf(
     const open = items.filter((item) => item.status === 'OPEN');
     if (!despiteConflict && open.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) continue;
     notPaid.set(refundId, open.length > 0 ? 'OWED' : 'CLOSED');
-    closedSpans.set(refundId, closedSpansOf(items.filter(saysOwed)));
+    closedSpans.set(refundId, closedSpansOf(items.filter(saysOwed), refunds));
   }
   return { notPaid, closedSpans };
 }
@@ -508,12 +549,13 @@ export function coveredByHand(now: RefundsNow, refundId: string): ReadonlyMap<st
  * of it. Not one that a person had closed before it was covered, and not one that is covered in another way now.
  */
 export function owedAgainWithout(
-  { refundId, recordedAt }: { readonly refundId: string; readonly recordedAt: Date },
+  refundId: string,
   before: RefundsNow,
   after: RefundsNow,
 ): ReadonlySet<string> {
   const lost = coveredByHand(before, refundId);
   const wasOwed = amountsStillOwed(before);
+  const recorded = before.refunds.find((r) => r.id === refundId)?.requestedAt;
   return new Set(
     [...amountsStillOwed(after)].flatMap(([id, left]) => {
       const since = lost.get(id);
@@ -521,7 +563,8 @@ export function owedAgainWithout(
       const wasCovered = since !== undefined || (then !== undefined && isZero(then));
       if (isZero(left) || !wasCovered) return [];
       const last = before.closedSpans.get(id)?.at(-1);
-      const isClosedBefore = last?.until === null && last.from < (since ?? recordedAt);
+      const covered = since ?? recorded;
+      const isClosedBefore = last?.until === null && covered !== undefined && last.from < covered;
       return isClosedBefore ? [] : [id];
     }),
   );

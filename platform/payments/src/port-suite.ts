@@ -55,7 +55,7 @@ import {
  * its cases; and the first case compares the table with the methods the provider's objects really
  * have, so it does not pass without them either.
  */
-type MethodsOf<T> = Exclude<keyof T, 'provider' | 'raisesHolds'>;
+type MethodsOf<T> = Exclude<keyof T, 'provider' | 'raisesHolds' | 'onboardsPayees'>;
 export type PortMethod = MethodsOf<PaymentGateway> | MethodsOf<MarketplacePayoutProvider>;
 
 /** What a provider can be made to do. `ANSWERED`: the call has one good answer and no status. */

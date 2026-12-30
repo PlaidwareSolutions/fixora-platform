@@ -1,6 +1,7 @@
 import { type Money, applyRate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
+  type EventOrder,
   type PaymentCallStanding,
   type PaymentProviderFact,
   latestClosedCallRead,
@@ -48,6 +49,10 @@ import type { CommerceRuntime } from './runtime.js';
  *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
  *   charged (FIX-COM-005 box 4); then a person records that.
  * - The hold of an ended payment that was said to be charged: `false-charge.ts`.
+ * - A refund that the provider answered with "pending" and never reported on (G-COM-002-16). Its request is still
+ *   open. It is read by the provider's own reference from that answer.
+ * - A raise in the same position, or whose answer was lost. The hold is read: when it names this raise and keeps
+ *   exactly its amount, the raise was made.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
@@ -263,7 +268,7 @@ export async function isOwnHoldSaidChargedByOther(
   tx: Transaction,
   intents: readonly ProviderCallIntent[],
   holds: readonly (string | null)[],
-  since: Date | null,
+  since: EventOrder | null,
   /** Only a hold that it names. */
   namedOnly = false,
 ): Promise<boolean> {
@@ -271,11 +276,11 @@ export async function isOwnHoldSaidChargedByOther(
     if (!(await isNumberOfOtherCharge(runtime, tx, intent))) continue;
     if ((await readPaymentCall(tx, intent.operationId))?.operation !== 'capture') continue;
     const said = (await listOwnAnswers(tx, intent.operationId)).some(
-      ({ state, providerReference, savedAt }) =>
+      ({ state, providerReference, savedOrder }) =>
         state === 'SUCCEEDED' &&
         (providerReference === null ? !namedOnly : holds.includes(providerReference)) &&
-        (since === null || savedAt >= since) &&
-        (intent.notTakenAt === null || savedAt >= intent.notTakenAt),
+        (since === null || savedOrder >= since) &&
+        (intent.notTakenOrder === null || savedOrder >= intent.notTakenOrder),
     );
     if (said) return true;
   }
@@ -360,6 +365,11 @@ export async function providerReadStanding(
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (makesHold(intent)) {
     if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (intent.providerOperation === 'adjustAuthorization') {
+    // while it is open its payment stays on the hold: a charge, a release and an end wait for it
+    if (intent.resolution !== null) return 'NO';
+    const recorded = await readPaymentCall(tx, intent.operationId);
+    if (recorded?.status !== 'PENDING' && recorded?.status !== 'UNKNOWN') return 'NO';
   } else if (isReplacedHoldRelease(intent)) {
     // the payment waits for nothing here, and no confirmed read would move it
     return 'NO';
@@ -380,6 +390,8 @@ export async function providerReadStanding(
       ) {
         return 'NO';
       }
+    } else if (intent.resolution === null) {
+      if ((await readPaymentCall(tx, intent.operationId))?.status !== 'PENDING') return 'NO';
     } else if (intent.resolution !== 'RECONCILIATION') return 'NO';
   }
   const call = await readPaymentCallStanding(tx, intent.operationId);
@@ -552,13 +564,16 @@ export async function reportDisagreesWithRead(
     readonly provider: string;
     readonly intent: ProviderCallIntent;
     readonly fact: PaymentProviderFact;
-    readonly readAt: Date;
+    readonly readOrder: EventOrder;
   },
 ): Promise<boolean> {
   const { fact, intent } = input;
   if (fact.providerReference === null) throw new Error('provider read: a finding names its object');
   const release = intent.providerOperation === 'releaseAuthorization';
   const aboutCharge = isCaptureAttempt(intent) || release;
+  let subject: 'CAPTURE' | 'REFUND' | 'AUTHORIZATION_ADJUSTMENT' = 'REFUND';
+  if (aboutCharge) subject = 'CAPTURE';
+  else if (intent.providerOperation === 'adjustAuthorization') subject = 'AUTHORIZATION_ADJUSTMENT';
   const requests = [
     ...(aboutCharge ? (await chargesOf(runtime, tx, intent.paymentId)).requests : []),
     ...(isCaptureAttempt(intent) ? [] : [intent]),
@@ -568,12 +583,12 @@ export async function reportDisagreesWithRead(
   }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: aboutCharge ? 'CAPTURE' : 'REFUND',
+    subject,
     operationIds: requests.map((r) => r.operationId),
     providerReference: fact.providerReference,
   });
   return reports.some((report) => {
-    if (report.outcome === 'DECLINED') return report.storedAt.getTime() >= input.readAt.getTime();
+    if (report.outcome === 'DECLINED') return report.storedOrder >= input.readOrder;
     if (report.outcome !== 'CONFIRMED') return false;
     return (
       report.providerReference !== fact.providerReference ||
@@ -594,7 +609,7 @@ export async function holdReportedSince(
     readonly provider: string;
     readonly intent: ProviderCallIntent;
     readonly holdReference: string;
-    readonly readAt: Date;
+    readonly readOrder: EventOrder;
   },
 ): Promise<boolean> {
   const reports = await runtime.providerEvents.listRequestReports(tx, {
@@ -604,8 +619,7 @@ export async function holdReportedSince(
     providerReference: input.holdReference,
   });
   return reports.some(
-    (report) =>
-      report.outcome === 'CONFIRMED' && report.storedAt.getTime() >= input.readAt.getTime(),
+    (report) => report.outcome === 'CONFIRMED' && report.storedOrder >= input.readOrder,
   );
 }
 
@@ -631,18 +645,28 @@ export async function isHoldReportedCharged(
   if (intent.providerOperation === 'replaceAuthorization' && holdReferences.length === 0) {
     return false;
   }
-  return (
+  const known = referencesOf(await holdsOf(runtime, tx, payment));
+  const isReported = async (
+    references: readonly string[],
+    named: string | null = null,
+  ): Promise<boolean> =>
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
       provider,
       operationIds: [intent.operationId],
-      holdReferences,
-      otherHolds: referencesOf(await holdsOf(runtime, tx, payment)).filter(
-        (reference) => !holdReferences.includes(reference),
-      ),
-      since: await reportsCountFrom(runtime, tx, payment.id, [intent]),
-    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
-  );
+      holdReferences: references,
+      otherHolds: known.filter((reference) => !references.includes(reference)),
+      since: (await reportsCountFrom(runtime, tx, payment.id, [intent], named))?.order ?? null,
+    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references });
+  const distinct = [...new Set(holdReferences)];
+  if (distinct.length < 2) return isReported(distinct);
+  // each one was found to be charged or not by itself, and a charge that is recorded waits for nobody (RH-16)
+  const charges = await runtime.payments.listCaptures(tx, payment.id);
+  for (const reference of distinct) {
+    if (charges.some((charge) => charge.providerReference === reference)) continue;
+    if (await isReported([reference], reference)) return true;
+  }
+  return false;
 }
 
 /**

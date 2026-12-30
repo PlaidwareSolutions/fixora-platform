@@ -1298,6 +1298,22 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
           expect(closed).not.toHaveProperty('covered');
         });
 
+        test('G-COM-005-39: the clock is set back before the person closes the rest: only what it covered is owed again', async () => {
+          const of = await declined();
+          const first = byHand(3_000);
+          await look(of, 'DECLINED', { others: [first] });
+          later();
+          await recordFound(of);
+          const recordedAt = world.now;
+          world.now = new Date(recordedAt.getTime() - 30_000);
+          await closeItems(of.paymentId, THIRD_STAFF);
+          world.now = recordedAt;
+          await takeBack(of, first);
+          await settled(of, [failed(first)]);
+          expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_DECLINED']);
+          await isOwedAgain(of, 3_000);
+        });
+
         test('closed before it was recorded: it stays closed', async () => {
           const of = await declined();
           await closeItems(of.paymentId, THIRD_STAFF);

@@ -178,7 +178,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (46 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -996,6 +996,21 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
     },
     {
+      // FIX-OPSW-008: how far the setup is; a company the matrix does not have is not found
+      operationId: 'getPayeeSetup',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/payees/${randomUUID()}/onboarding`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_PAYEE_NOT_FOUND',
+      },
+    },
+    {
       // G-COM-002-11 (a): another setup address for a company that has its account
       operationId: 'renewPayeeOnboardingAddress',
       permission: 'payee.onboard',
@@ -1136,9 +1151,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (45 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 45 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 46 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(45);
+    expect(ROWS).toHaveLength(46);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

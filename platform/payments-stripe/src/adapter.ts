@@ -1013,6 +1013,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (!sent.ok) return sent.answer;
       const intent = sent.value;
       const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
+      // an answer about another hold says nothing of this charge: the outcome stays unknown, and a person looks
+      if (reference !== composite(hold.account, hold.objectId)) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       const at = answeredAt(intent, clock);
       if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
       if (intent.status !== 'succeeded') throw failure('PROVIDER_INVALID_RESPONSE', operation);
@@ -1394,6 +1398,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       });
     }
     if (subject === 'CAPTURE') {
+      const named = isRecord(intent.metadata) ? intent.metadata[ADJUSTMENT_METADATA_KEY] : null;
+      const raise = typeof named === 'string' && UUID.test(named) ? named : null;
       switch (intent.status) {
         case 'succeeded':
           return Object.freeze({
@@ -1414,6 +1420,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             found: false,
             holdStands: true as const,
             heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+            // the raise that the hold names, when one succeeded (G-HO-013-H5-2)
+            ...(raise === null ? {} : { raisedBy: raise }),
           });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
@@ -1533,6 +1541,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    onboardsPayees: onboarding !== null,
 
     async onboardPayee(
       input: OnboardPayeeInput,

@@ -216,6 +216,23 @@ describe('G-COM-002-23: a refund is always sent', () => {
     fake.scripts.refund.script(answer('SUCCEEDED', reference, BigInt(minor)));
     return app.providerCalls.advance(followUpOf(asked));
   };
+  /**
+   * Twelve payments whose first refund the provider refused and that staff asked for again, for a race that is run
+   * once on each. They are made at the same time: one after the other took most of the time of such a test.
+   */
+  async function forTwelveRaces() {
+    const made = await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        const { id } = await captured();
+        const first = followUpOf(await refund(id, 12_000));
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(first);
+        return { id, first, second: followUpOf(await refund(id, 12_000)) };
+      }),
+    );
+    expect(fake.scripts.refund.callCount).toBe(made.length);
+    return made;
+  }
   /** The provider reports the refund of this request; `beforeCommit` runs while the report is held. */
   async function report(
     operationId: string | null,
@@ -472,16 +489,19 @@ describe('G-COM-002-23: a refund is always sent', () => {
     );
 
     test('at the same moment, many times: sent only when the send came first, and then a person is told', async () => {
-      for (let round = 0; round < 12; round += 1) {
-        const { id, first, second, before } = await askedAgain('REFUSED');
+      for (const [round, { id, first, second }] of (await forTwelveRaces()).entries()) {
+        fake.scripts.refund.reset();
+        fake.scripts.refund.script(answer('SUCCEEDED', 're_2', 12_000n));
+        // the report is recorded faster than the refund is sent: in half of the rounds it starts later
+        const later = round % 2 === 0 ? 0 : round * 3;
         const [sent] = await Promise.all([
           app.providerCalls.advance(second),
-          report(first.operationId, 12_000),
+          new Promise((done) => setTimeout(done, later)).then(() =>
+            report(first.operationId, 12_000),
+          ),
         ]);
-        const calls = fake.scripts.refund.callCount - before;
-        expect(calls).toBe(sent.kind === 'APPLIED' ? 1 : 0);
+        expect(fake.scripts.refund.callCount).toBe(sent.kind === 'APPLIED' ? 1 : 0);
         expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_ANSWER_CONFLICT');
-        fake.scripts.refund.reset();
       }
     });
 
@@ -752,18 +772,15 @@ describe('G-COM-002-23: a refund is always sent', () => {
     });
 
     test('the report and the second send at the same moment, many times: sent exactly once', async () => {
-      for (let round = 0; round < 12; round += 1) {
-        const { first, id } = await ended('REFUSED');
-        const second = followUpOf(await refund(id, 12_000));
-        const before = fake.scripts.refund.callCount;
+      for (const { id, first, second } of await forTwelveRaces()) {
+        fake.scripts.refund.reset();
         fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, 12_000n));
         await Promise.all([
           app.providerCalls.advance(second),
           report(first.operationId, 12_000, 'DECLINED'),
         ]);
-        expect(fake.scripts.refund.callCount - before).toBe(1);
+        expect(fake.scripts.refund.callCount).toBe(1);
         expect((await paymentOf(id)).state).toBe('PARTIALLY_REFUNDED');
-        fake.scripts.refund.reset();
       }
     });
   });

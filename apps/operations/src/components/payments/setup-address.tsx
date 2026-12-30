@@ -20,6 +20,9 @@ import { shortRef, when } from '../review/labels';
 
 const LOST =
   'No setup address came with the answer, and the company needs one to finish. Make a new one on the company’s page.';
+/** After a start: the account is made, and the same section offers a new address. */
+const STARTED_WITHOUT =
+  'The company has its account now, but no usable setup address came with the answer. Make a new one here.';
 const NONE_USABLE = 'No usable setup address came with the answer. Ask for another one.';
 
 function AddressPanel({
@@ -118,7 +121,10 @@ export function useSetupAddresses(): {
   return {
     take: (answer) => {
       const setup = setupAddressOf(answer, session.getState().status === 'signed_in');
-      if (setup === undefined) return 'result' in answer ? LOST : NONE_USABLE;
+      if (setup === undefined) {
+        if ('result' in answer) return LOST;
+        return 'provider' in answer ? STARTED_WITHOUT : NONE_USABLE;
+      }
       setAway(undefined);
       setShown((all) => [...all.filter((s) => s.companyId !== setup.companyId), setup]);
       return 'A setup address came with the answer. It is shown once, on this page.';

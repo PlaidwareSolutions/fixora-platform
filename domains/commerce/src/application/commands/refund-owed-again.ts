@@ -101,11 +101,7 @@ export async function closeRefundItem<T>(
 export async function takeOutRefund<T>(
   runtime: CommerceRuntime,
   tx: Transaction,
-  {
-    paymentId,
-    refundId,
-    recordedAt,
-  }: { readonly paymentId: string; readonly refundId: string; readonly recordedAt: Date },
+  { paymentId, refundId }: { readonly paymentId: string; readonly refundId: string },
   actor: CommerceEventActor,
   takeBack: () => Promise<T>,
 ): Promise<{ readonly done: T; readonly openedItemIds: readonly string[] }> {
@@ -113,7 +109,7 @@ export async function takeOutRefund<T>(
   const before = await refundsNow(runtime, tx, paymentId, options);
   const done = await takeBack();
   const after = await refundsNow(runtime, tx, paymentId, options);
-  const owedAgain = owedAgainWithout({ refundId, recordedAt }, before, after);
+  const owedAgain = owedAgainWithout(refundId, before, after);
   const openedItemIds: string[] = [];
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
     if (intent.refundId === null || !owedAgain.has(intent.refundId)) continue;

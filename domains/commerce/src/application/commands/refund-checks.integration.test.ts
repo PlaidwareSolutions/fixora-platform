@@ -38,6 +38,8 @@ import {
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -48,6 +50,7 @@ import {
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { closeItem } from './advance.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
@@ -360,15 +363,18 @@ describe('a second refund of a payment', () => {
   });
 
   /** A report that nothing connects. */
-  const reportUnconnected = () =>
-    report({
-      subject: 'REFUND',
-      outcome: 'CONFIRMED',
-      providerReference: `re_${randomUUID().slice(0, 12)}`,
-      amount: FIFTY,
-      occurredAt: AT,
-      operationId: null,
-    });
+  const reportUnconnected = (beforeCommit?: () => Promise<void>) =>
+    report(
+      {
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        providerReference: `re_${randomUUID().slice(0, 12)}`,
+        amount: FIFTY,
+        occurredAt: AT,
+        operationId: null,
+      },
+      beforeCommit,
+    );
   /** The provider reports a dispute of the last charge. */
   const reportDispute = () =>
     report({
@@ -380,13 +386,17 @@ describe('a second refund of a payment', () => {
       operationId: null,
       dispute: { stage: 'OPENED', disputedReference: lastCharge },
     });
-  async function report(data: Parameters<typeof paymentWebhookData>[0]): Promise<void> {
+  async function report(
+    data: Parameters<typeof paymentWebhookData>[0],
+    beforeCommit?: () => Promise<void>,
+  ): Promise<void> {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(eventId, paymentWebhookData(data));
     const delivery = await inTx((tx) => readPaymentWebhook(tx, verified, fake.providers.provider));
     await inTx(async (tx) => {
       await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
-      return app.providerWebhooks.record(tx, delivery);
+      await app.providerWebhooks.record(tx, delivery);
+      await beforeCommit?.();
     });
   }
 
@@ -628,8 +638,10 @@ describe('a second refund of a payment', () => {
     await inTx((tx) =>
       tx.query(
         `INSERT INTO commerce.refund_checks
-           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
-         VALUES (gen_random_uuid(), $1, $2, $3, true, 'AS_RECORDED', now() - interval '1 hour')`,
+           (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at,
+            started_no)
+         VALUES (gen_random_uuid(), $1, $2, $3, true, 'AS_RECORDED', now() - interval '1 hour',
+                 nextval('platform.event_order_seq'))`,
         [of.paymentId, of.ask.operationId, OTHER_STAFF],
       ),
     );
@@ -941,6 +953,67 @@ describe('a second refund of a payment', () => {
       });
     });
 
+    // G-COM-005-39: each step comes after the one before it, although every time of what is there is ahead of it
+    test('the clock is set back between the steps: reports and looks still count in the order they came', async () => {
+      const setBack = (paymentId: string) => inTx((tx) => clockWasAhead(tx, paymentId));
+      const paymentId = await captured();
+      await setBack(paymentId);
+      const one = byHand();
+      await reportByHand(one);
+      const operationId = (await paymentOf(paymentId)).refund_list_operation_id;
+      if (operationId === undefined) throw new Error('the list cannot be asked for');
+      const of: Asked = { paymentId, refundId: '', ask: { operationId }, reference: '' } as Asked;
+      const look = async (actor: string, ...shownNow: Shown[]) => {
+        await setBack(paymentId);
+        fake.scripts.listRefunds.script(listed(...shownNow));
+        await ask(of, actor);
+      };
+      // the newest look decides what is offered
+      await look(STAFF, one, byHand());
+      expect(await foundOf(paymentId)).toHaveLength(2);
+      await look(STAFF, one);
+      expect(await foundOf(paymentId)).toHaveLength(1);
+      await setBack(paymentId);
+      await record(paymentId);
+      await look(OTHER_STAFF, one);
+      await closeItems(paymentId, OTHER_STAFF);
+      // a report that it failed, and then a look that shows it as failed: each is the last word until a newer look
+      await setBack(paymentId);
+      await reportByHand(one, 'DECLINED');
+      expect(await refusal(paymentId, STAFF)).toEqual(NOT_CHECKED);
+      await look(OTHER_STAFF, { ...one, status: 'DECLINED' });
+      expect(await refusal(paymentId, STAFF)).toEqual(NOT_CHECKED);
+      await look(OTHER_STAFF, one);
+      await closeItems(paymentId, OTHER_STAFF);
+      await expect(askRefund(paymentId, STAFF)).resolves.toBeDefined();
+    });
+
+    test('G-COM-005-39: a look that the version before the counter makes during a deploy ends the one before it, and offers nothing itself', async () => {
+      const of = await plainNo('declined');
+      const one = byHand();
+      await check(of, 'declined', [one]);
+      expect(await foundOf(of.paymentId)).toHaveLength(1);
+      for (const now of [[one], []]) {
+        await check(of, 'declined', now);
+        await inTx((tx) => keptByOldVersion(tx, of));
+        expect(await foundOf(of.paymentId)).toEqual([]);
+      }
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toHaveProperty('precondition');
+      await check(of, 'declined', [one]);
+      await record(of.paymentId);
+    });
+
+    test('the same for a report that it failed, before it is recorded: refused', async () => {
+      const of = await plainNo('declined');
+      const one = byHand();
+      await check(of, 'declined', [one]);
+      await inTx((tx) => clockWasAhead(tx, of.paymentId));
+      await reportByHand(one, 'DECLINED');
+      expect(await refusedRecord(() => record(of.paymentId), of.paymentId)).toMatchObject({
+        reason: 'REPORT_DISAGREES',
+      });
+    });
+
     test('a refund that Fixora asked for is undecided: it may be that very one, so it is settled first', async () => {
       const of = await plainNo('declined');
       const one = byHand();
@@ -1228,7 +1301,7 @@ describe('a second refund of a payment', () => {
       expect(await inQuestion(of.paymentId)).toHaveLength(1);
     });
 
-    test('the last two alerts are closed at the same moment: one of them stays', async () => {
+    test('two of them fail: each has an alert of its own, and neither is closed for the other', async () => {
       const { of, one } = await settledByHand();
       const other = byHand(usd(1_000n));
       const later = await askRefund(of.paymentId, OTHER_STAFF, 1_000);
@@ -1275,7 +1348,58 @@ describe('a second refund of a payment', () => {
         return { closing };
       });
       const ended = await both.closing;
-      expect(ended.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(ended.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      expect(await openKinds(of.paymentId)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_ANSWER_CONFLICT',
+      ]);
+    });
+
+    test('a command that settles another doubt closes its alert with it: a new one is opened at once', async () => {
+      const { of, one, refundId } = await settledByHand();
+      await reportByHand(one, 'DECLINED');
+      const alerts = async () =>
+        (await paymentOf(of.paymentId)).reconciliation_items
+          .filter((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.status === 'OPEN')
+          .map((i) => i.id);
+      const [alert, ...others] = await alerts();
+      if (alert === undefined) throw new Error('no alert');
+      expect(others).toEqual([]);
+      const runtime = runtimeFor(db(), world, fake.providers);
+      await inTx(async (tx) => {
+        await runtime.payments.lockPayment(tx, of.paymentId);
+        await closeItem(runtime, tx, alert, OTHER_STAFF);
+      });
+      const after = await alerts();
+      expect(after).toHaveLength(1);
+      expect(after).not.toContain(alert);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      // answered, it is closed like any other, and nothing new is opened
+      await check(of, 'declined', [one]);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await alerts()).toEqual([]);
+    });
+
+    test('the look at another request shows it as failed: it gets an alert under its own', async () => {
+      const { of, one, refundId } = await settledByHand();
+      const later = await askRefund(of.paymentId, OTHER_STAFF, 1_000);
+      fake.scripts.refund.script(answer('DECLINED', later.reference, null));
+      await app.providerCalls.advance(later.ask);
+      await check(later, 'declined', [{ ...one, status: 'DECLINED' }]);
+      expect(await inQuestion(of.paymentId)).toEqual([refundId]);
+      // whatever staff close, one that tells of this refund stays
+      for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
+        if (item.status !== 'OPEN') continue;
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            reason: 'looked at it',
+            expectedVersion: item.version,
+          }),
+        ).catch(() => undefined);
+      }
       expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
     });
 
@@ -1462,6 +1586,70 @@ describe('a second refund of a payment', () => {
         expect(await refusedRecord(() => takeBack(of.paymentId), of.paymentId)).toMatchObject({
           reason: 'REPORT_DISAGREES',
         });
+      });
+
+      // G-COM-005-39: every time of what is there is ahead of the step that comes after it
+      test('the clock is set back between the steps: the record, the looks and the reports count in the order they came', async () => {
+        const of = await plainNo('declined');
+        const { paymentId } = of;
+        const setBack = () => inTx((tx) => clockWasAhead(tx, paymentId));
+        const waiting = { reason: 'CONFIRMATION_WAITING' };
+        await closeItems(paymentId, OTHER_STAFF);
+        await setBack();
+        const one = byHand(FIFTY);
+        await check(of, 'declined', [one]);
+        await record(paymentId);
+        await check(of, 'declined', [failedOne(one)]);
+        await setBack();
+        await check(of, 'declined', [one]);
+        expect(await failedOf(paymentId)).toEqual([]);
+        await setBack();
+        await check(of, 'declined', [failedOne(one)]);
+        await setBack();
+        await reportByHand(one);
+        expect(await refusedRecord(() => takeBack(paymentId), paymentId)).toMatchObject({
+          reason: 'REPORT_DISAGREES',
+        });
+        await check(of, 'declined', [failedOne(one)]);
+        await takeBack(paymentId);
+        await check(of, 'declined', [failedOne(one)]);
+        await closeAlert(paymentId);
+        // it had been closed as not owed before the record was made
+        expect(await openKinds(paymentId)).toEqual([]);
+        // called paid once more, by a report and then by a look: only a list asked for after that ends it
+        await setBack();
+        await reportByHand(one);
+        expect((await appRejection(closeAlert(paymentId))).details).toMatchObject(waiting);
+        await check(of, 'declined', [one]);
+        await setBack();
+        expect((await appRejection(closeAlert(paymentId))).details).toMatchObject(waiting);
+        await check(of, 'declined', [failedOne(one)]);
+        await closeAlert(paymentId);
+        expect(await openKinds(paymentId)).toEqual([]);
+      });
+
+      test('G-COM-005-39: a look that the version before the counter makes during a deploy takes nothing back and ends no alert', async () => {
+        const { of, one } = await settledByHand();
+        await check(of, 'declined', [failedOne(one)]);
+        const [look] = await failedOf(of.paymentId);
+        const oldVersionLooks = async () => {
+          await check(of, 'declined', [failedOne(one)]);
+          await inTx((tx) => keptByOldVersion(tx, of));
+        };
+        await oldVersionLooks();
+        expect(await failedOf(of.paymentId)).toEqual([]);
+        expect(
+          await refusedRecord(() => takeBack(of.paymentId, THIRD_STAFF, look), of.paymentId),
+        ).toMatchObject({ reason: 'READ_REPLACED' });
+        await check(of, 'declined', [failedOne(one)]);
+        await takeBack(of.paymentId);
+        await reportByHand(one);
+        await oldVersionLooks();
+        expect((await appRejection(closeAlert(of.paymentId))).details).toMatchObject({
+          reason: 'CONFIRMATION_WAITING',
+        });
+        await check(of, 'declined', [failedOne(one)]);
+        await closeAlert(of.paymentId);
       });
 
       test('two confirmations, reports and the regular check at once: taken back once, and owed once', async () => {
@@ -1894,6 +2082,151 @@ describe('a second refund of a payment', () => {
     });
   });
 
+  describe('G-COM-005-39: what came first is counted, whatever the clock says', () => {
+    const setBack = (of: Asked) => inTx((tx) => clockWasAhead(tx, of.paymentId));
+
+    test('a report after the clock was set back: the check before it does not count, a new one does', async () => {
+      const of = await plainNo('declined');
+      await check(of, 'declined');
+      await setBack(of);
+      await reportUnconnected();
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+      await check(of, 'declined');
+      expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    test('the same just before the send: it is not sent', async () => {
+      const of = await plainNo('declined');
+      await check(of, 'declined');
+      const second = await askRefund(of.paymentId, OTHER_STAFF);
+      await setBack(of);
+      await reportUnconnected();
+      await app.providerCalls.advance(second.ask);
+      expect(sent()).toBe(1);
+    });
+
+    test('a check that is not clear, after the clock was set back, ends the clear one before it', async () => {
+      const of = await plainNo('declined');
+      await check(of, 'declined');
+      await setBack(of);
+      await check(of, 'declined', UNKNOWN);
+      await closeItems(of.paymentId, OTHER_STAFF);
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+      // and a clear one ends that, although every time of the earlier ones is ahead of it
+      await setBack(of);
+      await check(of, 'declined');
+      expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    /** The report is stored, and its transaction ends only when the returned function is called. */
+    async function reportHeldOpen() {
+      let stored: () => void = () => undefined;
+      let commit: () => void = () => undefined;
+      const isStored = new Promise<void>((resolve) => (stored = resolve));
+      const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+      const done = reportUnconnected(async () => {
+        stored();
+        await mayCommit;
+      });
+      done.catch(() => undefined);
+      await Promise.race([isStored, done]);
+      return async () => {
+        commit();
+        await done;
+      };
+    }
+
+    test('numbers and commits cross: a check that began after the report arrived counts, although the report is saved last', async () => {
+      const of = await plainNo('declined');
+      const commit = await reportHeldOpen();
+      await check(of, 'declined');
+      await commit();
+      // the provider was asked after its report had arrived, so its list knew of it
+      expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    test('and the other way round: a check that began before the report arrived does not, although it is saved last', async () => {
+      const of = await plainNo('declined');
+      const slow = await slowCheck(of, STAFF);
+      const commit = await reportHeldOpen();
+      await slow([]);
+      await commit();
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+    });
+
+    /** A row as the version before the counter wrote it. */
+    const withoutNumber = (
+      table: 'refund_checks' | 'provider_event_facts' | 'provider_call_intents',
+      column: string,
+    ) =>
+      inTx(async (tx) => {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        await tx.query(
+          `UPDATE commerce.${table} SET ${column} = NULL WHERE ${column} =
+             (SELECT max(${column}) FROM commerce.${table})`,
+        );
+      });
+
+    test('a check whose start has no number does not count, whatever its time, beside a report or alone', async () => {
+      const of = await plainNo('declined');
+      await check(of, 'declined');
+      await inTx((tx) => keptByOldVersion(tx, of));
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+      await reportUnconnected();
+      await check(of, 'declined');
+      await inTx((tx) => keptByOldVersion(tx, of));
+      await setBack(of);
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+      await check(of, 'declined');
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    test('a report without a number is older than a numbered check; two rows without one keep the order of their times', async () => {
+      const of = await plainNo('declined');
+      // everything up to the report is from before the counter
+      await withoutNumber('provider_call_intents', 'asked_no');
+      await check(of, 'declined');
+      await withoutNumber('refund_checks', 'started_no');
+      await withoutNumber('refund_checks', 'kept_no');
+      await reportUnconnected();
+      await withoutNumber('provider_event_facts', 'stored_no');
+      expect(await refusal(of.paymentId, OTHER_STAFF)).toEqual(NOT_CHECKED);
+      await check(of, 'declined');
+      expect(await refusal(of.paymentId, STAFF)).toEqual(SECOND_PERSON);
+      await expect(askRefund(of.paymentId, OTHER_STAFF)).resolves.toBeDefined();
+    });
+
+    test('every change of a request takes a new number, also when the statement names none', async () => {
+      const of = await askRefund(await captured());
+      const change = async () =>
+        (
+          await inTx((tx) =>
+            tx.query<{ asked: string; changed: string }>(
+              `UPDATE commerce.provider_call_intents SET updated_at = now() WHERE operation_id = $1
+                RETURNING asked_no::text AS asked, changed_no::text AS changed`,
+              [of.ask.operationId],
+            ),
+          )
+        ).rows[0];
+      const [first, second] = [await change(), await change()];
+      expect(Number(first?.changed)).toBeGreaterThan(Number(first?.asked));
+      expect(Number(second?.changed)).toBeGreaterThan(Number(first?.changed));
+    });
+
+    test('no session keeps numbers for itself: what one connection takes later is always the higher number', async () => {
+      const { rows } = await inTx((tx) =>
+        tx.query<{ cache: string; cycles: boolean }>(
+          `SELECT seqcache::text AS cache, seqcycle AS cycles FROM pg_sequence
+            WHERE seqrelid = 'platform.event_order_seq'::regclass`,
+        ),
+      );
+      expect(rows).toEqual([{ cache: '1', cycles: false }]);
+    });
+  });
+
   describe('RC-10: the list as a whole, whatever became of the refund that was asked about', () => {
     /** The provider shows this refund as paid, and these others beside it. */
     async function foundPaid(of: Asked, others: readonly Shown[], actor = STAFF) {
@@ -2076,30 +2409,31 @@ describe('a second refund of a payment', () => {
       await inTx((tx) =>
         tx.query(
           `INSERT INTO commerce.refund_checks
-             (payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at)
-           VALUES ($1, $2, $3, false, 'DIFFERENT', clock_timestamp())`,
+             (payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at, started_no)
+           VALUES ($1, $2, $3, false, 'DIFFERENT', clock_timestamp(),
+                   nextval('platform.event_order_seq'))`,
           [of.paymentId, of.ask.operationId, STAFF],
         ),
       );
       const kept = await inTx(async (tx) => {
-        const { rows } = await tx.query<{ at: string }>(
-          'SELECT max(created_at)::text AS at FROM commerce.refund_checks WHERE operation_id = $1',
+        const { rows } = await tx.query<{ no: number }>(
+          'SELECT max(kept_no)::int AS no FROM commerce.refund_checks WHERE operation_id = $1',
           [of.ask.operationId],
         );
-        return rows[0]?.at ?? null;
+        return rows[0]?.no ?? 0;
       });
-      const look = (plus: string) =>
+      const look = (plus: number) =>
         inTx((tx) =>
           tx.query(
             `INSERT INTO commerce.refund_checks
-               (payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at, created_at)
-             VALUES ($1, $2, $3, false, 'AS_RECORDED', $4::timestamptz + $5::interval, $4::timestamptz + interval '1 second')`,
-            [of.paymentId, of.ask.operationId, STAFF, kept, plus],
+               (payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at, started_no)
+             VALUES ($1, $2, $3, false, 'AS_RECORDED', clock_timestamp(), $4)`,
+            [of.paymentId, of.ask.operationId, STAFF, kept + plus],
           ),
         );
-      await look('0');
+      await look(0);
       expect(await refusal(of.paymentId, OTHER_STAFF, 2_000)).toEqual(NOT_CHECKED);
-      await look('1 millisecond');
+      await look(1);
       await expect(askRefund(of.paymentId, OTHER_STAFF, 2_000)).resolves.toBeDefined();
     });
 
@@ -2294,7 +2628,7 @@ describe('a second refund of a payment', () => {
     expect(new Set(refusedWith)).toEqual(
       new Set(['VERSION_CONFLICT', 'COMMERCE_PRECONDITION_NOT_MET']),
     );
-  });
+  }, 120_000); // a payment of its own for each read of the command
 
   test('a check is kept as it was made', async () => {
     const of = await plainNo('declined');

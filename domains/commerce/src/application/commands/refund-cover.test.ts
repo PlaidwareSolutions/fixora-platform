@@ -683,7 +683,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
           const after = nowOf([a, ...refunds], { a: 'CLOSED' }, closed);
           expect(isRefundCovered(a, before)).toBe(true);
           return [
-            [...owedAgainWithout({ refundId: 'i', recordedAt: at(4) }, before, after)],
+            [...owedAgainWithout('i', before, after)],
             Number(amountsStillOwed(after).get('a')?.amountMinor),
           ];
         };
@@ -696,9 +696,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         const stands = refund('i', 6, 6_000, { isFound: true, paid: 6 });
         const before = nowOf([a, part, stands], { a: 'CLOSED' }, { a: [[5]] });
         const after = nowOf([a, part, later], { a: 'CLOSED' }, { a: [[5]] });
-        expect([...owedAgainWithout({ refundId: 'i', recordedAt: at(6) }, before, after)]).toEqual([
-          'a',
-        ]);
+        expect([...owedAgainWithout('i', before, after)]).toEqual(['a']);
         // meanwhile the 30.00 could be written down: nobody gave them up. The 20.00 could not
         expect(outsideRoom(before).get('a')).toEqual({
           owed: money(0n, 'USD'),
@@ -714,17 +712,33 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         expect(outsideRoom(now).has('b')).toBe(false);
       });
 
+      test('an item stands on the side of a refund made by hand on which it was closed, whatever the clock says', () => {
+        const one = { ...hand(10, 3_000), recordedOrder: 50 };
+        const item = (closed: number, minute: number) => [
+          { openedOrder: 1, closedOrder: closed, detectedAt: at(1), resolvedAt: at(minute) },
+        ];
+        // closed after the record, and the clock was set back in between
+        expect(closedSpansOf(item(60, 5), [a, one])).toEqual([{ from: at(10), until: null }]);
+        expect(closedSpansOf(item(60, 12), [a, one])).toEqual([{ from: at(12), until: null }]);
+        // closed before it, and the clock says after
+        const [before] = closedSpansOf(item(40, 12), [a, one]);
+        expect(before?.from.getTime()).toBe(at(10).getTime() - 1);
+        expect(closedSpansOf(item(40, 5), [a, one])).toEqual([{ from: at(5), until: null }]);
+      });
+
       test('it was closed while no item was open: from the last closing until the next item', () => {
         const item = (detected: number, resolved?: number) => ({
+          openedOrder: detected,
+          closedOrder: resolved ?? null,
           detectedAt: at(detected),
           resolvedAt: resolved === undefined ? null : at(resolved),
         });
-        expect(closedSpansOf([])).toEqual([]);
-        expect(closedSpansOf([item(1)])).toEqual([]);
-        expect(closedSpansOf([item(1, 5)])).toEqual([{ from: at(5), until: null }]);
-        expect(closedSpansOf([item(1, 5), item(2, 6)])).toEqual([{ from: at(6), until: null }]);
-        expect(closedSpansOf([item(1, 5), item(8)])).toEqual([{ from: at(5), until: at(8) }]);
-        expect(closedSpansOf([item(1, 5), item(8, 9)])).toEqual([
+        expect(closedSpansOf([], [])).toEqual([]);
+        expect(closedSpansOf([item(1)], [])).toEqual([]);
+        expect(closedSpansOf([item(1, 5)], [])).toEqual([{ from: at(5), until: null }]);
+        expect(closedSpansOf([item(1, 5), item(2, 6)], [])).toEqual([{ from: at(6), until: null }]);
+        expect(closedSpansOf([item(1, 5), item(8)], [])).toEqual([{ from: at(5), until: at(8) }]);
+        expect(closedSpansOf([item(1, 5), item(8, 9)], [])).toEqual([
           { from: at(5), until: at(8) },
           { from: at(9), until: null },
         ]);
@@ -794,18 +808,28 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
         const items = new Map(
           booked.map(({ id }, index) => [
             id,
-            [{ detectedAt: at(index + 1), resolvedAt: null as Date | null }],
+            [
+              {
+                openedOrder: index + 1,
+                closedOrder: null as number | null,
+                detectedAt: at(index + 1),
+                resolvedAt: null as Date | null,
+              },
+            ],
           ]),
         );
         const hands: Hand[] = [];
         const read = (): RefundsNow => ({
           refunds,
           notPaid: new Map(booked.map(({ id, isOpen }) => [id, isOpen ? 'OWED' : 'CLOSED'])),
-          closedSpans: new Map([...items].map(([id, own]) => [id, closedSpansOf(own)])),
+          closedSpans: new Map([...items].map(([id, own]) => [id, closedSpansOf(own, refunds)])),
         });
         const closeItem = (one: Booked, minute: number): void => {
           one.isOpen = false;
-          for (const item of items.get(one.id) ?? []) item.resolvedAt ??= at(minute);
+          for (const item of items.get(one.id) ?? []) {
+            item.resolvedAt ??= at(minute);
+            item.closedOrder ??= minute;
+          }
         };
         for (let minute = 10; minute < 24; minute += 1) {
           const step = draw(['hand', 'hand', 'close', 'back', 'back']);
@@ -860,11 +884,7 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
           const after = read();
           for (const id of step === 'back'
             ? owedAgainWithout(
-                {
-                  refundId:
-                    refunds.find((r) => !before.refunds.includes(r) && r.isTakenOut)?.id ?? '',
-                  recordedAt: at(0),
-                },
+                refunds.find((r) => !before.refunds.includes(r) && r.isTakenOut)?.id ?? '',
                 before,
                 after,
               )
@@ -872,7 +892,12 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
             const one = booked.find((b) => b.id === id);
             if (one === undefined || one.isOpen) continue;
             one.isOpen = true;
-            items.get(id)?.push({ detectedAt: at(minute), resolvedAt: null });
+            items.get(id)?.push({
+              openedOrder: minute,
+              closedOrder: null,
+              detectedAt: at(minute),
+              resolvedAt: null,
+            });
           }
           for (const one of booked) {
             if (one.isOpen && isRefundCovered(one, read()) && step === 'hand')

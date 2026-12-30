@@ -888,6 +888,17 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
     expect(answer).toMatchObject({ status: 'SUCCEEDED', processingFee: null });
   });
 
+  test.each(['succeeded', 'processing'])(
+    'an answer about another hold (%s) says nothing of this charge: its outcome stays unknown',
+    async (status) => {
+      const p = ports([ok(object('payment_intent_captured', { id: 'pi_Fx0000000005', status }))]);
+      expect(
+        await failureCode(p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+      expect(p.sent).toHaveLength(1);
+    },
+  );
+
   test('a card refused on this very capture (402 card_error naming its intent) is a DECLINED answer', async () => {
     const p = ports([error('capture_card_declined')]);
     expect(await p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)).toEqual({
@@ -1453,7 +1464,22 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
         CONTEXT,
       ),
-    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n) });
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(15_500n), raisedBy: OP });
+  });
+
+  test('a name of a raise that is no request of Fixora is left out (G-HO-013-H5-2)', async () => {
+    const p = ports([
+      ok({
+        ...object('payment_intent_requires_capture'),
+        metadata: { fixora_adjustment_operation_id: 'something else' },
+      }),
+    ]);
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false, holdStands: true, heldAmount: USD(12_550n) });
   });
 
   test('a refund read by its reference names that refund', async () => {
@@ -1826,6 +1852,10 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       ),
     ).toBe('PROVIDER_REJECTED');
     expect(p.sent).toHaveLength(0);
+    // so nobody is offered it: it says so exactly while the configuration is there
+    expect(p.payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: null }).payouts.onboardsPayees).toBe(false);
+    expect(ports([], { payeeOnboarding: ONBOARDING }).payouts.onboardsPayees).toBe(true);
   });
 
   test('with a decided configuration: the account under the key, its payouts held, then a hosted onboarding link', async () => {

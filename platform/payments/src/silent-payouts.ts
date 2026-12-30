@@ -4,6 +4,7 @@ import { type Database, type Transaction, isInsideTransaction } from '@fixora/pl
 
 import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction, readPaymentCallStanding } from './calls.js';
+import type { EventOrder } from './event-order.js';
 import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import type { PayoutListAnswer, StatusAnswer } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
@@ -14,6 +15,7 @@ import {
   INSERT_STUCK_PAYOUT_READ_SQL,
   LATEST_PAYOUT_FAILURE_READ_SQL,
   LATEST_PAYOUT_READ_SQL,
+  STANDING_PAYOUT_FINDINGS_SQL,
   NEWEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
@@ -103,12 +105,13 @@ export async function readSilentPayout(
     if (!isAcceptedPayout(row)) return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: a payout call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    const started = (await tx.query<{ started_at: string; started_no: number }>(READ_STARTED_SQL))
+      .rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
-    return { row, asked, startedAt: started.started_at };
+    return { row, asked, startedAt: started.started_at, startedNo: started.started_no };
   });
   if (begun === undefined) return NOT_ACCEPTED;
-  const { row, asked, startedAt } = begun;
+  const { row, asked, startedAt, startedNo } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
@@ -128,7 +131,13 @@ export async function readSilentPayout(
   const shown = shownResult(answer, row.provider_reference, asked);
   const finding = shown?.finding ?? 'NOTHING';
   const kept = await database.transaction((tx) =>
-    tx.query(INSERT_PAYOUT_READ_SQL, [operationId, finding, shown?.occurredAt ?? null, startedAt]),
+    tx.query(INSERT_PAYOUT_READ_SQL, [
+      operationId,
+      finding,
+      shown?.occurredAt ?? null,
+      startedAt,
+      startedNo,
+    ]),
   );
   if (kept.rowCount !== 1) return NOT_ACCEPTED;
   return Object.freeze({
@@ -216,6 +225,7 @@ export async function readStuckPayout(
       shown,
       shownNotFailed,
       startedAt: begun.startedAt,
+      startedNo: begun.startedNo,
       basis: { ...basis, references, listedAttempts: null },
       unnamedPayouts: null,
     },
@@ -231,7 +241,9 @@ async function beginRead(
   providers: RegisteredPaymentProviders,
   operationId: string,
   where: string,
-): Promise<{ readonly asked: Money; readonly startedAt: string } | undefined> {
+): Promise<
+  { readonly asked: Money; readonly startedAt: string; readonly startedNo: number } | undefined
+> {
   assertDatabase(database, where);
   assertRegistered(providers, where);
   assertOperationId(operationId, where);
@@ -243,9 +255,15 @@ async function beginRead(
     if (row?.operation !== 'createPayout') return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: a payout call has no recorded ask`);
-    const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
+    const started = (await tx.query<{ started_at: string; started_no: number }>(READ_STARTED_SQL))
+      .rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
-    return { provider: row.provider, asked, startedAt: started.started_at };
+    return {
+      provider: row.provider,
+      asked,
+      startedAt: started.started_at,
+      startedNo: started.started_no,
+    };
   });
   if (begun !== undefined && begun.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
@@ -262,13 +280,14 @@ async function keepRead(
     readonly shown: Shown | undefined;
     readonly shownNotFailed: boolean;
     readonly startedAt: string;
+    readonly startedNo: number;
     readonly basis: PayoutReadBasis;
     readonly unnamedPayouts: number | null;
   },
   where: string,
   keepWith: ((tx: Transaction, read: KeptPayoutRead) => Promise<void>) | undefined,
 ): Promise<void> {
-  const { finding, shown, shownNotFailed, startedAt, basis, unnamedPayouts } = read;
+  const { finding, shown, shownNotFailed, startedAt, startedNo, basis, unnamedPayouts } = read;
   await database.transaction(async (tx) => {
     const kept = await tx.query<{ readonly read_id: string }>(INSERT_STUCK_PAYOUT_READ_SQL, [
       operationId,
@@ -282,6 +301,7 @@ async function keepRead(
       shownNotFailed,
       basis.listedAttempts,
       unnamedPayouts,
+      startedNo,
     ]);
     const id = kept.rows[0]?.read_id;
     if (id === undefined) throw new Error(`${where}: the read was not kept`);
@@ -292,6 +312,7 @@ async function keepRead(
         finding,
         paidReference: finding === 'PAID' ? (shown?.reference ?? null) : null,
         readAt: new Date(startedAt),
+        readOrder: startedNo,
       }),
     );
   });
@@ -366,6 +387,7 @@ export async function readPayoutByList(
     {
       ...seen,
       startedAt: begun.startedAt,
+      startedNo: begun.startedNo,
       basis: { ...basis, references: seen.references },
     },
     where,
@@ -437,6 +459,8 @@ export interface KeptPayoutRead {
   /** The one provider payout found paid; `null` for every other finding. */
   readonly paidReference: string | null;
   readonly readAt: Date;
+  /** The order of `readAt` (G-COM-005-39). */
+  readonly readOrder: EventOrder;
 }
 
 interface Shown {
@@ -539,6 +563,25 @@ export async function latestSilentPayoutRead(
   operationId: string,
 ): Promise<SilentPayoutRead | undefined> {
   return keptPayoutRead(tx, operationId, null, 'latestSilentPayoutRead');
+}
+
+/**
+ * What the kept reads of this call found, as far as a report may contradict it: the newest one, whatever is known of
+ * its start. A read that the version before the counter keeps during a deploy proves nothing by itself, but it
+ * contradicts (G-COM-005-39), and it takes away nothing that an earlier one found.
+ */
+export async function standingPayoutFindings(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly Exclude<SilentPayoutFinding, 'NOTHING'>[]> {
+  const where = 'standingPayoutFindings';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly finding: Exclude<SilentPayoutFinding, 'NOTHING'> }>(
+    STANDING_PAYOUT_FINDINGS_SQL,
+    [operationId],
+  );
+  return Object.freeze(rows.map((row) => row.finding));
 }
 
 /** One kept read of this payout call by its id; `undefined` when there is none. */

@@ -3,6 +3,7 @@ import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-ad
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
 import { isProviderReference, readHoldListAnswer } from './answers.js';
+import { type AskStart, startAsking } from './ask-start.js';
 import {
   PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
   assertDatabase,
@@ -19,7 +20,7 @@ import {
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
 import { guarded, readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
-import { READ_CALL_SQL, READ_STARTED_SQL, REPEATABLE_UNTIL_SQL } from './sql.js';
+import { READ_CALL_SQL, REPEATABLE_UNTIL_SQL } from './sql.js';
 
 /**
  * Whether the provider's own record shows that a request never arrived (FIX-COM-005 box 2; G-COM-002-16),
@@ -47,7 +48,7 @@ export interface NotTakenScope extends StatusReadScope {
   readonly recordedElsewhere?: readonly ProviderReference[];
 }
 
-export interface NotTakenRead {
+export interface NotTakenRead extends AskStart {
   readonly nothingTaken: boolean;
   /** A raise: the provider shows its hold as gone, and never charged. No charge and no raise can follow. */
   readonly holdGone: boolean;
@@ -56,8 +57,6 @@ export interface NotTakenRead {
    * nothing either way.
    */
   readonly showsRequest: boolean;
-  /** The database's clock, before the provider was asked. */
-  readonly startedAt: Date;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
   readonly failureCode: string | null;
 }
@@ -68,12 +67,6 @@ function assertOperationId(operationId: unknown, where: string): void {
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError(`${where}: operationId must be a lower-case uuid`);
   }
-}
-
-async function databaseTime(tx: Transaction, where: string): Promise<Date> {
-  const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
-  if (started === undefined) throw new Error(`${where}: no database time`);
-  return new Date(started.started_at);
 }
 
 /** Asks for the one thing that proves it; `undefined` for a request this does not serve. */
@@ -135,15 +128,20 @@ function proofOf(
   }
   const keeps = (answer: StatusAnswer) =>
     !answer.found && answer.holdStands === true ? (answer.heldAmount ?? null) : null;
+  // the hold names this very raise: it did arrive, whatever amount is shown (G-HO-013-H5-2)
+  const named = (answer: StatusAnswer) => !answer.found && answer.raisedBy === row.operation_id;
   return {
     ask,
     proves: (answer) => {
       const now = keeps(answer);
-      return isHoldGone(answer, holdReference) || (now !== null && sameMoney(now, heldAmount));
+      return (
+        isHoldGone(answer, holdReference) ||
+        (now !== null && sameMoney(now, heldAmount) && !named(answer))
+      );
     },
     showsRequest: (answer) => {
       const now = keeps(answer);
-      return charged(answer) || (now !== null && !sameMoney(now, heldAmount));
+      return charged(answer) || named(answer) || (now !== null && !sameMoney(now, heldAmount));
     },
   };
 }
@@ -175,10 +173,10 @@ export async function readNothingTaken(
     if (row === undefined || (await isPaymentCallInLease(tx, operationId))) return undefined;
     const { asked } = await amountsOf(tx, operationId);
     if (asked === null) throw new Error(`${where}: the call has no recorded ask`);
-    return { row, asked, startedAt: await databaseTime(tx, where) };
+    return { row, asked, ...(await startAsking(tx)) };
   });
   if (begun === undefined) return undefined;
-  const { row, asked, startedAt } = begun;
+  const { row, asked, startedAt, startedOrder } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
@@ -191,6 +189,7 @@ export async function readNothingTaken(
       holdGone: row.operation === 'adjustAuthorization' && isHoldGone(answer, scope.holdReference),
       showsRequest: proof.showsRequest(answer),
       startedAt,
+      startedOrder,
       failureCode: null,
     });
   } catch (error) {
@@ -200,16 +199,15 @@ export async function readNothingTaken(
       holdGone: false,
       showsRequest: false,
       startedAt,
+      startedOrder,
       failureCode: error.code,
     });
   }
 }
 
-export interface HoldsRead {
+export interface HoldsRead extends AskStart {
   /** Every hold of the customer since the request; not complete when the provider did not answer. */
   readonly listed: HoldListAnswer;
-  /** The database's clock, before the provider was asked. */
-  readonly startedAt: Date;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
   readonly failureCode: string | null;
 }
@@ -245,10 +243,10 @@ export async function readHoldsSinceRequest(
     if (await isPaymentCallInLease(tx, operationId)) {
       return undefined;
     }
-    return { row, startedAt: await databaseTime(tx, where) };
+    return { row, ...(await startAsking(tx)) };
   });
   if (begun === undefined) return undefined;
-  const { row, startedAt } = begun;
+  const { row, startedAt, startedOrder } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
@@ -259,12 +257,13 @@ export async function readHoldsSinceRequest(
       () => providers.gateway.listHolds({ customerReference, notBefore: row.claimed_at }, context),
       readHoldListAnswer,
     );
-    return Object.freeze({ listed, startedAt, failureCode: null });
+    return Object.freeze({ listed, startedAt, startedOrder, failureCode: null });
   } catch (error) {
     if (!isProviderFailure(error)) throw error;
     return Object.freeze({
       listed: Object.freeze({ complete: false as const }),
       startedAt,
+      startedOrder,
       failureCode: error.code,
     });
   }
