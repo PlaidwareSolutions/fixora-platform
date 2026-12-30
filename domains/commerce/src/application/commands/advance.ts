@@ -94,6 +94,7 @@ import {
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import { holdsOf, makesHold } from './holds.js';
+import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import {
   AWAITS_PERSON,
@@ -2664,6 +2665,8 @@ async function keepFalseChargeRead(
     (item) =>
       item.status === 'OPEN' &&
       item.kind !== KEPT_HOLD_ITEM &&
+      // it asks who gets the money of a charge, never about a hold (G-COM-002-27)
+      item.kind !== CHARGED_JOB_ITEM &&
       (!made || AWAITS_PERSON.has(item.kind)),
   );
   const kind = 'CONFIRMATION_REQUIRED';
