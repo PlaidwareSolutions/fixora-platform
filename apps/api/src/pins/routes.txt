@@ -214,6 +214,7 @@ getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
 getUser
+getVoiceInputConsent
 getWaitlistDemand
 getWebhookDelivery
 getWebhookDeliveryV2
@@ -247,6 +248,7 @@ listClaims
 listComplaints
 listContractorCredentials
 listContractorPayouts
+listContractorPayoutsV2
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment

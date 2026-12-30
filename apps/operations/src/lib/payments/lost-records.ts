@@ -19,17 +19,24 @@ export type RecoveryResult = RecoverCustomerRecordResponse['result'];
 type ListedItem = ReconciliationItemListResponse['items'][number];
 
 const UNCLEAR = 'PROVIDER_OUTCOME_UNKNOWN';
+/** An unused second record or account may stand at the provider (Commerce: `SPARE_KIND`). */
+const SPARE = 'CONFIRMATION_REQUIRED';
 
 /**
- * The company whose account the item is about; such an item names no payment. An API that is older than
- * this screen leaves the field out, and then no item is about a company.
+ * The company an item names; such an item names no payment. An API that is older than this screen leaves
+ * the field out, and then no item names one.
  */
 export const companyOf = (
   item: Partial<Pick<ListedItem, 'payee_organization_id'>>,
 ): string | undefined => item.payee_organization_id ?? undefined;
 
-export const isAboutCompany = (item: Partial<Pick<ListedItem, 'payee_organization_id'>>): boolean =>
-  companyOf(item) !== undefined;
+/**
+ * About a company's account. A payout report that matches nothing names its company too, but is handled
+ * with the other reports.
+ */
+export const isAboutCompany = (
+  item: Partial<Pick<ListedItem, 'payee_organization_id' | 'kind'>>,
+): boolean => companyOf(item) !== undefined && item.kind?.startsWith('UNMATCHED_') !== true;
 
 export const isLostCompanyAccount = (
   item: Pick<ListedItem, 'payee_organization_id' | 'kind'>,
@@ -58,6 +65,22 @@ export const CUSTOMER_ITEM: ItemKindText = Object.freeze({
   dispute: false,
 });
 
+/** The customer has a record, and an older request for one ended beside it (`endSpareAsk`). Wording waits for approval. */
+export const SPARE_CUSTOMER_ITEM: ItemKindText = Object.freeze({
+  label: 'The provider may have made a second record for this customer',
+  before:
+    'The customer can pay: Fixora keeps using the record it stored first. Look at the provider whether an unused second one is there, and write in the reason what you found.',
+  dispute: false,
+});
+
+/** The words of an item about a customer record, where it has its own. */
+export const customerRecordItem = (item: PaymentItem): ItemKindText | undefined => {
+  if (isLostCustomerRecord(item)) return CUSTOMER_ITEM;
+  return item.kind === SPARE && subjectOf(item) === 'CUSTOMER_RECORD'
+    ? SPARE_CUSTOMER_ITEM
+    : undefined;
+};
+
 const DISAGREE =
   'Nothing on this page settles which account is right: tell the commerce lead. The server refuses to close this while the request is still open.';
 
@@ -76,6 +99,13 @@ export const COMPANY_ITEM: Readonly<Record<string, ItemKindText>> = Object.freez
   PROVIDER_CALL_MISMATCH: Object.freeze({
     label: 'A request for a company’s account does not match its record at the provider',
     before: DISAGREE,
+    dispute: false,
+  }),
+  // this wording waits for approval
+  CONFIRMATION_REQUIRED: Object.freeze({
+    label: 'The provider may have made a second account for this company',
+    before:
+      'The company has its account: Fixora keeps using the one it stored first. Look at the provider whether an unused second one is there, make sure that the company did not set that one up, and write in the reason what you found.',
     dispute: false,
   }),
   // G-COM-002-7; this wording waits for approval

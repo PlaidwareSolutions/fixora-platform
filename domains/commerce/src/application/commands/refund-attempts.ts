@@ -11,7 +11,12 @@ import {
 import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
 import { amountsStillOwed, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
-import { isDisputeUndecided, returnedOf } from './given-back.js';
+import {
+  dealtWithRefusedDispute,
+  isDisputeUndecided,
+  leftAsideForDisputes,
+  returnedOf,
+} from './given-back.js';
 import { paidOnceMore } from './refund-failed.js';
 import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -109,8 +114,9 @@ export async function readRefundStanding(
 /**
  * The refunds that do not count against what can still be refunded: those that took nothing
  * (`refundsThatTookNothing`), and each declined one of which paid refunds gave back all, or a part and `asking`,
- * the one that is asked for now, gives the rest (RS-16). One of which nothing was given back counts: it is sent
- * again instead. The second needs the proof that sending it again needs: declined at its only try,
+ * the one that is asked for now, gives the rest (RS-16), or whose items a person closed as not owed
+ * (G-COM-002-29). Any other one of which nothing was given back counts: it is sent
+ * again instead. A declined one needs the proof that sending it again needs: declined at its only try,
  * nothing said that it was paid, and `userId` closed no item in which two answers about it disagreed. Its record
  * does not change: a refund that was sent is never withdrawn. The payment's lock or version guards what is read.
  */
@@ -131,10 +137,11 @@ export async function refundsNotCounted(
   const givenBack = new Set<string>();
   for (const refund of refunds) {
     const left = afterPaid.get(refund.id);
-    if (tookNothing.has(refund.id) || left === undefined || equals(left, refund.amount)) continue;
-    if (!isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking })) {
-      continue;
-    }
+    if (tookNothing.has(refund.id) || left === undefined) continue;
+    const isCovered =
+      !equals(left, refund.amount) &&
+      isRefundCovered(refund, { refunds, notPaid }, asking === undefined ? {} : { asking });
+    if (!isCovered && notPaid.get(refund.id) !== 'CLOSED') continue;
     const standing = await readRefundStanding(runtime, tx, {
       paymentId,
       refunds,
@@ -224,7 +231,8 @@ export async function refundsFitTheCharge(
  * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
  * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
  * Closing the item of one that was refused is not enough (G-COM-005-16, G-COM-005-34): only a check at the
- * provider says what the bank gave back.
+ * provider says what the bank gave back. While its list lacks a dispute that Fixora knows, only the part of the
+ * charge that is in no dispute can be refunded (`leftAsideForDisputes`).
  */
 export async function isDisputeOnlyReported(
   runtime: Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'keptHolds' | 'intents'>,
@@ -234,7 +242,8 @@ export async function isDisputeOnlyReported(
   return (
     payment.state !== 'DISPUTED' &&
     ((await runtime.providerEvents.hasReportedDispute(tx, payment.id)) ||
-      (await isDisputeUndecided(runtime, tx, payment)))
+      ((await isDisputeUndecided(runtime, tx, payment)) &&
+        (await leftAsideForDisputes(runtime, tx, payment)) === null))
   );
 }
 
@@ -243,20 +252,28 @@ export async function isDisputeOnlyReported(
  * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
  * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
  * sent. The one refund of a disputed payment is that of a recorded charge whose disputes have ended (`returnedOf`).
+ *
+ * Whoever asked for the refund may since have closed an item about the dispute, or asked the provider for the
+ * check. One person would then decide everything, so nothing is sent, unless another person sent it again:
+ * `sentAgainBy`, whom `ReconcilePayment` let send it.
  */
 export async function noDisputeOfRefund(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
+  sentAgainBy?: string,
 ): Promise<boolean> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (typeof intent?.refundId !== 'string') return true;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
-  if (payment.state === 'DISPUTED') {
-    return (await returnedOf(runtime, tx, payment)).returned !== undefined;
-  }
-  return !(await isDisputeOnlyReported(runtime, tx, payment));
+  const isClear =
+    payment.state === 'DISPUTED'
+      ? (await returnedOf(runtime, tx, payment)).returned !== undefined
+      : !(await isDisputeOnlyReported(runtime, tx, payment));
+  if (!isClear) return false;
+  const sender = sentAgainBy ?? intent.askedByUserId;
+  return sender === null || !(await dealtWithRefusedDispute(runtime, tx, payment, sender));
 }
 
 /**

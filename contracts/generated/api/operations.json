@@ -485,6 +485,36 @@
       ]
     },
     {
+      "operationId": "listContractorPayoutsV2",
+      "method": "GET",
+      "path": "/api/v1/contractors/{contractorId}/payouts/v2",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_REQUEST_INVALID",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "updateContractorProfile",
       "method": "POST",
       "path": "/api/v1/contractors/{contractorId}/profile",
@@ -9842,6 +9872,7 @@
         "FULFILLMENT_IDEMPOTENCY_MISMATCH",
         "FULFILLMENT_INVALID_STATE_TRANSITION",
         "FULFILLMENT_OPEN_OFFER_EXISTS",
+        "FULFILLMENT_PORT_UNAVAILABLE",
         "FULFILLMENT_PRECONDITION_NOT_MET",
         "FULFILLMENT_REQUEST_INVALID",
         "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -11720,6 +11751,8 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "IDENTITY_ACCOUNT_RESTRICTED",
+        "IDENTITY_CONSENT_NOT_OFFERED",
+        "IDENTITY_CONSENT_WORDING_NOT_CURRENT",
         "IDENTITY_REQUEST_INVALID",
         "IDENTITY_STATE_INVALID",
         "IDENTITY_TRANSITION_NOT_ALLOWED",
@@ -12209,6 +12242,35 @@
         "IDENTITY_USER_ERASED",
         "IDENTITY_USER_NOT_FOUND",
         "IDENTITY_WRITE_REJECTED",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "getVoiceInputConsent",
+      "method": "GET",
+      "path": "/api/v1/me/voice-input-consent",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "IDENTITY_STATE_INVALID",
         "INTERNAL_UNEXPECTED"
       ]
     },

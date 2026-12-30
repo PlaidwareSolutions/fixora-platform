@@ -50,7 +50,9 @@ async function run(
 /** `unproven-cases.json`: that it is what the run calls out of reach is `unproven-cases.test.ts`. */
 const NEVER = UNPROVEN_PAYMENT_CASES.map((one) => one.case);
 
-describe('the port suite in test mode', () => {
+// several of these run every case: a moment alone, close to vitest's 5 s on a busy CI machine. Below the
+// Stripe client's own 15 s, so a case that hangs still fails here
+describe('the port suite in test mode', { timeout: 14_000 }, () => {
   test('runs every case of the suite, and says which ones no run can reach', async () => {
     const { code, record } = await run();
     expect(record.results.filter(({ outcome }) => outcome.startsWith('failed'))).toEqual([]);
@@ -60,10 +62,10 @@ describe('the port suite in test mode', () => {
     expect(record.status).toBe('INCOMPLETE');
     expect(code).toBe(0);
     const { stripe = 0, line = 0, altered = 0, spoiled = 0, table = 0 } = record.passed;
-    expect(record.passed).toEqual({ stripe: 58, line: 27, altered: 29, spoiled: 10, table: 1 });
+    expect(record.passed).toEqual({ stripe: 64, line: 31, altered: 31, spoiled: 12, table: 1 });
     expect(stripe + line + altered + spoiled + table + record.notReached.length).toBe(record.cases);
-    // 58 answers and 4 failures of each of the 18 methods, and the table itself
-    expect(record.cases).toBe(131);
+    // 64 answers and 4 failures of each of the 20 methods, and the table itself
+    expect(record.cases).toBe(145);
   });
 
   test('prints no id, key, address or message', async () => {
@@ -150,7 +152,7 @@ describe('the port suite in test mode', () => {
   test('a refusal we caused with an unknown field is told as such, and is not Stripe finding a fault', async () => {
     const { record } = await run();
     const spoiled = record.results.filter((one) => one.madeBy === 'SPOILED');
-    expect(spoiled).toHaveLength(10);
+    expect(spoiled).toHaveLength(12);
     for (const one of spoiled) {
       expect(one.case).toContain('PROVIDER_REJECTED');
       const refused = '400 invalid_request_error parameter_unknown';

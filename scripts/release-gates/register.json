@@ -284,20 +284,12 @@
       "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
       "code": [
         {
-          "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
-        },
-        {
           "file": "apps/management/src/components/management-home.tsx",
           "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
         },
         {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
-        },
-        {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "not for release."
+          "file": "packages/staff-shell/src/about-app.tsx",
+          "text": "<small>(Placeholder)</small>"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -1843,6 +1835,38 @@
       ]
     },
     {
+      "id": "PR-14",
+      "class": "protection",
+      "title": "The draft wording of the voice input consent can open nothing",
+      "why": "FIX-ID-010 D-4; OD-W12-06. The consent to voice input cannot be granted while no application names a current wording, and none does, in any environment. The draft is refused by name, so it cannot be opened by mistake. Counsel's wording opens it in a later reviewed change.",
+      "code": [
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "import { WORDING_NOT_FOR_RELEASE } from '../../domain/value-objects/voice-input-wording.draft.js';"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "if (!isVersionIdentifier(value) || value.includes(WORDING_NOT_FOR_RELEASE)) {"
+        },
+        {
+          "file": "domains/customer-identity/src/application/commands/command-support.ts",
+          "text": "'voiceInputWordingVersion must be a version identifier of at most 64 characters, not marked not-for-release, when given',"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "export const WORDING_NOT_FOR_RELEASE = 'not-for-release';"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "version: `voice-input-${WORDING_NOT_FOR_RELEASE}-1`,"
+        },
+        {
+          "file": "domains/customer-identity/src/domain/value-objects/voice-input-wording.draft.ts",
+          "text": "text: 'When you press the microphone and speak, your recording is sent to Fixora and turned into text for the field you are filling in. Fixora does not keep the recording. You can read and change the text before you save it. You can always type instead, and you can turn this off at any time. (Placeholder)',"
+        }
+      ]
+    },
+    {
       "id": "OUT-01",
       "class": "outside",
       "title": "Policies that need an approved, active version in the Production database",
@@ -1938,8 +1962,24 @@
       "id": "OUT-02",
       "class": "outside",
       "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
-      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses. The screens offer the two working lists of 2026-12-02 and say that any open claim holds the payout (OD-W6-16), each marked as a placeholder.",
       "code": [
+        {
+          "file": "apps/operations/src/components/claims/claim-list.tsx",
+          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-workbench.tsx",
+          "text": "credit or insurance can be started from it. <small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/complaints/complaint-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/incidents/incident-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
           "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"

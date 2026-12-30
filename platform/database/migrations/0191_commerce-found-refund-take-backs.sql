@@ -1,7 +1,7 @@
--- 0187_commerce-found-refund-take-backs.sql (FIX-COM-005; G-COM-005-42)
+-- 0192_commerce-found-refund-take-backs.sql (FIX-COM-005; G-COM-005-42)
 -- owner: commerce
 --
--- A refund that Fixora never asked for, that two people recorded from the payment provider's list (0186), and that
+-- A refund that Fixora never asked for, that two people recorded from the payment provider's list (0190), and that
 -- failed at the provider afterwards. One staff member asks for the whole list again; it shows exactly that refund
 -- as failed (`found_refund_looks`). Another one, who is not the person who recorded it either, confirms that look.
 -- Only then does the refund leave COMPLETED. It has no request that could be sent again, so it is FAILED for good:

@@ -1,5 +1,6 @@
 'use client';
 
+import { ownZone, twiceText } from '@fixora/staff-shell';
 import type { PolicyVersionResponse, RetiredPolicyVersionResponse } from '@fixora/api-client';
 import { type ReactNode, useState } from 'react';
 
@@ -459,7 +460,9 @@ export function SetPriceForm({
       />
       {start.ok ? (
         <p className="help" id={`${id}-from-help`}>
-          In your own time zone. Leave it empty to start when somebody presses start.
+          A time of your computer ({ownZone()}). Leave it empty to start when somebody presses
+          start.
+          {twiceText(from) === undefined ? null : <> {twiceText(from)}</>}
         </p>
       ) : (
         <p className="field-error" id={`${id}-from-problem`}>

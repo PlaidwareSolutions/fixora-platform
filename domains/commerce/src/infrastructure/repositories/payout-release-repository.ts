@@ -123,6 +123,16 @@ export function createPayeeReferenceRepository(): PayeeReferenceRepository {
       return row === undefined ? undefined : toReference(row);
     },
 
+    async lockPayoutReports(tx: Transaction, id) {
+      const operation = 'lockPayoutReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      // the row itself is never changed and is read by many; only reports and sends queue here
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `commerce.payout-reports:${id}`,
+      ]);
+    },
+
     async loadPayeeByReference(tx: Transaction, provider, providerPayeeReference) {
       const operation = 'loadPayeeByReference';
       assertTransaction(tx, operation);

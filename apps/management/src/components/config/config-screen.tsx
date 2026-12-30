@@ -1,7 +1,7 @@
 'use client';
 
 import type { BusinessSettingListResponse, BusinessSettingResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -18,7 +18,6 @@ import { type OpenChange, PLACEHOLDER_MARK, nextStepOf } from '../../lib/config/
 import { type ConfigRefusal, configCopy, configRefusalCopy } from '../../lib/config/refusals';
 import { useShell } from '../../lib/shell-context';
 import type { OnePanel } from '../../lib/use-open';
-import { whenText } from '../../lib/when';
 import type { Outcome } from '../common/command';
 import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -90,6 +89,7 @@ function Coming({
         examplesAccepted={setting.placeholders_permitted}
       />
     );
+  const mayDecline = allowed('decline');
   return (
     <section className="card record" aria-labelledby="contact-coming" data-testid="contact-coming">
       <div className="record-head">
@@ -100,7 +100,7 @@ function Coming({
       <p className="help">
         {change.kind === 'rollback' ? 'The contact used before, again. ' : ''}
         Written by {change.drafted_by === me ? 'you' : 'another administrator'},{' '}
-        {whenText(change.drafted_at)}.
+        <When iso={change.drafted_at} />.
       </p>
       {next === 'wait' ? (
         <p className="notice" data-testid="contact-waits">
@@ -110,10 +110,12 @@ function Coming({
       ) : next !== undefined && step === undefined ? (
         <p className="notice">The next step waits for an administrator who may do it.</p>
       ) : null}
-      <Changes label="Steps for the new contact">
-        {step === undefined ? null : form(step)}
-        {allowed('decline') ? form('decline') : null}
-      </Changes>
+      {context === undefined || (step === undefined && !mayDecline) ? null : (
+        <Changes label="Steps for the new contact">
+          {step === undefined ? null : form(step)}
+          {mayDecline ? form('decline') : null}
+        </Changes>
+      )}
     </section>
   );
 }
@@ -132,10 +134,10 @@ function ContactSetting({
   const [change] = setting.open_changes;
   const version = current?.version ?? 0;
   const mayWrite = holds(shell.permissions, BUSINESS_SETTING_DRAFT_PERMISSION);
-  // only examples can be entered here, so where none is accepted there is nothing to set
+  // only examples can be entered here: where none is accepted, no new contact is offered, and the one
+  // before this one only when it is no example
   const examples = setting.placeholders_permitted;
-  const earlier =
-    previous === null || (previous.value.placeholder && !examples) ? undefined : previous.value;
+  const earlier = previous !== null && (examples || !previous.value.placeholder) ? previous : null;
   return (
     <>
       <section className="card record" aria-labelledby="contact-now" data-testid="contact-now">
@@ -145,28 +147,28 @@ function ContactSetting({
         ) : (
           <>
             <ContactPairs contact={current.value} />
-            <p className="help">Since {whenText(current.in_use_since)}.</p>
+            <p className="help">
+              Since <When iso={current.in_use_since} />.
+            </p>
           </>
         )}
         {change === undefined && mayWrite && !examples ? (
           <p className="notice" data-testid="contact-examples-only">
-            {current === null
-              ? 'A contact cannot be set here yet'
-              : 'A new contact cannot be entered here yet'}
-            : this page can only enter examples, and the live service does not accept them.
+            A new contact cannot be entered here yet: this page can only enter examples, and the
+            live service does not accept them.
           </p>
         ) : null}
         {change !== undefined ||
         context === undefined ||
         !mayWrite ||
-        (!examples && earlier === undefined) ? null : (
+        (!examples && earlier === null) ? null : (
           <Changes label="Changes to the contact">
             {/* a version in use gives a new form: a typed one is kept in the draft store */}
             {examples ? (
               <SetContactForm key={version} context={context} one={one} version={version} />
             ) : null}
-            {earlier === undefined ? null : (
-              <GoBackForm context={context} one={one} version={version} previous={earlier} />
+            {earlier === null ? null : (
+              <GoBackForm context={context} one={one} version={version} previous={earlier.value} />
             )}
           </Changes>
         )}

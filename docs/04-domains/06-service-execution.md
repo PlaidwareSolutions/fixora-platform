@@ -632,3 +632,11 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
 
 - **Section 8, Query contract.** `GetJobRecords` (new query, internal; no route): the uploaded photos and the recorded parts of one work order, each with its id and the time, and the name of a part. A part that was corrected is not listed. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No price, person or picture.
+
+# Amendment 2026-12-29: independence behind the staff decisions about a job
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. No command, state, event, error code, permission or migration is added.**
+
+- **Independence.** `ConfirmRejectionPath`: the person is independent of the job by the rule of `CloseWorkOrderAfterAssignmentEnded` (OD-SVC-003-04 option D): not the technician, not the person who asked for the job or their household, no technician of the same company, and no member of that company without a technician row (an owner, office staff). Before, only the technician was refused. Another staff member confirms the path.
+- **An approved manual action** (`REJECTION_PATH_CONFIRM`, `WORK_ORDER_STAFF_CLOSE`): the rule is asked about the person who proposed it, the one who authorized it and the one who executes it. Operations hands over their ids; Service Execution decides. A known tie counts also when another fact, about the same person or another of them, could not be read.
+- **`CloseWorkOrderAfterAssignmentEnded` (added 2026-12-30).** The same rule: an active member of the technician's company is refused with or without a technician row. The membership is read from Customer & Identity in process (`getOrganizationMemberships`, ADR-0011 S2); a failed read is `SERVICE_PORT_UNAVAILABLE`. This replaces the limit recorded with OD-SVC-003-04 on 2026-11-28.

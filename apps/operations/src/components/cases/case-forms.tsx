@@ -224,7 +224,7 @@ export function EscalateForm({ context }: { readonly context: CaseContext }) {
       id="escalate"
       reportAs="escalate"
       title="Escalate"
-      statement={`Escalate case ${ref} with the reason ${listed ? `“${OPS_ESCALATION_REASONS.find((o) => o.code === reason)?.label ?? ''}” (${reason})` : ''}. The case is then shown as escalated; who holds it does not change.`}
+      statement={`Escalate case ${ref} with the reason ${listed ? `“${OPS_ESCALATION_REASONS.find((o) => o.code === reason)?.label ?? ''}”` : ''}. The case is then shown as escalated; who holds it does not change.`}
       valid={listed}
       send={() => escalateCase(deps, caseId, reason, version)}
       done={(data) => `Case ${ref} is escalated. ${nowIn(data)}`}

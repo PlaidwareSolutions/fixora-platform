@@ -1,6 +1,7 @@
 'use client';
 
 import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -132,7 +133,7 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
 }
 
 export const UNFINISHED_NOTE =
-  'Jobs that ended after the work was started and before it was completed. This is what Fixora decided about the homeowner’s card. It is not a payout.';
+  'Jobs that ended after the work was started and before it was completed, and what was decided about the payment. This list is not a payout and shows no amounts. If your company is paid for one of these jobs, the payout is listed above with its amount.';
 
 export const PAY_WAITING_NOTE =
   'The card payment for these jobs was not as usual, and a person at Fixora is handling it. Your company’s pay for them waits until that is settled. No date is set.';
@@ -173,6 +174,10 @@ export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
     <section aria-labelledby="unfinished-jobs-heading" data-testid="unfinished-jobs">
       <h2 id="unfinished-jobs-heading">Jobs that ended unfinished</h2>
       <p>{UNFINISHED_NOTE}</p>
+      <p className="help">
+        If you expected pay for one of these jobs,{' '}
+        <Link href={ROUTES.support}>contact Fixora support</Link> and give the work order.
+      </p>
       <ul className="rows">
         {report.unfinishedJobs.map((job) => (
           <li
@@ -181,15 +186,7 @@ export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
             data-outcome={job.outcome}
           >
             <span className="row-text">
-              <span className="row-title">
-                {UNFINISHED_JOB_WORDS[job.outcome]}
-                {job.amount === undefined || job.currency === undefined
-                  ? ''
-                  : `: ${moneyInWords(job.amount, job.currency)}`}
-              </span>
-              {job.givenBack === undefined ? null : (
-                <span data-testid="given-back">Given back to the homeowner: {job.givenBack}</span>
-              )}
+              <span className="row-title">{UNFINISHED_JOB_WORDS[job.outcome]}</span>
               <span>
                 Decided <time dateTime={job.decidedAt}>{job.decidedText}</time>
               </span>
@@ -343,7 +340,7 @@ function PayoutsPanel({ contractorId }: { readonly contractorId: string }) {
     const { correlationId } = createCorrelation();
     void session
       .withRenewal(
-        () => api.call('listContractorPayouts', { params: { contractorId }, correlationId }),
+        () => api.call('listContractorPayoutsV2', { params: { contractorId }, correlationId }),
         (answer) => !answer.ok && classifyFailure(answer.failure) === 'session_expired',
       )
       .then((answer) => {

@@ -15,6 +15,8 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { holdNewsAfterTheEnd } from './every-hold.js';
+import { makesHold } from './holds.js';
 import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
@@ -64,11 +66,11 @@ const SAME_KIND: Readonly<Record<GuardedOperation, readonly IntentProviderOperat
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
  */
 export async function requestInTheWay(
-  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'intents' | 'payments'>,
   tx: Transaction,
   request: Pick<
     ProviderCallIntent,
-    'operationId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
+    'operationId' | 'paymentId' | 'providerOperation' | 'resolution' | 'notTakenAt' | 'updatedAt'
   >,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
@@ -104,6 +106,14 @@ export async function requestInTheWay(
   ) {
     return undefined;
   }
+  // its payment ended because its hold, or every one that it can have made, was seen gone (G-COM-005-15). What the
+  // provider told of since stops a new card until a person has looked at it and closed the item about it
+  if (open.length === 0) {
+    const news = await holdNewsAfterTheEnd(runtime, tx, request, items);
+    // the item that the confirmation closed is no check of what came later
+    if (news === 'OPEN') return 'EARLIER_REQUEST_UNDECIDED';
+    if (news !== undefined && request.notTakenAt !== null) return undefined;
+  }
   if (resolution === 'APPLIED') {
     if (await runtime.providerEvents.hasAppliedConfirmation(tx, operationId)) return undefined;
     const declines = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
@@ -116,7 +126,7 @@ export async function requestInTheWay(
   // not who confirmed it. One kept since that does not show the hold gone counts against it
   if (
     open.length === 0 &&
-    request.providerOperation === 'authorize' &&
+    makesHold(request) &&
     (await latestClosedCallRead(tx, operationId))?.finding === 'DECLINED'
   ) {
     return undefined;

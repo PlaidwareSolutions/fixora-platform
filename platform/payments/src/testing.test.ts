@@ -16,6 +16,7 @@ import {
   readBoundStatus,
   readCaptureProcessingFee,
   readChargeDisputes,
+  readAccountPayouts,
   readChargeRefunds,
   readPayeeStatus,
 } from './reads.js';
@@ -40,7 +41,7 @@ describe('the scripted fake of both ports', () => {
   test('it carries every method of both ports and the scripted provider label', () => {
     const fake = createScriptedPaymentProvider();
     expect(PAYMENT_PORT_METHODS).toEqual([...PAYMENT_GATEWAY_METHODS, ...PAYOUT_PROVIDER_METHODS]);
-    expect(PAYMENT_PORT_METHODS).toHaveLength(18);
+    expect(PAYMENT_PORT_METHODS).toHaveLength(20);
     for (const method of PAYMENT_GATEWAY_METHODS)
       expect(typeof fake.gateway[method]).toBe('function');
     for (const method of PAYOUT_PROVIDER_METHODS)
@@ -207,6 +208,49 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
     expect(
       (await readPayeeStatus(fake.providers, { payeeReference: 'acct_1' }, CONTEXT)).status,
     ).toBe('ACTIVE');
+  });
+
+  test('G-COM-005-19: a list of payouts is taken only whole, well formed and with each payout once', async () => {
+    const fake = createScriptedPaymentProvider();
+    const query = { payeeReference: 'acct_1', notBefore: new Date('2026-12-01T12:00:00.000Z') };
+    const paid = {
+      providerReference: 'acct_1/po_1',
+      status: 'SUCCEEDED',
+      amount: money(500n, 'USD'),
+      occurredAt: query.notBefore,
+      operationId: null,
+    };
+    fake.scripts.listPayouts.script(
+      succeed({ complete: true, payouts: [{ ...paid, extra: 'dropped' }] }),
+      succeed({ complete: false, payouts: [paid] }),
+    );
+    expect(await readAccountPayouts(fake.providers, query, CONTEXT)).toEqual({
+      complete: true,
+      payouts: [paid],
+    });
+    expect(await readAccountPayouts(fake.providers, query, CONTEXT)).toEqual({ complete: false });
+    expect(fake.sentInputs('listPayouts')).toEqual([query, query]);
+    for (const answer of [
+      {},
+      { complete: true },
+      { complete: 'yes', payouts: [paid] },
+      { complete: true, payouts: [paid, paid] },
+      { complete: true, payouts: [{ ...paid, status: 'paid' }] },
+      { complete: true, payouts: [{ ...paid, amount: 500 }] },
+      { complete: true, payouts: [{ ...paid, occurredAt: null }] },
+      { complete: true, payouts: [{ ...paid, operationId: undefined }] },
+      { complete: true, payouts: [{ ...paid, providerReference: null }] },
+    ]) {
+      fake.scripts.listPayouts.script(succeed(answer));
+      await expect(readAccountPayouts(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+        code: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
+    for (const wrong of [{}, { payeeReference: 'acct_1' }, { ...query, payeeReference: '' }]) {
+      await expect(
+        readAccountPayouts(fake.providers, wrong as never, CONTEXT),
+      ).rejects.toBeInstanceOf(TypeError);
+    }
   });
 
   test('G-COM-005-13: a list of refunds is taken only whole, well formed and with each refund once', async () => {

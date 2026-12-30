@@ -57,8 +57,8 @@ export const nothingFocused = (): boolean =>
  * A `ref` for the text that takes the place of the button just pressed (with `tabIndex={-1}`): it gets
  * the focus when it appears and nothing else has it.
  */
-export const takeFocus = (element: HTMLElement | null): void => {
-  if (element !== null && nothingFocused()) element.focus();
+export const takeFocus = (element: HTMLElement | null, options?: FocusOptions): void => {
+  if (element !== null && nothingFocused()) element.focus(options);
 };
 
 /**

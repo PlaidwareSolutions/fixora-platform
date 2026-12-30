@@ -9,6 +9,7 @@ import { isUuid } from '../../lib/claims/claim-api';
 import { useIncident } from '../../lib/complaints/use-complaint-data';
 import { useShell } from '../../lib/shell-context';
 import { ClaimNotice } from '../claims/claim-notice';
+import { incidentReason } from '../../lib/risk-lists';
 import { shortRef } from '../review/labels';
 import { Coded, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
@@ -71,7 +72,7 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
               Open
             </Fact>
             <Fact label="Reason">
-              <Coded code={state.data.reason_code} />
+              <Coded code={state.data.reason_code} words={incidentReason(state.data.reason_code)} />
               <span className="row-note">reason list {state.data.policy_version}</span>
             </Fact>
             <Fact label="Occurred">
@@ -92,7 +93,11 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
             {holdsAny(shell.permissions ?? [], CLAIM_READ_PERMISSION) ? (
               <>
                 {' '}
-                A claim on its work order may name it: <Link href="/ops/claims">the claims</Link>.
+                A claim on its work order may name it:{' '}
+                <Link className="in-text" href="/ops/claims">
+                  the claims
+                </Link>
+                .
               </>
             ) : null}
           </p>

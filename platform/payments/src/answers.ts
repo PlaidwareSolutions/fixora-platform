@@ -18,6 +18,10 @@ import {
   type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
+  type HoldListAnswer,
+  type HoldListItem,
+  type PayoutListAnswer,
+  type PayoutListItem,
   type RefundListAnswer,
   type RefundListItem,
   type ReleaseAuthorizationAnswer,
@@ -306,6 +310,47 @@ export function readRefundListAnswer(value: unknown): RefundListAnswer {
   });
   if (new Set(refunds.map((r) => r.providerReference)).size !== refunds.length) return invalid();
   return Object.freeze({ complete: true, refunds: Object.freeze(refunds) });
+}
+
+/** A payout list; one that names a payout twice is unusable. */
+export function readPayoutListAnswer(value: unknown): PayoutListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.payouts)) return invalid();
+  const payouts = answer.payouts.map((item: unknown): PayoutListItem => {
+    const { providerReference, status, amount, occurredAt, operationId } = record(item);
+    if (
+      !(MONEY_STATUSES as readonly unknown[]).includes(status) ||
+      !(amount === null || isMoney(amount)) ||
+      !(operationId === null || (typeof operationId === 'string' && operationId !== ''))
+    ) {
+      return invalid();
+    }
+    return Object.freeze({
+      providerReference: reference(providerReference),
+      status: status as MoneyCallStatus,
+      amount,
+      occurredAt: instant(occurredAt),
+      operationId,
+    });
+  });
+  if (new Set(payouts.map((p) => p.providerReference)).size !== payouts.length) return invalid();
+  return Object.freeze({ complete: true, payouts: Object.freeze(payouts) });
+}
+
+/** A list of holds; one that names a hold twice, or does not say what one is, is unusable. */
+export function readHoldListAnswer(value: unknown): HoldListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.holds)) return invalid();
+  const holds = answer.holds.map((item: unknown): HoldListItem => {
+    const { providerReference, operationId, gone } = record(item);
+    if (typeof gone !== 'boolean') return invalid();
+    if (operationId !== null && typeof operationId !== 'string') return invalid();
+    return Object.freeze({ providerReference: reference(providerReference), operationId, gone });
+  });
+  if (new Set(holds.map((h) => h.providerReference)).size !== holds.length) return invalid();
+  return Object.freeze({ complete: true, holds: Object.freeze(holds) });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

@@ -22,7 +22,7 @@ import {
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
-import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { customerRecordItem, isLostCustomerRecord } from '../../lib/payments/lost-records';
 import { amountText, isNoAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -42,9 +42,9 @@ import {
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
 import { newHoldItem } from '../../lib/payments/new-hold';
-import { readOffer } from '../../lib/payments/read-offer';
+import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
-  isRefundJudgedBy,
+  isRefundJudged,
   isWithBank,
   refundInWords,
   refundItemText,
@@ -69,7 +69,7 @@ import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import { FoundRefundActions, TakeBackFoundRefundForm } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
-import type { PaymentContext } from './payment-forms';
+import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
 import { RefundActions, RefundListForm } from './refund-actions';
@@ -91,13 +91,14 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
     <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
-          {isLostCustomerRecord(item)
-            ? CUSTOMER_ITEM.label
-            : (
-                refundItemText(payment, item) ??
-                newHoldItem(payment, item) ??
-                itemText(payment, item)
-              ).label}{' '}
+          {
+            (
+              customerRecordItem(item) ??
+              refundItemText(payment, item) ??
+              newHoldItem(payment, item) ??
+              itemText(payment, item)
+            ).label
+          }{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -170,11 +171,13 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
           <>
             <dt>Given back by the bank</dt>
             <dd data-testid="bank-return">
-              {payment.dispute_return.undecided
-                ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
-                : isNoAmount(payment.dispute_return.amount)
-                  ? 'Nothing'
-                  : amountText(payment.dispute_return.amount)}
+              {payment.dispute_left_aside !== null
+                ? `Not known. The provider does not show a dispute that was reported. ${amountText(payment.dispute_left_aside)} stays aside for it. Only the rest of the charge can be refunded.`
+                : payment.dispute_return.undecided
+                  ? 'Not known yet. The customer disputed this charge, and the outcome is not clear. No refund can be sent until it is. If the provider already shows the outcome, check the disputes.'
+                  : isNoAmount(payment.dispute_return.amount)
+                    ? 'Nothing'
+                    : amountText(payment.dispute_return.amount)}
             </dd>
           </>
         )}
@@ -210,6 +213,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               check={payment.dispute_check}
               byBank={payment.dispute_return}
               recorded={payment.recorded_charge}
+              aside={payment.dispute_left_aside}
             />
           )}
         </dd>
@@ -230,7 +234,10 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
-              {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {when(intent.asked_at)}.{' '}
+              {isNumberUsed(payment, intent)
+                ? 'It was never sent: its number had already carried another request.'
+                : requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -275,7 +282,10 @@ function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {payment.payouts.map((payout) => (
             <li key={payout.id}>
-              <Link href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}>
+              <Link
+                className="in-text"
+                href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}
+              >
                 Open payout {shortRef(payout.id)}
               </Link>
               : {amountText(payout.amount)}. {PAYOUT_STATE[payout.state]},{' '}
@@ -366,7 +376,6 @@ export function PaymentBody({
       ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
-  const judged = isRefundJudgedBy(payment, userId);
   return (
     <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
@@ -379,7 +388,13 @@ export function PaymentBody({
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}
-        {offered === 0 ? (
+        {isBeyondReading(payment) ? (
+          <p data-testid="beyond-reading">
+            What the provider said about this payment does not fit together, and this page cannot
+            settle it now. Tell the commerce lead.
+          </p>
+        ) : null}
+        {offered === 0 && !isBeyondReading(payment) ? (
           <p data-testid="no-action">There is nothing to do on this payment now.</p>
         ) : null}
         {shown < offered ? (
@@ -453,6 +468,13 @@ export function PaymentBody({
             request={listApart}
           />
         ) : null}
+        {isRefundJudged(payment) && holds('refund') ? (
+          <NeedsAnotherPerson
+            who="Whoever confirmed that an earlier refund of this payment paid nothing"
+            act="send the next one"
+            more="The colleague who asked the provider about it can do it."
+          />
+        ) : null}
         {refunds.map(({ refund, offer }) => (
           <RefundActions
             key={`${refund.id}:${String(payment.version)}`}
@@ -461,7 +483,6 @@ export function PaymentBody({
             refund={refund}
             offer={offer}
             mayRefund={holds('refundAgain')}
-            judged={judged}
             mayReconcile={holds('ask')}
           />
         ))}
@@ -525,17 +546,9 @@ export function PaymentBody({
             held={held}
           />
         ) : null}
-        {judged && holds('refund') ? (
-          <p data-testid="refund-judged-by-you">
-            Another staff member must ask for the next refund of this payment. You confirmed that an
-            earlier one paid nothing, and whoever confirms that does not also send the money. The
-            colleague who asked the provider about it can do it. Give them the address of this page.
-          </p>
-        ) : null}
         {held === undefined &&
         asker !== undefined &&
         moneyAction === 'refund' &&
-        !judged &&
         holds('refund') ? (
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}

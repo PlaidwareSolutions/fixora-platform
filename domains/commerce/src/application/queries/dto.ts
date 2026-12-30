@@ -235,13 +235,16 @@ export interface IntentDto {
   /**
    * G-COM-002-16: a request whose outcome nobody knows; `null` for every other one. From `possible_from` it
    * cannot arrive any more, and a read by one person that shows that nothing was taken can be confirmed by another.
+   * `every_hold` (G-COM-005-15): a hold was told of and no single one can be asked about, so the read looks at
+   * every hold of the payer since the request, and proves only that all of them are gone.
    */
   readonly not_taken: {
     readonly possible_from: string;
+    readonly every_hold: boolean;
     readonly read: {
       readonly id: string;
       readonly nothing_taken: boolean;
-      /** A raise: its hold is gone and was never charged, so confirming it also ends a payment that still stood. */
+      /** The hold of a raise, or every hold of `every_hold`, is gone and was never charged, so confirming it also ends a payment that still stood. */
       readonly hold_gone: boolean;
       readonly read_at: string;
       readonly read_by_user_id: string;
@@ -350,6 +353,11 @@ export interface StaffPaymentDto extends PaymentDto {
   /** Null when nobody asked. */
   readonly dispute_check: DisputeCheckDto | null;
   /**
+   * What a refund leaves aside while the provider's list lacks a dispute that Fixora knows: the most it can have
+   * given back (G-COM-005-34 (b)). The rest of the charge can be refunded. Null for every other payment.
+   */
+  readonly dispute_left_aside: MoneyWire | null;
+  /**
    * The request to ask about (`READ`) to have the provider's list of refunds read again: it did not agree with
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
@@ -401,6 +409,8 @@ export interface PaymentStatusDto {
       readonly reason: HoldReplacement['reason'];
       readonly standing: HoldRaise;
       readonly both_holds_may_show: boolean;
+      /** Which cards the bank declined for this total; left out when the last request was not declined. */
+      readonly method_not_accepted?: 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
     } | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;
@@ -452,6 +462,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `dispute_left_aside`. */
+  readonly disputeLeftAside: Money | null;
   /** `found_refunds`. */
   readonly foundRefunds: readonly FoundRefund[];
   readonly failedFoundRefunds: readonly FailedFoundLook[];
@@ -895,6 +907,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         }),
       ),
     ),
+    dispute_left_aside: facts.disputeLeftAside === null ? null : toWire(facts.disputeLeftAside),
     dispute_check:
       facts.disputeCheck === null
         ? null

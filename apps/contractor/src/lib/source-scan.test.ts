@@ -63,7 +63,7 @@ describe('the contractor app source', () => {
       );
     }
     // the one Commerce read of the app is the payout report, in one file
-    const readers = files.filter(({ text }) => text.includes("'listContractorPayouts'"));
+    const readers = files.filter(({ text }) => text.includes("'listContractorPayoutsV2'"));
     expect(readers.map(({ path }) => path.slice(ROOT.length + 1))).toEqual([
       'components/payouts.tsx',
       'lib/payouts.ts',

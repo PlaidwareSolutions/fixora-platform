@@ -1,7 +1,7 @@
 'use client';
 
 import type { FeatureFlagListResponse, FeatureFlagResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
 import { plainName } from '../../lib/plain';
@@ -42,7 +42,6 @@ import {
 
 const REPORT = Object.freeze({ name: 'flags_load_failed', route: '/manage/flags' });
 
-/** A time as the server sent it, in UTC (review nit: say the zone). */
 const at = (value: string | null): string => whenText(value, 'never');
 
 function Flag({
@@ -105,7 +104,7 @@ function Flag({
                 <span title={rollout.proposed_by}>
                   {mine ? 'you' : `account ${shortId(rollout.proposed_by)}`}
                 </span>{' '}
-                on {at(rollout.proposed_at)}
+                on <When iso={rollout.proposed_at} none="never" />
               </dd>
             </div>
             <div>

@@ -633,8 +633,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
       // C-10: the trade of a job, for a minimum price of one trade (Supply, on the decision pool)
       trades: createServiceTradeAdapter(fulfillmentSupply),
-      // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
-      // Identity's property access, on the decision pool)
+      // OD-SVC-003-04 option D: who has a tie to the job by home or company (Customer &
+      // Identity, on the decision pool)
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,
@@ -1177,7 +1177,7 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
-/** G-FUL-002-2: Fulfillment asks about whoever proposed and authorized the action too. */
+/** G-FUL-002-2, G-OPS-006-4: the owning domain asks about whoever proposed and authorized the action too. */
 const decidedBy = (call: ManualActionCall): readonly string[] =>
   [call.proposedByUserId, call.authorizedByUserId].filter((id) => id !== null);
 
@@ -1224,6 +1224,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           actor: actorOf(call),
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1236,6 +1237,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1266,6 +1268,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           credentialId: call.targetId,
           body: { expected_version: recordedNumber(call, 'credential_version') },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1279,6 +1282,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
             expected_version: recordedNumber(call, 'credential_version'),
             reason_code: call.reasonCode,
           },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),

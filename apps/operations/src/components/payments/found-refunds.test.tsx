@@ -56,6 +56,8 @@ describe('a refund that Fixora never asked for', () => {
     for (const state of ['CAPTURED', 'PARTIALLY_REFUNDED'] as const) {
       const html = page(withFound(state));
       expect(html).toContain(`data-action="found-refund-${READ_ID}"`);
+      // said to everybody; the server refuses that person (D-9)
+      expect(html).toContain('Whoever asked the provider cannot confirm it');
       expect(html).toContain('$50.00');
     }
   });

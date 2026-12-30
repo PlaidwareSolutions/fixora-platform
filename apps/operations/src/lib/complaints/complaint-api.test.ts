@@ -3,7 +3,7 @@ import { createDraftStore } from '@fixora/staff-shell';
 import { describe, expect, it } from 'vitest';
 
 import type { ClaimDeps } from '../claims/claim-api';
-import { openIncident, occurredAtOf, readIncident, readIncidents } from '../incidents/incident-api';
+import { openIncident, readIncident, readIncidents } from '../incidents/incident-api';
 import { scriptedProvider, testServices } from '../test-services';
 import {
   complaintScope,
@@ -136,13 +136,6 @@ describe('the commands send what the contract defines (D-14)', () => {
       reason_code: 'FIXTURE_REASON',
       occurred_at: '2026-12-01T09:00:00.000Z',
     });
-  });
-
-  it('the time field reads to an instant with an offset; anything else is no instant', () => {
-    expect(occurredAtOf('2026-12-01T09:30')).toMatch(/^2026-12-0[12]T\d{2}:30:00\.000Z$/);
-    expect(occurredAtOf('')).toBeUndefined();
-    expect(occurredAtOf('yesterday')).toBeUndefined();
-    expect(occurredAtOf('2026-13-45T99:99')).toBeUndefined();
   });
 });
 

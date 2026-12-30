@@ -61,8 +61,10 @@ describe('TimelineSection', () => {
       ),
     );
     expect(out).toContain('Diagnostic case created');
-    expect(out).toContain('from Diagnosis AI');
+    expect(out).toContain('Event from Diagnosis AI');
     expect(out).toContain('<code>fixora.service_execution.work_order_completed</code> version 2');
+    // the codes are one press away, never in the line a person reads
+    expect(out).toMatch(/<details class="support"><summary>Details for support<\/summary>/);
     expect(out).toContain('abcdef01');
     expect(out.indexOf('Diagnostic case created')).toBeLessThan(
       out.indexOf('Work order completed'),

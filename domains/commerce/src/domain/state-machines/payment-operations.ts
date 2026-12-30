@@ -549,14 +549,32 @@ export function confirmAuthorizationReplacement(
 }
 
 /**
- * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the
- * latest one, and the payment does not move: nothing is written but the answer to the request.
+ * Whether another hold of the payment counts in place of this one, so that it is freed (RH-12): a later one, or
+ * the one that a recorded charge was taken on (RH-14). The hold that was charged is never freed.
+ */
+export function isHoldReplaced(
+  authorizations: readonly PaymentAuthorization[],
+  authorizationId: string | null,
+  /** The provider's reference of the recorded charge; `null` while there is none. */
+  chargedReference: string | null,
+): boolean {
+  const hold = authorizations.find((a) => a.id === authorizationId);
+  if ((hold?.providerReference ?? null) === null || hold === undefined) return false;
+  if (chargedReference !== null) return hold.providerReference !== chargedReference;
+  return latestHold(authorizations)?.id !== hold.id;
+}
+
+/**
+ * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the one
+ * that counts (`isHoldReplaced`), and the payment does not move: nothing is written but the answer to the request.
  */
 export function confirmReplacedHoldRelease(
   payment: Payment,
   input: {
     readonly authorizations: readonly PaymentAuthorization[];
     readonly replacedAuthorizationId: string;
+    /** The provider's reference of the recorded charge; `null` while there is none. */
+    readonly chargedReference: string | null;
     readonly fact: unknown;
     readonly askedUnder: string;
     readonly confirmer?: unknown;
@@ -571,9 +589,14 @@ export function confirmReplacedHoldRelease(
       payment,
       askedUnder: input.askedUnder,
     });
-    const latest = currentHold(payment, input.authorizations, operation);
+    currentHold(payment, input.authorizations, operation);
     const replaced = input.authorizations.find((a) => a.id === input.replacedAuthorizationId);
-    if (replaced === undefined || replaced.id === latest.id) throw precondition('HOLD_NOT_CURRENT');
+    if (
+      replaced === undefined ||
+      !isHoldReplaced(input.authorizations, replaced.id, input.chargedReference)
+    ) {
+      throw precondition('HOLD_NOT_CURRENT');
+    }
     requireFactAmount(fact, replaced.amount);
     if (fact.providerReference !== replaced.providerReference) {
       throw precondition('PROVIDER_REFERENCE_MISMATCH');
@@ -1040,16 +1063,24 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
-/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+/**
+ * Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. The same while
+ * an ordinary charge is disputed: what the captured payment could not record, the disputed one cannot either.
+ */
 export const isWholeRefundOfCaptured = (
   payment: Payment,
   input: {
     readonly captures: readonly PaymentCapture[];
     readonly refunds: readonly Refund[];
     readonly amount: Money;
+    /** Two people took the charge into the record. */
+    readonly recordedCharge: boolean;
   },
 ): boolean =>
-  payment.state === 'CAPTURED' &&
+  (payment.state === 'CAPTURED' ||
+    (payment.state === 'DISPUTED' &&
+      !input.recordedCharge &&
+      !input.refunds.some((r) => r.status === 'COMPLETED'))) &&
   equals(
     add(
       refundTotal(
@@ -1242,9 +1273,9 @@ export function withdrawUnsentRefund(
 /**
  * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
  * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
- * stands where the other refunds leave it. One that Fixora never asked for (`recordedByUserId`, G-COM-005-42) has
- * no request to be paid by, so it has failed for good. The caller proves it under the request's and the payment's
- * lock.
+ * stands where the other refunds leave it; a `DISPUTED` one stays `DISPUTED`. One that Fixora never asked for
+ * (`recordedByUserId`, G-COM-005-42) has no request to be paid by, so it has failed for good. The caller proves it
+ * under the request's and the payment's lock.
  */
 export function takeBackRefund(
   payment: Payment,
@@ -1261,7 +1292,8 @@ export function takeBackRefund(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   assertOwnRows(input.refunds, payment, operation, 'refunds');
-  assertMove(payment, operation);
+  const disputed = payment.state === 'DISPUTED';
+  if (!disputed) assertMove(payment, operation);
   const refund = input.refunds.find((r) => r.id === input.refundId);
   if (refund === undefined) throw precondition('REFUND_UNKNOWN');
   if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
@@ -1271,7 +1303,7 @@ export function takeBackRefund(
     throw precondition('SECOND_PERSON_NEEDED');
   }
   const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
-  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  const stays = disputed || (payment.state === 'PARTIALLY_REFUNDED' && othersPaid);
   return Object.freeze({
     ...(stays ? keep(payment) : move(payment, operation)),
     completedAt: refund.completedAt,
@@ -1320,7 +1352,9 @@ export function recordFoundRefund(
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
- * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
+ * charge two people took into the record stays `DISPUTED` (G-COM-005-16). So does an ordinary one whose refund was
+ * paid while the dispute was being reported (G-COM-002-26), but only when two people confirm it: a fact alone
+ * never records a refund beside a dispute.
  *
  * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
  * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
@@ -1365,11 +1399,12 @@ export function completeRefund(
     ) {
       return ALREADY_APPLIED;
     }
-    const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
+    const byTwo = input.confirmedByTwo === true;
+    const recordedCharge = input.recordedCharge === true;
+    const disputed = payment.state === 'DISPUTED' && (recordedCharge || byTwo);
     if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-    const byTwo = input.confirmedByTwo === true;
     if (byTwo && input.confirmer === undefined) {
       throw new TypeError(`${operation}: two people confirm, so the second one is named`);
     }
@@ -1406,7 +1441,10 @@ export function completeRefund(
       completedAt: appliedAt,
       providerReference: fact.providerReference,
     });
-    if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+    const { captures, refunds } = input;
+    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount: refunded, recordedCharge })) {
+      throw precondition('FULL_REFUND_FROM_CAPTURED');
+    }
     if (disputed || (payment.state === 'PARTIALLY_REFUNDED' && !full)) {
       return Object.freeze({ ...keep(payment), completion });
     }

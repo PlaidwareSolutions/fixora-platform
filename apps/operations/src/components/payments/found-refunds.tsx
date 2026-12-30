@@ -15,6 +15,7 @@ import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
   NOT_FOR_PARTIES,
+  NeedsAnotherPerson,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -87,6 +88,7 @@ function RecordFoundRefundForm({ context, payment, found }: Props) {
         The provider showed a refund of {shown} that Fixora never asked for. It may have been made
         by hand at the provider. Compare it there before you confirm.
       </p>
+      <NeedsAnotherPerson who="Whoever asked the provider" />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
