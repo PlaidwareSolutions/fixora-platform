@@ -1,5 +1,6 @@
 'use client';
 
+import { dayText } from '@fixora/shared-types';
 import Link from 'next/link';
 import { useState } from 'react';
 
@@ -16,7 +17,6 @@ import {
   reasonWords,
 } from '../lib/credentials';
 import { ROUTES } from '../lib/routes';
-import { whenUtc } from '../lib/time';
 import { useLoad, useReturn } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -131,8 +131,9 @@ export function CredentialList({
                 {credential.expiresAt === null ? null : (
                   <>
                     {' '}
+                    {/* a day, kept as its midnight in UTC: the same day in every zone */}
                     <span data-testid="credential-expiry">
-                      (expiry date {whenUtc(credential.expiresAt)})
+                      (expiry date {dayText(credential.expiresAt, 'UTC')})
                     </span>
                   </>
                 )}

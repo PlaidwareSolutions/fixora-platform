@@ -126,6 +126,7 @@ export async function keepRefundCheck(
         shown === 'DIFFERENT' ? await foundIn(runtime, tx, input.listed, refunds, own, intent) : [],
       notShownPaid: await foundNotShownPaid(runtime, tx, input, refunds, intent.paymentId),
       startedAt: input.startedAt,
+      platformFee: input.listed.complete ? (input.listed.platformFee ?? null) : null,
     });
   }
   return shown;
