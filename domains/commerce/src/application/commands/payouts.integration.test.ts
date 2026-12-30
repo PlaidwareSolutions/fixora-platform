@@ -2001,12 +2001,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(await version()).toBe(2);
       await Promise.all([report(), report(), report()]);
       expect(await version()).toBe(5);
-      // the regular check looks at them once more, which is no news
-      await app.jobs.reconcileProviderFacts({
-        now: new Date(world.now.getTime() + 3_600_000),
-        factBatch: 1000,
-      });
-      expect(await version()).toBe(5);
+      // the regular check looks at them once more, which is no news. Only the very first report is new to this item:
+      // it had joined the one that was closed, and it joins this one now, once
+      for (let run = 0; run < 2; run += 1) {
+        await app.jobs.reconcileProviderFacts({
+          now: new Date(world.now.getTime() + 3_600_000),
+          factBatch: 1000,
+        });
+        expect(await version()).toBe(6);
+      }
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
