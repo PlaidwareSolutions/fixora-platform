@@ -226,7 +226,38 @@ export async function isHoldShownCharged(
   return false;
 }
 
-type Records = Pick<CommerceRuntime, 'providerEvents' | 'payments' | 'intents' | 'keptHolds'>;
+type Records = Pick<
+  CommerceRuntime,
+  'providerEvents' | 'payments' | 'intents' | 'keptHolds' | 'reconciliation'
+>;
+
+/**
+ * Whether the provider's own answer to a charge of this hold says that it worked. The answer counts from when it is
+ * saved, before anything compared it: a charge that stalled can answer after a person looked, or after two people
+ * ended the payment, and then nothing else says it yet. The answer to another request under the same number is not
+ * this charge (`isOwnHoldSaidChargedByOther`).
+ */
+async function isAnsweredCharged(
+  runtime: Records,
+  tx: Transaction,
+  hold: PaymentHold,
+  attempts: readonly ProviderCallIntent[],
+  since: Date | null,
+): Promise<boolean> {
+  for (const { operationId, notTakenAt } of attempts) {
+    if (!hold.requests.some((request) => request.operationId === operationId)) continue;
+    const said = (await listOwnAnswers(tx, operationId)).some(
+      ({ state, savedAt }) =>
+        state === 'SUCCEEDED' &&
+        (since === null || savedAt >= since) &&
+        (notTakenAt === null || savedAt >= notTakenAt),
+    );
+    if (!said) continue;
+    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    if (!items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH')) return true;
+  }
+  return false;
+}
 
 export interface SaidOfHolds {
   /** The payment's requests to charge that count (`isCaptureAttempt`), without one that is being sent. */
@@ -273,6 +304,7 @@ export async function isHoldSaidCharged(
   const own = hold.reference === null ? [] : [hold.reference];
   // never set aside, not even by two people
   if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: own })) return true;
+  if (await isAnsweredCharged(runtime, tx, hold, said.attempts, since)) return true;
   if (said.namedOnly === true) {
     if (hold.reference === null) return false;
     const reports = await runtime.providerEvents.listRequestReports(tx, {

@@ -92,8 +92,7 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
-import { holdsOf } from './holds.js';
-import { makesHold } from './holds.js';
+import { holdsOf, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import { severalHoldsOf } from './several-holds.js';
 import {
@@ -890,6 +889,21 @@ export async function compareOnResolvedIntent(
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       actor: run.actor,
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
+    });
+    return true;
+  } else if (
+    !recorded &&
+    isCaptureAttempt(intent) &&
+    intent.resolution === 'RECONCILIATION' &&
+    said?.status === 'SUCCEEDED' &&
+    said.fact?.origin.kind === 'PROVIDER_RESPONSE' &&
+    !said.fact.needsConfirmation
+  ) {
+    // the charge stalled, a person looked and its request was closed, and now it says that it worked. The money
+    // moved and nothing here shows it, so a person is told (G-HO-013-H5-1)
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: run.actor,
+      fact: said.fact,
     });
     return true;
   } else if (recorded && outcome.kind === 'RESULT' && outcome.result.status === 'NOT_APPLIED') {
