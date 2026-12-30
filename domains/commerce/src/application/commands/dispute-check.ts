@@ -15,7 +15,7 @@ import {
 import type { Payment } from '../../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../../domain/value-objects/vocabulary.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
-import { readPaymentFacts } from '../queries/facts.js';
+import { paymentFactsNow } from '../queries/one-moment.js';
 import { isNoDisputeAnAnswer, isRefusedDisputeToCheck } from './given-back.js';
 import { tellOfHeldPayouts } from './held-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -96,7 +96,7 @@ export async function checkPaymentDisputesCommand(
       outcome: 'unchanged' as const,
       aggregateId: paymentId,
       data: Object.freeze({
-        payment: toPaymentDto(await readPaymentFacts(runtime, tx, paymentId)),
+        payment: toPaymentDto(await paymentFactsNow(runtime, tx, paymentId)),
       }),
       checkFollowUp: Object.freeze({ paymentId, askedByUserId: actor.userId }),
     });

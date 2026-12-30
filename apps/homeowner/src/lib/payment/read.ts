@@ -119,6 +119,8 @@ export type StatusAnswer =
       readonly kind: 'payment';
       readonly id: string;
       readonly state: PaymentState;
+      /** Another version of the payment itself: it moved between the two reads. */
+      readonly version: number;
       readonly raise: RaiseView | null;
       /** Earlier payments of the same work that had ended and were found charged, oldest first. */
       readonly chargedBeside: readonly string[];
@@ -151,6 +153,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
       kind: 'payment',
       id,
       state,
+      version,
       raise: raise === null ? null : Object.freeze({ standing: raise, paymentId: id, version }),
       chargedBeside,
     });
@@ -167,6 +170,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
     kind: 'payment',
     id,
     state,
+    version,
     raise: Object.freeze({ standing, paymentId: id, version, newHold }),
     chargedBeside,
   });

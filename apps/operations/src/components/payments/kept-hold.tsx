@@ -30,6 +30,7 @@ import {
   ASKED,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
@@ -222,8 +223,11 @@ function ConfirmForm({
   payment,
   decisionId,
   charge,
+  refusesYou,
 }: Omit<FormProps, 'options'> & {
   readonly decisionId: string;
+  /** The server says that it would refuse this person. Outside Production one person may be allowed to do both. */
+  readonly refusesYou: boolean;
   readonly charge: NonNullable<Proposal['decision']['charge']>;
 }) {
   const id = 'kept-hold-confirm';
@@ -245,6 +249,7 @@ function ConfirmForm({
         return ASKED;
       }}
     >
+      {refusesYou ? <NeedsAnotherPerson who="Whoever proposed this charge" /> : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -305,12 +310,15 @@ export function KeptHoldForms(props: FormProps) {
     return (
       <>
         <ProposalFacts options={options} proposal={proposal} />
-        {proposal.confirm_refusal === null ? (
+        {/* who may confirm is no reason to hide the step (D-9): the server refuses whoever proposed it */}
+        {proposal.confirm_refusal === null ||
+        proposal.confirm_refusal === 'SECOND_PERSON_NEEDED' ? (
           <ConfirmForm
             context={context}
             payment={payment}
             decisionId={decisionId}
             charge={charge}
+            refusesYou={proposal.confirm_refusal !== null}
           />
         ) : (
           <NotNow
