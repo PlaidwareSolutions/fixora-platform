@@ -1800,7 +1800,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           } else await checkList(paymentId, won, STAFF);
           expect(await app.providerCalls.advance(asked)).toMatchObject(NOT_SENT);
           expect(fake.scripts.refund.callCount).toBe(1);
-          // the dispute is settled: the record says that the person was the reason
+          // the refund could leave: the record says that the person was the reason
           expect(await whyNotSent(paymentId)).toEqual(['SAME_PERSON']);
           expect((await appRejection(askRefund(paymentId, 600n))).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',
@@ -2192,6 +2192,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             precondition: 'DISPUTE_REPORTED',
           });
           expect(await checkList(paymentId, [])).toBe('MISSING_DISPUTE');
+          // the refund could leave now, but whoever asked for it closed that item: it is not sent by itself, and
+          // the request stays open for another person
+          const providerWasAsked = fake.scripts.refund.callCount;
+          expect(await app.providerCalls.advance(asked)).toMatchObject({
+            kind: 'RECONCILIATION',
+            resolved: false,
+          });
+          expect(fake.scripts.refund.callCount).toBe(providerWasAsked);
+          expect(isOpen(await requestOf(asked.operationId))).toBe(true);
+          expect(await whyNotSent(paymentId)).toEqual([]);
           const byTheCloser = askAgain(paymentId, asked.operationId, 'SEND_AGAIN', STAFF);
           expect((await appRejection(byTheCloser)).details).toEqual({
             precondition: 'SECOND_PERSON_NEEDED',

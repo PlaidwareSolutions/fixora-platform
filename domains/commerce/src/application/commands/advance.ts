@@ -1714,9 +1714,9 @@ export function intentStillOpen(
 
 /** Why a refund is not sent: the fixed codes of its audit row. */
 export type RefundBlock =
-  /** A dispute of the payment was reported. */
+  /** A dispute of the payment stops every refund. */
   | 'DISPUTE'
-  /** The dispute is settled, but whoever asked for the refund also dealt with that dispute. */
+  /** The refund itself could leave, but whoever asked for it had dealt with the dispute. */
   | 'SAME_PERSON'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
