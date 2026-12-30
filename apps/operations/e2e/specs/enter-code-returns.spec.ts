@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 
 import { CLAIMS_ME, ClaimStub, claimId, stubClaim, workOrderId } from '../claim-stub';
 import { COMPLAINTS_ME, ComplaintStub, complaintId, stubComplaint } from '../complaint-stub';
@@ -57,6 +57,12 @@ const answering = <S extends { readonly handler: Handler }>(made: S, set: (made:
   return made.handler;
 };
 
+/** A field is typed in, a list is chosen from. */
+async function typeIn(control: Locator, value: string): Promise<void> {
+  if ((await control.evaluate((el) => el.tagName)) === 'SELECT') await control.selectOption(value);
+  else await control.fill(value);
+}
+
 const SCREENS: readonly Screen[] = [
   {
     name: 'the claims',
@@ -97,7 +103,7 @@ const SCREENS: readonly Screen[] = [
     action: 'incident-open',
     typed: {
       'Work order reference': workOrderId(1),
-      'Reason code (from the approved list)': 'FIXTURE_WATER',
+      'What happened': 'WATER_DAMAGE',
       'When it occurred': '2026-11-30T08:15',
     },
   },
@@ -245,7 +251,7 @@ for (const screen of SCREENS) {
       await panel.getByRole('button', { name: 'Review and confirm' }).click();
       await panel.getByRole('button', { name: /^Confirm: / }).click();
     };
-    for (const [label, value] of typed) await panel.getByLabel(label).fill(value);
+    for (const [label, value] of typed) await typeIn(panel.getByLabel(label), value);
     await confirm();
     await expect(enterCode(page)).toBeVisible();
     await expect(panel).toHaveCount(0);
@@ -292,7 +298,7 @@ for (const screen of OUTCOME_UNKNOWN) {
     await signInWithEmailCode(page);
     const panel = page.locator(`[data-action="${screen.action}"]`);
     for (const [label, value] of Object.entries(screen.typed ?? {})) {
-      await panel.getByLabel(label).fill(value);
+      await typeIn(panel.getByLabel(label), value);
     }
     await panel.getByRole('button', { name: 'Review and confirm' }).click();
     await panel.getByRole('button', { name: /^Confirm: / }).click();

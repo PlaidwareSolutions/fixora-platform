@@ -71,29 +71,21 @@ test('email, code, the two admission reads, then the shell with the bearer only'
   await axe(page);
 });
 
-test('rule R-1 is said once on every screen: under the brand, or above the page on a phone, in view with nothing scrolled', async ({
+test('rule R-1 is said at the sign-in, and after it only under "About this app"', async ({
   page,
 }) => {
   await stub(page, STAFF_ME);
   await page.goto('/manage');
+  const said = page.getByTestId('r1-notice');
+  await expect(said).toHaveCount(1);
+  await expect(said).toBeVisible();
+  await expect(said).toContainText('do not use with real data');
   await signInWithEmailCode(page);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  const said = page.getByTestId('r1-notice').filter({ visible: true });
-  const inMenu = page.getByRole('banner').getByTestId('r1-notice');
-  const above = page.getByRole('complementary', { name: 'Test version' }).getByTestId('r1-notice');
-  await page.setViewportSize({ width: 1280, height: 600 });
   await expect(said).toHaveCount(1);
-  await expect(inMenu).toBeInViewport({ ratio: 1 });
-  await inMenu.getByText('Test version: not for real data').click();
-  await expect(inMenu).toContainText('do not use this with real data');
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(said).toHaveCount(1);
-  await expect(above).toBeInViewport({ ratio: 1 });
-  const notice = await above.boundingBox();
-  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
-  expect((notice?.y ?? 0) + (notice?.height ?? 0)).toBeLessThanOrEqual(title?.y ?? 0);
-  await above.getByText('Test version: not for real data').click();
-  await expect(above).toContainText('do not use this with real data');
+  await expect(said).toBeHidden();
+  await page.getByText('About this app').click();
+  await expect(said).toBeVisible();
   await axe(page);
 });
 
