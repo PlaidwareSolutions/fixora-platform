@@ -13,6 +13,7 @@ import { EARNINGS_OPERATIONS } from './earnings';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
+import { LABEL_PHOTO_OPERATIONS } from './label-photo/read';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { PARTS_OPERATIONS } from './parts';
 import { TASKS_OPERATIONS } from './tasks';
@@ -123,6 +124,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...SCOPE_CHANGE_OPERATIONS,
           // FIX-TECH-011: the job's installed parts and recording one
           ...PARTS_OPERATIONS,
+          // FIX-TECH-023: reading a label from a photo, for the part form
+          ...LABEL_PHOTO_OPERATIONS,
           // FIX-TECH-022: the job's work tasks and recording one
           ...TASKS_OPERATIONS,
           // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
@@ -1397,6 +1400,8 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
     for (const file of files) {
       if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
       if (file.endsWith(join('lib', 'earnings.ts'))) continue;
+      // FIX-TECH-023: tells a screen to show the hint again, and sends nothing (held below)
+      if (file.endsWith(join('lib', 'connectivity.ts'))) continue;
       expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
     }
   });
@@ -1925,5 +1930,54 @@ describe('FIX-TECH-013 earnings source scans', () => {
         '',
       ),
     ).toBe('onOnline:()=>{},');
+  });
+});
+
+describe('FIX-TECH-023 label photo source scans', () => {
+  const lib = code(join(SRC, 'lib/label-photo/read.ts'));
+  const panel = code(join(SRC, 'components/label-photo/label-photo.tsx'));
+  const own = files.filter((file) => file.includes(`${sep}label-photo${sep}`));
+
+  it('the photo stays in memory: no storage, queue, evidence, report or log', () => {
+    expect(own.map((file) => file.slice(SRC.length + 1)).sort()).toEqual([
+      'components/label-photo/label-photo-view.tsx',
+      'components/label-photo/label-photo.tsx',
+      'lib/label-photo/picture.ts',
+      'lib/label-photo/read.ts',
+    ]);
+    for (const file of own) {
+      expect(code(file), file).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|\.enqueue\(|\/evidence|telemetry|report\w*\(|createObjectURL/,
+      );
+    }
+  });
+
+  it('one press is one read: one send, one attempt, no timer and no listener in the panel', () => {
+    expect(lib.match(/\bapi\.call\(/g)).toHaveLength(1);
+    expect(lib.match(/\{ attempts: 1 \}/g)).toHaveLength(1);
+    expect(lib).not.toMatch(/setTimeout\(|setInterval\(|addEventListener\(/);
+    expect(panel).not.toMatch(/setTimeout\(|setInterval\(|addEventListener\(/);
+    expect(panel.match(/await read\(/g)).toHaveLength(1);
+  });
+
+  it('the person is read again before the photo goes, and an answer for another person is dropped', () => {
+    const run = /export async function readLabelFor[\s\S]*?\n\}\n/.exec(lib)?.[0] ?? '';
+    const gate = run.indexOf('await ownerAllows(');
+    const send = run.indexOf('sendLabelRead(api, gate.session,');
+    const stopped = run.indexOf('if (gate.stopped()) return refused;');
+    expect(gate).toBeGreaterThan(-1);
+    expect(send).toBeGreaterThan(gate);
+    expect(stopped).toBeGreaterThan(send);
+    expect(files.filter((file) => code(file).includes('sendLabelRead('))).toHaveLength(1);
+  });
+
+  it('a change of the connection only shows the hint again', () => {
+    expect(code(join(SRC, 'lib/connectivity.ts'))).not.toMatch(/import |api\b|fetch|replay|send/);
+    const users = files.filter((file) => code(file).includes('watchConnection'));
+    expect(users.map((file) => file.slice(SRC.length + 1)).sort()).toEqual([
+      'components/label-photo/label-photo.tsx',
+      'lib/connectivity.ts',
+    ]);
+    expect(panel).toMatch(/useSyncExternalStore\(watchConnection, isOnline, \(\) => true\)/);
   });
 });

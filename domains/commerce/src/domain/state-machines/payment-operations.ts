@@ -140,26 +140,22 @@ export const capturedAmount = (payment: Payment, captures: readonly PaymentCaptu
     captures.map((c) => c.amount),
   );
 
+/** What a refund gives back: the amount two people confirmed at the provider, else the one asked for. */
+export const refundedAmount = (refund: Pick<Refund, 'amount' | 'confirmedAmount'>): Money =>
+  refund.confirmedAmount ?? refund.amount;
+
 /** What the refunds take of the capture. A failed one took nothing and no longer counts (FIX-COM-005). */
 const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
-  sum(
-    payment.currency,
-    refunds.filter((r) => r.status !== 'FAILED').map((r) => r.amount),
-  );
+  sum(payment.currency, refunds.filter((r) => r.status !== 'FAILED').map(refundedAmount));
 
 /** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
 export const refundsExceedCapture = (
   payment: Payment,
   captures: readonly PaymentCapture[],
-  refunds: readonly Pick<Refund, 'amount'>[],
+  refunds: readonly Pick<Refund, 'amount' | 'confirmedAmount'>[],
 ): boolean =>
-  compare(
-    sum(
-      payment.currency,
-      refunds.map((r) => r.amount),
-    ),
-    capturedAmount(payment, captures),
-  ) > 0;
+  compare(sum(payment.currency, refunds.map(refundedAmount)), capturedAmount(payment, captures)) >
+  0;
 
 // CreatePayment ---------------------------------------------------------------------------------
 
@@ -451,6 +447,140 @@ export function confirmAuthorizationAdjustment(
   });
 }
 
+/**
+ * ADR-0023 RH-11: a second hold for the approved price that takes the place of the latest one. For a price
+ * above it, or, once the provider keeps that hold no longer (`lapsed`), for the same price again.
+ */
+function replacementHold(
+  payment: Payment,
+  input: AdjustmentInput,
+  lapsed: boolean,
+  operation: 'prepareAuthorizationReplacement' | 'confirmAuthorizationReplacement',
+): { readonly price: ApprovedPrice; readonly replaced: PaymentAuthorization } {
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  const replaced = currentHold(payment, input.authorizations, operation);
+  const price = requireApprovedPrice(
+    input.approvedPrice,
+    payment.currency,
+    operation,
+    'approvedPrice',
+  );
+  if (!lapsed && input.authorizations.some((a) => a.scopeVersionId === price.scopeVersionId)) {
+    throw precondition('SCOPE_VERSION_ALREADY_HELD');
+  }
+  const difference = compare(price.amount, replaced.amount);
+  if (difference < 0 || (difference === 0 && !lapsed)) throw amountRefused('HOLD_NOT_RAISED');
+  return { price, replaced };
+}
+
+/** The payer asks for a new hold. The payment stays `AUTHORIZED` on the one it has. */
+export function prepareAuthorizationReplacement(
+  payment: Payment,
+  input: AdjustmentInput & { readonly actor: unknown; readonly now: Date },
+): PaymentResult & { readonly hold: ApprovedPrice; readonly replaced: PaymentAuthorization } {
+  const operation = 'prepareAuthorizationReplacement';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePayer(payment, input.actor, operation);
+  assertInstant(input.now, operation, 'now');
+  const lapsed = isHoldLapsed(input.authorizations, input.now);
+  const { price, replaced } = replacementHold(payment, input, lapsed, operation);
+  return Object.freeze({ ...keep(payment), hold: price, replaced });
+}
+
+/**
+ * A confirmed provider fact on the new hold: the next numbered authorization row. The hold it replaces is
+ * answered as well, because it is freed now (RH-12): it must still be the latest one, and another object
+ * at the provider than the new one.
+ */
+export function confirmAuthorizationReplacement(
+  payment: Payment,
+  input: AdjustmentInput & {
+    /** The hold that the request named. */
+    readonly replacedAuthorizationId: string;
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
+):
+  | (PaymentResult & {
+      readonly authorization: NewPaymentAuthorization;
+      readonly replaced: PaymentAuthorization;
+    })
+  | AlreadyApplied {
+  const operation = 'confirmAuthorizationReplacement';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_REPLACEMENT', {
+      confirmer: input.confirmer,
+      payment,
+      askedUnder: input.askedUnder,
+    });
+    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+    const asked = requireApprovedPrice(
+      input.approvedPrice,
+      payment.currency,
+      operation,
+      'approvedPrice',
+    );
+    requireRecordedAsk(fact, asked.amount);
+    if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
+      return ALREADY_APPLIED;
+    }
+    // that the earlier hold had run out was asked before the request was made
+    const { price, replaced } = replacementHold(payment, input, true, operation);
+    if (replaced.id !== input.replacedAuthorizationId) throw precondition('HOLD_NOT_CURRENT');
+    if (
+      fact.providerReference === null ||
+      input.authorizations.some((a) => a.providerReference === fact.providerReference)
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...keep(payment),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact, appliedAt),
+      replaced,
+    });
+  });
+}
+
+/**
+ * The provider confirmed that this replaced hold, in full, takes nothing any more (RH-12). It is never the
+ * latest one, and the payment does not move: nothing is written but the answer to the request.
+ */
+export function confirmReplacedHoldRelease(
+  payment: Payment,
+  input: {
+    readonly authorizations: readonly PaymentAuthorization[];
+    readonly replacedAuthorizationId: string;
+    readonly fact: unknown;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
+): void {
+  const operation = 'confirmReplacedHoldRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  onProviderPath(() => {
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_RELEASE', {
+      confirmer: input.confirmer,
+      payment,
+      askedUnder: input.askedUnder,
+    });
+    const latest = currentHold(payment, input.authorizations, operation);
+    const replaced = input.authorizations.find((a) => a.id === input.replacedAuthorizationId);
+    if (replaced === undefined || replaced.id === latest.id) throw precondition('HOLD_NOT_CURRENT');
+    requireFactAmount(fact, replaced.amount);
+    if (fact.providerReference !== replaced.providerReference) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+  });
+}
+
 // ReleaseAuthorization (G-COM-004-1 step 3; ADR-0023) --------------------------------------------
 
 /** What Fixora's own records say about the earlier requests of a payment whose hold is to be freed. */
@@ -728,12 +858,17 @@ export function requireRetryStillSafe(input: {
 export const UNCHARGED_BASES = Object.freeze(['HOLD_GONE', 'NEVER_SENT_AND_LAPSED'] as const);
 export type UnchargedBasis = (typeof UNCHARGED_BASES)[number];
 
-/** Whether the provider keeps the first hold no longer (`HOLD_VALIDITY_MS`; a raise does not extend it). */
-export const isHoldLapsed = (authorizations: readonly PaymentAuthorization[], now: Date): boolean =>
-  !(
-    now.getTime() - Math.min(...authorizations.map((a) => a.authorizedAt.getTime())) <
-    HOLD_VALIDITY_MS
-  );
+/**
+ * Whether the provider keeps the latest hold no longer (`HOLD_VALIDITY_MS`). A raise does not extend it, so it
+ * is as old as the first row with its reference; a hold that took the place of another starts anew.
+ */
+export function isHoldLapsed(authorizations: readonly PaymentAuthorization[], now: Date): boolean {
+  const reference = latestHold(authorizations)?.providerReference;
+  const since = authorizations
+    .filter((a) => a.providerReference === reference)
+    .map((a) => a.authorizedAt.getTime());
+  return !(now.getTime() - Math.min(...since) < HOLD_VALIDITY_MS);
+}
 
 /**
  * G-COM-005-14 (test money): the hold ended before it was charged, so the payment ends as after a hold
@@ -905,6 +1040,27 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
+/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+export const isWholeRefundOfCaptured = (
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+  },
+): boolean =>
+  payment.state === 'CAPTURED' &&
+  equals(
+    add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      input.amount,
+    ),
+    capturedAmount(payment, input.captures),
+  );
+
 export interface PrepareRefundInput {
   readonly actor: unknown;
   readonly captures: readonly PaymentCapture[];
@@ -991,13 +1147,16 @@ export function replacedRefunds(refunds: readonly Refund[], refundId: string): r
 /**
  * `RetryDeclinedRefund` (OD-COM-003-03, test money only): a person, never the payer and never a job,
  * sends a refund again that the provider proved it declined. The declined refund fails and stops
- * counting, and one for the same amount replaces it, checked as every other refund request.
+ * counting, and one for the same amount replaces it, checked as every other refund request. Not once others
+ * gave back a part of it: then staff ask for a refund of the rest.
  */
 export function retryDeclinedRefund(
   payment: Payment,
   input: Omit<PrepareRefundInput, 'amount'> & {
     readonly refundId: string;
     readonly standing: RefundStanding;
+    /** What others did not give back since (`amountsStillOwed`); `null` when nobody can say that it is owed. */
+    readonly stillOwed: Money | null;
   },
 ): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
   const operation = 'retryDeclinedRefund';
@@ -1012,6 +1171,11 @@ export function retryDeclinedRefund(
   if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
   // the reported payment first: it is the most important thing for a person to know
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  const { stillOwed } = input;
+  if (stillOwed !== null && isZero(stillOwed)) throw precondition('REFUND_COVERED');
+  if (stillOwed !== null && !equals(stillOwed, declined.amount)) {
+    throw precondition('REFUND_PARTLY_COVERED');
+  }
   if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
   if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
   if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
@@ -1076,10 +1240,46 @@ export function withdrawUnsentRefund(
 }
 
 /**
+ * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
+ * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
+ * stands where the other refunds leave it. The caller proves it under the request's and the payment's lock.
+ */
+export function takeBackRefund(
+  payment: Payment,
+  input: {
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+  },
+): PaymentResult & { readonly completedAt: Date } {
+  const operation = 'takeBackRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
+    throw precondition('REFUND_NOT_REQUESTED');
+  }
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
+  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  return Object.freeze({
+    ...(stays ? keep(payment) : move(payment, operation)),
+    completedAt: refund.completedAt,
+  });
+}
+
+/**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
  * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
+ *
+ * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
+ * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
  */
 export function completeRefund(
   payment: Payment,
@@ -1090,6 +1290,7 @@ export function completeRefund(
     readonly fact: unknown;
     readonly askedUnder: string;
     readonly confirmer?: unknown;
+    readonly confirmedByTwo?: boolean;
     readonly appliedAt: Date;
     /** Two people took the charge into the record, and it has no payout. */
     readonly recordedCharge?: boolean;
@@ -1110,14 +1311,27 @@ export function completeRefund(
     });
     const refund = input.refunds.find((r) => r.id === input.refundId);
     if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
-    if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
+    if (
+      refund?.status === 'COMPLETED' &&
+      sameAsRecorded(
+        { providerReference: refund.providerReference, amount: refundedAmount(refund) },
+        fact,
+        reportedAmount(fact),
+      )
+    ) {
       return ALREADY_APPLIED;
     }
     const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
     if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-    const refunded = requireFactAmount(fact, refund.amount);
+    const byTwo = input.confirmedByTwo === true;
+    if (byTwo && input.confirmer === undefined) {
+      throw new TypeError(`${operation}: two people confirm, so the second one is named`);
+    }
+    const refunded = byTwo
+      ? requireAmount(reportedAmount(fact), payment.currency, operation, 'amount')
+      : requireFactAmount(fact, refund.amount);
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
@@ -1138,7 +1352,11 @@ export function completeRefund(
       ),
       refunded,
     );
-    const full = equals(completedAfter, capturedAmount(payment, input.captures));
+    const captured = capturedAmount(payment, input.captures);
+    if (byTwo && compare(completedAfter, captured) > 0) {
+      throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+    }
+    const full = equals(completedAfter, captured);
     const completion: RefundCompletion = Object.freeze({
       refundId: refund.id,
       completedAt: appliedAt,

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { chargeNotMade } from './charge-again';
-import { intent, payment } from './fixtures';
+import { intent, item, payment } from './fixtures';
 import { isNotTaken, notTakenOf, notTakenStep, notTakenWords } from './not-taken';
+import { isNumberUsed } from './read-offer';
 
 const FROM = '2026-12-21T10:00:00.000Z';
 const read = (nothing_taken: boolean) => ({
@@ -39,13 +40,29 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
       (at) => at,
     );
     expect(words.ask).toContain(`until ${FROM}`);
-    expect(words.found).toContain('never arrived');
+    // a refund may have arrived and paid nothing: it was declined, or recorded for another refund
+    expect(words.found).toContain(command === 'RefundPayment' ? 'paid nothing' : 'never arrived');
+    expect(words.title).toContain(
+      command === 'RefundPayment' ? 'nothing was paid' : 'never reached the provider',
+    );
     expect(words.effect).toContain(next);
     expect(words.applied).toContain(next);
     expect(words.noProof).toContain('did not prove');
     expect(words.noProof.includes('already shows the higher hold')).toBe(
       command === 'AdjustAuthorization',
     );
+  });
+
+  it('a new hold that never arrived: the earlier one stays, and the customer can ask again', () => {
+    const words = notTakenWords(
+      intent({ command: 'AdjustAuthorization', replaces_hold: true }),
+      { possible_from: FROM, read: read(true) },
+      (at) => at,
+    );
+    expect(words.what).toBe('make a new hold on the card of $300.00');
+    expect(words.found).toContain('no hold of this request on any card');
+    expect(words.effect).toContain('The earlier hold stays as it is');
+    expect(words.noProof).not.toContain('higher hold');
   });
 
   it('a raise whose hold is gone: nothing is held or charged, and a card is entered again', () => {
@@ -72,6 +89,42 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     expect(words.ask).toContain(`until ${FROM}`);
     expect(words.found).toContain('The card was not charged');
     expect(words.applied).toContain('a staff member can charge it again');
+  });
+
+  it.each(['AuthorizePayment', 'CapturePayment'] as const)(
+    '%s whose number had carried another request: it was never sent, so nobody asks whether it arrived',
+    (command) => {
+      for (const status of ['UNKNOWN', 'DECLINED'] as const) {
+        const words = notTakenWords(
+          intent({
+            command,
+            provider_answer: { status, amount: null, needs_confirmation: false },
+          }),
+          { possible_from: FROM, read: read(true) },
+          (at) => at,
+          true,
+        );
+        for (const said of Object.values(words)) {
+          expect(said).not.toMatch(/Nobody knows whether|never arrived|the last try/);
+        }
+        expect(words.ask).toContain('was never sent');
+        expect(words.found).toContain('was never sent');
+        expect(words.ask).toContain(`until ${FROM}`);
+      }
+    },
+  );
+
+  it('the number counts as used only by the item that the request itself names', () => {
+    const mismatch = item({ kind: 'PROVIDER_CALL_MISMATCH' });
+    const of = { reconciliation_items: [mismatch] };
+    expect(isNumberUsed(of, { reconciliation_item_id: mismatch.id })).toBe(true);
+    expect(isNumberUsed(of, { reconciliation_item_id: null })).toBe(false);
+    expect(
+      isNumberUsed(
+        { reconciliation_items: [item({ kind: 'PROVIDER_ANSWER_CONFLICT' })] },
+        { reconciliation_item_id: mismatch.id },
+      ),
+    ).toBe(false);
   });
 
   it('once two people ended a charge that never arrived, it can be tried again', () => {

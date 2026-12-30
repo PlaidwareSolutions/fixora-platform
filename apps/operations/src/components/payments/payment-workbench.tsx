@@ -13,7 +13,6 @@ import {
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
-  OWED_REFUND_ITEM,
   itemText,
   requestInWords,
 } from '../../lib/payments/labels';
@@ -25,6 +24,7 @@ import {
   callOffer,
   isUnsentRefund,
   canClose,
+  kindOf,
   requestsOf,
   canCheckDisputes,
   moneyOffer,
@@ -36,11 +36,13 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
-import { readOffer } from '../../lib/payments/read-offer';
+import { newHoldItem } from '../../lib/payments/new-hold';
+import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/read-offer';
 import {
-  isOwedRefundItem,
+  isRefundJudged,
   isWithBank,
   refundInWords,
+  refundItemText,
   refundOffer,
 } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
@@ -61,7 +63,7 @@ import {
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
-import type { PaymentContext } from './payment-forms';
+import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
 import { RefundActions } from './refund-actions';
@@ -85,9 +87,11 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
             ? CUSTOMER_ITEM.label
-            : isOwedRefundItem(payment, item)
-              ? OWED_REFUND_ITEM.label
-              : itemText(payment, item).label}{' '}
+            : (
+                refundItemText(payment, item) ??
+                newHoldItem(payment, item) ??
+                itemText(payment, item)
+              ).label}{' '}
           (item {shortRef(item.id)}), opened {when(item.detected_at)}
           {isNoAmount(item.difference) ? '' : `, difference ${amountText(item.difference)}`}.{' '}
           {item.status === 'OPEN' ? (
@@ -219,8 +223,11 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
         <ul className="plain-rows">
           {requests.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
-              To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
-              {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
+              {when(intent.asked_at)}.{' '}
+              {isNumberUsed(payment, intent)
+                ? 'It was never sent: its number had already carried another request.'
+                : requestInWords(intent.resolution, intent.provider_answer)}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -324,7 +331,12 @@ export function PaymentBody({
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
-    refunds.flatMap(({ offer }) => [offer.check, offer.list, offer.confirm !== undefined]),
+    refunds.flatMap(({ offer }) => [
+      offer.check,
+      offer.list,
+      offer.confirm !== undefined,
+      offer.failed !== undefined,
+    ]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
@@ -356,7 +368,13 @@ export function PaymentBody({
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}
-        {offered === 0 ? (
+        {isBeyondReading(payment) ? (
+          <p data-testid="beyond-reading">
+            What the provider said about this payment does not fit together, and this page cannot
+            settle it now. Tell the commerce lead.
+          </p>
+        ) : null}
+        {offered === 0 && !isBeyondReading(payment) ? (
           <p data-testid="no-action">There is nothing to do on this payment now.</p>
         ) : null}
         {shown < offered ? (
@@ -400,6 +418,13 @@ export function PaymentBody({
             context={context}
             payment={payment}
             offer={toRead}
+          />
+        ) : null}
+        {isRefundJudged(payment) && holds('refund') ? (
+          <NeedsAnotherPerson
+            who="Whoever confirmed that an earlier refund of this payment paid nothing"
+            act="send the next one"
+            more="The colleague who asked the provider about it can do it."
           />
         ) : null}
         {refunds.map(({ refund, offer }) => (

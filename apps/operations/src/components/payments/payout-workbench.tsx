@@ -591,6 +591,9 @@ export function PayoutBody({
     ...(confirm === undefined ? [] : (['confirm'] as const)),
     ...(undecided.length > 0 ? (['ask', 'confirm'] as const) : []),
   ];
+  // OD-COM-002-06: the server refuses each of these from whoever helped to set up the company's account. The page
+  // says so to everybody and keeps the button (D-9)
+  const sends = sameAgain || (!again && (action === 'release' || action === 'retry' || startNew));
   const versioned = String(payout.version);
   return (
     <Bench facts={<Record payout={payout} />}>
@@ -641,6 +644,13 @@ export function PayoutBody({
         ) : null}
         {allowed.length === 0 && !waiting && !handedOver ? (
           <p data-testid="no-action">There is nothing to do on this payout now.</p>
+        ) : null}
+        {sends && holds('release') && (payout.set_up_by_user_ids ?? []).length > 0 ? (
+          <NeedsAnotherPerson
+            who="Whoever helped to set up this company’s bank account with the payment provider"
+            act="send money to it"
+            more="If nobody else can send payouts, tell the commerce lead: a second person needs that right. The payout is not lost."
+          />
         ) : null}
         {again && asker !== undefined && holds('release') ? (
           <AskAgainForm

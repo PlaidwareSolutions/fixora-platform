@@ -286,7 +286,17 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that the card was not charged, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You proposed this charge for unfinished work, or you asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed, or you are the only one who checked an earlier refund whose outcome was in doubt. So the server does not let you send its payout, charge the card again, or ask for or send a refund, yourself. Ask a staff member who did none of these. Nothing was sent.',
+      ),
+      PAYEE_SET_UP_BY_YOU: entry(
+        'keep',
+        'Another staff member must send this payout',
+        'You helped to set up this company’s bank account with the payment provider: you started it, asked for a new setup link, or repaired it. So that no one person can both set up an account and send money to it, ask a staff member who did none of these. Nothing was sent.',
+      ),
+      PAYOUT_SENT_BY_YOU: entry(
+        'keep',
+        'Another staff member must do this setup',
+        'You have already sent a payout to this company, or sent one again. So that no one person can both set up a company’s bank account and send money to it, ask a staff member who has never sent this company a payout. Nothing was asked for.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -327,6 +337,16 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The provider reported that this refund was paid',
         `The customer may already have the money, so the refund cannot be sent again. Use “Check with the provider” on the payment’s page. When it shows the refund as paid, confirm that there. If it shows another amount, tell the commerce lead. If there is no such button, because Fixora has no record of sending the refund, tell the commerce lead. ${NOTHING}`,
+      ),
+      REFUND_COVERED: entry(
+        'refetch',
+        'Another refund stands in for this one',
+        `Another refund on this page gave the money back, or a newer one counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+      ),
+      REFUND_PARTLY_COVERED: entry(
+        'refetch',
+        'Another refund already gave back a part of this money',
+        `Sending all of it again would give the customer too much. Ask for a new refund of what is left: the page says how much. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
@@ -538,12 +558,12 @@ const BY_DETAIL: Readonly<
       CONFIRMATION_WAITING: entry(
         'refetch',
         'The provider shows that this money has moved, or may still move',
-        `Go to the payment’s page. When the provider shows it as paid, confirm it there; that closes the item. When it is still on its way, ask the provider again later. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
+        `Go to the payment’s page. When the provider shows it as paid, confirm it there; that closes the item. When it is still on its way, ask the provider again later. When a refund that was recorded as paid is said to have failed, ask the provider about it there, and a colleague confirms the answer. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
@@ -573,7 +593,7 @@ const BY_DETAIL: Readonly<
       REPORT_DISAGREES: entry(
         'refetch',
         'The provider’s report says something else',
-        `The provider reported something that does not fit the answer you saw. Ask the provider again, then confirm the new answer. If the server says this again after that, tell the commerce lead. ${NOTHING}`,
+        `The provider reported something that does not fit the answer you saw. Ask the provider again, then confirm the new answer. For a refund, a colleague of whoever asked confirms it. If the server says this again after that, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',

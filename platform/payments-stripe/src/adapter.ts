@@ -32,6 +32,7 @@ import type {
   RefundListItem,
   ReleaseAuthorizationAnswer,
   ReleaseAuthorizationInput,
+  ReplaceAuthorizationInput,
   StatusAnswer,
   StatusQuery,
 } from '@fixora/platform-payments';
@@ -55,6 +56,7 @@ import {
   type StripeClient,
   type StripeFetch,
   createStripeClient,
+  accessRefused,
   failure,
   meaningOf,
 } from './transport.js';
@@ -229,6 +231,13 @@ const PAYOUT = ['po'];
 const DISPUTE = ['dp', 'du'];
 const PAYMENT_METHOD = ['pm'];
 const SETUP_INTENT = ['seti'];
+/** A payment method's own id, given plain or as a composite of this very account; else `null`. */
+function methodOn(account: string, reference: string): string | null {
+  const composed = parseComposite(reference, PAYMENT_METHOD);
+  if (composed !== null) return composed.account === account ? composed.objectId : null;
+  return parseObjectId(reference, PAYMENT_METHOD);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -414,6 +423,25 @@ function paidOutByHand(payouts: unknown): boolean {
 }
 
 /**
+ * Whether the answer is the account that was asked for, with the fields below. One that says less, or is
+ * about another account, tells nothing about this one: it is no answer, and never "not finished". A
+ * field Stripe states as `null` is stated. Missing payout settings or a missing `details_submitted` is
+ * still an answer: the status is then a cautious one, never `ACTIVE`.
+ */
+function isAccountAnswer(answer: Obj, asked: string): boolean {
+  const { requirements } = answer;
+  return (
+    answer.object === 'account' &&
+    answer.id === asked &&
+    typeof answer.charges_enabled === 'boolean' &&
+    typeof answer.payouts_enabled === 'boolean' &&
+    isRecord(requirements) &&
+    (requirements.currently_due === null || Array.isArray(requirements.currently_due)) &&
+    (requirements.disabled_reason === null || typeof requirements.disabled_reason === 'string')
+  );
+}
+
+/**
  * SC-7 (amendment of 2026-12-29). A new account is switched off with `requirements.past_due` before
  * anybody has typed anything: while the company has not sent its details, that reason means "not
  * finished", not a restriction. After the sign-up Stripe checks what the company sent, for seconds or
@@ -474,7 +502,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   const rethrow =
     (operation: string) =>
     (meaning: Meaning): never => {
-      throw failure(meaning.kind === 'FAILURE' ? meaning.code : 'PROVIDER_REJECTED', operation);
+      if (meaning.kind !== 'FAILURE') throw failure('PROVIDER_REJECTED', operation);
+      if (meaning.accessRefused === true) throw accessRefused(operation);
+      throw failure(meaning.code, operation);
     };
 
   /**
@@ -596,6 +626,84 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     throw failure('PROVIDER_OUTCOME_UNKNOWN', operation);
   }
 
+  /** One hold on a saved card (SC-2, SC-6): a first one, or one that takes the place of another. */
+  async function placeHold(
+    operation: string,
+    context: ProviderCallContext,
+    hold: {
+      readonly account: string;
+      readonly customerId: string;
+      readonly methodId: string;
+      readonly amount: NonNullable<ReturnType<typeof toStripeAmount>>;
+      readonly operationId: string;
+      readonly key: string;
+    },
+  ): Promise<MoneyCallAnswer> {
+    const sent = await attempt(
+      operation,
+      context,
+      () =>
+        stripe.paymentIntents.create(
+          {
+            amount: hold.amount.value,
+            currency: hold.amount.currency,
+            customer: hold.customerId,
+            payment_method: hold.methodId,
+            allowed_payment_method_types: ['card'],
+            capture_method: 'manual',
+            confirm: true,
+            off_session: true,
+            // OD-W6-03: the hold may rise on approved extra work. Asked for only on an account
+            // that has it: elsewhere Stripe refuses the hold itself (sandbox run of 2026-12-29)
+            ...(raisesEnabled
+              ? {
+                  payment_method_options: {
+                    card: { request_incremental_authorization: 'if_available' as const },
+                  },
+                }
+              : {}),
+            metadata: metadataOf(hold.operationId),
+          },
+          { idempotencyKey: hold.key, stripeAccount: hold.account },
+        ),
+      declinedAnswer(hold.account, operation),
+    );
+    if (!sent.ok) return sent.answer;
+    return holdAnswer(sent.value, hold.account, operation, createdAt(sent.value, operation));
+  }
+
+  /**
+   * The card a hold was made on, read from the hold itself, because Fixora keeps no card reference. It moves
+   * nothing, so a read that fails means that nothing was sent (`PROVIDER_UNAVAILABLE`).
+   */
+  async function cardOfHold(
+    hold: { readonly account: string; readonly objectId: string },
+    customerId: string,
+    operation: string,
+    context: ProviderCallContext,
+  ): Promise<string> {
+    const read = await attempt(
+      operation,
+      context,
+      () => stripe.paymentIntents.retrieve(hold.objectId, {}, { stripeAccount: hold.account }),
+      (meaning): never => {
+        throw failure(
+          meaning.kind === 'NOT_FOUND' ? 'PROVIDER_REJECTED' : 'PROVIDER_UNAVAILABLE',
+          operation,
+        );
+      },
+    );
+    if (!read.ok) throw failure('PROVIDER_UNAVAILABLE', operation);
+    const intent = read.value;
+    const idOf = (value: unknown) => (isRecord(value) ? value.id : value);
+    const card = parseObjectId(idOf(intent.payment_method), PAYMENT_METHOD);
+    // the hold must be this customer's: another one's card is never charged for them
+    if (intent.id !== hold.objectId || idOf(intent.customer) !== customerId || card === null) {
+      throw failure('PROVIDER_REJECTED', operation);
+    }
+    return card;
+  }
+
   /**
    * Whether Stripe took Fixora's fee from this charge (SC-3 item 5, amendment 2026-12-29). Stripe
    * refuses a refund that asks for a fee the charge does not have (test mode run of 2026-12-29), and a
@@ -633,6 +741,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   const gateway: PaymentGateway = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
+    raisesHolds: raisesEnabled,
 
     async createCustomerReference(
       input: CreateCustomerReferenceInput,
@@ -696,48 +805,19 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const key = keyFor(operation, input.operationId);
       const customer = parseComposite(input.customerReference, CUSTOMER);
       const amount = toStripeAmount(input.amount);
-      const method =
-        parseComposite(input.paymentMethodReference, PAYMENT_METHOD) ??
-        (parseObjectId(input.paymentMethodReference, PAYMENT_METHOD) === null
-          ? null
-          : { account: customer?.account, objectId: input.paymentMethodReference });
-      if (customer === null || amount === null || method?.account !== customer.account) {
+      const methodId =
+        customer === null ? null : methodOn(customer.account, input.paymentMethodReference);
+      if (customer === null || amount === null || methodId === null) {
         throw failure('PROVIDER_REJECTED', operation);
       }
-      const sent = await attempt(
-        operation,
-        context,
-        () =>
-          stripe.paymentIntents.create(
-            {
-              amount: amount.value,
-              currency: amount.currency,
-              customer: customer.objectId,
-              payment_method: method.objectId,
-              allowed_payment_method_types: ['card'],
-              capture_method: 'manual',
-              confirm: true,
-              off_session: true,
-              // OD-W6-03: the hold may rise on approved extra work. Asked for only on an account
-              // that has it: elsewhere Stripe refuses the hold itself (sandbox run of 2026-12-29)
-              ...(raisesEnabled
-                ? {
-                    payment_method_options: {
-                      card: { request_incremental_authorization: 'if_available' as const },
-                    },
-                  }
-                : {}),
-              metadata: metadataOf(input.operationId),
-            },
-            {
-              idempotencyKey: key,
-              stripeAccount: customer.account,
-            },
-          ),
-        declinedAnswer(customer.account, operation),
-      );
-      if (!sent.ok) return sent.answer;
-      return holdAnswer(sent.value, customer.account, operation, createdAt(sent.value, operation));
+      return placeHold(operation, context, {
+        account: customer.account,
+        customerId: customer.objectId,
+        methodId,
+        amount,
+        operationId: input.operationId,
+        key,
+      });
     },
 
     async adjustAuthorization(
@@ -769,6 +849,34 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       );
       if (!sent.ok) return sent.answer;
       return holdAnswer(sent.value, hold.account, operation, answeredAt(sent.value, clock));
+    },
+
+    async replaceAuthorization(
+      input: ReplaceAuthorizationInput,
+      context: ProviderCallContext,
+    ): Promise<MoneyCallAnswer> {
+      const operation = 'replaceAuthorization';
+      const key = keyFor(operation, input.operationId);
+      const replaced = parseComposite(input.replacedAuthorizationReference, PAYMENT_INTENT);
+      const customer = parseComposite(input.customerReference, CUSTOMER);
+      const amount = toStripeAmount(input.amount);
+      if (replaced === null || customer?.account !== replaced.account || amount === null) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const { account } = customer;
+      const named = input.paymentMethodReference;
+      const entered = named === undefined ? undefined : methodOn(account, named);
+      if (entered === null) throw failure('PROVIDER_REJECTED', operation);
+      const methodId =
+        entered ?? (await cardOfHold(replaced, customer.objectId, operation, context));
+      return placeHold(operation, context, {
+        account,
+        customerId: customer.objectId,
+        methodId,
+        amount,
+        operationId: input.operationId,
+        key,
+      });
     },
 
     async releaseAuthorization(
@@ -958,7 +1066,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         );
         return intent.ok ? intentRead(subject, intent.value, account) : intent.answer;
       }
-      if (subject === 'AUTHORIZATION') {
+      if (subject === 'AUTHORIZATION' || subject === 'AUTHORIZATION_REPLACEMENT') {
         if (input.customerReference !== undefined) {
           // G-COM-002-16: the customer's own list lags behind nothing, and is read to its end
           const customer = parseComposite(input.customerReference, CUSTOMER);
@@ -1397,6 +1505,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = await send(operation, context, () =>
         stripe.accounts.retrieve(input.payeeReference),
       );
+      // an answer that does not name the account asked for says nothing about it
+      if (!isAccountAnswer(account, input.payeeReference)) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       return Object.freeze({
         status: payeeStatus(account),
         occurredAt: answeredAt(account, clock),

@@ -5,10 +5,12 @@ import {
   isProviderFailure,
 } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import { type RegisteredPaymentProviders, readPayeeStatus } from '@fixora/platform-payments';
 
 import type {
+  Payment,
   PayeeProviderReference,
   PayeeStatusWord,
   PayoutRepository,
@@ -16,6 +18,7 @@ import type {
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { type CommerceRuntime, type UserActor, handOver, requireDatabase } from './runtime.js';
 
 /**
@@ -26,9 +29,10 @@ import { type CommerceRuntime, type UserActor, handOver, requireDatabase } from 
  *   answer is stored; the decision then reads the stored answer in its own transaction.
  * - The answer asked for last counts, and only for `PAYEE_READING_MAX_AGE_MS`. A question that got no
  *   answer stores nothing. No recent answer means "unknown", which allows nothing.
- * - It is asked for before a first hold, before a staff decision about a payout and always again just
- *   before a payout is sent. It is never asked for a refund, a release, a charge or a raise of an existing
- *   hold, a dispute or a status read: nothing that already exists waits for it.
+ * - It is asked for before a first hold, before a new hold of the same total once the earlier one ran out
+ *   (`needsActivePayee`), before a staff decision about a payout and always again just before a payout is sent.
+ *   It is never asked for a refund, a release, a charge or a raise of an existing hold, a new hold for approved
+ *   extra work, a dispute or a status read: nothing that already exists waits for it.
  * - When it stops something, one open `PAYEE_NOT_READY` item per company tells a person. Nobody may set the
  *   answer by hand: only a later `ACTIVE` answer opens the way again.
  */
@@ -245,9 +249,10 @@ export async function isPayeeReadyForHold(
 }
 
 /**
- * The step before `AuthorizePayment`'s transaction: asks the provider about the company, for this payer's
- * own payment that still waits for its first hold. It decides nothing: the command reads the stored
- * answer and refuses. For anything else it asks nothing, and the command says why it refuses.
+ * The step before the transaction of `AuthorizePayment` or `AdjustAuthorization`: asks the provider about the
+ * company, for this payer's own payment that still waits for its first hold, or whose hold ran out and is made
+ * again at the same total (`needsActivePayee`). It decides nothing: the command reads the stored answer and
+ * refuses. For anything else it asks nothing, and the command says why it refuses.
  */
 export async function askBeforeFirstHold(
   runtime: CommerceRuntime,
@@ -257,9 +262,33 @@ export async function askBeforeFirstHold(
   const payment = await requireDatabase(runtime).transaction((tx) =>
     runtime.payments.loadPayment(tx, input.paymentId),
   );
-  if (payment?.payerUserId !== input.actor.userId || payment.state !== 'CREATED') return;
+  if (payment?.payerUserId !== input.actor.userId) return;
   if (payment.provider !== runtime.providers?.provider) return;
+  if (payment.state === 'AUTHORIZED') {
+    if (!(await isCompanyAsked(runtime, payment, input.actor))) return;
+    await isPayeeReadyForHold(runtime, payment, 'AdjustAuthorization', input.cancellation);
+    return;
+  }
+  if (payment.state !== 'CREATED') return;
   await isPayeeReadyForHold(runtime, payment, 'AuthorizePayment', input.cancellation);
+}
+
+/** Whether `AdjustAuthorization` would need an active company now. Every refusal of it is the command's own to say. */
+async function isCompanyAsked(
+  runtime: CommerceRuntime,
+  payment: Payment,
+  actor: UserActor,
+): Promise<boolean> {
+  try {
+    return needsActivePayee(
+      await requireDatabase(runtime).transaction((tx) =>
+        prepareHoldRaise(runtime, tx, { payment, actor }),
+      ),
+    );
+  } catch (error) {
+    if (isAppError(error)) return false;
+    throw error;
+  }
 }
 
 /** The step before a staff decision about a payout. An unknown payout asks nothing; its command says so. */

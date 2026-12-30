@@ -15,7 +15,13 @@ import type {
   ReconciliationItem,
   Refund,
 } from '../../domain/aggregates/model.js';
-import { isCaptureAttempt, isHoldShownCharged, itemsAbout } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isHoldShownCharged,
+  isReplacedHoldRelease,
+  itemsAbout,
+} from './capture-attempts.js';
+import { isRecordedRefundSaidFailed } from './refund-failed.js';
 import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -30,6 +36,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   payment, and the last request that was sent stands for every one before it.
  * - A hold the provider made for another amount than asked (G-COM-005-15; the fourth amendment). It is
  *   read only to see that it is gone; then a person may end the payment, and a card is entered again.
+ * - A hold whose answer and report disagree, or whose request number already carried another request
+ *   (G-COM-005-29). It is read in the same way, and always confirmed by a second person.
  * - The hold of an ended job whose release the provider refused (G-COM-004-1). It is read to see that it is
  *   gone, because it lapsed or somebody cancelled it at the provider, or that exactly the held amount was
  *   charged (FIX-COM-005 box 4); then a person records that.
@@ -124,7 +132,7 @@ async function chargeStanding(
  * person who saw one hold gone would then say nothing about the other. An answer that the request is
  * still pending names a hold too: that hold may yet be made.
  */
-export async function wrongHoldReference(
+async function wrongHoldReference(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
@@ -134,6 +142,8 @@ export async function wrongHoldReference(
   if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
   const call = await readPaymentCall(tx, intent.operationId);
   if (intent.resolution === null && call?.status !== 'UNKNOWN') return undefined;
+  // the number carried a request of another kind (G-COM-005-29): its answer names no hold of this one
+  if (call !== undefined && call.operation !== 'authorize') return undefined;
   const answered = call?.status === 'SUCCEEDED' && call.fact !== null ? [call.fact] : [];
   const reported = await runtime.providerEvents.listRequestReports(tx, {
     provider: payment.provider,
@@ -161,6 +171,173 @@ export async function wrongHoldReference(
 }
 
 /**
+ * Why nobody knows what became of the request for a first hold, although it was closed (G-COM-005-29): its
+ * number had already carried another request (`NUMBER_USED`), or the provider's own words about it disagree
+ * (`DISAGREE`). `undefined` for every other request, and once its payment does not wait any more. The items say
+ * it, whoever closed them.
+ */
+export async function holdInDoubt(
+  runtime: Pick<CommerceRuntime, 'payments' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<'NUMBER_USED' | 'DISAGREE' | undefined> {
+  if (intent.providerOperation !== 'authorize' || intent.resolution !== 'RECONCILIATION') {
+    return undefined;
+  }
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  if (items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH')) return 'NUMBER_USED';
+  return items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT') ? 'DISAGREE' : undefined;
+}
+
+/** Whether the number of this charge had already carried another request (G-COM-005-29). */
+export async function isNumberOfOtherCharge(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!isCaptureAttempt(intent) || intent.resolution !== 'RECONCILIATION') return false;
+  const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+  return items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH');
+}
+
+/**
+ * The hold that a person asks about for a request whose hold is in doubt (`holdInDoubt`): the only one that
+ * every answer to it and every report about it names. `undefined` when none is named, when two are, because one
+ * that is gone says nothing about the other, and when the number carried a request of another kind.
+ */
+async function doubtfulHoldReference(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> {
+  if ((await holdInDoubt(runtime, tx, intent)) === undefined) return undefined;
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (payment === undefined || call?.operation !== 'authorize') return undefined;
+  if (await isHoldUnnamed(runtime, tx, payment, intent)) return undefined;
+  const holds = new Set(await namedHolds(runtime, tx, payment, intent));
+  return holds.size === 1 ? [...holds][0] : undefined;
+}
+
+/**
+ * Whether an answer or a report says that a hold of this request was made, or may yet be, without naming it. A
+ * named one that is gone says nothing about that one.
+ */
+export async function isHoldUnnamed(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION',
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  if (reports.some((r) => r.outcome === 'CONFIRMED' && r.providerReference === null)) return true;
+  return (await listOwnAnswers(tx, intent.operationId)).some(
+    (own) =>
+      (own.state === 'SUCCEEDED' || own.state === 'PENDING') && own.providerReference === null,
+  );
+}
+
+/**
+ * Whether the other charge that the number of a charge had carried said that it charged this payment's own hold,
+ * or named none (G-COM-005-29). No record of the payment shows it, only the saved answer. Two people who saw at
+ * the provider that the hold was not charged set aside what was saved before: for the payment (`since`), or for
+ * this request (`notTakenAt`).
+ */
+export async function isOwnHoldSaidChargedByOther(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  intents: readonly ProviderCallIntent[],
+  holds: readonly (string | null)[],
+  since: Date | null,
+): Promise<boolean> {
+  for (const intent of intents) {
+    if (!(await isNumberOfOtherCharge(runtime, tx, intent))) continue;
+    if ((await readPaymentCall(tx, intent.operationId))?.operation !== 'capture') continue;
+    const said = (await listOwnAnswers(tx, intent.operationId)).some(
+      ({ state, providerReference, savedAt }) =>
+        state === 'SUCCEEDED' &&
+        (providerReference === null || holds.includes(providerReference)) &&
+        (since === null || savedAt >= since) &&
+        (intent.notTakenAt === null || savedAt >= intent.notTakenAt),
+    );
+    if (said) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the other request that the number of this charge had carried may have moved money that this payment
+ * does not show (G-COM-005-29). It may have been about another homeowner's hold, and nothing here says whose, so
+ * the item that tells of it stays open when this payment is settled. Settled with it is only one that took
+ * nothing by its own single answer, or that charged this payment's own hold when that charge is recorded. For a hold request it never
+ * applies: there the hold itself, or the whole list under the number, was read.
+ */
+async function mayOtherRequestStand(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+): Promise<boolean> {
+  if (!(await isNumberOfOtherCharge(runtime, tx, intent))) return false;
+  const { operationId } = intent;
+  const call = await readPaymentCall(tx, operationId);
+  const standing = await readPaymentCallStanding(tx, operationId);
+  if (call === undefined || standing === undefined) return false;
+  const tookNone = standing.ownAnswer === 'DECLINED' || standing.ownAnswer === 'NOT_APPLIED';
+  if (standing.attempts === 1 && tookNone) return false;
+  if (call.operation !== 'capture') return true;
+  // whatever it said it charged: the payment was settled as one that was not charged
+  if ((await runtime.payments.listCaptures(tx, payment.id)).length === 0) return true;
+  const holds = (await runtime.payments.listAuthorizations(tx, payment.id)).map(
+    (hold) => hold.providerReference,
+  );
+  const isOwn = (reference: string | null) => reference !== null && holds.includes(reference);
+  const answers = await listOwnAnswers(tx, operationId);
+  if (answers.some((own) => own.state === 'SUCCEEDED' && isOwn(own.providerReference)))
+    return false;
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'CAPTURE',
+    operationIds: [operationId],
+    providerReference: null,
+  });
+  return !reports.some((r) => r.outcome === 'CONFIRMED' && isOwn(r.providerReference));
+}
+
+/** Of the items that a settled case would close, those that go on telling of another request (above). */
+export async function stillTellsOfOtherRequest(
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation' | 'intents'>,
+  tx: Transaction,
+  payment: Payment,
+): Promise<ReadonlySet<string>> {
+  const kept = new Set<string>();
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
+    const told = (await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId)).filter(
+      (item) => item.kind === 'PROVIDER_CALL_MISMATCH' && item.status === 'OPEN',
+    );
+    if (told.length === 0 || !(await mayOtherRequestStand(runtime, tx, payment, intent))) continue;
+    for (const { id } of told) kept.add(id);
+  }
+  return kept;
+}
+
+/** The one hold of a payment that waits and that is read to see that it is gone: the wrong one, or one in doubt. */
+export const holdReadForGone = async (
+  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'reconciliation'>,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string | undefined> =>
+  (await wrongHoldReference(runtime, tx, intent)) ??
+  (await doubtfulHoldReference(runtime, tx, intent));
+
+/**
  * `ASK`: a call was made for the request, it can answer no more, and nothing is recorded as paid or
  * charged. `ANSWER_EXPECTED`: the same, but an answer may still come. `NO`: any other request; the
  * ordinary rules apply.
@@ -172,16 +349,28 @@ export async function providerReadStanding(
 ): Promise<'ASK' | 'ANSWER_EXPECTED' | 'NO'> {
   if (isCaptureAttempt(intent)) return chargeStanding(runtime, tx, intent);
   if (intent.providerOperation === 'authorize') {
-    if ((await wrongHoldReference(runtime, tx, intent)) === undefined) return 'NO';
+    if ((await holdReadForGone(runtime, tx, intent)) === undefined) return 'NO';
+  } else if (isReplacedHoldRelease(intent)) {
+    // the payment waits for nothing here, and no confirmed read would move it
+    return 'NO';
   } else if (intent.providerOperation === 'releaseAuthorization') {
     // one that is open goes the ordinary way: it is asked about, or sent again
     if (intent.resolution !== 'RECONCILIATION') return 'NO';
     const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
     if (payment?.state !== 'VOID_PENDING') return 'NO';
   } else {
-    if (intent.resolution !== 'RECONCILIATION') return 'NO';
     const refund = await refundOf(runtime, tx, intent);
-    if (refund === undefined || refund.status === 'COMPLETED') return 'NO';
+    if (refund === undefined) return 'NO';
+    if (refund.status === 'COMPLETED') {
+      // G-COM-005-37: recorded as paid, and said to have failed since
+      const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+      if (
+        payment === undefined ||
+        !(await isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent))
+      ) {
+        return 'NO';
+      }
+    } else if (intent.resolution !== 'RECONCILIATION') return 'NO';
   }
   const call = await readPaymentCallStanding(tx, intent.operationId);
   if (call === undefined) return 'NO';
@@ -212,11 +401,10 @@ export async function isStepRecorded(
  * Whether the provider's own record shows this refund as paid, or the payment's hold as charged, while
  * Fixora has not recorded it. Until a person records it, nothing more of the payment is refunded and
  * the card is not asked again (`chargeReported`): the money may already have moved. A charge counts for
- * whatever amount. A refund exactly as asked only: one paid for another amount cannot be confirmed, and its
- * item may be closed.
+ * whatever amount, and so does a refund: two people confirm one of another amount (G-COM-005-17).
  */
 export async function isShownDoneOnly(
-  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'keptHolds' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
 ): Promise<boolean> {
@@ -228,7 +416,7 @@ export async function isShownDoneOnly(
     return isHoldShownCharged(runtime, tx, payment.id, since);
   }
   if (intent.providerOperation !== 'refund') return false;
-  if ((await readRefundRecord(tx, intent.operationId)).paid !== 'AS_ASKED') return false;
+  if ((await readRefundRecord(runtime, tx, intent.operationId)).paid === null) return false;
   return !(await isStepRecorded(runtime, tx, intent));
 }
 
@@ -252,13 +440,13 @@ export const isPendingItem = (
  * caller holds the intent's lock.
  */
 export async function mayStillBePaid(
-  runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
+  runtime: Pick<CommerceRuntime, 'intents' | 'payments' | 'providerEvents'>,
   tx: Transaction,
   intent: ProviderCallIntent,
   item: Pick<ReconciliationItem, 'id' | 'kind'>,
 ): Promise<boolean> {
   if (!isPendingItem(intent, item) || (await isStepRecorded(runtime, tx, intent))) return false;
-  return (await readRefundRecord(tx, intent.operationId)).mayStillBePaid;
+  return (await readRefundRecord(runtime, tx, intent.operationId)).mayStillBePaid;
 }
 
 /**
@@ -298,7 +486,8 @@ export async function repeatsConfirmedRead(
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
 ): Promise<boolean> {
-  const read = (await latestClosedCallRead(tx, intent.operationId))?.fact;
+  const latest = await latestClosedCallRead(tx, intent.operationId);
+  const read = latest?.otherRefund ?? latest?.fact;
   return (
     read?.outcome === 'CONFIRMED' &&
     fact.outcome === 'CONFIRMED' &&

@@ -2,7 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
-import { amountText, readAmount } from '../../lib/payments/money';
+import { amountText, isSameAmount, readAmount } from '../../lib/payments/money';
 import type { PaymentIntent } from '../../lib/payments/offer';
 import {
   paymentScope,
@@ -11,7 +11,13 @@ import {
   withdrawRefund,
 } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
-import { type Refund, type RefundOffer, alreadyListed } from '../../lib/payments/refund-offer';
+import {
+  type Refund,
+  type RefundOffer,
+  type ShownFailed,
+  type ShownPaid,
+  alreadyListed,
+} from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
 import {
   ASKED,
@@ -23,7 +29,12 @@ import {
   useExceptionReport,
   useReason,
 } from './payment-forms';
-import { CheckAtProviderForm, ConfirmReadForm, READ_ASKED } from './provider-read-forms';
+import {
+  CheckAtProviderForm,
+  ConfirmReadForm,
+  READ_ASKED,
+  useAskedRead,
+} from './provider-read-forms';
 
 /**
  * The commands of a refund that did not go through (FIX-OPSW-008, the refund buttons): send it again,
@@ -126,37 +137,85 @@ function CheckForm({
       reportAs="check_refund"
       title={`Check with the provider: refund of ${amountText(refund.amount)}`}
       about={`what became of the refund of ${nameOf(refund)}`}
-      next="If the provider shows it as paid, a person confirms that next."
+      next={
+        refund.in_question === true
+          ? 'If the provider shows that it failed, another staff member than you confirms that next.'
+          : 'If the provider shows it as paid, a person confirms that next.'
+      }
       found={read === null ? undefined : FOUND[read.found]}
     />
   );
 }
 
 /**
- * The amount is the request's own: the server records a read as paid only when the provider shows
- * exactly that amount, so nothing here was typed for this step.
+ * The amount is the one the provider shows, never one that somebody typed. With another amount than asked, or
+ * when something said otherwise about this refund, the server refuses whoever asked the provider; the form says so (D-9).
  */
 function ConfirmPaidForm({
   context,
   payment,
   refund,
   request,
-  read,
-}: RefundProps & { readonly request: PaymentIntent; readonly read: ProviderRead }) {
-  const shown = amountText(request.amount);
+  paid,
+}: RefundProps & { readonly request: PaymentIntent; readonly paid: ShownPaid }) {
+  const { waits } = useAskedRead(payment, request);
+  const shown = amountText(paid.amount);
+  const asked = amountText(request.amount);
+  const differs = !isSameAmount(paid.amount, request.amount);
+  const what = differs
+    ? `showed this refund as paid, but with ${shown} and not the ${asked} that Fixora asked for`
+    : `showed this refund as paid, with exactly ${shown}`;
+  // a newer answer was asked for: this one is not confirmed any more
+  if (waits) return null;
+  const rest = differs
+    ? ` It then counts as a refund of ${shown}. If the customer should get another amount in total, ask for a further refund after this.`
+    : '';
   return (
     <ConfirmReadForm
       context={context}
       payment={payment}
       request={request}
-      read={read}
+      read={paid.read}
       id={`refund-confirm-${refund.id}`}
       testId={`refund-found-${refund.id}`}
       reportAs="confirm_refund_paid"
       title={`Confirm that the refund was paid: ${shown}`}
-      found={`Asked ${when(read.read_at)}, the provider showed this refund as paid, with exactly ${shown}.`}
-      effect={`Confirming records the refund of ${nameOf(refund)} as paid under your name, and closes the open items about it.`}
-      valid={readAmount(request.amount) !== undefined}
+      found={`Asked ${when(paid.read.read_at)}, the provider ${what}.`}
+      effect={`Confirming records the refund of ${nameOf(refund)} as paid${differs ? ` with ${shown}` : ''} under your name, and closes the open items about it.${rest}`}
+      valid={readAmount(paid.amount) !== undefined}
+      byAnotherPerson={paid.needsTwo}
+    />
+  );
+}
+
+/**
+ * It was recorded as paid and failed at the provider afterwards (G-COM-005-37). The server refuses whoever
+ * asked the provider; the form says so (D-9).
+ */
+function ConfirmFailedForm({
+  context,
+  payment,
+  refund,
+  request,
+  failed,
+}: RefundProps & { readonly request: PaymentIntent; readonly failed: ShownFailed }) {
+  const { waits } = useAskedRead(payment, request);
+  const shown = amountText(refund.amount);
+  if (waits) return null;
+  return (
+    <ConfirmReadForm
+      context={context}
+      payment={payment}
+      request={request}
+      read={failed.read}
+      id={`refund-failed-${refund.id}`}
+      testId={`refund-found-${refund.id}`}
+      reportAs="confirm_refund_failed"
+      title={`Confirm that the refund failed: ${shown}`}
+      found={`Asked ${when(failed.read.read_at)}, the provider showed that this refund failed after it was recorded as paid.`}
+      effect={`Confirming takes back the record of the refund of ${nameOf(refund)} under your name. The customer did not get this ${shown}, so it is owed again, and a refund can be asked for again. Nothing is sent to the card by this.`}
+      valid
+      byAnotherPerson
     />
   );
 }
@@ -214,11 +273,14 @@ export function RefundActions({
   readonly mayReconcile: boolean;
 }) {
   if (offer.request === undefined) return null;
-  const { request, again, withdraw, check, list, confirm } = offer;
+  const { request, again, withdraw, check, list, confirm, failed } = offer;
   return (
     <>
       {mayReconcile && confirm !== undefined ? (
-        <ConfirmPaidForm key={confirm.id} {...props} request={request} read={confirm} />
+        <ConfirmPaidForm key={confirm.read.id} {...props} request={request} paid={confirm} />
+      ) : null}
+      {mayReconcile && failed !== undefined ? (
+        <ConfirmFailedForm key={failed.read.id} {...props} request={request} failed={failed} />
       ) : null}
       {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
       {mayReconcile && list ? <RefundListForm {...props} request={request} /> : null}

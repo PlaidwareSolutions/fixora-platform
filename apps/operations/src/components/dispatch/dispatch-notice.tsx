@@ -1,6 +1,12 @@
 'use client';
 
-import { type ScreenReads, useReadSince, withEarlier, withReadAgain } from '@fixora/staff-shell';
+import {
+  type ScreenReads,
+  personInField,
+  useReadSince,
+  withEarlier,
+  withReadAgain,
+} from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import { type DispatchRefusal, dispatchCopy } from '../../lib/dispatch/refusals';
@@ -68,7 +74,8 @@ export function AnswerNotice({
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) takeFocus(box.current);
-    box.current?.scrollIntoView({ block: 'nearest' });
+    // a person who is in a field by now is not moved
+    if (!personInField()) box.current?.scrollIntoView({ block: 'nearest' });
   }, [refusal, focus]);
   return (
     <div ref={box} className="answer" {...(focus ? { tabIndex: -1 } : {})}>

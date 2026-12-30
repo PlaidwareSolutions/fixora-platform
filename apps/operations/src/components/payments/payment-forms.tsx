@@ -41,6 +41,9 @@ export interface PaymentContext {
 
 export const NEEDS_SIGN_IN = 'It needs a sign-in from the last 15 minutes. Test money only.';
 export const MOVES_NO_MONEY = 'This moves no money.';
+/** OD-COM-002-06: no one person both sets up a company's account and sends money to it. */
+export const NO_RELEASE_AFTER =
+  'After this you can no longer send payouts to this company yourself: another staff member must. If you have already sent it a payout, you cannot do this: ask a colleague who has not.';
 /** Of a question to the provider and of its confirmation: the server refuses them both to these people. */
 export const NOT_FOR_PARTIES =
   'The person who pays and people of the company being paid cannot do this.';
@@ -151,11 +154,20 @@ export function PaymentCommand<T>({
  * Said to everybody, above the button of a step that needs a second person (FIX-OPSW-008 D-9). The page never works
  * out whether that is this person: the button is there for all, and the server refuses whoever may not press it.
  */
-export function NeedsAnotherPerson({ who }: { readonly who: string }) {
+export function NeedsAnotherPerson({
+  who,
+  act = 'confirm it',
+  more = '',
+}: {
+  readonly who: string;
+  /** What that person cannot do. */
+  readonly act?: string;
+  readonly more?: string;
+}) {
   return (
     <p className="hint" data-testid="needs-another-person">
-      {who} cannot confirm it: the server refuses that. If that was you, give another staff member
-      the address of this page.
+      {who} cannot {act}: the server refuses that. If that was you, give another staff member the
+      address of this page.{more === '' ? '' : ` ${more}`}
     </p>
   );
 }
