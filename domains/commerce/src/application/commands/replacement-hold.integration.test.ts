@@ -1003,7 +1003,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         await inTx((tx) =>
           tx.query(
             `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_by_user_id = $2,
-               resolved_at = now() WHERE payment_id = $1 AND status = 'OPEN'`,
+               resolved_at = detected_at WHERE payment_id = $1 AND status = 'OPEN'`,
             [id, STAFF],
           ),
         );
