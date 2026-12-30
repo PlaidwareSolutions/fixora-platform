@@ -147,12 +147,6 @@ for (const [name, read, testId, words] of [
     'no-proof',
     'did not prove',
   ],
-  [
-    'the same person asked',
-    { by: ME_ID, nothingTaken: true },
-    'second-person',
-    'another staff member must confirm it',
-  ],
 ] as const) {
   test(`no button to end it: ${name}`, async ({ page }) => {
     const ps = lost('CapturePayment', read);
@@ -186,6 +180,25 @@ test('a charge declined after an unanswered try: the page says "not charged", an
     'Two staff members saw at the provider that the card was not charged',
   );
   await expect(page.locator('main')).not.toContainText('never arrived');
+  expect(ps.violations).toEqual([]);
+});
+
+test('D-9: whoever asked the provider sees the button too, and the server refuses them in words', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const ps = lost('CapturePayment', { by: ME_ID, nothingTaken: true });
+  await open(page, ps);
+  await expect(panel(page).getByTestId('needs-another-person')).toContainText(
+    'Whoever asked the provider cannot confirm it',
+  );
+  await confirm(page);
+  const refusal = page.locator('[data-section="actions"] [data-refusal]');
+  await expect(refusal).toContainText('Another staff member must confirm this');
+  await expect(refusal).toContainText('about a request that may never have arrived');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByTestId('done')).toHaveCount(0);
+  expect(ps.payment(1).intents[0]?.resolution).toBeNull();
   expect(ps.violations).toEqual([]);
 });
 

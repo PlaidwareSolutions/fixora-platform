@@ -87,6 +87,27 @@ async function axe(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
+/** D-9: the button is there for whoever asked or proposed too, and the server refuses them in words. */
+async function refusedToThisPerson(page: Page, id: string, title: string, why: string) {
+  expectConsoleErrors(REFUSED_STATUS);
+  await expect(panel(page, id).getByTestId('needs-another-person')).toContainText(
+    'cannot confirm it: the server refuses that',
+  );
+  await review(page, id);
+  await press(page, id);
+  const refusal = page.locator('[data-section="actions"] [data-refusal]');
+  await expect(refusal).toContainText(title);
+  await expect(refusal).toContainText(why);
+  await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  await expect(page.getByTestId('done')).toHaveCount(0);
+  await expect(panel(page, id)).toBeVisible();
+  await axe(page);
+}
+const ASKED_IT = [
+  'Another staff member must confirm this',
+  'You asked the provider about this payout yourself, or about a reported charge',
+] as const;
+
 test('free the whole hold: said before the click, asked once, and not shown as freed yet', async ({
   page,
 }) => {
@@ -135,12 +156,14 @@ test('propose a charge: every field is needed, nothing is sent, and the same per
   await press(page, 'kept-hold-propose');
   await expect(page.getByTestId('done')).toContainText('Nothing was sent');
   await expect(page.getByTestId('kept-hold-proposal')).toContainText('$45.00 for materials used');
-  await expect(page.getByTestId('kept-hold-no-confirm')).toContainText(
+  await refusedToThisPerson(
+    page,
+    'kept-hold-confirm',
     'Another staff member must do this',
+    'You proposed this charge for unfinished work',
   );
-  await expect(panel(page, 'kept-hold-confirm')).toHaveCount(0);
   await expect(page.getByTestId('payment-state')).toContainText('Held on the card, not charged');
-  expect(posts(ps)).toEqual([
+  expect(posts(ps).slice(0, 1)).toEqual([
     [
       `${BASE}/kept-hold/charge`,
       {
@@ -264,12 +287,11 @@ for (const shows of ['CHARGED', 'GONE'] as const) {
     await review(page, `release-check-${operationId(1)}`);
     await press(page, `release-check-${operationId(1)}`);
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(page.getByTestId(`reported-second-person-${operationId(1)}`)).toContainText(
-      shows === 'CHARGED' ? 'this hold was charged: $45.00' : 'gone and was not charged',
-    );
     const confirm = `reported-confirm-${operationId(1)}`;
-    await expect(panel(page, confirm)).toHaveCount(0);
-    await axe(page);
+    await expect(panel(page, confirm)).toContainText(
+      shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'is gone and was not charged',
+    );
+    await refusedToThisPerson(page, confirm, ...ASKED_IT);
     // a colleague had asked instead
     const { reported_charge } = ps.payment(1);
     if (reported_charge === null) throw new Error('no doubt');
@@ -320,11 +342,7 @@ test('a reported charge that was false: one person asks, and another one confirm
   await review(page, check);
   await press(page, check);
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(page.getByTestId(`reported-second-person-${operationId(1)}`)).toContainText(
-    'Another staff member must confirm that',
-  );
-  await expect(panel(page, confirm)).toHaveCount(0);
-  await axe(page);
+  await refusedToThisPerson(page, confirm, ...ASKED_IT);
   // a colleague had asked instead
   ps.payment(1).reported_charge = {
     operation_id: operationId(1),
@@ -376,11 +394,10 @@ for (const shows of ['CHARGED', 'HELD'] as const) {
     await review(page, check);
     await press(page, check);
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(page.getByTestId(`reported-second-person-${operation_id}`)).toContainText(
-      shows === 'CHARGED' ? 'this hold was charged: $45.00' : 'still on the card',
+    await expect(panel(page, confirm)).toContainText(
+      shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'still on the card',
     );
-    await expect(panel(page, confirm)).toHaveCount(0);
-    await axe(page);
+    await refusedToThisPerson(page, confirm, ...ASKED_IT);
     // a colleague had asked instead
     const { reported_charge } = ps.payment(1);
     if (reported_charge === null) throw new Error('no report');
@@ -443,7 +460,7 @@ for (const chargeIsFor of ['APPROVED_PRICE', 'OTHER_PAYMENT'] as const) {
     await review(page, `reported-check-${operation_id}`);
     await press(page, `reported-check-${operation_id}`);
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(page.getByTestId(`reported-second-person-${operation_id}`)).toBeVisible();
+    await refusedToThisPerson(page, `reported-confirm-${operation_id}`, ...ASKED_IT);
     // a colleague had asked instead
     const { reported_charge } = ps.payment(1);
     if (reported_charge === null) throw new Error('no report');

@@ -154,6 +154,23 @@ Section 4d merges first, after its base (#884, #885 and #891). Then two things r
 
 The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
 
+## 4f. The confirm button is shown to everybody (2026-12-29)
+
+Box 2 says that "the screen assumes no second-person rule for money", and D-9 that no button is hidden for one. Four places did not follow it. The page compared the person who had asked with the person signed in, or took the server's hint, and hid the confirmation. The box is not amended: the pages are corrected.
+
+**The rule, for every payment and payout page:** a step that needs a second person is shown to everybody who holds its key. The page says to everybody who cannot confirm it (`NeedsAnotherPerson`), and compares nobody with the signed-in person. The server refuses whoever may not (`SECOND_PERSON_NEEDED`), and that refusal is shown in words, with the button and the typed reason still there.
+
+| Place | File | Was hidden from | The refusal in the browser |
+| --- | --- | --- | --- |
+| A request that never arrived | `not-taken-actions.tsx`, `lib/payments/not-taken.ts` | who asked the provider | `never-arrived.spec.ts` "D-9: whoever asked the provider sees the button too, ..." |
+| A charge that only a report tells of: ended payment, kept hold, hold to free | `read-actions.tsx` (`ReportedActions`) | who asked the provider | `kept-hold.spec.ts`: the four tests of a reported charge that end with "two people" or "another one confirms", or name the ended payment |
+| A payout whose reports contradict each other | `payout-workbench.tsx` (`Undecided`) | who asked the provider | `stuck-payouts.spec.ts` "... the server refuses their own confirmation in words (D-9)" |
+| A proposed charge for unfinished work | `kept-hold.tsx` | who proposed it | `kept-hold.spec.ts` "propose a charge: ... the same person cannot confirm it" |
+
+- **The server's rule is unchanged:** no server file is touched. Its own refusals are proven in Commerce: `not-taken`, `hold-release`, `ended-charge`, `payouts` and `kept-holds` (`*.integration.test.ts`).
+- **Every other reason keeps its place:** when the server says that a proposed charge cannot be confirmed for another reason (the work was completed, a report is open), the page still says that instead of offering it.
+- **Held by a scan:** `source-scan.test.ts` "D-9: a payment page compares nobody with the signed-in person, but to say who did what". Two sentences may compare: the name of who closed an item, and the note beside "Send the same again", whose button stays.
+
 ## 5. Acceptance criteria to tests
 
 | Criterion                                                                    | Tests                                                                                                                                                                                                                                                                               |

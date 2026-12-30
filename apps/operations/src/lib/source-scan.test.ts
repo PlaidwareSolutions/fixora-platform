@@ -80,6 +80,21 @@ describe('source scans', () => {
     },
   );
 
+  it('D-9: a payment page compares nobody with the signed-in person, but to say who did what', () => {
+    // a step that needs a second person is shown to everybody, and the server refuses (FIX-OPSW-008 box 2)
+    const compares =
+      /^.*(?:[=!]==\s*userId\b|\buserId\s*[=!]==(?!\s*undefined\b)|includes\(\s*userId\b).*$/gm;
+    const found = SOURCES.filter(({ path }) => /^(components|lib)\/payments\//.test(path)).flatMap(
+      ({ path, text }) => [...text.matchAll(compares)].map((m) => `${path}: ${m[0].trim()}`),
+    );
+    expect(found).toEqual([
+      // the name in a sentence: "you", or another staff member
+      "components/payments/payment-workbench.tsx: id === userId ? 'you' : `staff member ${shortRef(id)}`;",
+      // one more sentence beside a button that stays
+      'components/payments/payout-workbench.tsx: const askedFirst = sameAgain && request.asked_by_user_id === userId;',
+    ]);
+  });
+
   it('no application module imports the test fixtures', () => {
     expect(hits(/from '\.{1,2}\/(?:[a-z-]+\/)*fixtures'/)).toEqual([]);
   });

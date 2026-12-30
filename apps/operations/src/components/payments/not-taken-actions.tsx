@@ -4,12 +4,12 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { type NotTaken, notTakenStep, notTakenWords } from '../../lib/payments/not-taken';
 import type { PaymentIntent } from '../../lib/payments/offer';
-import { useShell } from '../../lib/shell-context';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
@@ -20,8 +20,8 @@ import {
 } from './payment-forms';
 
 /**
- * The way out for a request that never arrived (G-COM-002-16): what is known, and for another person than
- * the one who asked the provider, the step that ends it. The question itself is the ordinary one of the
+ * The way out for a request that never arrived (G-COM-002-16): what is known, and the step that ends
+ * it, which the server accepts only from another person than the one who asked the provider. The question itself is the ordinary one of the
  * request (`CallForm`, or its check once it is closed).
  */
 interface Props {
@@ -32,21 +32,14 @@ interface Props {
 }
 
 export function NotTakenActions(props: Props) {
-  const { userId } = useShell();
   const { intent, notTaken } = props;
   const words = notTakenWords(intent, notTaken, when);
   const id = intent.operation_id;
-  switch (notTakenStep(notTaken, userId)) {
+  switch (notTakenStep(notTaken)) {
     case 'ASK':
       return <p data-testid={`not-taken-ask-${id}`}>{words.ask}</p>;
     case 'NO_PROOF':
       return <p data-testid={`not-taken-no-proof-${id}`}>{words.noProof}</p>;
-    case 'ANOTHER_PERSON':
-      return (
-        <p data-testid={`not-taken-second-person-${id}`}>
-          {words.found} You asked for this answer, so another staff member must confirm it.
-        </p>
-      );
     case 'CONFIRM':
       return <ConfirmNotTakenForm {...props} />;
   }
@@ -84,6 +77,7 @@ function ConfirmNotTakenForm({ context, payment, intent, notTaken }: Props) {
       }}
     >
       <p data-testid={`not-taken-found-${intent.operation_id}`}>{words.found}</p>
+      <NeedsAnotherPerson who="Whoever asked the provider" />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

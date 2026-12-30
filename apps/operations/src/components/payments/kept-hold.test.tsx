@@ -140,10 +140,15 @@ describe('the decision about a kept hold', () => {
     }
   });
 
-  it('the person who proposed it cannot confirm it, and can take it back', () => {
-    const markup = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
-    expect(actions(markup)).toEqual(['kept-hold-withdraw']);
-    expect(markup).toContain('Another staff member must do this');
+  it('D-9: the person who proposed it sees the same button; any other refusal is said in its place', () => {
+    const mine = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
+    expect(actions(mine)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
+    for (const markup of [mine, forms(options({ proposal: proposal(null) }))]) {
+      expect(markup).toContain('Whoever proposed this charge cannot confirm it');
+    }
+    const completed = forms(options({ proposal: proposal('WORK_COMPLETED') }));
+    expect(actions(completed)).toEqual(['kept-hold-withdraw']);
+    expect(completed).toContain('The work was completed');
   });
 
   it('a hold that has ended is decided without a word about freeing it', () => {
@@ -217,14 +222,11 @@ describe('a charge that only a report tells of', () => {
       ...overrides,
     });
 
-  it('whoever asked the provider is told that another person confirms', () => {
+  it('D-9: whoever asked the provider sees the same page as everybody else, and who may confirm is said', () => {
     const mine = page(reported(PERSON_ID), ['payment.reconcile']);
-    expect(actions(mine)).toEqual([`reported-check-${OPERATION}`]);
-    expect(mine).toContain('Another staff member must confirm that');
-    expect(actions(page(reported('somebody-else'), ['payment.reconcile']))).toEqual([
-      `reported-confirm-${OPERATION}`,
-      `reported-check-${OPERATION}`,
-    ]);
+    expect(actions(mine)).toEqual([`reported-confirm-${OPERATION}`, `reported-check-${OPERATION}`]);
+    expect(mine).toContain('Whoever asked the provider cannot confirm it');
+    expect(mine).toBe(page(reported('somebody-else'), ['payment.reconcile']));
   });
 
   it('of a kept hold: the words fit what the provider showed, and never say that the payment ended', () => {

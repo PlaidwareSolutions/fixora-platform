@@ -30,6 +30,7 @@ import {
   ASKED,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
@@ -245,6 +246,7 @@ function ConfirmForm({
         return ASKED;
       }}
     >
+      <NeedsAnotherPerson who="Whoever proposed this charge" />
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -305,7 +307,9 @@ export function KeptHoldForms(props: FormProps) {
     return (
       <>
         <ProposalFacts options={options} proposal={proposal} />
-        {proposal.confirm_refusal === null ? (
+        {/* who may confirm is no reason to hide the step (D-9): the server refuses whoever proposed it */}
+        {proposal.confirm_refusal === null ||
+        proposal.confirm_refusal === 'SECOND_PERSON_NEEDED' ? (
           <ConfirmForm
             context={context}
             payment={payment}

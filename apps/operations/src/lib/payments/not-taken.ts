@@ -14,14 +14,13 @@ export type NotTakenStep =
   | 'ASK'
   /** The newest read proves nothing. */
   | 'NO_PROOF'
-  /** The read proves it, and this person asked for it. */
-  | 'ANOTHER_PERSON'
+  /** The read proves it. The server refuses whoever asked for it; the step is offered to everybody (D-9). */
   | 'CONFIRM';
 
-export function notTakenStep({ read }: NotTaken, userId: string | undefined): NotTakenStep {
+export function notTakenStep({ read }: NotTaken): NotTakenStep {
   if (read === null) return 'ASK';
   if (!read.nothing_taken) return 'NO_PROOF';
-  return read.read_by_user_id === userId ? 'ANOTHER_PERSON' : 'CONFIRM';
+  return 'CONFIRM';
 }
 
 /** An API older than this screen leaves the fields out. */
