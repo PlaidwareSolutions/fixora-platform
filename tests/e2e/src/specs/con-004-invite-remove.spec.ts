@@ -295,6 +295,40 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   expect(consoleText.join('\n')).not.toContain(SECRET);
 });
 
+test('somebody who was here before: a link and no new entry, also after a failed call; the next one starts at No', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  world.invitationAnswers = ['fail', 'link'];
+  await mockServer(page, world);
+  await signIn(page);
+  await page.goto('/technicians/invite');
+  const before = page.getByRole('radio', { name: 'Yes, they were here before' });
+  await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
+  await before.check();
+  await expect(page.getByTestId('came-back-help')).toContainText('they take the oldest open entry');
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
+  // nothing was added to the list, so nothing says so
+  await expect(page.getByText('already on your list')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('invitation-link')).toBeVisible();
+  // the button that had the focus is gone: the focus is on the heading, not lost
+  await expect(page.getByRole('heading', { name: 'Your one-time invitation link' })).toBeFocused();
+  expect(world.slots).toHaveLength(0);
+  // the same invitation as for anybody: the role does not follow from the answer
+  expect(world.invitations.at(-1)?.body).toEqual({ role_keys: ['technician'] });
+  await page.getByRole('button', { name: 'Done, I have copied the link' }).click();
+  await expect(page.getByTestId('invitation-done')).toContainText('No new entry was made.');
+  await page.getByRole('button', { name: 'Invite another technician' }).click();
+  await expect(page.getByRole('radio', { name: 'No, they are new' })).toBeChecked();
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.getByTestId('invitation-link')).toBeVisible();
+  expect(world.slots).toHaveLength(1);
+});
+
 test('AC: a failed invitation call keeps the slot and a retry does not create a second one', async ({
   page,
 }) => {
