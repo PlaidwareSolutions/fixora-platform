@@ -429,38 +429,44 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
   );
 
   test.each([
-    ['all of a declined one', 5_000, 5_000],
-    ['all of a smaller declined one', 2_000, 5_000],
-    ['a declined one, and a part is left of it', 2_000, 3_000],
+    ['all of a declined one, and another one', 5_000, 5_000, 5_000],
+    ['all of a smaller declined one, and another one', 2_000, 2_000, 5_000],
+    ['a declined one, a part is left of it, and another one', 2_000, 4_000, 3_000],
+    ['a declined one, a part is left of it, and one asked for later', 2_000, 4_000, 5_000],
   ])(
-    'one made by hand covers %s, and another one fails later: each is shown as it is, and what is owed has an item',
-    async (what, minor, owedOf) => {
-      const isLeft = what.includes('left');
-      const of = await paid();
-      const declined = await askRefund(of.paymentId, STAFF, minor);
+    'one made by hand covers %s fails later: each is shown as it is, and what is owed has an item',
+    async (what, minor, byHandMinor, owedOf) => {
+      const paymentId = await captured();
+      const isLater = what.endsWith('later');
+      const first = isLater ? undefined : await paid(5_000, paymentId);
+      const declined = await askRefund(paymentId, STAFF, minor);
       fake.scripts.refund.script(answer('DECLINED', null, null));
       await app.providerCalls.advance(declined.ask);
-      const hand = usd(BigInt(isLeft ? 4_000 : minor));
+      const hand = usd(BigInt(byHandMinor));
       const byHand = shown(`re_${randomUUID().slice(0, 12)}`, 'SUCCEEDED', hand);
-      later();
-      fake.scripts.getPaymentStatus.script(
-        succeed({
-          found: true,
-          subject: 'REFUND',
-          status: 'DECLINED',
-          providerReference: declined.reference,
-          amount: null,
-          occurredAt: AT,
-        }),
-      );
-      fake.scripts.listRefunds.script(listed(shown(of.reference, 'SUCCEEDED'), byHand));
-      await ask(declined, STAFF);
-      later();
-      const { version, found_refunds: found } = await paymentOf(of.paymentId);
+      const askList = async () => {
+        later();
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'REFUND',
+            status: 'DECLINED',
+            providerReference: declined.reference,
+            amount: null,
+            occurredAt: AT,
+          }),
+        );
+        const others = first === undefined ? [] : [shown(first.reference, 'SUCCEEDED')];
+        fake.scripts.listRefunds.script(listed(...others, byHand));
+        await ask(declined, STAFF);
+        later();
+      };
+      await askList();
+      const { version, found_refunds: found } = await paymentOf(paymentId);
       await inTx((tx) =>
         app.commands.reconcilePayment(tx, {
           actor: person(OTHER_STAFF),
-          paymentId: of.paymentId,
+          paymentId,
           operationId: found?.[0]?.operation_id,
           action: 'RECORD_FOUND_REFUND',
           reason: 'made by hand at the provider',
@@ -468,10 +474,12 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
           providerReadId: found?.[0]?.id,
         }),
       );
-      await closeItems(of.paymentId, THIRD_STAFF);
-      expect(await openKinds(of.paymentId)).toEqual([]);
+      await closeItems(paymentId, THIRD_STAFF);
+      expect(await openKinds(paymentId)).toEqual([]);
       expect(await refundOf(declined)).toMatchObject({ not_paid: 'CLOSED', covered: true });
 
+      if (isLater) await askList();
+      const of = first ?? (await paid(5_000, paymentId, randomUUID()));
       later();
       await reported(of, 'DECLINED', FIFTY);
       await look(of, 'DECLINED', { others: [byHand] });
@@ -483,7 +491,7 @@ describe('G-COM-005-37: a refund that failed after it was recorded as paid', () 
       expect(await refundOf(of)).not.toHaveProperty('covered');
       expect(await payerSees(of)).toMatchObject({ not_paid: 'OWED' });
       // of the one that failed: the item of the declined one was another kind
-      expect(await openKinds(of.paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      expect(await openKinds(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
       expect((await refundOf(of))?.still_owed_amount ?? wire(5_000)).toEqual(wire(owedOf));
     },
   );

@@ -133,8 +133,10 @@ function allocate(
       left.set(of, (left.get(of) ?? 0n) + next.amount);
       for (const [found, has] of free) {
         const failedAt = found.last.failedAt;
-        // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one
-        if ((failedAt !== null && failedAt <= until) || !wasOwed(of, of.askedAt, until)) continue;
+        // nobody asked Fixora for one that was found, so nobody can say that it was made beside this one, unless
+        // this one was asked for only after it
+        if (of.askedAt >= found.askedAt || (failedAt !== null && failedAt <= until)) continue;
+        if (!wasOwed(of, of.askedAt, until)) continue;
         const amount = take(of, has);
         free.set(found, has - amount);
         if (failedAt !== null) held = [...held, { until: failedAt, of, amount }];
