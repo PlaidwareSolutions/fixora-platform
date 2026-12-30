@@ -31,6 +31,7 @@ import {
   endRefusedRelease,
   confirmReportedCharge,
   endUnchargedPayment,
+  outsideTotal,
   recordFoundRefund,
   takeBackRefund,
   endUntakenAuthorization,
@@ -1508,9 +1509,13 @@ async function confirmFoundRefund(
   ) {
     throw notApplicable('OTHER_REQUEST_UNDECIDED');
   }
+  // the money that a colleague wrote down as given back another way may be this very refund (G-COM-005-40)
+  await requireNoOutsideRecord(runtime, tx, payment);
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const recorded = recordFoundRefund(payment, {
     captures: await runtime.payments.listCaptures(tx, paymentId),
-    refunds: await runtime.payments.listRefunds(tx, paymentId),
+    refunds,
+    outside: outsideTotal(payment.currency, refunds),
     amount: found.amount,
     providerReference,
     readByUserId: found.readByUserId,

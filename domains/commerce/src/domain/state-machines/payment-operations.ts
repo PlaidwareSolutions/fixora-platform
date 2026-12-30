@@ -1391,6 +1391,8 @@ export function recordFoundRefund(
     readonly providerReference: string;
     readonly readByUserId: string;
     readonly confirmedByUserId: string;
+    /** What was given back outside the provider (`outsideTotal`, G-COM-005-40): it counts against the charge too. */
+    readonly outside: Money;
   },
 ): PaymentResult {
   const operation = 'recordFoundRefund';
@@ -1407,7 +1409,9 @@ export function recordFoundRefund(
   const paid = input.refunds.filter((r) => r.status === 'COMPLETED');
   const after = add(refundTotal(payment, paid), amount);
   const captured = capturedAmount(payment, input.captures);
-  if (compare(after, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  if (compare(add(after, input.outside), captured) > 0) {
+    throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  }
   const full = equals(after, captured);
   if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
   return payment.state === 'PARTIALLY_REFUNDED' && !full ? keep(payment) : move(payment, operation);

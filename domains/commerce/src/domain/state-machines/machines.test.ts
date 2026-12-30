@@ -398,6 +398,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       providerReference: 're_FOUND_1',
       readByUserId: 'staff-who-asked',
       confirmedByUserId: 'staff-who-confirms',
+      outside: usd(0n),
     }),
   openDispute: (p) =>
     openDispute(p, {
