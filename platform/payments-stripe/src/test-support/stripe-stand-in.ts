@@ -204,10 +204,7 @@ export function stripeStandIn(
           return intent;
         }
         const intent = known(id);
-        if (
-          (action === 'cancel' || action === 'capture') &&
-          intent.status !== 'requires_capture'
-        ) {
+        if ((action === 'cancel' || action === 'capture') && intent.status !== 'requires_capture') {
           throw refuse(400, 'payment_intent_unexpected_state', 'invalid_request_error', {
             payment_intent: intent,
           });
