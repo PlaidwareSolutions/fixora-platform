@@ -5,6 +5,7 @@ import type {
   RecoverPayeeAccountResponse,
   UnreadableProviderEventListResponse,
 } from '@fixora/api-client';
+import { takeFocus } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -217,7 +218,8 @@ export function UnreadableReports({
   const count = useRef<HTMLParagraphElement>(null);
   const done = read?.next_after === null;
   useEffect(() => {
-    if (done) count.current?.focus();
+    // a person who went on to something else meanwhile, such as the reason below, stays there
+    if (done) takeFocus(count.current);
   }, [done]);
   const reports = read?.events ?? listed.reports;
   const total = read?.total ?? listed.total;
