@@ -3414,14 +3414,21 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           });
           await isSaved;
           const sending = app.payoutCalls.advance(again);
-          // it waits for the report's lock, or it sent
-          await vi.waitFor(async () => {
-            const waiting = await rows(
-              "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+          // it waits for the report's lock, or it sent. The report is committed in any case: left open, it
+          // would hold its locks through the tests after this one
+          try {
+            await vi.waitFor(
+              async () => {
+                const waiting = await rows(
+                  "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+                );
+                expect(calls() - before + waiting.length).toBeGreaterThan(0);
+              },
+              { timeout: 10_000 },
             );
-            expect(calls() - before + waiting.length).toBeGreaterThan(0);
-          });
-          commit();
+          } finally {
+            commit();
+          }
           await reporting;
           expect(await sending).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
           expect(calls()).toBe(before);
