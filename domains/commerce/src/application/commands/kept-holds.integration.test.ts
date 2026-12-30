@@ -2449,8 +2449,11 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(await fees(of.paymentId)).toEqual([]);
         expect(await itemsOf(of.paymentId)).toEqual([]);
         expect(await statuses(of.paymentId)).toEqual(
-          // staff read that it was decided, not that it took nothing, although its request had been declined
-          newer ? ['CHARGE:DECIDED', 'CHARGE:OVERTAKEN'] : ['CHARGE:DECIDED'],
+          newer ? ['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN'] : ['CHARGE:DECIDED'],
+        );
+        // staff read that it was decided, not that it took nothing, although its request had been declined
+        expect((await view(of.paymentId)).kept_hold_decisions.map((d) => d.status).sort()).toEqual(
+          newer ? ['DECIDED', 'OVERTAKEN'] : ['DECIDED'],
         );
         const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
         const told = (await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge;
@@ -2509,6 +2512,9 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         expect(await stateOf(of.paymentId)).toBe('CAPTURED');
         expect(await fees(of.paymentId)).toEqual([]);
         expect(await statuses(of.paymentId)).toEqual(['CHARGE:NOT_CHARGED']);
+        expect((await view(of.paymentId)).kept_hold_decisions.map((d) => d.status)).toEqual([
+          'NOT_CHARGED',
+        ]);
         const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
         expect(
           (await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge,
