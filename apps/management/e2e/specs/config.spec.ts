@@ -165,7 +165,9 @@ test('where examples are not accepted no contact is offered to be set, and the p
     cs.versions.push({ value: FIRST, since });
   await page.reload();
   await expect(now(page)).toContainText('(512) 555-0142');
-  await expect(page.getByTestId('contact-examples-only')).toBeVisible();
+  await expect(page.getByTestId('contact-examples-only')).toContainText(
+    'A new contact cannot be entered here yet: this page',
+  );
   await expect(panel(page, 'Change the contact')).toHaveCount(0);
   await expect(panel(page, 'Go back to the contact before this one')).toHaveCount(0);
   await expect(group).toHaveCount(0);

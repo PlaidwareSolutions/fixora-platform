@@ -18,7 +18,7 @@ Staff set the phone number, email address and hours that customers and companies
 | E-6 | Three permissions, `platform_admin` only (ADR-0012, note of 2026-12-29). Approval and activation need a recent sign-in | As for policy versions |
 | E-7 | The public read keeps its answer for 30 seconds in each process; HTTP stays `no-store` | A changed contact is seen soon, and many readers cost one database read. The rate limit is the edge class of the other public reads, whose numbers are open (OD-SEC-002-01) |
 | E-8 | The support pages show an example as plain text; phone and email are links only when the contact is no example, built from a value the page checks again | A tap on an example would ring nobody |
-| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed. A contact in use that the rules no longer accept (stored by a release with a looser rule: the database repeats every rule but the one about the word "placeholder" in the hours) is a failed read as well: the public read answers an error, never "no contact". `/manage/config` still shows it as it is stored, and the error ends when another contact is put in use |
+| E-9 | No contact in use: "The support line is not open yet." A failed read: "We could not get our contact details just now", with "Try again" | "Not open" would be untrue when only the read failed. A contact in use that the rules no longer accept (stored by a release with a looser rule: the database repeats every rule but the one about the word "placeholder" in the hours) is a failed read as well: the public read answers an error, never "no contact". `/manage/config` still shows it as it is stored, and the error ends when another contact is put in use. In Production that can only be a real earlier contact, because the page enters examples only |
 | E-10 | The rest of each support page does not wait for the read | The page is useful without a contact |
 
 ## Demo values, to copy
@@ -69,4 +69,4 @@ The browser check at phone width found one fault, now fixed: the two links were 
 
 ## Not delivered
 
-Any real contact (FD-15, OD-W11-09). A second setting. A contact for each market. A way back to "no contact" after one was activated. Moving environment settings into the store. A Staging run.
+Any real contact (FD-15, OD-W11-09). A second setting. A contact for each market. A way back to "no contact" after one was activated. Moving environment settings into the store. A sign for staff that a stored contact is no longer valid: `/manage/config` shows it as the one in use, while the support pages say that they could not get the contact details. A Staging run.

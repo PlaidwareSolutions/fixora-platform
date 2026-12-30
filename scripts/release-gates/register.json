@@ -676,6 +676,19 @@
           "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');"
         },
         {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "if (labelPhoto && !development) {"
+        },
+        {
+          "file": "apps/technician/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused outside PUBLIC_APP_ENV=development');"
+        },
+        {
+          "file": "apps/technician/src/lib/public-config.ts",
+          "text": "'Whether the parts screen offers to read a label from a photo. On only where the API reads labels for technicians, which is development; refused everywhere else. Off: the numbers are typed.',",
+          "support": true
+        },
+        {
           "file": "apps/homeowner/src/lib/public-config.ts",
           "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
           "support": true
@@ -697,6 +710,10 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[homeowner-web].variables.PUBLIC_LABEL_PHOTO"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[technician-web].variables.PUBLIC_LABEL_PHOTO"
         },
         {
           "file": "deploy/railway/production.json",
@@ -945,6 +962,10 @@
         {
           "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
           "text": "back on the Privacy page. (Placeholder)"
+        },
+        {
+          "file": "apps/technician/src/components/label-photo/label-photo-view.tsx",
+          "text": "<p>{PHOTO_NOTE} (Placeholder)</p>"
         }
       ]
     },
@@ -972,7 +993,7 @@
       "title": "No real payment is possible",
       "who": "Owner (live account, keys); CPA and counsel",
       "stage": "paid pilot",
-      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider.",
+      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider. It stays open while one payment case is unproven (FIX-COM-006 box 4).",
       "code": [
         {
           "file": "apps/homeowner/src/lib/payment/entry.ts",
@@ -1032,6 +1053,10 @@
         }
       ],
       "settings": [
+        {
+          "file": "platform/payments-stripe/src/unproven-cases.json",
+          "path": "cases[*]"
+        },
         {
           "file": "deploy/railway/production.json",
           "path": "services[*].variables.PAYMENT_PROVIDER"

@@ -169,6 +169,9 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       }),
     authorize: (input) =>
       move('authorize', input.operationId, input.amount, input.customerReference, () => name('pi')),
+    // it raises a hold, so no new one is ever needed in the run (ADR-0023 RH-11)
+    raisesHolds: true,
+    replaceAuthorization: () => Promise.reject(new Error('the load provider replaces no hold')),
     // as at a real provider, the raise and the charge are of the hold itself and carry its name
     adjustAuthorization: (input) =>
       move(

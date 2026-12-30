@@ -4,13 +4,14 @@ The Stripe Connect adapter of the payments ports (FIX-COM-006 Part 2; ADR-0021).
 only module of the repository that imports the Stripe server SDK (`src/transport.ts`,
 `ARCH_VENDOR_SDK_SINGLE_MODULE`). Logs nothing.
 
-| Export                                                                   | What it is                                                                                                               |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `createStripePaymentProviders`                                           | `PaymentGateway` and `MarketplacePayoutProvider` over direct charges with an application fee (SC-2 option A)             |
-| `composeStripePaymentPorts`                                              | what a deployable composes in its environment; Production composes nothing                                               |
-| `PAYMENT_ENVIRONMENTS`                                                   | the one table of what each environment may do: provider, kind of key, onboarding, payouts, raises                        |
-| `createStripeWebhookVerifier`                                            | the `Stripe-Signature` verifier in Fixora code (`hmacSha256`, `signaturesEqual`, 300 s) and the SC-6 event mapping       |
-| `paymentsSection`, `paymentApiSettingsFrom`, `paymentWorkerSettingsFrom` | the `payments` configuration section; live keys refused everywhere until OD-W6-09 is lifted, and in Production every key |
+| Export                                                                   | What it is                                                                                                                       |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `createStripePaymentProviders`                                           | `PaymentGateway` and `MarketplacePayoutProvider` over direct charges with an application fee (SC-2 option A)                     |
+| `composeStripePaymentPorts`                                              | what a deployable composes in its environment; Production composes nothing                                                       |
+| `PAYMENT_ENVIRONMENTS`                                                   | the one table of what each environment may do: provider, kind of key, onboarding, payouts, raises                                |
+| `UNPROVEN_PAYMENT_CASES`                                                 | the cases never reached in test mode (`src/unproven-cases.json`); while one is listed, no live key and no provider in Production |
+| `createStripeWebhookVerifier`                                            | the `Stripe-Signature` verifier in Fixora code (`hmacSha256`, `signaturesEqual`, 300 s) and the SC-6 event mapping               |
+| `paymentsSection`, `paymentApiSettingsFrom`, `paymentWorkerSettingsFrom` | the `payments` configuration section; live keys refused everywhere until OD-W6-09 is lifted, and in Production every key         |
 
 ## What it does and never does
 
@@ -75,7 +76,10 @@ STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_WEBHOOK_SECRET=… \
 
 Without both variables it prints `SKIPPED` (and fails with `--require-credentials`). Optional:
 `STRIPE_SMOKE_CONNECTED_ACCOUNT`, an onboarded test connected account, without which the payment
-steps are recorded as skipped. The printed record has step names, outcomes and timings only.
+steps are recorded as skipped. The events step gives each listed event the version of the endpoint
+(`STRIPE_WEBHOOK_API_VERSION`) and fails the run when the verifier refuses a type the endpoint
+subscribes to. The endpoint itself is created with exactly that version
+(`docs/runbooks/payment-webhook-resend.md`). The printed record has step names, outcomes and timings only.
 
 ## The port suite in Stripe's test mode (manual, never in CI)
 
@@ -87,6 +91,10 @@ pnpm --filter '@fixora/platform-payments-stripe...' build
 STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_CONNECTED_ACCOUNT=… \
   pnpm --filter @fixora/platform-payments-stripe port-suite:test-mode > port-suite-record.txt
 ```
+
+A pull request that adds cases to the suite needs a new recorded run in Stripe's test mode, or an entry in
+`src/unproven-cases.json` for each new case that no recorded run has reached. The test of that list compares it
+with a stand-in and cannot see whether a real run took place, so the reviewer asks for the record.
 
 - `--only=createPayout,getPayoutStatus` runs some methods only, for example when Stripe has marked an
   earlier payout paid.

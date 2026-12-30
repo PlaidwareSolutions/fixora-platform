@@ -40,6 +40,10 @@ role cannot read them yet; hand-off H-1 in the plan), password and passkey sign-
 `PUBLIC_AUTH_PROVIDER`, `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`). They are read by the server at request
 time and passed to the browser as props. Only the public token reaches the browser.
 
+`PUBLIC_LABEL_PHOTO` (`off` by default) shows "Read the label" on the parts screen (FIX-TECH-023,
+`src/components/label-photo/`, `src/lib/label-photo/`). With `on` outside development the app
+answers every page with an error (checked on each request).
+
 ## What is deliberately not here
 
 Everything below is owned by later requirements and must not be added ahead of them:

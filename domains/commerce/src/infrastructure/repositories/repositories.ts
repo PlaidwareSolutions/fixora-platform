@@ -11,4 +11,5 @@ export {
   providerEventRepository,
   reconciliationRepository,
 } from './records-repositories.js';
+export { unreadableEventRepository } from './unreadable-event-repository.js';
 export { consumedFactRepository } from './consumed-fact-repository.js';
