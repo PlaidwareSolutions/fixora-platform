@@ -2320,6 +2320,55 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
+    test.each([
+      ['no newer decision', false],
+      ['a newer proposal that waits', true],
+    ] as const)(
+      'G-COM-005-21: a decided charge that was made as decided, with a fee that fits no try, and %s: recorded without a fee, and still told as decided by Fixora',
+      async (_name, newer) => {
+        const of = await kept(usd(20_000n));
+        await propose(of, 6_003n);
+        const ask = followUpOf(await confirm(of));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(ask);
+        if (newer) await propose(of, 5_000n);
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true as const,
+            subject: 'CAPTURE' as const,
+            status: 'SUCCEEDED' as const,
+            providerReference: of.hold,
+            amount: usd(6_003n),
+            occurredAt: AT,
+            platformFee: usd(1n),
+          }),
+        );
+        await look(of.paymentId, ask.operationId);
+        const readId = await latestRead(ask.operationId);
+        expect(
+          await refused(of.paymentId, () =>
+            reconcile(of.paymentId, ask.operationId, 'CONFIRM', STAFF, readId),
+          ),
+        ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+        await reconcile(of.paymentId, ask.operationId, 'CONFIRM', OTHER_STAFF, readId);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect(await fees(of.paymentId)).toEqual([]);
+        expect(await itemsOf(of.paymentId)).toEqual([]);
+        expect(await statuses(of.paymentId)).toEqual(
+          newer ? ['CHARGE:NOT_CHARGED', 'CHARGE:OVERTAKEN'] : ['CHARGE:DECIDED'],
+        );
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        const told = (await app.queries.getPayment(payer, of.paymentId)).unfinished_work_charge;
+        expect(told?.amount).toEqual(wire(usd(6_003n)));
+        // `null` would say that nobody at Fixora decided it
+        expect(told?.charged_for).not.toBeNull();
+        const company = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
+        expect(company.unfinished_jobs).toMatchObject([
+          { outcome: 'CHARGED', amount: wire(usd(6_003n)) },
+        ]);
+      },
+    );
+
     /** What the homeowner and the company are shown about a recorded charge. */
     const shownTo = async (of: Kept) => {
       const payer = { kind: 'payer' as const, userId: of.job.payerUserId };

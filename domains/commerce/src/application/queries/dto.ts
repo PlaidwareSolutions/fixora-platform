@@ -595,9 +595,20 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
+  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  const asDecided =
+    capture === undefined || standingRelease(facts) !== undefined
+      ? undefined
+      : facts.keptHoldDecisions.find(
+          ({ status, charge: of }) =>
+            (status === 'DECIDED' || status === 'NOT_CHARGED') &&
+            of !== null &&
+            equals(of.amount, capture.amount),
+        );
   // the provider had charged the hold, while it was to be freed or nobody had decided: no one here did
   if (
     capture !== undefined &&
+    asDecided === undefined &&
     (facts.recordedChargeJob === 'ENDED' || standingRelease(facts) !== undefined)
   ) {
     return Object.freeze({
@@ -606,7 +617,9 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
       decided_at: iso(capture.capturedAt),
     });
   }
-  const decided = facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
+  const decided =
+    (facts.recordedChargeJob === 'ENDED' ? asDecided : undefined) ??
+    facts.keptHoldDecisions.find((d) => d.status === 'DECIDED');
   const charge = decided?.charge ?? null;
   if (charge === null || decided?.decidedAt === undefined || decided.decidedAt === null)
     return null;

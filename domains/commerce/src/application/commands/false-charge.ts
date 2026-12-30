@@ -16,6 +16,7 @@ import { isCaptureAttempt, releaseSaidCharged } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-release.js';
 import {
+  chargedFeeRule,
   isHoldReportedCharged,
   namedHolds,
   providerReadStanding,
@@ -82,7 +83,7 @@ export async function isSaidChargedWhileFreed(
  * Whether what this read shows needs a second person, while the payment waits for the request. For every one:
  * the hold is gone although something said that it was charged. For a charge, and a hold that Fixora asked to
  * free, also: a charge that an answer or a report contradicts, and one of another amount than asked. And every
- * charge of a hold that Fixora never recorded. What was charged is a fact, so it is recorded, also while the job
+ * charge of a hold that Fixora never recorded, and one whose fee fits no try (G-COM-005-21). What was charged is a fact, so it is recorded, also while the job
  * goes on or was completed; what the company is paid is not decided by it (G-COM-005-16). One person's word would
  * set any of these doubts aside.
  */
@@ -102,9 +103,12 @@ export async function readNeedsTwo(
     if (read.finding === 'DECLINED') return isEverSaidCharged(runtime, tx, payment);
     if (read.ofHold === 'CHARGED') return true;
     const { fact, readAt } = read;
+    if (fact === null) return false;
     const { provider } = payment;
+    if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })) return true;
     return (
-      fact !== null && reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt })
+      fact.outcome === 'CONFIRMED' &&
+      (await chargedFeeRule(runtime, tx, intent, read.platformFee)) === undefined
     );
   }
   if (intent.providerOperation !== 'authorize' || payment.state !== 'AUTHORIZATION_PENDING') {
