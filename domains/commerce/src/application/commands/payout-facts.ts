@@ -217,7 +217,14 @@ export async function applyPayoutFact(
     // already with a person: kept with an open item of this release, also one the sweep opened again
     // or an earlier report opened (G-COM-005-9); with none open, an item of its own
     const held = await openItemOfRelease(runtime, tx, intent.operationId);
-    if (held !== undefined) return settled('KEPT', held);
+    // whoever loaded the page before this report has not seen it (G-COM-005-15). The payment is not locked here:
+    // the event's own row holds a shared lock on it, and two reports would each wait for the other
+    if (
+      held !== undefined &&
+      (await runtime.reconciliation.reportJoinedItem(tx, held, context.providerEventId))
+    ) {
+      return settled('KEPT', held);
+    }
     return unlinked(unsettledKind);
   }
   const open = intent.resolution === null;

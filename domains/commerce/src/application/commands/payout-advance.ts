@@ -178,6 +178,9 @@ export async function openItem(
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
     // G-COM-005-9: the new item takes over from "not taken", which no longer holds
     if (REPLACES_REPEATED_ITEM.has(kind)) await closeRepeatedItem(runtime, tx, intent);
+  } else if (options.providerEventId !== undefined) {
+    // G-COM-005-15: whoever loaded the page before this report has not seen it
+    await runtime.reconciliation.reportJoinedItem(tx, itemId, options.providerEventId);
   }
   if (options.resolve) {
     await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {

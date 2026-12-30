@@ -1762,8 +1762,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       return { s, operationId: followUp.operationId, reference };
     }
     const itemsOf = (payoutId: string) =>
-      rows<{ id: string; kind: string; status: string; provider_event_id: string | null }>(
-        'SELECT id, kind, status, provider_event_id FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+      rows<{
+        id: string;
+        kind: string;
+        status: string;
+        provider_event_id: string | null;
+        version: number;
+      }>(
+        'SELECT id, kind, status, provider_event_id, version FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
         [payoutId],
       );
     const movesOf = () =>
@@ -1961,7 +1967,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await inTx((tx) =>
           reconciliationRepository.resolveReconciliationItem(tx, {
             id: String(open[0]?.id),
-            version: 1,
+            version: Number(open[0]?.version),
             resolvedByUserId: STAFF,
             resolvedAt: world.now,
           }),
@@ -1988,6 +1994,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         reconciliationItemId: first.reconciliationItemId,
       });
       expect(await openIds()).toEqual([first.reconciliationItemId]);
+      // each report raises the item's version once, also several at once: an older page closes nothing
+      const version = async () =>
+        (await itemsOf(s.payout.id)).find((item) => item.id === first.reconciliationItemId)
+          ?.version;
+      expect(await version()).toBe(2);
+      await Promise.all([report(), report(), report()]);
+      expect(await version()).toBe(5);
+      // the regular check looks at them once more, which is no news
+      await app.jobs.reconcileProviderFacts({
+        now: new Date(world.now.getTime() + 3_600_000),
+        factBatch: 1000,
+      });
+      expect(await version()).toBe(5);
       expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
     });
 
@@ -6035,6 +6054,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect.objectContaining({
             kind: 'PROVIDER_ANSWER_CONFLICT',
             provider_event_id: expect.any(String) as unknown,
+            // the second report joined the item of the first one (G-COM-005-15)
+            version: 2,
           }),
         ]);
         expect(await itemsOf(s.payout.id)).toHaveLength(known + 1);
