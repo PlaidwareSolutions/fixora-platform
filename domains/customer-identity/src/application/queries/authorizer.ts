@@ -23,6 +23,7 @@ import {
   ACCOUNT_DELETION_READ,
   ACCOUNT_DELETION_REQUEST,
 } from '../commands/account-deletion-request.js';
+import { CONSENT_WITHDRAW } from '../commands/consents.js';
 import {
   DATA_EXPORT_DOWNLOAD,
   DATA_EXPORT_READ,
@@ -82,6 +83,11 @@ import { ACCOUNT_REGISTER } from '../commands/register-user.js';
  * malformed denies; platform staff holding the key are allowed (R17 (b)); otherwise the user needs
  * an active `OrganizationMembership` there and an active assignment of a role linked to the key
  * (R8). A `market` assignment still grants nothing (R9).
+ *
+ * **Withdrawing one's own consent needs no role** (FIX-ID-010; ADR-0012 note of 2026-12-29): the
+ * `homeowner` role links `consent.withdraw`, and a person may lose that role after granting. When no
+ * grant allows it, `consent.withdraw` on no resource or on `user:<own id>` is still allowed to a
+ * mapped, not erased account in every status but `CLOSED`. Granting and reading keep needing the role.
  *
  * Any failure (a database error, a malformed row) is thrown as `AUTH_AUTHORIZER_UNAVAILABLE`, so
  * `authorize` answers 503 with that code and nothing is written (ADR-0011 S6). Nothing is logged
@@ -292,7 +298,22 @@ export async function decideInTransaction(
   if (permission === undefined) return DENY;
   if (resolved.status === 'CLOSED') return DENY;
   if (resolved.status === 'SUSPENDED' && !permission.recoveryAllowed) return DENY;
-  return resourceDecision(tx, resolved.id, permission, request.resource, request.organizationId);
+  const decision = await resourceDecision(
+    tx,
+    resolved.id,
+    permission,
+    request.resource,
+    request.organizationId,
+  );
+  if (
+    decision.kind === 'deny' &&
+    key === CONSENT_WITHDRAW.permission.key &&
+    request.organizationId === undefined &&
+    isOwnOrNoResource(request.resource, resolved.id)
+  ) {
+    return ALLOW;
+  }
+  return decision;
 }
 
 export interface IdentityAuthorizerOptions {
