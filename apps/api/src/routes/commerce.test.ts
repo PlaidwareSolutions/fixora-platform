@@ -174,6 +174,19 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
+  test('no pattern of the contract refuses what the provider sends as the payment method reference', () => {
+    // YAML reads a backslash in single quotes as it stands, so a doubled one is part of the pattern
+    expect(JSON.stringify(document)).not.toMatch(/"pattern":"[^"]*\\{4}/);
+    for (const id of ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2']) {
+      const properties = requestSchema(operation(id))?.properties as Record<string, Schema>;
+      const reference = properties.payment_method_reference;
+      // the command checks it (`isProviderReference`); the contract says the rule in words
+      expect(reference, id).toMatchObject({ type: 'string' });
+      expect(reference, id).not.toHaveProperty('pattern');
+      expect(reference?.description, id).toContain('1 to 255 visible ASCII characters');
+    }
+  });
+
   test('G-COM-005-1: version 2 requires a reason; version 1 is deprecated and cannot carry one', () => {
     expect(requestSchema(operation('capturePaymentV2'))).toMatchObject({
       required: ['expected_version', 'reason'],

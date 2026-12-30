@@ -336,6 +336,18 @@ describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
         onRetry={noop}
       />,
     );
+    // once one of two holds was charged, the other one is not shown as a second charge
+    const charged = (newHolds: boolean) =>
+      renderToStaticMarkup(
+        <StatusSection
+          payment={view({ state: 'CAPTURED', holds: [12500, 18550], newHolds, capture: 18550 })}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    expect(charged(true)).toContain('A hold is not a charge, and it ends by itself.');
+    expect(charged(false)).not.toContain('payment-other-hold');
+    expect(replaced).not.toContain('payment-other-hold');
     expect(replaced).toContain('the newest hold');
     expect(replaced).toContain('Your bank may still show an earlier one');
     expect(one).not.toContain('never charges both');

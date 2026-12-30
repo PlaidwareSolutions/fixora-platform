@@ -364,16 +364,31 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rowCount === 1;
   },
 
-  async falseChargeReadAt(tx: Transaction, paymentId) {
-    const operation = 'falseChargeReadAt';
+  async listFalseChargeReads(tx: Transaction, paymentId) {
+    const operation = 'listFalseChargeReads';
     assertTransaction(tx, operation);
     assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-    const { rows } = await tx.query<{ readonly read_at: Date | null } & QueryRow>(
-      `SELECT max(read_at) AS read_at FROM commerce.false_charge_reviews
-        WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL`,
+    const { rows } = await tx.query<
+      {
+        readonly provider_read_id: string;
+        readonly operation_id: string;
+        readonly read_at: Date;
+      } & QueryRow
+    >(
+      `SELECT provider_read_id, operation_id, read_at FROM commerce.false_charge_reviews
+        WHERE payment_id = $1 AND result = 'FALSE' AND confirmed_at IS NOT NULL
+        ORDER BY read_at, provider_read_id`,
       [paymentId],
     );
-    return rows[0]?.read_at ?? null;
+    return Object.freeze(
+      rows.map((row) =>
+        Object.freeze({
+          providerReadId: row.provider_read_id,
+          operationId: row.operation_id,
+          readAt: row.read_at,
+        }),
+      ),
+    );
   },
 
   async recordedChargeJob(tx: Transaction, paymentId) {
