@@ -48,7 +48,7 @@ import {
  */
 const AT = new Date('2026-11-27T09:59:58.000Z');
 const WINDOW = 23 * 3_600;
-const NOT_FOUND = succeed({ found: false as const });
+const NOT_FOUND = succeed({ found: false as const, nothingTaken: true });
 
 interface Asked {
   readonly job: Job;
@@ -595,20 +595,22 @@ describe('G-COM-005-15: every hold of a request is gone', () => {
     });
 
     test.each(ENDS)(
-      '%s: a late repeat about a hold that was seen gone stops nothing',
+      '%s: a late report of a hold that was seen gone stops nothing for good',
       async (_name, end) => {
         const of = await end();
         await report(of);
-        expect(await openItems(of)).toEqual([]);
+        expect(await openItems(of)).toHaveLength(1);
+        await closeItems(of);
         await cardWorks(of);
       },
     );
 
-    test('a late repeat about the second one stops nothing either', async () => {
+    test('a late report of the second one stops nothing for good either', async () => {
       const of = await twoHolds();
       await ended(of, bothGone(of));
       await report(of, { reference: of.second });
-      expect(await openItems(of)).toEqual([]);
+      expect(await openItems(of)).toHaveLength(1);
+      await closeItems(of);
       await cardWorks(of);
     });
   });

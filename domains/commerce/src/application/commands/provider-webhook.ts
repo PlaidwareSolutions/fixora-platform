@@ -33,7 +33,6 @@ import {
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { isReplacedHoldRelease, tookNothing } from './capture-attempts.js';
-import { wasSeenGone } from './every-hold.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import { readReleaseStanding } from './hold-release.js';
@@ -356,14 +355,6 @@ export async function onIntentWithPerson(
 ): Promise<Settled> {
   const freed = await freedAfterRefusal(runtime, tx, intent, fact, providerEventId, run);
   if (freed !== undefined) return freed;
-  // G-COM-005-15: its payment ended because this very hold was seen gone, and a late report repeats it
-  if (
-    fact.subject === 'AUTHORIZATION' &&
-    fact.outcome === 'CONFIRMED' &&
-    (await wasSeenGone(runtime, tx, intent, fact.providerReference))
-  ) {
-    return settled('KEPT', intent.reconciliationItemId);
-  }
   const linked =
     intent.reconciliationItemId === null
       ? undefined
@@ -492,8 +483,8 @@ export async function recordProviderWebhook(
 
 /**
  * G-COM-005-15: a report names the request of an ended payment and another hold than its recorded answer, so it
- * joins no call and nobody would be told. That hold may stand on the homeowner's card, so a person looks: closing
- * this item lets a new card through. Reports share the open item. The caller holds the locks of both.
+ * joins no call and nobody would be told. That hold may stand on the homeowner's card, so a person looks, as for
+ * a report of the answered one: closing this item lets a new card through. Reports share the open item. The caller holds the locks of both.
  */
 async function tellOfHoldAfterTheEnd(
   runtime: CommerceRuntime,
@@ -509,7 +500,6 @@ async function tellOfHoldAfterTheEnd(
   }
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment?.state !== 'AUTH_FAILED') return null;
-  if (await wasSeenGone(runtime, tx, intent, fact.providerReference)) return null;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
     (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??

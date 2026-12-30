@@ -215,16 +215,6 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
   return { since: read.readAt, seen, reports };
 }
 
-/** Whether this hold is one that was seen gone when the payment ended: it never comes back, so it is no news. */
-export const wasSeenGone = async (
-  runtime: EndRecords,
-  tx: Transaction,
-  request: EndedRequest,
-  providerReference: string | null,
-): Promise<boolean> =>
-  providerReference !== null &&
-  (await goneAtTheEnd(runtime, tx, request))?.seen.has(providerReference) === true;
-
 /**
  * What the provider told of a hold of an ended request since the read that ended its payment (G-COM-005-15):
  * `NONE`; `OPEN`, news that no person has dealt with; `CLOSED`, a person closed the item about it since. News is
