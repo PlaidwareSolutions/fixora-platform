@@ -541,7 +541,8 @@ export async function closeItem(
 
 /**
  * FR-10: a refund that was recorded without a request, and that is said to have failed, always has an open alert under
- * the request that was asked about when it was found. What settles another doubt of the payment, a hold that was
+ * the request that was asked about when it was found. So has one whose record was taken back and that is called paid
+ * once more (G-COM-005-42). What settles another doubt of the payment, a hold that was
  * said to be charged for one, closes the alerts about that; it says nothing about this refund, and nothing else
  * would show it. The caller holds the payment's lock.
  */
@@ -553,7 +554,11 @@ async function keepFoundRefundsShown(
 ): Promise<void> {
   const payment = await runtime.payments.loadPayment(tx, paymentId);
   if (payment === undefined) return;
-  for (const { operationId } of await foundRefundsSaidFailed(runtime, tx, payment)) {
+  const inDoubt = [
+    ...(await foundRefundsSaidFailed(runtime, tx, payment)),
+    ...(await runtime.providerEvents.listPaidOnceMore(tx, paymentId)),
+  ];
+  for (const { operationId } of inDoubt) {
     const intent = await runtime.intents.loadIntent(tx, operationId);
     // an open one is found, and no second one is opened
     if (intent !== undefined) {

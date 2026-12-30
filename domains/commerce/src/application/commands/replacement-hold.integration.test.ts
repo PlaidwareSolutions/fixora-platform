@@ -1456,55 +1456,129 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await openItems()).toEqual(['CHARGED_JOB_ENDED:OPEN']);
       });
 
-      test.each(['the refund fails first', 'the word about the hold comes first'] as const)(
-        'a refund that Fixora never asked for was recorded, and both are in doubt, %s: its alert stays through every end of the other',
+      const CONFLICT = 'PROVIDER_ANSWER_CONFLICT:OPEN';
+      const THIRD_STAFF = randomUUID();
+      /** Every open item closed by hand; for each one why that was refused, if it was. */
+      const closeEach = async () => {
+        const reasons: unknown[] = [];
+        for (const item of (await staffView()).reconciliation_items) {
+          if (item.status !== 'OPEN') continue;
+          const act = inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: id,
+              reconciliationItemId: item.id,
+              reason: 'looked at it',
+              expectedVersion: item.version,
+            }),
+          );
+          reasons.push(
+            await act.then(
+              () => 'closed',
+              async () => (await refusal(act))?.reason,
+            ),
+          );
+        }
+        return reasons.sort();
+      };
+      /** The new hold is charged, and a refund made at the provider by hand is recorded. Nothing is open. */
+      const recordedByHand = async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+        const byHand = `re_${randomUUID().slice(0, 12)}`;
+        const amount = usd(2_000n);
+        const reportRefund = (outcome: 'CONFIRMED' | 'DECLINED') =>
+          report({
+            subject: 'REFUND',
+            outcome,
+            providerReference: byHand,
+            amount,
+            operationId: null,
+          });
+        await reportRefund('CONFIRMED');
+        const asked = (await staffView()).refund_list_operation_id;
+        if (asked === undefined) throw new Error('the list cannot be asked for');
+        const listOnce = async (actor: string, status: 'SUCCEEDED' | 'DECLINED') => {
+          fake.scripts.listRefunds.script(
+            succeed({
+              complete: true,
+              refunds: [{ providerReference: byHand, status, amount }],
+            } as never),
+          );
+          await app.providerCalls.advance(followUpOf(await reconcile(asked, 'READ', actor)), {
+            resolverUserId: actor,
+          });
+        };
+        await listOnce(STAFF, 'SUCCEEDED');
+        const [found] = (await staffView()).found_refunds ?? [];
+        const { version } = await staffView();
+        await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: id,
+            operationId: asked,
+            action: 'RECORD_FOUND_REFUND',
+            reason: 'made by hand at the provider',
+            expectedVersion: version,
+            providerReadId: found?.id,
+          }),
+        );
+        await listOnce(OTHER_STAFF, 'SUCCEEDED');
+        await close();
+        expect(await openItems()).toEqual([]);
+        return { reportRefund, listOnce, asked };
+      };
+
+      test.each(['the refund first', 'the word about the hold first'] as const)(
+        'a refund whose record was taken back is called paid, and the hold is in doubt too, %s: one alert stays when the other question ends (G-COM-005-42)',
         async (order) => {
-          fake.scripts.releaseAuthorization.script(freed());
-          await sweep();
-          expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
-          const byHand = `re_${randomUUID().slice(0, 12)}`;
-          const amount = usd(2_000n);
-          const reportRefund = (outcome: 'CONFIRMED' | 'DECLINED') =>
-            report({
-              subject: 'REFUND',
-              outcome,
-              providerReference: byHand,
-              amount,
-              operationId: null,
-            });
-          await reportRefund('CONFIRMED');
-          const asked = (await staffView()).refund_list_operation_id;
-          if (asked === undefined) throw new Error('the list cannot be asked for');
-          const listOnce = async (actor: string, status: 'SUCCEEDED' | 'DECLINED') => {
-            fake.scripts.listRefunds.script(
-              succeed({
-                complete: true,
-                refunds: [{ providerReference: byHand, status, amount }],
-              } as never),
-            );
-            await app.providerCalls.advance(followUpOf(await reconcile(asked, 'READ', actor)), {
-              resolverUserId: actor,
-            });
-          };
-          await listOnce(STAFF, 'SUCCEEDED');
-          const [found] = (await staffView()).found_refunds ?? [];
+          const { reportRefund, listOnce, asked } = await recordedByHand();
+          await reportRefund('DECLINED');
+          await listOnce(STAFF, 'DECLINED');
+          const [failed] = (await staffView()).failed_found_refunds ?? [];
           const { version } = await staffView();
           await inTx((tx) =>
             app.commands.reconcilePayment(tx, {
-              actor: person(OTHER_STAFF),
+              actor: person(THIRD_STAFF),
               paymentId: id,
               operationId: asked,
-              action: 'RECORD_FOUND_REFUND',
-              reason: 'made by hand at the provider',
+              action: 'TAKE_BACK_FOUND_REFUND',
+              reason: 'it failed at the provider',
               expectedVersion: version,
-              providerReadId: found?.id,
+              providerReadId: failed?.id,
             }),
           );
-          await listOnce(OTHER_STAFF, 'SUCCEEDED');
-          await close();
+          await listOnce(STAFF, 'DECLINED');
+          await closeEach();
           expect(await openItems()).toEqual([]);
 
-          const CONFLICT = 'PROVIDER_ANSWER_CONFLICT:OPEN';
+          if (order === 'the refund first') {
+            await reportRefund('CONFIRMED');
+            await saidCharged(OLD);
+          } else {
+            await saidCharged(OLD);
+            await reportRefund('CONFIRMED');
+          }
+          expect(await openItems()).toEqual([CONFLICT, CONFLICT]);
+          await closeEach();
+          const old = await oldRequest();
+          await look(old, gone(OLD));
+          await confirm(old);
+          expect(await staffView()).toMatchObject({ reported_charge: null });
+          expect(await openItems()).toEqual([CONFLICT]);
+          expect(await closeEach()).toEqual(['CONFIRMATION_WAITING']);
+          // once the list shows it as failed again, nothing is left to say
+          await listOnce(STAFF, 'DECLINED');
+          expect(await closeEach()).toEqual(['closed']);
+          expect(await openItems()).toEqual([]);
+        },
+      );
+
+      test.each(['the refund fails first', 'the word about the hold comes first'] as const)(
+        'a refund that Fixora never asked for was recorded, and both are in doubt, %s: its alert stays through every end of the other',
+        async (order) => {
+          const { reportRefund, listOnce } = await recordedByHand();
           if (order === 'the refund fails first') {
             await reportRefund('DECLINED');
             await saidCharged(OLD);
@@ -1513,23 +1587,6 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
             await reportRefund('DECLINED');
           }
           expect(await openItems()).toEqual([CONFLICT, CONFLICT]);
-          const closeEach = async () => {
-            const reasons: unknown[] = [];
-            for (const item of (await staffView()).reconciliation_items) {
-              if (item.status !== 'OPEN') continue;
-              const act = inTx((tx) =>
-                app.commands.resolveReconciliationItem(tx, {
-                  actor: person(OTHER_STAFF),
-                  paymentId: id,
-                  reconciliationItemId: item.id,
-                  reason: 'looked at it',
-                  expectedVersion: item.version,
-                }),
-              );
-              reasons.push((await refusal(act))?.reason);
-            }
-            return reasons.sort();
-          };
           // neither alert speaks for the other, so nobody closes either while its question is open
           expect(await closeEach()).toEqual(['CONFIRMATION_WAITING', 'REQUEST_STUCK']);
           const old = await oldRequest();
