@@ -1506,3 +1506,5 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **What that run does not prove:** a list of several pages; a refund made by hand that is pending or fails later; and the whole path through the API and the staff page.
 
 Tests: FR in `refund-checks.integration.test.ts`; in the browser `refunds.spec.ts`; `found-refunds.test.tsx`.
+
+**FR-10 and FR-11 broken by hand after the review of #1225, each caught and restored (7).** The money still counts as back; any later look clears it, also one that shows it as failed (caught only after a step was added to the test); a report of a failure does not ask for a new look; the alert can be closed before; the same refund on two payments; a report of a failure tells nobody; the recorded refund is not told.

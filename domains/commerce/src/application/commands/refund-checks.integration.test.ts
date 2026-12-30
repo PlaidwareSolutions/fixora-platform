@@ -1087,6 +1087,9 @@ describe('a second refund of a payment', () => {
       expect(await back()).toBe(5_000n);
       await reportByHand(one, 'DECLINED');
       expect(await back()).toBe(0n);
+      // a list that shows it as failed too is no answer that it was paid
+      await check(of, 'declined', [{ ...one, status: 'DECLINED' }]);
+      expect(await back()).toBe(0n);
       await check(of, 'declined', [one]);
       expect(await back()).toBe(5_000n);
     });

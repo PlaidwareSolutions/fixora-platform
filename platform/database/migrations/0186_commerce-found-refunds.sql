@@ -43,7 +43,8 @@ CREATE TABLE commerce.found_refund_records (
   -- the payment's provider and the name found, so the same refund is never recorded on two payments
   provider text NOT NULL CONSTRAINT found_refund_records_provider_check
     CHECK (provider ~ '^[a-z][a-z0-9-]{0,31}$'),
-  provider_reference text NOT NULL,
+  provider_reference text NOT NULL CONSTRAINT found_refund_records_provider_reference_check
+    CHECK (provider_reference ~ '^[\x21-\x3f\x41-\x7e]{1,255}$'),
   confirmed_by_user_id uuid NOT NULL CONSTRAINT found_refund_records_two_people_check
     CHECK (confirmed_by_user_id <> read_by_user_id),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
