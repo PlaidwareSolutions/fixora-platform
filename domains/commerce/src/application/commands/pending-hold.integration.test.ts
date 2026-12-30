@@ -1109,6 +1109,20 @@ describe('a hold, a charge or a release that the provider answered with "pending
       expect(await stateOf(of.id)).toBe('AUTHORIZATION_PENDING');
     });
 
+    test('one named hold and nothing else keeps its short way: that hold is looked at, and one person ends it', async () => {
+      const single = await pending('authorize');
+      const request = async () =>
+        (await paymentOf(single.id)).intents.find((i) => i.operation_id === single.ask.operationId);
+      expect((await request())?.not_taken).toBeNull();
+      expect((await paymentOf(single.id)).reported_charge).toBeNull();
+      const lists = fake.scripts.listHolds.callCount;
+      await look(single, cancelled(single));
+      expect((await request())?.not_taken).toBeNull();
+      await confirm(single, STAFF);
+      expect(await stateOf(single.id)).toBe('AUTH_FAILED');
+      expect(fake.scripts.listHolds.callCount).toBe(lists);
+    });
+
     describe('or one was reported that names no request of Fixora', () => {
       beforeEach(async () => {
         of = await pending('authorize');
