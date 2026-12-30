@@ -49,7 +49,7 @@ The claim locks the request, then the payment. A report about a recorded charge 
 ## 5. Limits
 
 - **A tried refund that waits for a dispute may be sent again days later.** It goes out under the same id, but the provider promises to remember an id for only 24 hours. That is safe as long as "the provider did not take it" is true, which the adapter must prove. A `READ` could already send a refund again that late; only a payout has a time limit (G-COM-005-9). So the runbook tells staff to look at the provider first. The missing time limit is G-COM-005-25.
-- **A waiting refund cannot be given up,** also when the dispute is real. A partly refunded payment never reads `DISPUTED`, so only the dispute's open item holds the refund back (G-COM-002-29, blocks live keys). Before the review of #905 the request was closed here, and was then stuck when the report was a mistake.
+- **One person cannot give up a waiting refund,** also when the dispute is real. Since 2026-12-29 two people can end it with the provider's record. A partly refunded payment never reads `DISPUTED`, so only the dispute's open item holds the refund back (G-COM-002-29, blocks live keys). Before the review of #905 the request was closed here, and was then stuck when the report was a mistake.
 - **Sent again and paid while a dispute is being recorded:** the item still says that the provider did not take it (G-COM-002-32, blocks live keys; older than this change).
 - **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-25 plan, section 5).
 - **A dispute reported after the send** cannot be stopped. Since 2026-12-30 two people record such a refund from the provider's record (`FIX-COM-005-plan.md`, last part).

@@ -2197,8 +2197,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         },
       );
 
-      /** G-COM-002-29, not solved: these two tests show the state as it is; whoever solves it changes them. */
-      test('a real dispute of a partly refunded payment: the waiting refund cannot be ended, only the open item of the dispute holds it back', async () => {
+      /** G-COM-002-29: before the provider's record proves it. Its end by two people: `refund-shown.integration`. */
+      test('a real dispute of a partly refunded payment: no single person ends the waiting refund, and it is not sent', async () => {
         const job = seedJob(world);
         const { charge, reference, evt } = refs();
         const paymentId = await captured(job, charge);
