@@ -316,3 +316,9 @@ Wave 8, tier HIGH (audit and contract). Owner decision 2026-12-25, statement 3 (
 **Tests.** `reference-and-revision.integration.test.ts` "the audit record of a change of the available times" (four tests), `staff-reasons.test.ts`, API `supply-reference-availability.integration.test.ts`, `reason-codes.contract.test.ts` (the page's list equals the server's), `onboarding.test.ts`, and `onboarding.spec.ts` in a browser.
 
 **Broken by hand, each found by a named test:** the reason not required; the pattern only; a reason taken from the technician; no bound; the times before left out; the times not in order; the reason not stored; on the page, the confirmation offered without a reason, the reason missing from the confirmation, and the reason kept after a change.
+
+## Dated note (2026-12-30): V-4 is replaced, times are the person's own
+
+Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC.
+
+V-4 (every time in UTC) no longer holds for the times a technician can work. They are typed and shown in the zone of the staff member's computer; the hint at the fields names that zone and says that the technician app takes these times in UTC today. A time in the hour the clocks jump over is refused with its own words, and of one that comes twice the first is taken, and said. A credential's expiry is a day, kept as its midnight in UTC, so only that day is shown, read in UTC.

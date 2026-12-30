@@ -252,3 +252,7 @@ live proof are done.
 - **H-10:** the admission check reads the review queue after `GET /me` (FIX-SEC-004 D7).
 - **M-1:** the staff form uses the login-only email send (FIX-SEC-004 D14).
 - **H-3** stays barred by R-1.
+
+## Dated note (2026-12-30): where rule R-1 is said on the screen
+
+By `docs/01-business/founder-decisions/owner-decision-2026-12-26-placeholder-wording.md`, statement 4, "Test version: do not use with real data" stands once, small, on the sign-in page and under "About this app" at the end of every page, no longer at the top of the pages of work. Both apps take it from `packages/staff-shell/src/about-app.tsx`. Rule R-1 itself is unchanged.

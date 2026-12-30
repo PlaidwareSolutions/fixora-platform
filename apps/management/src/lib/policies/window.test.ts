@@ -37,8 +37,25 @@ describe('the effective window (FIX-MGMT-004 D-5)', () => {
     expect(windowOf({ from: '2027-01-01T09:00', to: '2027-01-01T09:01' }).ok).toBe(true);
   });
 
-  it('shows an instant in UTC', () => {
-    expect(instantText('2027-01-01T09:00:00.000Z')).toBe('1 Jan 2027, 09:00 UTC');
+  it('says that a time in the hour the clocks jump over does not exist', () => {
+    const now = Date.parse('2027-01-01T12:00:00.000Z');
+    const text = 'This time does not exist: the clocks go forward.';
+    expect(windowOf({ from: '2027-03-14T02:30', to: '' }, now)).toEqual({
+      ok: false,
+      field: 'effective_from',
+      problem: text,
+    });
+    expect(windowOf({ from: '2027-03-01T09:00', to: '2027-03-14T02:30' }, now)).toMatchObject({
+      field: 'effective_to',
+      problem: text,
+    });
+    expect(windowOf({ from: 'soon', to: '' }, now)).toMatchObject({
+      problem: 'Enter a date and time.',
+    });
+  });
+
+  it('shows an instant as every staff screen does', () => {
+    expect(instantText('2027-01-01T09:00:00.000Z')).toBe('Jan 1, 2027, 3:00 AM CST');
     expect(instantText(null, 'no end')).toBe('no end');
   });
 });

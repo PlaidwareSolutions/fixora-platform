@@ -30,7 +30,7 @@ import { isUrgent } from '../../lib/queues/urgent';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
 import { UrgentMark } from '../queues/incident-notice';
-import { shortRef, when } from '../review/labels';
+import { shortRef } from '../review/labels';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
 import { CaseNotice } from './case-notice';
@@ -206,7 +206,7 @@ export function CaseAssignments({ view, userId }: DetailsProps) {
               <Cell label="From">
                 <When iso={a.assigned_at} />
               </Cell>
-              <Cell label="Until">{a.ended_at === null ? 'Now' : when(a.ended_at)}</Cell>
+              <Cell label="Until">{a.ended_at === null ? 'Now' : <When iso={a.ended_at} />}</Cell>
             </tr>
           ))}
         </Records>

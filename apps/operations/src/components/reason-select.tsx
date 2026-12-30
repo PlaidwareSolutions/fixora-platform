@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import type { ReasonOption } from '../lib/reason-codes';
 
 /**
@@ -12,17 +14,22 @@ export function ReasonSelect({
   value,
   options,
   onChange,
+  label = 'Reason',
+  none = 'Choose a reason',
   hint = 'The reason is kept with the action and with your account.',
 }: {
   readonly id: string;
   readonly value: string;
   readonly options: readonly ReasonOption[];
   readonly onChange: (value: string) => void;
-  readonly hint?: string;
+  readonly label?: string;
+  /** The entry of nothing chosen. */
+  readonly none?: string;
+  readonly hint?: ReactNode;
 }) {
   return (
     <div className="field">
-      <label htmlFor={id}>Reason</label>
+      <label htmlFor={id}>{label}</label>
       <select
         id={id}
         value={options.some((o) => o.code === value) ? value : ''}
@@ -31,7 +38,7 @@ export function ReasonSelect({
           onChange(event.target.value);
         }}
       >
-        <option value="">Choose a reason</option>
+        <option value="">{none}</option>
         {options.map((o) => (
           <option key={o.code} value={o.code}>
             {o.label}
