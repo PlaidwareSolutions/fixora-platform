@@ -277,6 +277,38 @@ test('a stale proposal while the change cannot be read again: the page never say
   await expect(said).toContainText('The newest details could not be read just now');
 });
 
+test('a recorded answer while the newest state cannot be read: only that is said, and the new state is announced where it always was', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await openChange(page);
+  const region = page.getByTestId('service-work-region');
+  await expect(region).toContainText('is waiting for an answer');
+  await region.evaluate((el) => {
+    el.dataset.kept = 'yes';
+  });
+  let down = true;
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/approval-status`, (route) =>
+    down ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE')) : route.fallback(),
+  );
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-outcome')).toHaveText(
+    'Fixora recorded your approval of the change.',
+  );
+  await expect(page.getByTestId('service-work-stale')).toContainText('This may be out of date.');
+  await expect(page.locator('main')).not.toContainText('is waiting for an answer');
+  await expect(page.getByTestId('change-approve')).toHaveCount(0);
+  await checkAccessibility();
+  down = false;
+  await page.getByTestId('service-work-stale').getByRole('button', { name: 'Try again' }).click();
+  await expect(region).toContainText('Work in progress');
+  // the same region, not a new one that arrives with its words
+  await expect(region).toHaveAttribute('data-kept', 'yes');
+});
+
 test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and the change between them, and the change again before an approval is sent', async ({
   page,
   signInAs,

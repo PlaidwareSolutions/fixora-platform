@@ -122,6 +122,14 @@ describe('the state table (FIX-HO-008 D7)', () => {
     for (const other of [null, 'SAFETY_CONCERN', 'toString', 7])
       expect(closed({ closed_by_staff: { reason_code: other } })).toBeNull();
   });
+  it('reads the id of the question from Fixora, and nothing else of it (G-ID-009-4)', () => {
+    const asked = (over: object) =>
+      readRequest({ id: ID, state: 'MANUAL_DISPATCH', ...over })?.questionId;
+    expect(asked({ question: { question_id: ID, asked_at: '2030-01-01T00:00:00Z' } })).toBe(ID);
+    expect(asked({})).toBeUndefined();
+    for (const bad of [null, 'x', 7, [], {}, { question_id: 'x' }, { question_id: null }])
+      expect(asked({ question: bad }), JSON.stringify(bad)).toBeUndefined();
+  });
   it('offers a cancellation only with the reasons the server lists (G-FUL-002-1 step 1b)', () => {
     const reasons = (over: object) =>
       readRequest({ id: ID, state: 'MANUAL_DISPATCH', ...over })?.cancelReasons;

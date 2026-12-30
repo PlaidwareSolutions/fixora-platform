@@ -73,6 +73,7 @@ export const WORK_COPY: Readonly<
 export function WorkStatusCard({
   outcome,
   stale,
+  overtaken = false,
   onRetry,
   scopeHref,
   changeHref,
@@ -80,6 +81,11 @@ export function WorkStatusCard({
 }: {
   readonly outcome: WorkOutcome;
   readonly stale: boolean;
+  /**
+   * The person just did what this state waits for, and the newest state is not read yet: its words are
+   * not said. The region that announces stays on the page, so the new state is announced when it comes.
+   */
+  readonly overtaken?: boolean;
   readonly onRetry: () => void;
   /** The scope screen, offered from the request page; absent on the scope screen itself. */
   readonly scopeHref?: string;
@@ -89,21 +95,32 @@ export function WorkStatusCard({
   readonly completeHref?: string;
 }) {
   const copy = WORK_COPY[outcome];
-  const change = outcome === 'change_waiting' ? changeHref : undefined;
-  const complete = workCompleted(outcome) ? completeHref : undefined;
+  const support = copy.support && !overtaken;
+  const scope = overtaken ? undefined : scopeHref;
+  const change = !overtaken && outcome === 'change_waiting' ? changeHref : undefined;
+  const complete = !overtaken && workCompleted(outcome) ? completeHref : undefined;
   return (
     <section
-      data-testid="service-work"
-      data-outcome={outcome}
-      aria-labelledby="service-work-heading"
+      // with nothing to show it is no card
+      {...(overtaken && !stale
+        ? {}
+        : {
+            'data-testid': 'service-work',
+            'data-outcome': overtaken ? undefined : outcome,
+            'aria-labelledby': overtaken ? 'service-work-stale-text' : 'service-work-heading',
+          })}
     >
-      <span aria-hidden="true" className="icon-chip" data-icon="tools" />
+      {overtaken ? null : <span aria-hidden="true" className="icon-chip" data-icon="tools" />}
       {/* its own polite region (never the app-wide status selectors): a polled change is announced */}
-      <div aria-live="polite">
-        <h2 id="service-work-heading" data-testid="service-work-title">
-          {copy.title}
-        </h2>
-        <p data-testid="service-work-text">{copy.text}</p>
+      <div aria-live="polite" data-testid="service-work-region">
+        {overtaken ? null : (
+          <>
+            <h2 id="service-work-heading" data-testid="service-work-title">
+              {copy.title}
+            </h2>
+            <p data-testid="service-work-text">{copy.text}</p>
+          </>
+        )}
       </div>
       {stale ? (
         <p className="notice stale" data-testid="service-work-stale">
@@ -125,15 +142,15 @@ export function WorkStatusCard({
           </Link>
         </p>
       )}
-      {copy.support || scopeHref !== undefined ? (
+      {support || scope !== undefined ? (
         <p className="foot-links">
-          {scopeHref === undefined ? null : (
-            <Link href={scopeHref} data-testid="service-work-scope-link">
+          {scope === undefined ? null : (
+            <Link href={scope} data-testid="service-work-scope-link">
               See the work
             </Link>
           )}
-          {copy.support && scopeHref !== undefined ? ' · ' : null}
-          {copy.support ? (
+          {support && scope !== undefined ? ' · ' : null}
+          {support ? (
             <Link href={ROUTES.support} data-testid="service-work-support">
               Fixora support can help
             </Link>

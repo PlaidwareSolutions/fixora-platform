@@ -299,6 +299,8 @@ export interface ReconciliationItemDto {
   readonly refund_id: string | null;
   /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
   readonly about_dispute: boolean;
+  /** About a request for a customer record, and the payer has one already: nothing waits for the request. */
+  readonly record_held: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -954,6 +956,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           about: subjectOf(facts, item.id).about,
           refund_id: subjectOf(facts, item.id).refundId,
+          record_held: subjectOf(facts, item.id).recordHeld,
           about_dispute:
             item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,

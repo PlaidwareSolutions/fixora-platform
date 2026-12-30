@@ -7,7 +7,6 @@ import {
   CLOSE_REASON,
   CONTACT_CHANNELS,
   CONTACT_OUTCOMES,
-  type CustomerContact,
   contactLabel,
   customerWish,
   isChannel,
@@ -35,13 +34,6 @@ function serverList(file: string, name: string): string[] {
   return [...(list?.[1] ?? '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
 }
 
-const tried = (...outcomes: string[]): CustomerContact[] =>
-  outcomes.map((outcome, i) => ({
-    channel: 'PHONE',
-    outcome,
-    recorded_at: `2026-11-20T1${String(i)}:00:00.000Z`,
-  }));
-
 describe('the contact codes are the server’s (G-FUL-002-1, Q7a)', () => {
   it('the ways, the outcomes and the close reason', () => {
     expect(CONTACT_CHANNELS.map((o) => o.code)).toEqual(
@@ -66,21 +58,19 @@ describe('the contact codes are the server’s (G-FUL-002-1, Q7a)', () => {
 });
 
 describe('what the customer last said', () => {
-  it.each([
-    [[], 'not_reached_yet'],
-    [['NOT_REACHED', 'NOT_REACHED'], 'not_reached_yet'],
-    [['ASKED_TO_CLOSE'], 'asked_to_close'],
-    // no answer later does not take the wish back; another talk does, and the other way round
-    [['ASKED_TO_CLOSE', 'NOT_REACHED'], 'asked_to_close'],
-    [['ASKED_TO_CLOSE', 'WANTS_TO_GO_ON'], 'wants_to_go_on'],
-    [['WANTS_TO_GO_ON', 'ASKED_TO_CLOSE'], 'asked_to_close'],
-    // a word this screen does not know is not a wish to close
-    [['ASKED_TO_CLOSE', 'SOMETHING_NEW'], 'unread'],
-  ] as const)('%j is %s', (outcomes, wish) => {
-    expect(customerWish(tried(...outcomes))).toBe(wish);
+  it('every word of the server has its own meaning here', () => {
+    const words = serverList('homeowner-contact.ts', 'HOMEOWNER_WISHES');
+    expect(words.length).toBeGreaterThan(2);
+    expect(words.map((word) => [word, customerWish(word)])).toEqual([
+      ['NOT_SAID', 'not_said'],
+      ['ASKED_TO_CLOSE', 'asked_to_close'],
+      ['WANTS_TO_GO_ON', 'wants_to_go_on'],
+    ]);
   });
 
-  it('tries the server did not send are not "none"', () => {
-    expect(customerWish(undefined)).toBe('unread');
+  it('a word it does not know is read as a missing one, never as a wish to close', () => {
+    for (const sent of [undefined, '', 'SOMETHING_NEW', 'asked_to_close', 'constructor']) {
+      expect(customerWish(sent), String(sent)).toBe('unread');
+    }
   });
 });

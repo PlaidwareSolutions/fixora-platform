@@ -371,6 +371,7 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
         unreadable_events: [],
         unreadable_events_total: 0,
         provider_record: null,
+        record_held: false,
       });
       expect(items[1]?.payment_id).toBe(paymentId);
       expect(items.some((i) => i.id === closed.id)).toBe(false);
