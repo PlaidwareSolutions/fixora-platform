@@ -44,7 +44,7 @@ import {
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
-import { holdsToCheck } from './false-charge.js';
+import { holdsSaidCharged, holdsToCheck } from './false-charge.js';
 
 /**
  * G-HO-013-H5-1 (ADR-0023 RH-11 to RH-15): a new hold takes the place of the one on the card, for a new total or
@@ -973,12 +973,13 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
       });
 
-      /** The holds of the payment that a person can ask about now. */
-      const inDoubt = () =>
+      /** The holds of the payment that a person can ask about now, or that something says were charged. */
+      const inDoubt = (asked = holdsToCheck) =>
         inTx(async (tx) => {
           const runtime = runtimeFor(handle.db(), world, fake.providers);
           const payment = await runtime.payments.loadPayment(tx, id);
-          return (await holdsToCheck(runtime, tx, payment)).map((hold) => hold.reference);
+          if (payment === undefined) throw new Error('no payment');
+          return (await asked(runtime, tx, payment)).map((hold) => hold.reference);
         });
       const settledGone = async (operationId: string, reference: string) => {
         await look(operationId, gone(reference));
@@ -1119,6 +1120,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         });
         const old = await oldRequest();
         expect(await inDoubt()).toEqual([OLD]);
+        expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
         expect((await staffView()).reported_charge).toMatchObject({
           operation_id: old,
           shown: null,
@@ -1126,7 +1128,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await look(old, gone(OLD))).toMatchObject([{ providerReference: OLD }]);
         expect(await inDoubt()).toEqual([OLD]);
         await confirm(old);
-        expect(await inDoubt()).toEqual([]);
+        expect(await inDoubt(holdsSaidCharged)).toEqual([]);
         expect((await staffView()).reported_charge).toBeNull();
         expect(fake.sentInputs('capture')).toHaveLength(1);
       });
