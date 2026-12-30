@@ -2,7 +2,7 @@
 export function statusLabel(status: string): string {
   switch (status) {
     case 'DRAFT':
-      return 'Saved as a draft';
+      return 'Saved';
     case 'ACTIVE':
       return 'Active';
     case 'ARCHIVED':
