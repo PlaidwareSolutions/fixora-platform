@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallReadOfObject,
+  type EventOrder,
   listHoldReads,
   readPaymentCall,
   readPaymentCallStanding,
@@ -64,7 +65,7 @@ export async function isAnyReportedSince(
   payment: Pick<Payment, 'provider'>,
   intent: ProviderCallIntent,
   holds: readonly PaymentHold[],
-  since: Date,
+  since: EventOrder,
   recorded: readonly (string | null)[] = [],
 ): Promise<boolean> {
   for (const subject of ['CAPTURE', holdSubjectOf(intent)] as const) {
@@ -78,7 +79,7 @@ export async function isAnyReportedSince(
       });
       const counts = reports.some(
         (r) =>
-          r.storedAt >= since &&
+          r.storedOrder >= since &&
           !(r.providerReference !== null && recorded.includes(r.providerReference)),
       );
       if (counts) return true;
@@ -123,7 +124,15 @@ export async function unsettledHoldsOf(
       newest?.gone === true &&
       confirmed.has(newest.id) &&
       !isSaid &&
-      !(await isAnyReportedSince(runtime, tx, payment, intent, several, newest.readAt, recorded));
+      !(await isAnyReportedSince(
+        runtime,
+        tx,
+        payment,
+        intent,
+        several,
+        newest.readOrder,
+        recorded,
+      ));
     if (settled) continue;
     if (newest?.charged === true && recorded.length > 0) last.push(hold);
     else if (isSaid) first.push(hold);
@@ -131,10 +140,10 @@ export async function unsettledHoldsOf(
   }
   const order = [...first, ...next];
   let looks = 0;
-  for (const { reference, readAt } of reads) {
+  for (const { reference, readOrder } of reads) {
     if (reference !== null) continue;
     // a report since then says anew which one comes first
-    if (await isAnyReportedSince(runtime, tx, payment, intent, several, readAt, recorded)) break;
+    if (await isAnyReportedSince(runtime, tx, payment, intent, several, readOrder, recorded)) break;
     looks += 1;
   }
   const from = order.length === 0 ? 0 : looks % order.length;

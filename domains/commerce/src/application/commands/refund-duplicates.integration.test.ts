@@ -39,6 +39,7 @@ import {
   type World,
   STAFF,
   TEST_FEE_BPS,
+  clockWasAhead,
   composeFor,
   followUpOf,
   newWorld,
@@ -418,6 +419,14 @@ describe('one refund, not two: news about the first one while a second one waits
       expect(await app.providerCalls.advance(third.ask)).toMatchObject({ kind: 'APPLIED' });
       expect(calls()).toBe(before + 1);
     });
+  });
+
+  test('G-COM-005-39: the clock is set back before the alert is closed: the second one is still not sent', async () => {
+    const { first, second, before } = await waiting();
+    await inTx((tx) => clockWasAhead(tx, first.paymentId));
+    await report(first, 'CONFIRMED');
+    await lookedAt(first);
+    await notSent(second, before);
   });
 
   test('a report that no sweep looked at yet: no second refund is asked for, and one that waits stays', async () => {
