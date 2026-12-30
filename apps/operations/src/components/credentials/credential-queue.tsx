@@ -12,6 +12,7 @@ import {
   type QueueStatus,
 } from '../../lib/credentials/credential-api';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
+import { useCompanyNames } from '../../lib/credentials/use-company-names';
 import { useCredentialDeps, useQueue } from '../../lib/credentials/use-credential-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
@@ -20,6 +21,7 @@ import { CreateCompany, OpenCompany } from './company-create';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
 import { TECHNICIAN_STATUS } from './labels';
+import { CompanyLink, TechnicianLink } from './names';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -34,27 +36,24 @@ import { useSecondFactor } from '../use-second-factor';
 
 type Item = TechnicianActivationReviewResponse['items'][number];
 
-function Row({ item }: { readonly item: Item }) {
+function Row({
+  item,
+  company,
+}: {
+  readonly item: Item;
+  /** The company's legal name, once it is known. */
+  readonly company: string | undefined;
+}) {
   const open = item.credentials.filter(
     (c) => c.status === 'SUBMITTED' || c.status === 'VERIFYING',
   ).length;
   return (
     <tr role="row">
       <RowHead>
-        <Link
-          href={`/ops/credentials/${item.technician_id}`}
-          aria-label={`Open technician ${shortRef(item.technician_id)}`}
-        >
-          Technician {shortRef(item.technician_id)}
-        </Link>
+        <TechnicianLink id={item.technician_id} added={item.created_at} />
       </RowHead>
       <Cell label="Company">
-        <Link
-          href={`/ops/credentials/companies/${item.contractor_id}`}
-          aria-label={`Open company ${shortRef(item.contractor_id)}`}
-        >
-          {shortRef(item.contractor_id)}
-        </Link>
+        <CompanyLink id={item.contractor_id} name={company} />
       </Cell>
       <Cell label="Status">
         <span className="chip">{TECHNICIAN_STATUS[item.status]}</span>
@@ -120,6 +119,7 @@ function OpenById() {
 export function CredentialQueue() {
   const [status, setStatus] = useState<QueueStatus | undefined>(undefined);
   const { state, refresh, busy, offline, more, moreBusy, moreRefusal } = useQueue(status);
+  const companies = useCompanyNames(state.phase === 'ready' ? state.data.items : undefined);
   const shell = useShell();
   const { reporter } = useServices();
   const deps = useCredentialDeps();
@@ -208,7 +208,11 @@ export function CredentialQueue() {
               ]}
             >
               {state.data.items.map((item) => (
-                <Row key={item.technician_id} item={item} />
+                <Row
+                  key={item.technician_id}
+                  item={item}
+                  company={companies.get(item.contractor_id)}
+                />
               ))}
             </Records>
           )}

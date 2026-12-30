@@ -349,7 +349,7 @@ export const SCREENS: readonly ScreenRow[] = [
     me: ONBOARDING_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: credentials(true),
-    ready: '[data-section="credential-queue"] tbody tr',
+    ready: '[data-section="credential-queue"] tbody a:has-text("FIXTURE COMPANY ONE")',
     read: { match: /\/technician-activation-reviews$/, report: 'credential_load_failed' },
     empty: {
       handler: credentials(false),
@@ -357,8 +357,8 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     checkedFields: ['open-technician', 'open-company'],
     fill: [{ field: '#company-name', text: 'FIXTURE NEW COMPANY' }],
-    recordText: ['00000601', { sent: '2026-11-12', shown: 'Nov 12, 2026' }],
-    recordLink: { text: '00000601', path: `/ops/credentials/companies/${contractorId(1)}` },
+    // the company's code is in the address of the read of its name, so the name is what may not travel
+    recordText: ['FIXTURE COMPANY ONE', { sent: '2026-11-12', shown: 'Nov 12, 2026' }],
   },
   {
     page: '/ops/credentials/[technicianId]',
@@ -397,7 +397,7 @@ export const SCREENS: readonly ScreenRow[] = [
     page: '/ops/credentials/companies/[contractorId]',
     opened: 'case_opened',
     path: `/ops/credentials/companies/${contractorId(1)}`,
-    heading: /^Company /,
+    heading: /^(Company |FIXTURE COMPANY)/,
     me: ONBOARDING_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: credentials(true),

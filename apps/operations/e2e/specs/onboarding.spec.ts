@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { OPERATIONS } from '@fixora/api-client';
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { expectAccessible, record, stored } from '../baseline-checks';
+import { expectAccessible, expectLargeTextFits, record, stored } from '../baseline-checks';
 import {
   CredentialStub,
   ONBOARDING_ME,
@@ -154,7 +154,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
     credential(2, { contractor_id: company, technician_id: null, kind: 'INSURANCE' }),
   ];
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await page.getByRole('link', { name: 'Open technician 00000501' }).click();
+  await page.getByRole('link', { name: /^Technician added .+ 00000501$/ }).click();
   await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
 
   // the review
@@ -1003,7 +1003,12 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await page.getByTestId('open-company-by-id').click();
   const rows = page.locator('[data-section="company-technicians"] tbody tr');
   await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Technician added Nov 1, 2026 00000501');
   await expect(rows.nth(1)).toContainText('Suspended');
+  // the company by its legal name, its code behind it; the tab, and so the history, keeps the code
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('FIXTURE COMPANY ONE');
+  await expect(page.locator('.page-head .ref')).toHaveText('00000601');
+  await expect(page).toHaveTitle(/^Company 00000601/);
   await page.getByRole('button', { name: 'Show more' }).click();
   await expect(rows).toHaveCount(3);
   await expect(page.getByTestId('blocks-company')).toContainText('Placed by staff');
@@ -1024,6 +1029,7 @@ test('an account that may not read the company still gets its page, which says s
   await enter(page, cs, COMPANY);
   await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
   await expect(page.getByText('FIXTURE COMPANY ONE')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Company 00000601');
   await expect(page.locator('[data-section="company-technicians"] tbody tr')).toHaveCount(1);
   await expect(refusal(page)).toHaveCount(0);
   await expectAccessible(page, 'a company this account may not read');
@@ -1049,5 +1055,46 @@ test('without the company key the company is never asked for, and the page says 
   await expect(page.getByTestId('company-not-permitted')).toContainText('its name is not shown');
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  // nor for the names behind the lists: the queue and the technician show the company's code
+  cs.technicians = [technician(1, { status: 'REVIEW' })];
+  await page.goto(QUEUE);
+  await expect(page.getByRole('link', { name: 'Open company 00000601' })).toBeVisible();
+  await page.getByRole('link', { name: /^Technician added .+ 00000501$/ }).click();
+  await expect(page.getByTestId('technician-status')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open company 00000601' })).toBeVisible();
   expect(cs.requestsTo(/\/contractors\/[0-9a-f-]+$/)).toHaveLength(0);
+});
+
+test('the queue and the technician name the company; a name that cannot be read leaves the code and refuses nothing', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const long = 'FIXTURECOMPANYWITHONEVERYLONGWORDINITSLEGALNAMEANDNOSPACE AND SONS OF THE LAKE LLC';
+  const cs = new CredentialStub();
+  cs.companies = [{ id: contractorId(1), legal_name: long, version: 1 }];
+  cs.technicians = [
+    // the company of the first row is not there to be read
+    technician(1, { contractor_id: contractorId(2), status: 'REVIEW' }),
+    technician(2, { status: 'REVIEW' }),
+    technician(3, { status: 'REVIEW' }),
+  ];
+  await enter(page, cs, QUEUE);
+  const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows.nth(1)).toContainText(`${long} 00000601`);
+  await expect(rows.nth(2)).toContainText(`${long} 00000601`);
+  await expect(rows.nth(0).getByRole('link', { name: 'Open company 00000602' })).toBeVisible();
+  await expect(refusal(page)).toHaveCount(0);
+  // one read for one company, however many of its technicians are listed
+  expect(cs.requestsTo(new RegExp(`/contractors/${contractorId(1)}$`))).toHaveLength(1);
+  await expectAccessible(page, 'the queue with company names');
+  await expectLargeTextFits(page);
+
+  await page.getByRole('link', { name: 'Technician added Nov 2, 2026 00000502' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Technician added Nov 2, 2026');
+  await expect(page).toHaveTitle(/^Technician 00000502/);
+  await page.getByRole('link', { name: `${long} 00000601` }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(long);
+  await expect(page).toHaveTitle(/^Company 00000601/);
+  await expectLargeTextFits(page);
+  expect(cs.violations).toEqual([]);
 });

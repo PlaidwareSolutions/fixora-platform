@@ -755,7 +755,15 @@ test('technicians on a later page of the list can be chosen too', async ({ page 
     return answer(route, 200, {
       data: {
         contractor_id: ORG,
-        technicians: [{ id: other, contractor_id: ORG, version: 1, status: 'ACTIVE' }],
+        technicians: [
+          {
+            id: other,
+            contractor_id: ORG,
+            version: 1,
+            status: 'ACTIVE',
+            created_at: '2026-10-28T18:00:00.000Z',
+          },
+        ],
         next_after: other,
       },
       meta,
@@ -765,8 +773,9 @@ test('technicians on a later page of the list can be chosen too', async ({ page 
   await openZones(page);
   await expect(page.getByLabel('Show service areas for').getByRole('option')).toHaveText([
     'The company',
-    'Technician 12345678',
-    'Technician abcdef12',
+    // the first answer carries the day; the second is one from before the field
+    'Technician added Oct 28, 2026, 12345678',
+    'Technician, abcdef12',
   ]);
 });
 

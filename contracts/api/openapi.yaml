@@ -42484,6 +42484,7 @@ components:
         - contractor_id
         - status
         - status_changed_at
+        - created_at
         - version
         - service_profile_approved
       additionalProperties: false
@@ -42513,6 +42514,10 @@ components:
               INACTIVE,
             ]
         status_changed_at:
+          type: string
+          format: date-time
+        created_at:
+          description: When the company added the technician.
           type: string
           format: date-time
         version:
@@ -42672,6 +42677,7 @@ components:
               - contractor_id
               - status
               - status_changed_at
+              - created_at
               - version
               - service_profile_approved
               - background_check_recorded
@@ -42697,6 +42703,10 @@ components:
                     APPROVED,
                   ]
               status_changed_at:
+                type: string
+                format: date-time
+              created_at:
+                description: When the company added the technician.
                 type: string
                 format: date-time
               version:

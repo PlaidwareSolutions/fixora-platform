@@ -22,6 +22,8 @@ export interface TechnicianDto {
   readonly contractor_id: string;
   readonly status: TechnicianStatus;
   readonly status_changed_at: string;
+  /** When the company added the technician; the person's name is not held anywhere. */
+  readonly created_at: string;
   readonly version: number;
 }
 
@@ -46,6 +48,7 @@ export const toTechnicianDto = (value: Technician): TechnicianDto =>
     contractor_id: value.contractorId,
     status: value.status,
     status_changed_at: value.statusChangedAt.toISOString(),
+    created_at: value.createdAt.toISOString(),
     version: value.version,
   });
 

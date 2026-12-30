@@ -502,6 +502,7 @@ describe('FIX-SUP-007: the reviewer reads', () => {
       contractor_id: contractorId,
       status: 'IDENTITY_PENDING',
       status_changed_at: technician.status_changed_at,
+      created_at: technician.created_at,
       version: technician.version,
       service_profile_approved: false,
       background_check_recorded: false,

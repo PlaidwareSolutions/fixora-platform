@@ -7,7 +7,8 @@ const T = {
   id: '0a1b2c3d-1111-4111-8111-111111111111',
   contractor_id: '22222222-2222-4222-8222-222222222222',
   status: 'DOCUMENTS_PENDING',
-  status_changed_at: '2026-11-01T10:00:00.000Z',
+  created_at: '2026-10-28T18:00:00.000Z',
+  status_changed_at: '2026-11-01T18:00:00.000Z',
   version: 3,
   service_profile_approved: false,
 } as const;
@@ -20,11 +21,13 @@ describe('the roster views (FIX-CON-003)', () => {
       />,
     );
     expect(markup).toContain('href="/technicians/0a1b2c3d-1111-4111-8111-111111111111"');
-    expect(markup).toContain('Technician 0a1b2c3d');
+    // two people added on one day are told apart by the code
+    expect(markup).toContain('Technician added Oct 28, 2026 <span class="ref">0a1b2c3d</span>');
+    expect(markup).toContain('Technician added Oct 28, 2026 <span class="ref">9f8e7d6c</span>');
     expect(markup).toContain('data-status="DOCUMENTS_PENDING"');
     expect(markup).toContain('Documents pending');
     expect(markup).toContain('Active');
-    expect(markup).toContain('since Nov 1, 2026');
+    expect(markup).toContain('This status since Nov 1, 2026');
     expect(markup.match(/data-testid="roster-row"/g)).toHaveLength(2);
   });
 

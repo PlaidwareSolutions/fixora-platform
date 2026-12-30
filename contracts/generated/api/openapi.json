@@ -58796,6 +58796,7 @@
           "contractor_id",
           "status",
           "status_changed_at",
+          "created_at",
           "version",
           "service_profile_approved"
         ],
@@ -58828,6 +58829,11 @@
             ]
           },
           "status_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "description": "When the company added the technician.",
             "type": "string",
             "format": "date-time"
           },
@@ -59067,6 +59073,7 @@
                 "contractor_id",
                 "status",
                 "status_changed_at",
+                "created_at",
                 "version",
                 "service_profile_approved",
                 "background_check_recorded",
@@ -59095,6 +59102,11 @@
                   ]
                 },
                 "status_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "description": "When the company added the technician.",
                   "type": "string",
                   "format": "date-time"
                 },

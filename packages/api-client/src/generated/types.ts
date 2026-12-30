@@ -2392,6 +2392,7 @@ export type TechnicianResponse = {
   readonly contractor_id: string;
   readonly status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
   readonly status_changed_at: string;
+  readonly created_at: string;
   readonly version: number;
   readonly service_profile_approved: boolean;
 };
@@ -2449,6 +2450,7 @@ export type TechnicianActivationReviewResponse = {
     readonly contractor_id: string;
     readonly status: "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED";
     readonly status_changed_at: string;
+    readonly created_at: string;
     readonly version: number;
     readonly service_profile_approved: boolean;
     readonly background_check_recorded: boolean;

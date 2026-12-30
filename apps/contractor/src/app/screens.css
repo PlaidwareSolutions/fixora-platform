@@ -916,3 +916,11 @@ main a.row-link {
 .show-all[aria-expanded='true']::after {
   transform: translateY(0.0625rem) rotate(225deg);
 }
+
+/* the short code behind what a person is called: for support, not the name itself */
+.ref {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}

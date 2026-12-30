@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-
 import { UUID } from '../../lib/credentials/bodies';
 import { companyScope } from '../../lib/credentials/credential-api';
 import {
@@ -16,6 +14,7 @@ import { CaseLinkSection } from './case-link-section';
 import { CredentialNotice } from './credential-notice';
 import { CredentialTable } from './credential-table';
 import { InvitationPanel } from './invitation-panel';
+import { TechnicianLink } from './names';
 import { TECHNICIAN_STATUS } from './labels';
 import { type RecordBody, RecordScreen } from './record-screen';
 import { Cell, Fact, Loading, Records, RowHead, When } from '../blocks';
@@ -55,12 +54,7 @@ function Technicians({ company }: { readonly company: CompanyData }) {
           {state.data.technicians.map((technician) => (
             <tr role="row" key={technician.id}>
               <RowHead>
-                <Link
-                  href={`/ops/credentials/${technician.id}`}
-                  aria-label={`Open technician ${shortRef(technician.id)}`}
-                >
-                  Technician {shortRef(technician.id)}
-                </Link>
+                <TechnicianLink id={technician.id} added={technician.created_at} />
               </RowHead>
               <Cell label="Status">
                 <span className="chip">{TECHNICIAN_STATUS[technician.status]}</span>
@@ -153,6 +147,8 @@ export function CompanyPage({ contractorId }: { readonly contractorId: string })
   return (
     <RecordScreen
       title={`Company ${shortRef(contractorId)}`}
+      name={({ company }) => (company === 'not_permitted' ? undefined : company.legal_name)}
+      reference={shortRef(contractorId)}
       lead="The company, its administrator’s invitation, its technicians and its credentials."
       noun="company"
       scope={companyScope(contractorId)}

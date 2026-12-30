@@ -24,7 +24,6 @@ import {
   dateOf,
   happenedOn,
   labelOf,
-  shortId,
   toneOf,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
@@ -33,6 +32,7 @@ import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
+import { TechnicianName } from './technician-name';
 
 /**
  * The technician roster and detail (FIX-CON-003). Everything shown is what the server answered for
@@ -68,9 +68,11 @@ export function RosterList({
           <span className="icon-chip" data-icon="account" aria-hidden="true" />
           <div className="row-text">
             <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
-              Technician {shortId(technician.id)}
+              <TechnicianName technician={technician} />
             </Link>
-            <span className="row-note">since {happenedOn(technician.status_changed_at)}</span>
+            <span className="row-note">
+              This status since {happenedOn(technician.status_changed_at)}
+            </span>
           </div>
           <Status status={technician.status} />
         </li>
@@ -290,7 +292,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
     <>
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
-        title={<>Technician {shortId(technician.id)}</>}
+        title={<TechnicianName technician={technician} />}
         lead={
           <>
             Status: <Status status={technician.status} /> since{' '}

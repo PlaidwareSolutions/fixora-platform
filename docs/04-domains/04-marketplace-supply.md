@@ -513,3 +513,12 @@ Recorded under the owner's standing delegation for specification amendments (202
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. No command, state, event, error code, permission or migration is added.**
 
 - **Independence.** `VerifyCredential` and `RejectCredential`: when the decision is an approved manual action, invariant 4 is asked about the person who proposed it and the one who authorized it too, as about the one who executes it. Operations hands over their ids; Supply decides. The refusals are the ones that exist: `SUPPLY_SELF_APPROVAL_REFUSED`, and `SUPPLY_DECIDER_SCOPE_UNKNOWN` when a scope cannot be read.
+
+# Amendment 2026-12-30: the day a technician was added
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). No command, state, event, error code, permission, table or migration is added.**
+
+- **`created_at` in the answers.** The technician record (`TechnicianResponse`) and the rows of the credential review queue (`TechnicianActivationReviewResponse`) also carry `created_at`: when the company added the technician. The value was already stored. The people who may read these answers are unchanged.
+- **Why.** Fixora stores no person's name (register OD-CON-004-02, still open). The contractor app and the Operations app show "Technician added" with that day, and the short code behind it, where they showed the code alone.
+- **What is not added.** No name, email or phone number of a technician, a member of a company or a homeowner.
+- **The company's legal name.** The review queue still answers with the company's id only. The Operations app reads the name with the company's own read, for staff who hold `contractor.read`; others see the code.

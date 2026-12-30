@@ -13,11 +13,12 @@ import { inStartOrder, windowParts } from '../lib/availability';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { TECHNICIAN_STATUS_LABEL, labelOf, shortId, toneOf } from '../lib/technician-status';
+import { TECHNICIAN_STATUS_LABEL, labelOf, toneOf } from '../lib/technician-status';
 import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
+import { TechnicianName, technicianText } from './technician-name';
 
 /**
  * The availability overview (FIX-CON-008). Read-only: a technician sets their own times in the
@@ -78,11 +79,11 @@ function AvailabilityRow({ technician }: { readonly technician: TechnicianRespon
     `availability:${technician.id}`,
   );
   return (
-    <li data-testid="availability-row" aria-label={`Technician ${shortId(technician.id)}`}>
+    <li data-testid="availability-row" aria-label={technicianText(technician)}>
       <span className="icon-chip" data-icon="account" aria-hidden="true" />
       <div className="row-text">
         <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
-          Technician {shortId(technician.id)}
+          <TechnicianName technician={technician} />
         </Link>
       </div>
       <strong
