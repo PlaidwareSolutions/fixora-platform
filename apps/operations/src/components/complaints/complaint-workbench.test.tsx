@@ -79,7 +79,9 @@ describe('the step offered per complaint state (D-15; AC-1)', () => {
 
   it('a stale read switches the step off', () => {
     const markup = body(complaint({ status: 'OPEN' }), { stale: true });
-    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm<\/button>/);
+    expect(markup).toMatch(
+      /<button type="button" disabled="" aria-label="[^"]*">Review and confirm<\/button>/,
+    );
   });
 });
 
