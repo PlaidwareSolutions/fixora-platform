@@ -6037,6 +6037,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         });
 
         test('a member of the company cannot close the item that holds its payout; the list names the company', async () => {
+          // the list shows the oldest items first and ends at fifty; other tests leave theirs open
+          world.now = new Date(world.now.getTime() - 3_600_000);
           const { s, unknown } = await onceFailed();
           await fromAccount(accountOf(s), { providerReference: unknown });
           await sweepReports();
