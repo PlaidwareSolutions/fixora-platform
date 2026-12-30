@@ -215,7 +215,7 @@ const PAYOUT_STEP_FAILED = kind(
 /** A refund that ended without paying anything: two people have looked at the provider already (G-COM-002-16). */
 export const OWED_REFUND_ITEM: ItemKindText = kind(
   'A refund did not go through and is still owed to the customer',
-  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. Otherwise send the refund again on this page, which also closes this item.',
+  'Close it only if the customer is not owed this money any more: they then stop reading that Fixora owes it. If the refund was too large, close this and ask for a new refund of what is really owed. Otherwise send the refund again on this page, which also closes this item.',
 );
 
 /** G-COM-005-37: the last such item cannot be closed before the read and its confirmation settled it. */

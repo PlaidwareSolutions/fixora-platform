@@ -1331,6 +1331,30 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await app.payoutCalls.advance(next)).kind).toBe('APPLIED');
         expect(fake.scripts.createPayout.callCount).toBe(1);
       });
+
+      test('the releaser counts as one who set it up after the last check: the claim itself looks again and sends nothing', async () => {
+        const s = await held();
+        const asked = followUpOf(await release(s.payout.id));
+        let claimed = false;
+        const raced = composeFor(
+          racedDatabase(db(), /^INSERT INTO (?!commerce\.)/, async () => {
+            if (claimed) return;
+            claimed = true;
+            // still open here: the check before the claim had let it through
+            expect((await intents(s.payout.id))[0]?.resolution).toBeNull();
+            await setUpBeforeRule(s, OTHER_STAFF);
+          }),
+          world,
+          fake.providers,
+        );
+        expect(await raced.payoutCalls.advance(asked)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        expect(claimed).toBe(true);
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await inTx((tx) => readPaymentCall(tx, asked.operationId))).toBeUndefined();
+      });
     });
 
     test('a system actor is refused: only a person asks', async () => {
