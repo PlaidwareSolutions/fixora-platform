@@ -158,16 +158,18 @@ export async function judgeEveryHold(
 /**
  * For a request of which nothing ever told, while a hold was reported that names no request: whether the
  * homeowner's list, read to its end, shows only holds of other requests of Fixora. The reported one is then
- * somebody else's.
+ * somebody else's, or it is `goneHold`: the one of this request that was just seen cancelled (G-COM-005-46).
  */
 export async function isListWithoutDoubt(
   runtime: Pick<CommerceRuntime, 'intents'>,
   tx: Transaction,
   { operationId }: Pick<ProviderCallIntent, 'operationId'>,
   { listed }: Pick<HoldsRead, 'listed'>,
+  goneHold: string | null,
 ): Promise<boolean> {
   if (!listed.complete) return false;
   for (const hold of listed.holds) {
+    if (hold.gone && hold.providerReference === goneHold) continue;
     if (hold.operationId === operationId || !(await isOfOtherRequest(runtime, tx, hold))) {
       return false;
     }

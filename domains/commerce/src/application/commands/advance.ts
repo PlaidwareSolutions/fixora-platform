@@ -2220,7 +2220,8 @@ async function askIfNotTaken(
       // the amount of the hold says nothing about a raise that is still pending
       (read.holdGone || !(await isRaisePending(tx, intent))) &&
       (asked.strayHold !== true ||
-        (holds !== undefined && (await isListWithoutDoubt(runtime, tx, intent, holds))));
+        (holds !== undefined &&
+          (await isListWithoutDoubt(runtime, tx, intent, holds, read.goneHold))));
     // settled meanwhile, by a colleague or a report
     if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
       // two people ended it while this read was on its way, and this read shows something of it all the same.

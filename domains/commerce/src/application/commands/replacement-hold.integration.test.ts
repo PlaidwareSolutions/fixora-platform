@@ -498,6 +498,52 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await look(operationId)).toMatchObject({ nothing_taken: true, hold_gone: false });
       });
 
+      test('one that names no request is reported after the look: that look is not confirmed', async () => {
+        const operationId = await lost();
+        const read = await look(operationId);
+        await stray();
+        expect(
+          await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id)),
+        ).toMatchObject({ reason: 'REPORT_DISAGREES' });
+      });
+
+      test('cancelled by hand, and only that is reported: before the look or after it, two people end it (G-COM-005-46)', async () => {
+        const gone = succeed({ found: false, holdGone: NEW } as never);
+        const first = (await staffView()).intents[0]?.operation_id ?? '';
+        const cancelReported = (providerReference: string) =>
+          report({
+            subject: 'AUTHORIZATION',
+            outcome: 'CONFIRMED',
+            providerReference,
+            amount: null,
+          });
+        const lookGone = async (operationId: string) => {
+          fake.scripts.getPaymentStatus.script(nothing, gone);
+          await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+            resolverUserId: STAFF,
+          });
+          return (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+            ?.read;
+        };
+        const operationId = await lost();
+        await cancelReported(NEW);
+        const list = (isGone: boolean) =>
+          succeed({
+            complete: true,
+            holds: [inList(OLD, first), { ...inList(NEW, operationId), gone: isGone }],
+          } as never);
+        // the list still shows it as standing
+        fake.scripts.listHolds.script(list(false));
+        expect(await lookGone(operationId)).toMatchObject({ nothing_taken: false });
+        fake.scripts.listHolds.script(list(true));
+        const read = await lookGone(operationId);
+        expect(read).toMatchObject({ nothing_taken: true, hold_gone: true });
+        // the same news once more
+        await cancelReported(NEW);
+        await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
+      });
+
       test('told of after two people ended it: the next new hold waits until a person closed the item', async () => {
         const operationId = await lost();
         const read = await look(operationId);

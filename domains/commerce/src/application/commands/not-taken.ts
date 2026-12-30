@@ -367,6 +367,18 @@ export async function isSaidToHaveArrived(
     return isRefundSaidToHavePaid(runtime, tx, payment, intent, read);
   }
   if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return true;
+  // without the key of its request a new hold is reported as any other: one reported since the read, and that the
+  // read did not show as gone, may be of this request
+  if (
+    intent.providerOperation === 'replaceAuthorization' &&
+    (await runtime.providerEvents.hasUnplacedHoldReport(tx, {
+      provider: payment.provider,
+      since: read.startedAt,
+      except: read.shownHolds,
+    }))
+  ) {
+    return true;
+  }
   // a hold that is gone keeps nothing, whether the raise was made or not
   const raiseOver = intent.providerOperation === 'adjustAuthorization' && read.holdGone;
   if (!raiseOver && (await closedCallLastShown(tx, operationId)) !== null) return true;
