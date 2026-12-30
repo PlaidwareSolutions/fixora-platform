@@ -66,4 +66,4 @@ The browser check at phone width found one fault, now fixed: the two links were 
 
 ## Not delivered
 
-Any real contact (FD-15, OD-W11-09). A second setting. A contact for each market. A way back to "no contact" after one was activated. Moving environment settings into the store. A Staging run.
+Any real contact (FD-15, OD-W11-09). A second setting. A contact for each market. A way back to "no contact" after one was activated. Moving environment settings into the store. A sign for staff that a stored contact is no longer valid: `/manage/config` shows it as the one in use, while the support pages say that they could not get the contact details. A Staging run.

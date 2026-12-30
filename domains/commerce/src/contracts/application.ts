@@ -69,6 +69,10 @@ import {
   preparePaymentEntryCommand,
 } from '../application/commands/payment-entry.js';
 import {
+  type UnreadableEventOutcome,
+  recordUnreadableEvent,
+} from '../application/commands/unreadable-events.js';
+import {
   type FirstHoldQuestion,
   type PayoutQuestion,
   type ReportedPayee,
@@ -134,6 +138,7 @@ import {
   type SavedAnswersRuntime,
   compareSavedAnswersSweep,
 } from '../application/commands/saved-answers.js';
+import type { UnreadableEvent } from '../domain/aggregates/model.js';
 import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
 import {
   type CheckPaymentDisputesInput,
@@ -291,7 +296,9 @@ import {
 } from '../application/queries/queries.js';
 import {
   type ReconciliationItemsDto,
+  type UnreadableProviderEventsDto,
   listReconciliationItems,
+  listUnreadableProviderEvents,
 } from '../application/queries/reconciliation-items.js';
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
@@ -303,6 +310,7 @@ import {
   payeeReferenceRepository,
   payoutReleaseIntentRepository,
 } from '../infrastructure/repositories/payout-release-repository.js';
+import { unreadableEventRepository } from '../infrastructure/repositories/unreadable-event-repository.js';
 import { payeeStatusRepository } from '../infrastructure/repositories/payee-status-repository.js';
 import { payoutOutcomeReviewRepository } from '../infrastructure/repositories/payout-outcome-repository.js';
 import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
@@ -741,6 +749,11 @@ export interface CommerceApplication {
     ) => Promise<KeptHoldOptionsDto>;
     /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
     readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
+    /** G-COM-006-3 (`ListUnreadableProviderEvents`): every event of an item about unreadable events (staff). */
+    readonly listUnreadableProviderEvents: (input: {
+      readonly reconciliationItemId: unknown;
+      readonly after: unknown;
+    }) => Promise<UnreadableProviderEventsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     /**
@@ -839,6 +852,11 @@ export interface CommerceApplication {
         transaction: Transaction,
         delivery: PaymentWebhookFact,
       ) => Promise<ProviderWebhookOutcome['kind']>;
+      /** G-COM-006-3: an authentic event the adapter cannot read; it tells a person and moves nothing. */
+      readonly recordUnreadable: (
+        transaction: Transaction,
+        event: UnreadableEvent,
+      ) => Promise<UnreadableEventOutcome>;
     };
   };
 }
@@ -854,6 +872,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
     payeeStatuses: payeeStatusRepository,
+    unreadableEvents: unreadableEventRepository,
     keptHolds: keptHoldRepository,
     database: deps.database,
     providers: deps.providers,
@@ -1033,6 +1052,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getKeptHoldOptions: (input: Parameters<typeof getKeptHoldOptions>[1]) =>
         getKeptHoldOptions(runtime, input),
       listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
+      listUnreadableProviderEvents: (input: Parameters<typeof listUnreadableProviderEvents>[1]) =>
+        listUnreadableProviderEvents(runtime, input),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
         getTechnicianEarnings(
@@ -1110,6 +1131,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
           );
           return recorded.kind;
         },
+        recordUnreadable: (transaction: Transaction, event: UnreadableEvent) =>
+          recordUnreadableEvent(runtime, transaction, event),
       }),
     }),
   });

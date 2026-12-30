@@ -3,7 +3,8 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { DisputeReport, Payment } from '../../domain/aggregates/model.js';
 import { isSaidTaken, returnedByDisputes } from '../../domain/state-machines/dispute-result.js';
-import { capturedAmount } from '../../domain/state-machines/payment-operations.js';
+import { capturedAmount, refundedAmount } from '../../domain/state-machines/payment-operations.js';
+import { refundsSaidFailed } from './refund-failed.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -11,7 +12,7 @@ import type { CommerceRuntime } from './runtime.js';
  * that the provider confirmed, and the amount of every dispute that Fixora lost, because the bank gave that
  * money back itself. A dispute that Fixora won gave nothing back, so what was owed is still owed.
  */
-type Records = Pick<CommerceRuntime, 'payments' | 'providerEvents'>;
+type Records = Pick<CommerceRuntime, 'payments' | 'providerEvents' | 'intents'>;
 type ChargeRecords = Records & Pick<CommerceRuntime, 'keptHolds'>;
 
 /**
@@ -39,7 +40,8 @@ export async function disputeReturnOf(
 }
 
 /**
- * What the homeowner has back for certain: only a refund that the provider confirmed, and never a guess. At most
+ * What the homeowner has back for certain: only a refund that the provider confirmed and did not report as failed
+ * since (G-COM-005-37), and never a guess. At most
  * what was charged, whatever the bank gave back.
  */
 export async function certainlyBack(
@@ -49,9 +51,10 @@ export async function certainlyBack(
 ): Promise<Money> {
   const returned = await disputeReturnOf(runtime, tx, payment);
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const failed = await refundsSaidFailed(runtime, tx, payment, refunds);
   const back = sum(payment.currency, [
     ...(returned === null ? [] : [returned]),
-    ...refunds.filter((r) => r.status === 'COMPLETED').map((r) => r.amount),
+    ...refunds.filter((r) => r.status === 'COMPLETED' && !failed.has(r.id)).map(refundedAmount),
   ]);
   const captured = capturedAmount(payment, await runtime.payments.listCaptures(tx, payment.id));
   return compare(back, captured) > 0 ? captured : back;
@@ -64,6 +67,8 @@ export async function isGivenBack(
   payment: Payment,
 ): Promise<boolean> {
   // only a refund that the provider confirmed makes it `REFUNDED`: one that is unclear still counts as owed
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  if ((await refundsSaidFailed(runtime, tx, payment, refunds)).size > 0) return false;
   if (payment.state === 'REFUNDED') return true;
   if ((await disputeReturnOf(runtime, tx, payment)) === null) return false;
   const back = await certainlyBack(runtime, tx, payment);

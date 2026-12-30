@@ -28,8 +28,11 @@ export interface StatusCopy {
   readonly support: boolean;
 }
 
-/** `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. */
-export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking';
+/**
+ * `checking`: an unclear authorization. `chargeChecking`: a charge that a person at Fixora has. `refundChecking`: a
+ * refund that Fixora recorded as paid and that the card provider said since had failed.
+ */
+export type PaymentCopyKey = PaymentState | 'checking' | 'chargeChecking' | 'refundChecking';
 
 /** Each server state's words. A state the contract adds fails `status.test.ts` until placed. */
 export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.freeze({
@@ -89,6 +92,12 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
     text: 'Fixora refunded the charge. Each refund is listed below.',
     support: false,
   },
+  // it may have failed after it was recorded, so nothing here says that the money went back (G-COM-005-37)
+  refundChecking: {
+    title: 'A person at Fixora is checking a refund',
+    text: 'The card provider told Fixora that a refund of this charge may not have gone through. A person at Fixora is checking it, and this page shows the result. You do not need to do anything. Each refund is listed below.',
+    support: true,
+  },
   DISPUTED: {
     title: 'This payment is disputed',
     text: 'A dispute was opened on this payment. A person at Fixora handles it.',
@@ -96,6 +105,8 @@ export const STATUS_COPY: Readonly<Record<PaymentCopyKey, StatusCopy>> = Object.
   },
 });
 
+const hasRefundInQuestion = ({ refunds }: PaymentView): boolean =>
+  refunds.some((refund) => refund.inQuestion);
 /**
  * G-COM-005-16: the words that say "nothing was charged" or offer a new card, while an earlier payment of the
  * same work was charged and not yet given back: they speak of this payment only.
@@ -110,9 +121,15 @@ export const BESIDE_TEXT: Readonly<Partial<Record<PaymentCopyKey, string>>> = Ob
 });
 
 /** All of an earlier payment's charge was given back: refunded, or by the bank after a dispute. */
-const isGivenBack = ({ state, difference }: PaymentView): boolean =>
-  state === 'REFUNDED' ||
-  (difference !== null && difference.owedBack === null && !difference.undecided);
+const isGivenBack = (payment: PaymentView): boolean => {
+  const { state, difference } = payment;
+  // one that a person checks may not have arrived (G-COM-005-37)
+  if (hasRefundInQuestion(payment)) return false;
+  return (
+    state === 'REFUNDED' ||
+    (difference !== null && difference.owedBack === null && !difference.undecided)
+  );
+};
 
 /** An earlier payment of the same work was charged, and not all of it was given back. */
 export function besideOwed(data: ServicePayment): boolean {
@@ -188,6 +205,12 @@ export function differenceWords(payment: PaymentView): DifferenceWords | null {
 export function copyKey(payment: PaymentView): PaymentCopyKey {
   if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
   if (payment.state === 'CAPTURE_PENDING' && !payment.waiting) return 'chargeChecking';
+  if (
+    (payment.state === 'REFUNDED' || payment.state === 'PARTIALLY_REFUNDED') &&
+    hasRefundInQuestion(payment)
+  ) {
+    return 'refundChecking';
+  }
   // G-COM-005-24: held, and something said that it was charged: "Nothing has been charged" may be untrue
   if (payment.state === 'AUTHORIZED' && payment.chargeInDoubt) return 'chargeChecking';
   return payment.state;
@@ -444,9 +467,12 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   return known.length === 0 ? undefined : Math.min(...known);
 }
 
+const isMoving = (payment: PaymentView): boolean =>
+  MOVING.has(payment.state) || hasRefundInQuestion(payment);
+
 function pastDelay(past: readonly PaymentView[]): number | undefined {
   if (past.some((payment) => payment.waiting)) return PAYMENT_POLL.waitingMs;
-  return past.some((payment) => MOVING.has(payment.state)) ? PAYMENT_POLL.movingMs : undefined;
+  return past.some(isMoving) ? PAYMENT_POLL.movingMs : undefined;
 }
 
 function currentDelay(
@@ -460,5 +486,5 @@ function currentDelay(
   // H-5: the status and the payment are two reads, so the provider may have answered in between. The
   // page shows the status read's word, so while that word is "waiting" it is read again soon
   if (payment.waiting || data.raise?.standing === 'WAITING') return PAYMENT_POLL.waitingMs;
-  return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;
+  return isMoving(payment) ? PAYMENT_POLL.movingMs : undefined;
 }

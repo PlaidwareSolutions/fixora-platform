@@ -132,6 +132,10 @@ function ContactSetting({
   const [change] = setting.open_changes;
   const version = current?.version ?? 0;
   const mayWrite = holds(shell.permissions, BUSINESS_SETTING_DRAFT_PERMISSION);
+  // only examples can be entered here, so where none is accepted there is nothing to set
+  const examples = setting.placeholders_permitted;
+  const earlier =
+    previous === null || (previous.value.placeholder && !examples) ? undefined : previous.value;
   return (
     <>
       <section className="card record" aria-labelledby="contact-now" data-testid="contact-now">
@@ -144,22 +148,25 @@ function ContactSetting({
             <p className="help">Since {whenText(current.in_use_since)}.</p>
           </>
         )}
-        {/* only examples can be entered here, so where none is accepted there is nothing to offer */}
-        {change === undefined && mayWrite && !setting.placeholders_permitted ? (
+        {change === undefined && mayWrite && !examples ? (
           <p className="notice" data-testid="contact-examples-only">
-            A contact cannot be set here yet: this page can only enter examples, and the live
-            service does not accept them.
+            {current === null
+              ? 'A contact cannot be set here yet'
+              : 'A new contact cannot be entered here yet'}
+            : this page can only enter examples, and the live service does not accept them.
           </p>
         ) : null}
-        {change !== undefined || context === undefined || !mayWrite ? null : (
+        {change !== undefined ||
+        context === undefined ||
+        !mayWrite ||
+        (!examples && earlier === undefined) ? null : (
           <Changes label="Changes to the contact">
             {/* a version in use gives a new form: a typed one is kept in the draft store */}
-            {setting.placeholders_permitted ? (
+            {examples ? (
               <SetContactForm key={version} context={context} one={one} version={version} />
             ) : null}
-            {previous === null ||
-            (previous.value.placeholder && !setting.placeholders_permitted) ? null : (
-              <GoBackForm context={context} one={one} version={version} previous={previous.value} />
+            {earlier === undefined ? null : (
+              <GoBackForm context={context} one={one} version={version} previous={earlier} />
             )}
           </Changes>
         )}

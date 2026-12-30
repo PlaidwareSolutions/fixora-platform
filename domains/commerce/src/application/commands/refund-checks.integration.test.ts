@@ -403,7 +403,7 @@ describe('a second refund of a payment', () => {
       operationId: null,
     });
 
-  test('G-COM-005-37, open: a paid refund that fails later reaches a person, moves nothing and holds back the next one', async () => {
+  test('G-COM-005-37: the report alone that a paid refund failed reaches a person, moves nothing and holds back the next one', async () => {
     const paymentId = await captured();
     const of = await askRefund(paymentId);
     fake.scripts.refund.script(answer('SUCCEEDED', of.reference, FIFTY));
@@ -412,10 +412,10 @@ describe('a second refund of a payment', () => {
     await reportFailed(of.reference, FIFTY);
 
     expect(await openKinds(paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-    // no rule takes a recorded refund back yet: what is recorded stays, and nothing is sent
+    // only two people take a recorded refund back (`refund-failed.integration`): the record stays, nothing is sent
     const after = await paymentOf(paymentId);
     expect(after.state).toBe(before.state);
-    expect(after.refunds).toMatchObject([{ status: 'COMPLETED' }]);
+    expect(after.refunds).toMatchObject([{ status: 'COMPLETED', in_question: true }]);
     expect(await refusal(paymentId)).toEqual({ precondition: 'EARLIER_ANSWER_IN_CONFLICT' });
     expect(await refusal(paymentId, OTHER_STAFF)).toEqual({
       precondition: 'EARLIER_ANSWER_IN_CONFLICT',

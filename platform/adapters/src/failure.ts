@@ -171,6 +171,33 @@ export function isProviderFailure(value: unknown): value is AppError {
   }
 }
 
+class AccessRefused extends Error {
+  constructor() {
+    super('the provider refused the key or the account');
+    this.name = 'AccessRefused';
+  }
+}
+
+/**
+ * An unclear failure (`PROVIDER_OUTCOME_UNKNOWN`) of a call that the provider's own words refuse, because of
+ * Fixora's key or the account it asked about, while nothing proves that the answer came from the provider itself
+ * (G-COM-002-5). The code stays the careful one, so no caller decides anything about money by this. The mark, a
+ * constant that holds nothing of the answer, only tells whoever watches that waiting will not help.
+ */
+export function accessRefusedFailure(input: Omit<ProviderFailureInput, 'cause'>): AppError {
+  const { provider, operation } = input;
+  return providerFailure(PROVIDER_OUTCOME_UNKNOWN, {
+    provider,
+    operation,
+    cause: new AccessRefused(),
+  });
+}
+
+/** Whether a failure was built by `accessRefusedFailure`. Safe on any caught value. */
+export function isAccessRefused(value: unknown): boolean {
+  return isProviderFailure(value) && value.cause instanceof AccessRefused;
+}
+
 /**
  * The outcome a provider failure carries, or `undefined` for anything else: another `AppError`, a
  * plain error, a primitive or `null`. Safe on any caught value, so a worker's classification step
