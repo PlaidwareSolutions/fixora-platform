@@ -296,6 +296,7 @@ test('a refund that Fixora never asked for: found by a look at the list, refused
   await found.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(found).toContainText('if it was you, leave this to a colleague');
   await expect(found).toContainText('Another staff member than the one who asked');
+  await expect(found).toContainText('is still owed, this one can count in its place');
   await axe(page);
   await found.getByRole('button', { name: /^Confirm: / }).click();
   await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(

@@ -57,7 +57,6 @@ describe('a refund that Fixora never asked for', () => {
       const html = page(withFound(state));
       expect(html).toContain(`data-action="found-refund-${READ_ID}"`);
       expect(html).toContain('$50.00');
-      expect(html).toContain('If an earlier refund of this payment is still owed, this one can');
     }
   });
 

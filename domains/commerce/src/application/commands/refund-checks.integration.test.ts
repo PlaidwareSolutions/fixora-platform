@@ -248,9 +248,8 @@ describe('a second refund of a payment', () => {
     );
     return kept.rows.map((row) => row.clear);
   };
-  const lastAmount = (payment: {
-    readonly capture: { readonly amount: { readonly amount_minor: number } } | null;
-  }) => BigInt(payment.capture?.amount.amount_minor ?? 0);
+  const lastAmount = (payment: Awaited<ReturnType<typeof paymentOf>>) =>
+    BigInt(payment.capture?.amount.amount_minor ?? 0);
   const NOT_CHECKED = { precondition: 'EARLIER_REFUND_NOT_CHECKED' };
   const SECOND_PERSON = { precondition: 'SECOND_PERSON_NEEDED' };
 
