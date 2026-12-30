@@ -19,7 +19,7 @@ import { ClaimCommand, type ClaimContext } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { shortRef } from '../review/labels';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
-import { Coded, Done, Empty, Fact, Loading, When } from '../blocks';
+import { Coded, DoneHere, type DoneMessage, Empty, Fact, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
@@ -148,7 +148,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
-  const [done, setDone] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<DoneMessage | undefined>(undefined);
   const code = useSecondFactor(refresh, setNotice);
 
   useEffect(() => {
@@ -167,7 +167,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           deps,
           scope: complaintScope(complaintId),
           onDone: (message) => {
-            setDone(message);
+            setDone({ text: message });
             refresh();
           },
           onRefetch: refresh,
@@ -201,7 +201,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
           Actions are switched off; the complaint is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done>{done}</Done>}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
           That is not a complaint reference.

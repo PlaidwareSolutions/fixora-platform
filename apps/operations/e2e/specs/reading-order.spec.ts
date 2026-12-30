@@ -23,7 +23,10 @@ async function open(page: Page, name: string, cs?: CaseStub): Promise<void> {
 
 /** The step is one box: an inline one is drawn once for each line, over the line before. */
 async function expectOneBox(page: Page, button: string): Promise<void> {
-  await page.getByRole('button', { name: button, exact: true }).first().click();
+  await page
+    .getByRole('button', { name: new RegExp(`^${button}: case `) })
+    .first()
+    .click();
   const step = page.getByRole('group', { name: `Confirm: ${button}` });
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
