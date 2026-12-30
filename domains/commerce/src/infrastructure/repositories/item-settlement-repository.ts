@@ -1,5 +1,5 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
-import { eventOrderSql } from '@fixora/platform-payments';
+import { checkPlaceSql, eventOrderSql } from '@fixora/platform-payments';
 
 import {
   ITEM_FINDINGS,
@@ -85,7 +85,7 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
   UNION ALL
   SELECT 'dispute-check:' || c.finding FROM (
     SELECT finding FROM commerce.dispute_checks WHERE payment_id = $1
-     ORDER BY ${eventOrderSql('started_no', 'started_at')} DESC, id LIMIT 1) c`;
+     ORDER BY ${checkPlaceSql('dispute_checks')} DESC, id LIMIT 1) c`;
 
 const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     SELECT e.id, e.provider, e.provider_object_reference FROM commerce.reconciliation_items i

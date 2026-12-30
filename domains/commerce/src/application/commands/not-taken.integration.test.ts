@@ -32,6 +32,7 @@ import {
   TEST_FEE_BPS,
   approveChange,
   clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -490,6 +491,20 @@ describe('G-COM-002-16: a request whose answer was lost and that never arrived',
     await inTx((tx) => clockWasAhead(tx, of.id));
     await look(of);
     expect(await proof()).toBe(true);
+  });
+
+  test('G-COM-005-39: a read that the version before the counter makes during a deploy ends the proof before it, and is none itself', async () => {
+    const of = await lost('authorize');
+    await age(of, WINDOW + 1);
+    for (const answered of [undefined, NOT_FOUND]) {
+      await look(of);
+      await look(of, answered);
+      await inTx((tx) => keptByOldVersion(tx, { paymentId: of.id }));
+      expect((await requestOf(of)).not_taken?.read).toMatchObject({ nothing_taken: false });
+      expect(await refusalOf(confirm(of))).toEqual({ reason: 'NOTHING_TO_CONFIRM' });
+    }
+    await look(of);
+    expect((await confirm(of)).data).toMatchObject({ result: 'APPLIED' });
   });
 
   test('reads that overlap: one that began before the other was kept proves nothing', async () => {

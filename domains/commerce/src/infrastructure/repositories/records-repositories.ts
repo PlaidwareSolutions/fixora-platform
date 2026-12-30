@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
-import { NEXT_EVENT_ORDER_SQL, eventOrderSql, isCounted } from '@fixora/platform-payments';
+import {
+  NEXT_EVENT_ORDER_SQL,
+  checkPlaceSql,
+  eventOrderSql,
+  isCounted,
+  isStartUnknownSql,
+} from '@fixora/platform-payments';
 
 import {
   type CustomerPaymentProfileReference,
@@ -15,6 +21,7 @@ import {
   type ProviderDisputeStage,
   type ProviderEvent,
   type ProviderEventFact,
+  type StoredEventFact,
   type ProviderEventFactSweep,
   type ProviderEventRepository,
   type SweepFact,
@@ -117,10 +124,10 @@ const toItem = (row: ItemRow): ReconciliationItem =>
 
 const SELECT_ITEM_SQL = `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE id = $1`;
 // `updated_at` is the start of the transaction, as everywhere; `closed_at` is the moment of the act, and only
-// `CLOSED_SINCE_REPEAT` reads it
+// `CLOSED_SINCE_REPEAT` reads it. A trigger writes `closed_no` (migration `0193`)
 const RESOLVE_ITEM_SQL = `UPDATE commerce.reconciliation_items SET status = 'RESOLVED',
   resolved_by_user_id = $2, resolved_at = $3, closed_at = clock_timestamp(),
-  closed_no = ${NEXT_EVENT_ORDER_SQL}::bigint, updated_at = now(), version = version + 1
+  updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $4 RETURNING version`;
 /**
  * G-COM-004-9 (plan D-3): `i`, an item about no payment, covers the report `f` of the event `e`: it is
@@ -677,7 +684,7 @@ const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
   f.ask_operation_echoed, f.named_request, f.payee_provider_reference_id, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
   f.disposition, f.reconciliation_item_id,
-  f.recorded_at`;
+  f.recorded_at, ${eventOrderSql('f.stored_no', 'f.created_at')} AS stored_order`;
 /** The report names the payout request: by its call, by the echoed key, or in the payout's own data. */
 const NAMES_REQUEST = (fact: string, request: string): string =>
   `(${request}.operation_id IN (${fact}.ask_operation_id, ${fact}.echoed_operation_id)
@@ -703,9 +710,10 @@ interface FactRow extends QueryRow {
   readonly disposition: ProviderEventFact['disposition'];
   readonly reconciliation_item_id: string | null;
   readonly recorded_at: Date;
+  readonly stored_order: number;
 }
 
-function toEventFact(row: FactRow): ProviderEventFact {
+function toEventFact(row: FactRow): StoredEventFact {
   const ask: ProviderEventFact['ask'] =
     row.ask_kind === 'RECORDED' && row.ask_operation_id !== null
       ? Object.freeze({
@@ -734,6 +742,7 @@ function toEventFact(row: FactRow): ProviderEventFact {
     disposition: row.disposition,
     reconciliationItemId: row.reconciliation_item_id,
     recordedAt: row.recorded_at,
+    storedOrder: row.stored_order,
   });
 }
 
@@ -1815,10 +1824,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 ${eventOrderSql('c.started_no', 'c.started_at')} AS started_order
            FROM commerce.found_refunds f
            JOIN commerce.refund_checks c ON c.id = f.refund_check_id
-          WHERE c.id = (
+          WHERE NOT ${isStartUnknownSql('c')} AND c.id = (
               SELECT last.id FROM commerce.refund_checks last
                WHERE last.payment_id = $1 AND last.refunds_shown <> 'NOT_WHOLE'
-               ORDER BY ${eventOrderSql('last.started_no', 'last.started_at')} DESC, last.id DESC LIMIT 1)
+               ORDER BY ${checkPlaceSql('last')} DESC, last.id DESC LIMIT 1)
             AND NOT EXISTS (
               SELECT 1 FROM commerce.refunds r
                WHERE r.payment_id = f.payment_id AND r.provider_reference = f.provider_reference)
@@ -1920,13 +1929,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly refunds_shown: RefundsShown;
           readonly started_at: Date;
           readonly created_at: Date;
-          readonly started_order: number;
+          readonly started_order: number | null;
           readonly kept_order: number;
           readonly read_by_user_id: string;
         } & QueryRow
       >(
         `SELECT operation_id, clear, refunds_shown, started_at, created_at, read_by_user_id,
-                ${eventOrderSql('started_no', 'started_at')} AS started_order,
+                CASE WHEN NOT ${isStartUnknownSql('refund_checks')}
+                  THEN ${eventOrderSql('started_no', 'started_at')} END AS started_order,
                 ${eventOrderSql('kept_no', 'created_at')} AS kept_order
            FROM commerce.refund_checks WHERE payment_id = $1 ORDER BY id`,
         [paymentId],
@@ -2271,12 +2281,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
       >(
         // an empty list gives nothing back only while no other check may have shown a loss: also one that was
         // saved after it, because the two overlapped (G-COM-005-34)
-        `SELECT k.finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
+        `SELECT CASE WHEN ${isStartUnknownSql('k')} THEN 'NOT_READ' ELSE k.finding END AS finding, k.started_at, k.known_reports, r.currency, r.amount_minor::text AS amount_minor
            FROM commerce.dispute_checks k
-           LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id
+           LEFT JOIN commerce.dispute_check_returns r ON r.check_id = k.id AND NOT ${isStartUnknownSql('k')}
                 AND NOT (k.finding = 'MISSING_DISPUTE' AND r.amount_minor = 0 AND ${POSSIBLE_LOSS})
           WHERE k.payment_id = $1
-          ORDER BY ${eventOrderSql('k.started_no', 'k.started_at')} DESC, k.id DESC LIMIT 1`,
+          ORDER BY ${checkPlaceSql('k')} DESC, k.id DESC LIMIT 1`,
         [paymentId],
       );
       const row = rows[0];

@@ -1,6 +1,11 @@
 import { basisPoints } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
-import { eventOrderSql, isCounted } from '@fixora/platform-payments';
+import {
+  checkPlaceSql,
+  eventOrderSql,
+  isCounted,
+  isStartUnknownSql,
+} from '@fixora/platform-payments';
 
 import {
   type IntentCommand,
@@ -69,13 +74,14 @@ const columns = (
       WHERE n.operation_id = ${table}.operation_id),
     (SELECT max(${eventOrderSql('t.confirmed_no', 't.confirmed_at')}) ${takenBack(table)})) AS not_taken_order,
   (SELECT done.by_user_id FROM (
-      SELECT n.confirmed_at, n.confirmed_by_user_id AS by_user_id
+      SELECT ${eventOrderSql('n.confirmed_no', 'n.confirmed_at')} AS place, n.confirmed_by_user_id AS by_user_id
         FROM commerce.not_taken_confirmations n WHERE n.operation_id = ${table}.operation_id
-      UNION ALL SELECT t.confirmed_at, t.confirmed_by_user_id ${takenBack(table)}) done
-    ORDER BY done.confirmed_at DESC LIMIT 1) AS not_taken_by_user_id,
+      UNION ALL SELECT ${eventOrderSql('t.confirmed_no', 't.confirmed_at')}, t.confirmed_by_user_id ${takenBack(table)}) done
+    ORDER BY done.place DESC LIMIT 1) AS not_taken_by_user_id,
   asked_at, CASE WHEN EXISTS (SELECT 1 ${takenBack(table)}) THEN 'RECONCILIATION'
     ELSE resolution END AS resolution, resolved_at, reconciliation_item_id, created_at, updated_at,
-  ${eventOrderSql(`${table}.asked_no`, `${table}.created_at`)} AS asked_order`;
+  ${eventOrderSql(`${table}.asked_no`, `${table}.created_at`)} AS asked_order,
+  ${eventOrderSql(`${table}.changed_no`, `${table}.updated_at`)} AS changed_order`;
 const COLUMNS = columns();
 
 interface IntentRow extends QueryRow {
@@ -105,6 +111,7 @@ interface IntentRow extends QueryRow {
   readonly created_at: Date;
   readonly updated_at: Date;
   readonly asked_order: number;
+  readonly changed_order: number;
 }
 
 const toIntent = (row: IntentRow): ProviderCallIntent =>
@@ -141,6 +148,7 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     askedOrder: row.asked_order,
+    changedOrder: row.changed_order,
   });
 
 const isOptionalUuid = optional(isUuid);
@@ -637,13 +645,13 @@ export function createIntentRepository(): IntentRepository {
                   ${eventOrderSql('r.started_no', 'r.started_at')} AS started_order,
                   ARRAY(SELECT h.provider_reference FROM commerce.not_taken_read_holds h
                          WHERE h.read_id = r.id ORDER BY h.provider_reference) AS shown_holds,
-                  r.nothing_taken AND NOT EXISTS (
+                  r.nothing_taken AND NOT ${isStartUnknownSql('r')} AND NOT EXISTS (
                     SELECT 1 FROM commerce.not_taken_reads o
                      WHERE o.operation_id = r.operation_id AND NOT o.nothing_taken
                        AND ${eventOrderSql('o.kept_no', 'o.created_at')}
                          >= ${eventOrderSql('r.started_no', 'r.started_at')}) AS nothing_taken
              FROM commerce.not_taken_reads r
-            WHERE r.operation_id = $1 ORDER BY started_order DESC, r.id DESC LIMIT 1`,
+            WHERE r.operation_id = $1 ORDER BY ${checkPlaceSql('r')} DESC, r.id DESC LIMIT 1`,
           [operationId],
         )
       ).rows[0];

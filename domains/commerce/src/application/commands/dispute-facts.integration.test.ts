@@ -48,6 +48,7 @@ import {
   STAFF,
   TEST_FEE_BPS,
   clockWasAhead,
+  keptByOldVersion,
   composeFor,
   followUpOf,
   newWorld,
@@ -3450,6 +3451,16 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         await other.report('UPDATED', CLOSED_AT + 30);
         await closeAll(other.paymentId);
         await refused(other);
+      });
+      test('G-COM-005-39: a check that the version before the counter makes during a deploy ends the one before it, and allows nothing itself', async () => {
+        const ready = await inDoubt();
+        for (const result of ['LOST', 'WON'] as const) {
+          await check(ready, listed([ready.reference, 'WON']));
+          await check(ready, listed([ready.reference, result]));
+          await inTx((tx) => keptByOldVersion(tx, ready));
+          expect(await shown(ready)).toMatchObject({ finding: 'NOT_READ', allows_payout: false });
+          await refused(ready);
+        }
       });
       test.each([
         ['open', 'UPDATED', 'same'],

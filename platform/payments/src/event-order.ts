@@ -15,6 +15,19 @@ const BEFORE_THE_COUNTER = 4_000_000_000_000_000;
 export const eventOrderSql = (no: string, at: string): string =>
   `coalesce(${no}, (extract(epoch from ${at}) * 1000000)::bigint - ${String(BEFORE_THE_COUNTER)})::float8`;
 
+/**
+ * SQL: where a check stands among the others of its table: by when the provider was asked, else by when the answer
+ * was kept. During a deploy the version before the counter keeps checks without the first number, and one of those
+ * began before it was kept, nobody knows how long. So it may end or contradict what an earlier check showed, as if
+ * it were as new as it can be; what it shows itself proves nothing (`isStartUnknownSql`).
+ */
+export const checkPlaceSql = (table: string, startedAt = 'started_at'): string =>
+  eventOrderSql(`${table}.started_no, ${table}.kept_no`, `${table}.${startedAt}`);
+
+/** SQL: such a check. One from before the counter has neither number, and its time decides, as before. */
+export const isStartUnknownSql = (table: string): string =>
+  `(${table}.started_no IS NULL AND ${table}.kept_no IS NOT NULL)`;
+
 /** SQL: takes the next number. Never in a query that may be repeated or answered from a cache. */
 export const NEXT_EVENT_ORDER_SQL = "nextval('platform.event_order_seq')::float8";
 

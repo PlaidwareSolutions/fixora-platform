@@ -104,7 +104,12 @@ export async function foundRefundsSaidFailed(
   const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
   return failed.filter(
     ({ failedOrder }) =>
-      !checks.some((c) => c.refundsShown === 'AS_RECORDED' && c.startedOrder > failedOrder),
+      !checks.some(
+        (c) =>
+          c.refundsShown === 'AS_RECORDED' &&
+          c.startedOrder !== null &&
+          c.startedOrder > failedOrder,
+      ),
   );
 }
 

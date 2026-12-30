@@ -174,7 +174,14 @@ export {
   readNothingTaken,
 } from './not-taken.js';
 export type { HoldsRead, NotTakenRead, NotTakenScope } from './not-taken.js';
-export { NEXT_EVENT_ORDER_SQL, countedOrNull, eventOrderSql, isCounted } from './event-order.js';
+export {
+  NEXT_EVENT_ORDER_SQL,
+  checkPlaceSql,
+  countedOrNull,
+  eventOrderSql,
+  isCounted,
+  isStartUnknownSql,
+} from './event-order.js';
 export type { EventOrder } from './event-order.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {

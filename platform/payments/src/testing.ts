@@ -57,6 +57,8 @@ import { type RegisteredPaymentProviders, registerPaymentProviders } from './pro
 import {
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
+  PAYMENT_CLOSED_CALL_READS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
   WEBHOOK_RECEIPT_OPERATION_PREFIX,
 } from './sql.js';
 
@@ -310,6 +312,33 @@ export async function ageTestPaymentCall(
     'UPDATE platform.payment_provider_calls SET created_at = clock_timestamp() - make_interval(secs => $2::integer) WHERE operation_id = $1::uuid',
     [operationId, seconds],
   );
+}
+
+/**
+ * TEST-ONLY (G-COM-005-39): dates every kept read of these calls an hour later, as a clock that was ahead when they
+ * were kept had done. Their numbers stay.
+ */
+export async function postdateTestCallReads(
+  tx: Transaction,
+  operationIds: readonly string[],
+): Promise<void> {
+  await tx.query(
+    "UPDATE platform.payment_closed_call_reads SET started_at = started_at + interval '1 hour' WHERE operation_id = ANY($1::uuid[])",
+    [operationIds],
+  );
+}
+
+/**
+ * TEST-ONLY (G-COM-005-39): takes the number of its start from the newest kept read of a call, as the version before
+ * the counter keeps one during a deploy. The caller has the tables' guards off.
+ */
+export async function forgetTestReadStart(tx: Transaction, operationId: string): Promise<void> {
+  for (const table of [PAYMENT_CLOSED_CALL_READS_TABLE, PAYMENT_PAYOUT_READS_TABLE]) {
+    await tx.query(
+      `UPDATE ${table} SET started_no = NULL WHERE id = (SELECT max(id) FROM ${table} WHERE operation_id = $1::uuid)`,
+      [operationId],
+    );
+  }
 }
 
 /**
