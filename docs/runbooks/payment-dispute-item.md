@@ -239,7 +239,7 @@ The item shows what to look up at the provider: the record's identifier, the com
 | `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard. **It can be one of our own payments:** find the charge first |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
-| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, or money that went back from a contractor's bank (below) |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, reported by the provider or found in its list by the daily comparison, or money that went back from a contractor's bank (below) |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.

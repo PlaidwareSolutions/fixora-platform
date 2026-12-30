@@ -140,6 +140,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews',
         // FIX-COM-005 box 4: how an alert about money ended outside Fixora, by two people
         'item_settlements',
+        // FIX-COM-005 box 4 (migration 0195): a payout that the provider never reported
+        'payout_list_checks',
+        'found_payouts',
         // FIX-COM-005 box 2 (migration 0172)
         'refund_checks',
         // G-COM-002-16 (migration 0173)
@@ -517,6 +520,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'false_charge_reviews.confirmed_by_user_id',
         'item_settlements.stated_by_user_id',
         'item_settlements.confirmed_by_user_id',
+        'found_payouts.provider_reference',
         'refund_checks.read_by_user_id',
         'not_taken_reads.read_by_user_id',
         'not_taken_read_holds.provider_reference',
@@ -944,6 +948,26 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'evidence_id',
         'charged_for',
         'proposed_audit_id',
+        'created_at',
+      ],
+      payout_list_checks: [
+        'id',
+        'payee_provider_reference_id',
+        'whole',
+        'started_at',
+        'created_at',
+      ],
+      found_payouts: [
+        'id',
+        'payee_provider_reference_id',
+        'provider',
+        'provider_reference',
+        'operation_id',
+        'shown',
+        'currency',
+        'amount_minor',
+        'provider_occurred_at',
+        'reconciliation_item_id',
         'created_at',
       ],
       item_settlements: [

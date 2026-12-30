@@ -79,6 +79,8 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
   'infrastructure/repositories/operation-repository.ts: recorded_at <= $1',
   'infrastructure/repositories/payment-repository.ts: ORDER BY c.confirmed_at',
+  'infrastructure/repositories/payout-comparison-repository.ts: max(c.started_at',
+  'infrastructure/repositories/payout-comparison-repository.ts: max(c.started_at',
   'infrastructure/repositories/payout-release-repository.ts: i.detected_at >= r.resolved_at',
   'infrastructure/repositories/payout-release-repository.ts: r.resolved_at < $1',
   'infrastructure/repositories/payout-repository.ts: ORDER BY p.created_at',

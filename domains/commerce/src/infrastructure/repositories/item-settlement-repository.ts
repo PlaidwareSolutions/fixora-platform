@@ -89,7 +89,10 @@ const EVIDENCE_OF_PAYMENT_SQL = `WITH requests AS (${REQUESTS})
 
 const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
     SELECT e.id, e.provider, e.provider_object_reference FROM commerce.reconciliation_items i
-      JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1),
+      JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1
+    UNION ALL
+    SELECT NULL, provider, provider_reference FROM commerce.found_payouts
+     WHERE reconciliation_item_id = $1),
   same AS (
     SELECT e.id FROM commerce.provider_events e JOIN own ON e.id = own.id
       OR (e.provider = own.provider AND e.provider_object_reference = own.provider_object_reference))
@@ -230,7 +233,10 @@ export const itemSettlementRepository: ItemSettlementRepository =
       >(
         `SELECT e.provider, e.provider_object_reference AS reference
            FROM commerce.reconciliation_items i
-           JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1`,
+           JOIN commerce.provider_events e ON e.id = i.provider_event_id WHERE i.id = $1
+         UNION ALL
+         SELECT provider, provider_reference FROM commerce.found_payouts
+          WHERE reconciliation_item_id = $1`,
         [itemId],
       );
       const { provider, reference = null } = rows[0] ?? {};
