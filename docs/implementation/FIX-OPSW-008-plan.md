@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-8/FIX-OPSW-008.md` (Wave 8, sequence 26 of 30, P1; owner platform; client Operations). Review tier **HIGH** (staff money actions). Independent review and `/security-review` before ready.
 **Branch:** `req/FIX-OPSW-008-payment-workbench`, from `main` at `9a2eb7aad`.
-**Dependencies:** FIX-OPS-004 (Part B included) and FIX-OPSW-011 are DONE. FIX-COM-002, 004 and 005 are IN PROGRESS: the row stays IN PROGRESS until all three are DONE, and only the completing pull request waits for them.
+**Dependencies:** FIX-OPS-004 (Part B included) and FIX-OPSW-011 are DONE. FIX-COM-002 and 004 are DONE too. FIX-COM-005 is IN PROGRESS: the row stays IN PROGRESS until it is DONE, and only the completing pull request waits for it.
 **Binding:** rule R-1 (`apps/operations/README.md`: built and proven on stubs, no real data); OD-W6-08 (test money, a sign-in within 15 minutes, a reason, an audit record); OD-W8-04 B (no amount is named, and the screen assumes no second-person rule); OD-W8-24 A; OD-W8-26 A; amendment A-43 (online-required, drafts in memory); Constitution section 15.
 **Values:** none is set. No fee, refund, payout or approval amount is named here.
 
@@ -147,10 +147,11 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 ## 4e. What remains before this requirement can be DONE (2026-12-25)
 
-Section 4d merges first, after its base (#884, #885 and #891). Then two things remain:
+**Read again on 2026-12-30.** Section 4d and its base (#884, #885, #891 and #895) are merged, and so is the new setup address for a company (G-COM-002-11 a, #909; `setup-address.spec.ts`). One thing remains:
 
 1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
-2. **A new setup address for a company** (G-COM-002-11 a): being built as its own change. After "confirm", or a lost answer, a company otherwise has no address and no button makes one.
+
+Every staff command of Commerce for a payment or a payout has its button. Two are left out on purpose: the first version of the charge (`capturePayment`), which the page replaced with the second, and the first setup of a company (`startPayeeOnboarding`), which is out of scope (section 6).
 
 The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
 
@@ -186,6 +187,11 @@ Box 2 says that "the screen assumes no second-person rule for money", and D-9 th
 | Unknown is never success                                                     | component and browser tests: 202, `RECONCILIATION`, `RELEASED`, a timeout; no success word is on the page                                                                                                                                                                           |
 | Offline, conflicts                                                           | off while offline, read again on return, typed text kept; a version conflict reads again and sends nothing                                                                                                                                                                          |
 | Accessibility, keyboard, focus, console, privacy                             | axe WCAG 2.2 AA on each screen state; every control reached by Tab with a visible focus; focus into and out of the confirmation ; no console error; no amount, identifier or reason in a report or a URL beyond the record's own path, and nothing in storage but the entry of D-15 |
+
+**Each acceptance box, test by test (2026-12-30).** The boxes are ticked in the completing pull request.
+
+- **Box 1, every action is a server command.** `source-scan.test.ts` holds the forwarded list equal to the calls. `offer.test.ts`: "charge exactly where a capture may be asked for; refund exactly where one may be prepared" and "evaluate, release and retry exactly where the payout table allows them". `payments.spec.ts`: "charge: the amount and effect first, a reason, one server command; an unknown outcome is never shown as charged" and "refund: exactly the typed amount is stated and sent; ...".
+- **Box 2, the rules of OD-W6-08.** The sign-in: `payments.spec.ts` "a charge without a fresh sign-in asks for it once and resends the same request" and "a missing second factor replaces the screen with the way to give it"; the server's own refusal of a sign-in older than 15 minutes is in the API's access matrix (`commerce-matrix.integration.test.ts`). The refusals: `refusals.test.ts` "checks every reason a reconciliation can be refused for" and the tests beside it. No second-person rule: `source-scan.test.ts` "D-9: every use of the signed-in person and of the second-person words on a payment page is listed", and the browser tests of section 4f.
 
 Hand breaks, each to be caught by a named test: an offer added to a wrong state; the version sent plus one; a 202 worded as success; Confirm offered with no known answer; a refusal code unmapped; actions left on while offline; the reason not required; a forwarded operation dropped; an amount formatted through a binary number.
 
