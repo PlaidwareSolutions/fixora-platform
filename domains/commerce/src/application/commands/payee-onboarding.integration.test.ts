@@ -19,6 +19,7 @@ import {
   createScriptedPaymentProvider,
   fail,
   lapseTestPaymentCall,
+  saveUncomparedReference,
   scriptedFailure,
   succeed,
   setTestPaymentCall,
@@ -928,12 +929,8 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
         [await operation(), randomUUID()],
       );
       expect(await stateOf(id)).toBe('HAS_ACCOUNT');
-      await rows(
-        `INSERT INTO platform.payment_call_answers
-           (operation_id, attempt, state, conflict, provider_reference)
-         VALUES ($1, 9, 'SUCCEEDED', true, 'acct_a_third')`,
-        [await operation()],
-      );
+      const operationId = await operation();
+      await inTx((tx) => saveUncomparedReference(tx, operationId, 'acct_a_third'));
       expect(await stateOf(id)).toBe('NEEDS_PERSON');
     });
 

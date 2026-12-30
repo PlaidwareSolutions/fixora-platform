@@ -53,6 +53,7 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
+import { keepListedRecord } from './record-answers.js';
 import {
   INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
@@ -387,6 +388,13 @@ export async function keptCallAnswers(
   );
   return rows.map((row) => row.compared);
 }
+
+/** G-COM-002-28: a second reference of the call is saved and nobody compared it yet, as after a server that stopped. */
+export const saveUncomparedReference = (
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> => keepListedRecord(tx, operationId, reference);
 
 /** G-COM-005-13: makes the kept answers of a call look like ones saved before their amount was kept. */
 export async function forgetAnswerAmounts(tx: Transaction, operationId: string): Promise<void> {
