@@ -1070,7 +1070,7 @@ No state, arrow, event, permission or table changes.
 No state, arrow, event, permission or table changes. It replaces the second point of the amendment "a refund is always sent" (G-COM-002-23).
 
 - **A refund that ended and took nothing no longer counts** when it was never sent, or its only try was refused by the provider, no report about it says anything other than declined, and the provider's own record never showed it paid. Before, a report that said "declined" made it count for good.
-- **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. No command frees such an amount yet (G-COM-002-29).
+- **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. Two people free such an amount with the provider's record (`CONFIRM_NOT_TAKEN`, amendments of 2026-12-29; G-COM-002-29).
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
 
 # Amendment 2026-12-28: a refund asked for before the news is not sent after it (G-COM-002-23; section 7)
@@ -1111,7 +1111,7 @@ No state, arrow, event or permission changes.
 
 - **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `SEND_AGAIN` (until 2026-12-29 a `READ`), for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
 - **After that** nothing is sent. The request is closed, its item stays open, and a `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
-- **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (C-20, adopted by the lead for test money; G-COM-002-29).
+- **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (C-20, adopted by the lead for test money). Two people can confirm that it took nothing (amendments of 2026-12-29; G-COM-002-29).
 - **Section 15.** `payment.request.not-sent-again` records the end with a fixed reason code.
 
 # Amendment 2026-12-28: a payment whose hold ended before the charge ends too (G-COM-005-14, G-COM-005-24; sections 5, 7 and 15)
@@ -1276,7 +1276,7 @@ AUTHORIZED -> AUTH_FAILED
 - **Section 7: `CONFIRM_NOT_TAKEN` on two more refunds,** which did arrive and gave nothing back themselves: one that was sent more than once and then declined, and one that the provider shows only under the reference of another recorded refund. All limits of the amendment above hold.
 - **Section 8.** Staff see on the request what can be confirmed, with which amount and whether it takes a second person (`refund_shown`). A refund that was paid with another amount shows both (`amount` is what was given back, `asked_amount` what was asked for).
 - **What is still owed (beside section 8).** A declined refund reads `not_paid` too, not only one that never arrived. The payer reads `CLOSED` while the bank decides a dispute, because nothing is promised then; staff still read `OWED`. An item for staff names the refund that it is about (`refund_id`). One rule says what is still owed, for the payer, for staff and for the commands: other refunds of the payment that are paid or on their way and give back as much cover it. Each amount counts once, for the oldest one that is owed first. Staff then read `CLOSED` and `covered` (and `given_back` once they were paid), and `RetryDeclinedRefund` is refused (`REFUND_COVERED`). When they give back a part, both read what is left (`still_owed_amount`), and only a new refund of the rest is possible (`REFUND_PARTLY_COVERED`). A later refund that was not paid and that a person closes as not owed covers nothing any more; when the item of the earlier one is closed already, a new one is opened.
-- **Section 6: a declined refund that is given back stops counting.** Once paid refunds gave all of it back, or a part while the one that is asked for now gives the rest, it no longer counts against what can still be refunded, under the proof that sending it again needs. That is read when staff ask and once more under the payment's lock before the send. Its record does not change: a refund that was sent is never withdrawn (record of 2026-12-24).
+- **Section 6: a declined refund that is given back stops counting.** Once paid refunds gave all of it back, or a part while the one that is asked for now gives the rest, or once a person closed it as not owed (G-COM-002-29), it no longer counts against what can still be refunded, under the proof that sending it again needs. That is read when staff ask and once more under the payment's lock before the send. Its record does not change: a refund that was sent is never withdrawn (record of 2026-12-24).
 - **Section 15.** The audit row of the confirmation names both people and both amounts.
 - **Section 16.** `commerce.refund_confirmations` (migration `0183`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
 
@@ -1303,6 +1303,8 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Only what was said about that very refund is set aside.** A report, an answer of the call or the provider's list may tell of another refund at the provider that names the same request. That still counts against the limit, and its item stays open for a person. While the provider's list does not agree with Fixora's records, no item is closed by the confirmation.
 - **A report that it was paid after all** never records it by itself. It opens a `PROVIDER_ANSWER_CONFLICT` item, which stops every other refund of the payment. A new read and its confirmation settle it, never by the person who took the record back, and never above what was charged.
 - **`ResolveReconciliationItem`** does not close the last item about such a refund while the provider's last word is that it failed (`CONFIRMATION_WAITING`): the way out is the read and its confirmation.
+- **An answer can be older than the report.** The same request sent again gets the provider's first answer back unchanged. When the provider has already reported that this very refund failed, "paid" is not recorded: the request ends with a person, under a `PROVIDER_ANSWER_CONFLICT` item, and no `REFUND_COMPLETED` is published. "Pending" never replaces a report that it was paid.
+- **Its end, and that of every refund that was answered as paid or pending, was never recorded as paid, and failed afterwards:** `CONFIRM_NOT_TAKEN`, as in the two amendments above, with all their limits. One person asks, the provider shows that refund as failed and its list agrees with Fixora's records, and another person confirms. Until then it counts.
 - **Other domains** are not told with an event that a published `REFUND_COMPLETED` no longer holds. None of them keeps an amount from it today; one that does must read the payment.
 - **Section 15.** `payment.refund.take-back` names both people, the reason, the read and the time of the record that was taken back.
 - **Section 16.** `commerce.refund_take_backs` (migration `0184`): which read, who asked, who confirmed. The database lets a refund leave `COMPLETED` only with such a row, and refuses the same person twice. Rows are never changed.
@@ -1315,8 +1317,6 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 7: `StartPayeeOnboarding`, `RenewPayeeOnboardingAddress` and `RecoverPayeeAccount`** (not its `LOOK`) record that person before the provider is asked. They refuse a person who released or repeated a payout of that company (`PAYOUT_SENT_BY_YOU`), so the rule holds in both orders; another staff member does the setup.
 - **Section 16.** `commerce.payee_setup_people` (migration `0185`): company, provider, person, since when. Rows are never changed. The database itself refuses such a release and such a repeat, and the record of a person who already released or repeated. Commands and database take one lock per company and provider, so that a release and a setup at the same moment cannot both pass. Just before the money is sent Fixora looks once more at who released and who repeated; if one of them is in this list, nothing is sent (`PROVIDER_CALL_NOT_SENT`) and another person starts the payout again.
 - **Refunds (OD-COM-002-05).** Whoever confirmed that a refund took nothing (`CONFIRM_NOT_TAKEN`), or that a recorded refund failed (G-COM-005-37), is refused by `RefundPayment` and `RetryDeclinedRefund` on that payment (`SECOND_PERSON_NEEDED`), until later refunds that are recorded as paid cover it. The one who asked the provider is not refused for that. Staff see who confirmed it (`not_taken_by_user_id`). The check of earlier refunds stays as it is.
-
-- **Section 16.** `commerce.refund_confirmations` (migration `0183`): which read, who asked, who confirmed. The database refuses the same person twice. Rows are never changed.
 
 # Amendment 2026-12-29: a charge that was sent more than once and then declined (G-COM-005-12 d; sections 7 and 8)
 
@@ -1495,6 +1495,29 @@ Recorded as "recommended option taken under the part-owner's standing instructio
 - **Section 16.** `commerce.not_taken_reads.hold_gone` is also used for a first hold, with this meaning. New: `commerce.not_taken_read_holds`, the provider's references of the holds of the request that such a read showed. Append only, CONFIDENTIAL, kept like the read.
 - **A raise of a hold to another amount than asked** needs no command of its own: the earlier hold stays the recorded one, nothing is charged beside it, a person looks at the item and closes it, and the homeowner can ask for the raise again. A provider that holds more than the approved price may refuse to lower it; the raise then reads as not raised, and staff are told.
 - **Still without a command** (register G-COM-005-15): a hold in this homeowner's own list that names no request of Fixora. The payment waits, and the last item stays (`REQUEST_STUCK`).
+
+# Amendment 2026-12-30: a payment is shown as of one moment (section 8)
+
+- `GetPayment`, `GetRefund`, the staff view and, for a held payment, `GetPaymentStatus` read a payment with several statements. When the payment, one of its requests or, for staff, one of its items moved meanwhile, everything is read once more under the payment's lock. So a query never shows the state from before a provider's answer beside what the answer brought.
+- An unchanged payment is not locked. `GetPaymentStatus` asks Service Execution for the approved price before that lock, never under it.
+- Commands answer after they locked or saved the payment. Those that only ask the provider do neither, so their answer is read in the same way: `CheckCaptureAgain`, `CheckPaymentDisputes`, and `ReconcilePayment` with `READ` or `SEND_AGAIN`. What they decide does not change.
+- The homeowner's page reads the status and then the payment. Both carry the payment's version. When the two differ, the page reads both again at once, at most twice; if they still differ it shows the last answer and reads again after five seconds.
+
+# Amendment 2026-12-30: a refund that was paid while a dispute was being reported (G-COM-002-26; sections 5, 7 and 8)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last parts. No state, arrow, event, permission or table is new.
+
+- **When.** A refund was sent, and the dispute of the same charge was recorded before the provider's answer. The payment reads `DISPUTED`, and the answer that the refund was paid is refused: a report or an answer alone records no refund beside a dispute.
+- **Section 7: `READ` and `CONFIRM` by two people.** Another person than the one who asked the provider confirms it (`SECOND_PERSON_NEEDED`), also when the provider shows exactly what was asked, and only when the provider's list of refunds was read to its end. For a charge that two people recorded (G-COM-005-16) one person is enough, as before.
+- **Section 5.** The payment stays `DISPUTED`. `REFUND_COMPLETED` says how much of the charge was refunded. When that refund fails afterwards, its record is taken back by two people (G-COM-005-37), and the payment stays `DISPUTED` too.
+- **What does not change.** No refund can be asked for or sent beside a dispute. Together never more than was charged, and the whole charge as one refund is refused as on a `CAPTURED` payment (OD-COM-003-01). The payout stays refused (`REFUND_RECORDED`). Who bears a lost dispute is not decided (G-COM-005-6).
+
+# Amendment 2026-12-30: a card that does not accept the raise of a hold (G-HO-013-H5-1; sections 7 and 8; ADR-0023 RH-11)
+
+**Status: in force for test money only; looked at again before live keys.**
+
+- **Section 7: `AdjustAuthorization`.** A raise that the provider refused outright counts like a declined one: the next request is a new hold in place of the old one, not the same raise again. A raise that never arrived is still raised again.
+- **Section 8: `GetPaymentStatus`.** `hold_replacement.method_not_accepted` says which card was declined for the new total: `EARLIER_CARD`, `ENTERED_CARD` or `BOTH_CARDS`. The homeowner's page then offers another card or support, and the earlier card only when that one was not declined. A request that the provider refused for another reason says nothing about the card. No text of the provider is shown.
 
 # Amendment 2026-12-29: a refund that Fixora never asked for (FIX-COM-005 box 4; sections 5, 7, 8, 15 and 16)
 

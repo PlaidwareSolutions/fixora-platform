@@ -1040,16 +1040,24 @@ function captureConfirmed(
 
 // RefundPayment ---------------------------------------------------------------------------------
 
-/** Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. */
+/**
+ * Section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), so nothing completes such a refund. The same while
+ * an ordinary charge is disputed: what the captured payment could not record, the disputed one cannot either.
+ */
 export const isWholeRefundOfCaptured = (
   payment: Payment,
   input: {
     readonly captures: readonly PaymentCapture[];
     readonly refunds: readonly Refund[];
     readonly amount: Money;
+    /** Two people took the charge into the record. */
+    readonly recordedCharge: boolean;
   },
 ): boolean =>
-  payment.state === 'CAPTURED' &&
+  (payment.state === 'CAPTURED' ||
+    (payment.state === 'DISPUTED' &&
+      !input.recordedCharge &&
+      !input.refunds.some((r) => r.status === 'COMPLETED'))) &&
   equals(
     add(
       refundTotal(
@@ -1242,7 +1250,8 @@ export function withdrawUnsentRefund(
 /**
  * G-COM-005-37 (test money): a refund that is recorded as paid failed at the provider afterwards, one person
  * asked the provider and another one confirms it. The refund is asked for and not paid again, and the payment
- * stands where the other refunds leave it. The caller proves it under the request's and the payment's lock.
+ * stands where the other refunds leave it; a `DISPUTED` one stays `DISPUTED`. The caller proves it under the
+ * request's and the payment's lock.
  */
 export function takeBackRefund(
   payment: Payment,
@@ -1257,7 +1266,8 @@ export function takeBackRefund(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   assertOwnRows(input.refunds, payment, operation, 'refunds');
-  assertMove(payment, operation);
+  const disputed = payment.state === 'DISPUTED';
+  if (!disputed) assertMove(payment, operation);
   const refund = input.refunds.find((r) => r.id === input.refundId);
   if (refund === undefined) throw precondition('REFUND_UNKNOWN');
   if (refund.status !== 'COMPLETED' || refund.completedAt === null) {
@@ -1265,7 +1275,7 @@ export function takeBackRefund(
   }
   if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
   const othersPaid = input.refunds.some((r) => r.id !== refund.id && r.status === 'COMPLETED');
-  const stays = payment.state === 'PARTIALLY_REFUNDED' && othersPaid;
+  const stays = disputed || (payment.state === 'PARTIALLY_REFUNDED' && othersPaid);
   return Object.freeze({
     ...(stays ? keep(payment) : move(payment, operation)),
     completedAt: refund.completedAt,
@@ -1314,7 +1324,9 @@ export function recordFoundRefund(
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose
- * charge two people took into the record stays `DISPUTED` (G-COM-005-16).
+ * charge two people took into the record stays `DISPUTED` (G-COM-005-16). So does an ordinary one whose refund was
+ * paid while the dispute was being reported (G-COM-002-26), but only when two people confirm it: a fact alone
+ * never records a refund beside a dispute.
  *
  * `confirmedByTwo` (G-COM-005-17): one person asked the provider and another one confirms what it shows, so the
  * refund is recorded with that amount, also when it is not the one asked for. Never more than was charged.
@@ -1359,11 +1371,12 @@ export function completeRefund(
     ) {
       return ALREADY_APPLIED;
     }
-    const disputed = payment.state === 'DISPUTED' && input.recordedCharge === true;
+    const byTwo = input.confirmedByTwo === true;
+    const recordedCharge = input.recordedCharge === true;
+    const disputed = payment.state === 'DISPUTED' && (recordedCharge || byTwo);
     if (!disputed) assertMove(payment, operation);
     if (refund === undefined) throw precondition('REFUND_UNKNOWN');
     if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-    const byTwo = input.confirmedByTwo === true;
     if (byTwo && input.confirmer === undefined) {
       throw new TypeError(`${operation}: two people confirm, so the second one is named`);
     }
@@ -1400,7 +1413,10 @@ export function completeRefund(
       completedAt: appliedAt,
       providerReference: fact.providerReference,
     });
-    if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+    const { captures, refunds } = input;
+    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount: refunded, recordedCharge })) {
+      throw precondition('FULL_REFUND_FROM_CAPTURED');
+    }
     if (disputed || (payment.state === 'PARTIALLY_REFUNDED' && !full)) {
       return Object.freeze({ ...keep(payment), completion });
     }

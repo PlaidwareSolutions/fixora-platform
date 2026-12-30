@@ -214,6 +214,23 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     await held();
   });
 
+  /** It never arrived: one person asks the provider after its time, and another one ends it. */
+  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+    await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+    const nothing = succeed({ found: false, ...seen } as never);
+    fake.scripts.getPaymentStatus.script(nothing, nothing);
+    await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+      resolverUserId: STAFF,
+    });
+    const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+      ?.read;
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(
+      await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
+    ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+    await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+  };
+
   describe('the new total', () => {
     beforeEach(() => {
       approveChange(world, job, NEW_TOTAL);
@@ -380,19 +397,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const { operationId } = await askAndSend(
         scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
       );
-      await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
-      const nothing = succeed({ found: false, nothingTaken: true } as never);
-      fake.scripts.getPaymentStatus.script(nothing, nothing);
-      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
-      const read = (await staffView()).intents.find((i) => i.operation_id === operationId)
-        ?.not_taken?.read;
-      expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
-      expect(
-        await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
-      ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
-      await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+      await endedByTwo(operationId);
       expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       await askAndSend(made());
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
@@ -1005,6 +1010,88 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       await askAndSend(made());
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('the provider refuses the raise itself: the same raise is not offered again, and nothing is said about the card', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await status()).toMatchObject({
+        hold_raise: 'NOT_RAISED',
+        hold_replacement: {
+          reason: 'NEW_TOTAL',
+          standing: 'NOT_RAISED',
+          both_holds_may_show: true,
+        },
+      });
+      expect(await notAccepted()).toBeUndefined();
+      // nor by a new hold that the provider refuses, for example because the earlier card cannot be read
+      next();
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect((await status()).hold_replacement).toMatchObject({ standing: 'NOT_RAISED' });
+      expect(await notAccepted()).toBeUndefined();
+      // the same card once more is a new hold, never the refused raise
+      await askAndSend(made());
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    const notAccepted = async () => (await status()).hold_replacement?.method_not_accepted;
+    /** The requests are told apart by when they were asked. */
+    const next = () => {
+      world.now = new Date(world.now.getTime() + 1_000);
+    };
+    const declineNew = async (card?: string) => {
+      next();
+      fake.scripts.replaceAuthorization.script(answered('DECLINED', NEW, null));
+      await app.providerCalls.advance(followUpOf(await ask(card)));
+    };
+
+    test('declined: the page is told which card, and both once both were', async () => {
+      fake.scripts.adjustAuthorization.script(answered('DECLINED', OLD, null));
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBe('EARLIER_CARD');
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      await declineNew();
+      expect(await notAccepted()).toBe('BOTH_CARDS');
+      // the last one was refused for another reason: nothing is said about its card
+      next();
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask('pm_third')));
+      expect(await notAccepted()).toBeUndefined();
+    });
+
+    test('only the entered card was declined: the earlier one was not declined for this total', async () => {
+      await declineNew('pm_other');
+      // the hold of the earlier card can still be raised, so no new hold is offered instead
+      expect(await status()).toMatchObject({ hold_raise: 'NOT_RAISED', hold_replacement: null });
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      next();
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await notAccepted()).toBeUndefined();
+      await declineNew('pm_other');
+      expect(await notAccepted()).toBe('ENTERED_CARD');
+    });
+
+    test('a raise that never arrived says nothing about the card: it is raised again', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+      );
+      const first = followUpOf(await ask());
+      await app.providerCalls.advance(first);
+      // the hold still keeps the earlier amount
+      await endedByTwo(first.operationId, { holdStands: true, heldAmount: job.price });
+      const { hold_raise, hold_replacement } = await status();
+      expect([hold_raise, hold_replacement]).toEqual(['NOT_RAISED', null]);
     });
 
     test('another card is always a new hold: a hold cannot move to it', async () => {

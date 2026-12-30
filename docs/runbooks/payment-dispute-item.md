@@ -24,7 +24,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. It is not sent either when the person who asked for it then closes the item or asks for the check: another person asks for the refund, or sends it again. Look at the provider first. **When Fixora could not record the dispute, closing its item is not enough** (G-COM-005-34): the check below must show how it ended.
 
-**If the dispute is real, do not refund while it is open:** the bank may give the same money back. Once it has ended, the check of the disputes says what the bank gave back, and Fixora lets only the rest be refunded. Until then it refuses "Send again what the provider did not take" (`SEND_AGAIN`) too (`DISPUTE_REPORTED`), and afterwards to whoever closed an item of the dispute or asked for the check (`SECOND_PERSON_NEEDED`). `READ` only asks the provider and never sends a refund. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
+**If the dispute is real, do not refund while it is open:** the bank may give the same money back. Once it has ended, the check of the disputes says what the bank gave back, and Fixora lets only the rest be refunded. Until then it refuses "Send again what the provider did not take" (`SEND_AGAIN`) too (`DISPUTE_REPORTED`), and afterwards to whoever closed an item of the dispute or asked for the check (`SECOND_PERSON_NEEDED`). `READ` only asks the provider and never sends a refund. **To end a refund that was tried and must not go out:** a day after Fixora first tried it, one staff member checks it with the provider on the payment's page, and another one confirms there that it took nothing. Nothing is sent, and the refund no longer counts. If the page does not offer it, tell the commerce lead.
 
 **What to do about a dispute that Fixora could not record,** on a payment that does not read `DISPUTED`, for example because a part was already refunded:
 
@@ -33,6 +33,8 @@ While one of these items about a dispute is open, no refund of the payment is ta
 3. The page shows "Given back by the bank". **Another person,** who did neither, asks for the refund of what is left. If a new report comes in after the check, check again.
 
 A payment that reads `DISPUTED` has no refund, as before, unless two people recorded its charge (see below).
+
+**A refund that was paid just while the dispute was being reported** (G-COM-002-26) is the exception. The money went out, so Fixora must say so. On the payment, press "Check with the provider" at that refund. When the provider shows it as paid, **another person** confirms it. The payment stays disputed, no new refund becomes possible, and the payout stays refused. Tell the commerce lead: the bank may give the same money back a second time.
 
 What comes next for a refund that was already asked for depends on its own open item:
 

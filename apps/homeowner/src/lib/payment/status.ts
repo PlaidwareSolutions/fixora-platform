@@ -333,7 +333,7 @@ export interface RaiseCopy {
   readonly text: string;
   /** The button that asks for the raise; absent where the server allows no request. */
   readonly ask?: string;
-  /** What the button does; shown only together with it. */
+  /** What the buttons do; shown only together with one. */
   readonly askText?: string;
   /** The same with a card that is entered now; only for a new hold. */
   readonly otherCard?: string;
@@ -388,7 +388,15 @@ export const NEW_HOLD_WORDS = Object.freeze({
   notRaised: {
     held: 'Fixora has no confirmation of a new hold. The earlier hold stays, and nothing was charged.',
     ranOut: 'Fixora has no confirmation of a new hold. Nothing was charged.',
+    /** The provider's own no. It does not say whether the earlier hold still stands, so neither does this. */
+    cardNotAccepted:
+      'The card provider did not accept a hold of the new total on the card that was used. This request charged nothing.',
+    cardNotAcceptedAgain:
+      'The card provider did not accept a new hold on the card that was used. This request charged nothing.',
   },
+  /** After a no: the same press would only bring the same answer. */
+  otherWay:
+    'You can use another card for a new hold of the total above, or contact support. A hold is not a charge.',
   waiting:
     'Fixora asked the card provider for a new hold of the total above and has no final answer yet. This request never charges your card.',
   checking:
@@ -415,6 +423,19 @@ export function raiseCopyOf({ standing, newHold }: RaiseView): RaiseCopy {
         support: false,
       };
     case 'NOT_RAISED':
+      if (newHold.cardNotAccepted !== undefined) {
+        return {
+          text:
+            reason === 'NEW_TOTAL'
+              ? words.notRaised.cardNotAccepted
+              : words.notRaised.cardNotAcceptedAgain,
+          // the card of the earlier hold was not declined for this total, so it may still work
+          ...(newHold.cardNotAccepted === 'ENTERED_CARD' ? { ask: words.again } : {}),
+          askText: also(words.otherWay),
+          otherCard: words.otherCard,
+          support: true,
+        };
+      }
       return {
         text: bothMayShow ? words.notRaised.held : words.notRaised.ranOut,
         ask: words.again,
@@ -480,6 +501,8 @@ function currentDelay(
   unsettled: boolean,
 ): number | undefined {
   const payment = data.payment;
+  // what is shown is of two moments: never leave it standing for a minute
+  if (data.moving === true) return PAYMENT_POLL.waitingMs;
   if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;

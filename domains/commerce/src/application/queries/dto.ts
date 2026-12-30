@@ -390,6 +390,8 @@ export interface PaymentStatusDto {
       readonly reason: HoldReplacement['reason'];
       readonly standing: HoldRaise;
       readonly both_holds_may_show: boolean;
+      /** Which cards the bank declined for this total; left out when the last request was not declined. */
+      readonly method_not_accepted?: 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
     } | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;

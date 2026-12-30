@@ -170,6 +170,11 @@ function ConfirmPaidForm({
   const rest = differs
     ? ` It then counts as a refund of ${shown}. If the customer should get another amount in total, ask for a further refund after this.`
     : '';
+  // G-COM-002-26: it was paid while the bank's dispute was being reported
+  const beside =
+    payment.state === 'DISPUTED'
+      ? ' This payment is disputed. Confirming records this refund only: the payment stays disputed.'
+      : '';
   return (
     <ConfirmReadForm
       context={context}
@@ -180,7 +185,7 @@ function ConfirmPaidForm({
       testId={`refund-found-${refund.id}`}
       reportAs="confirm_refund_paid"
       title={`Confirm that the refund was paid: ${shown}`}
-      found={`Asked ${when(paid.read.read_at)}, the provider ${what}.`}
+      found={`Asked ${when(paid.read.read_at)}, the provider ${what}.${beside}`}
       effect={`Confirming records the refund of ${nameOf(refund)} as paid${differs ? ` with ${shown}` : ''} under your name, and closes the open items about it.${rest}`}
       valid={readAmount(paid.amount) !== undefined}
       byAnotherPerson={paid.needsTwo}

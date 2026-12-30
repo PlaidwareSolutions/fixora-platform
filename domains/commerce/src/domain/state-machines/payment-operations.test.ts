@@ -756,6 +756,43 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
     expect(applied(complete(true)).change).toMatchObject({ state: 'DISPUTED' });
   });
 
+  test('G-COM-002-26: two people record a refund beside a dispute; the payment stays DISPUTED, and the whole charge in one step stays blocked', () => {
+    const asked = refund(usd(4_000n));
+    const complete = (
+      amount: bigint,
+      confirmedByTwo: boolean,
+      others: readonly ReturnType<typeof refund>[] = [],
+    ) =>
+      completeRefund(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        askedUnder: OPERATION_ID,
+        captures: [capture()],
+        refunds: [asked, ...others],
+        refundId: asked.id,
+        fact: confirmed({
+          subject: 'REFUND',
+          amount: usd(amount),
+          askedAmount: usd(4_000n),
+        }),
+        confirmer: STAFF,
+        confirmedByTwo,
+      });
+    expect(refusal(() => complete(4_000n, false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    expect(applied(complete(4_000n, true))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+    expect(refusal(() => complete(10_000n, true)).details).toMatchObject({
+      precondition: 'FULL_REFUND_FROM_CAPTURED',
+    });
+    // beside one that was recorded before, the rest may follow, as on a partially refunded payment
+    const before = refund(usd(1_000n), 'COMPLETED', REFUND_2);
+    expect(applied(complete(9_000n, true, [before])).change).toMatchObject({ state: 'DISPUTED' });
+    expect(refusal(() => complete(10_001n, true)).details).toMatchObject({
+      rule: 'REFUND_EXCEEDS_REFUNDABLE',
+    });
+  });
+
   test('the resolution of an open dispute leaves the payment DISPUTED; a repeated resolution is already applied', () => {
     const done = applied(
       resolveDispute(payment('DISPUTED'), {

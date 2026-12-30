@@ -152,6 +152,22 @@ describe('the buttons on the page', () => {
     expect(page(closed('DECLINED', PAID))).not.toContain('needs-another-person');
   });
 
+  it('G-COM-002-26: paid beside a dispute: a colleague records it, and reads that the payment stays disputed', () => {
+    const beside = (reader: string) =>
+      page({
+        ...closed('CONFIRMED', {
+          ...PAID,
+          refund_shown: { amount: usd(5000), needs_second_person: true, read_by_user_id: reader },
+        }),
+        state: 'DISPUTED',
+      });
+    expect(actions(beside(PERSON_ID))).not.toContain(`refund-confirm-${REFUND_ID}`);
+    const theirs = beside(READ_ID);
+    expect(actions(theirs)).toContain(`refund-confirm-${REFUND_ID}`);
+    expect(theirs).toContain('the payment stays disputed');
+    expect(page(closed('DECLINED', PAID))).not.toContain('stays disputed');
+  });
+
   it('once asked again, the older read is named as older and is not confirmed', () => {
     const check = `refund-check-${REFUND_ID}`;
     const line = (markup: string): string =>
