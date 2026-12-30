@@ -1878,6 +1878,33 @@ test('H-5: the provider answers between the two reads of one refresh: the page s
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
 });
 
+test('H-5: a read that takes longer than the 5 s between two reads is not given up: the page shows its answer', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: toRaise(),
+    afterRaise: { requests: ['RESOLVED', 'WAITING'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-ask').click();
+  const raise = page.getByTestId('payment-raise');
+  await expect(raise).toHaveAttribute('data-standing', 'WAITING');
+  // from now on every read of the page needs 7 s
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 7_000));
+    await route.fallback();
+  });
+  stub.payment = {
+    ...toRaise(),
+    version: 4,
+    requests: ['RESOLVED', 'RESOLVED'],
+    raise: 'NOT_RAISED',
+  };
+  await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 40_000 });
+});
+
 test('H-5: an offer that is out of date: the refusal is a changed payment, the page reads again and sends nothing more', async ({
   page,
   signInAs,
