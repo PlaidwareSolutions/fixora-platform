@@ -53,7 +53,7 @@ import {
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
-import { notTakenScopeOf, notTakenStanding } from './not-taken.js';
+import { isRaisePending, notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
@@ -2097,7 +2097,11 @@ async function askIfNotTaken(
       const check = { startedAt: read.startedAt, listed };
       await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
     }
-    const nothingTaken = read.nothingTaken && shown === 'AS_RECORDED';
+    const nothingTaken =
+      read.nothingTaken &&
+      shown === 'AS_RECORDED' &&
+      // the amount of the hold says nothing about a raise that is still pending
+      (read.holdGone || !(await isRaisePending(tx, intent)));
     // settled meanwhile, by a colleague or a report
     if ((await notTakenStanding(runtime, tx, intent)) !== 'ASK') {
       // two people ended it while this read was on its way, and this read shows something of it all the same.
@@ -2253,7 +2257,8 @@ async function askTheRecord(
     }
     if (
       intent.providerOperation !== 'capture' &&
-      intent.providerOperation !== 'releaseAuthorization'
+      intent.providerOperation !== 'releaseAuthorization' &&
+      intent.providerOperation !== 'adjustAuthorization'
     ) {
       if (intent.providerOperation !== 'refund') return { scope };
       const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
@@ -2299,7 +2304,13 @@ async function askTheRecord(
     asked.scope,
     async (tx, kept) => {
       outcome = await onReadKept(runtime, tx, operationId, actor, kept);
-      if (check !== undefined) {
+      // a request that is still open has a refund at the provider that no record names yet: only a read that
+      // says what became of it can be compared with the list
+      const isOver =
+        kept.finding !== 'NOTHING' ||
+        kept.showed === 'PAID_OTHERWISE' ||
+        (await runtime.intents.loadIntent(tx, operationId))?.resolution !== null;
+      if (check !== undefined && isOver) {
         outcome = (await onRefundChecked(runtime, tx, operationId, actor, kept, check)) ?? outcome;
       }
     },
@@ -2347,7 +2358,12 @@ async function onReadKept(
   }
   // a refund shown as paid for another amount or under another name, as still pending, or in an answer
   // nobody can read: nothing can be confirmed from it, and a person is told
-  const showed = intent.providerOperation === 'refund' ? read.showed : null;
+  const isRefund = intent.providerOperation === 'refund';
+  const isOpen = intent.resolution === null;
+  // an open one goes on waiting while it is pending, or shown in an answer nobody can read
+  const showed = isRefund && (!isOpen || read.showed === 'PAID_OTHERWISE') ? read.showed : null;
+  // G-COM-002-16: it failed, and the request still waits for that. A person confirms it, as PC-5a has it
+  const failed = isRefund && isOpen && read.finding === 'DECLINED';
   if (
     read.finding === 'DECLINED' &&
     (await failCountedRefundAgain(runtime, tx, intent, read.readId))
@@ -2356,7 +2372,7 @@ async function onReadKept(
   }
   const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
   if (recorded !== undefined) return recorded;
-  if (read.finding !== 'SUCCEEDED' && showed === null) {
+  if (read.finding !== 'SUCCEEDED' && showed === null && !failed) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
   if (await tellOfChargeAfterTheEnd(runtime, tx, intent, read.finding)) {
@@ -2402,7 +2418,9 @@ async function onReadKept(
           !(showed === 'PAID_OTHERWISE' && isPendingItem(intent, i))),
   );
   const kind =
-    read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
+    read.finding === 'SUCCEEDED' || failed || pending
+      ? 'CONFIRMATION_REQUIRED'
+      : 'PROVIDER_ANSWER_CONFLICT';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
@@ -2807,6 +2825,17 @@ async function advanceInContext(
         conflict: saved?.conflict === true,
       });
     }
+  }
+  if (
+    options.read === true &&
+    providers !== undefined &&
+    outcome.kind === 'RESULT' &&
+    !outcome.conflict &&
+    outcome.result.status === 'PENDING'
+  ) {
+    // G-COM-002-16: "pending", and nothing was reported since: what the provider's record shows now
+    const about = await askTheRecord(runtime, operationId, run.actor);
+    if (about !== undefined) return about;
   }
   const settled = outcome;
   try {

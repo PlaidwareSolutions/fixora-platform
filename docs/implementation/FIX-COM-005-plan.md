@@ -1515,3 +1515,25 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 **Why the guard of migration 0144 changed.** It lets only a retry clear the payout's recorded reference, so a payout keeps the reference of its last request. When an earlier request is the one that paid, the correction would have recorded the failed request's reference as the paid one, or been refused. The new guard therefore lets `FAILED -> PAID` take another reference, and at the same time demands two people's confirmed check for every such move. The Commerce tables hold that the check names a request of this payout and the reference found paid. **What the database does not hold:** that this payout used the reference in an earlier request. The code holds that: a read asks only about the payouts named for its request and keeps only one of those as paid (test "a read never keeps a payout that was not named for the request"). The guard relies on the confirmed check. The provider call records are platform tables, and no Commerce trigger reads those.
 
 **Read as written, this does not tick box 4.** Still without a command: a request sent more often than payouts are named for it, a payout nobody named, a released one that holds the reference of another one, one of another amount, and two that were paid. Each stays blocked with an open item. The first two may be settled by a complete list of the account's payouts at the provider; that is the next step. The last two need a rule of the owner for the difference.
+
+## A raise or a refund that stays "pending" (2026-12-30, G-COM-002-16 and G-COM-002-33, its own pull request)
+
+**Test money only.** Recommended option under the part-owner's standing instruction.
+
+**The rule in one line.** Staff can ask the provider about a request that it answered with "pending", and a person confirms what the provider then shows.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| PE-1 | A refund is asked for by the provider's own number from its answer | The provider named it, so nothing has to be searched for |
+| PE-2 | "Paid" and "failed" each wait for a person to confirm that read | A read is never applied by itself (ADR-0019 PC-5a) |
+| PE-3 | A refund that failed ends its request as a report of it would, and it is still owed | The steps after it exist already: two people see that nothing was paid, then it is asked for again |
+| PE-4 | A raise counts as made only when the hold keeps exactly the asked amount | The provider keeps no record of the raise itself |
+| PE-5 | The old amount proves nothing while the raise is pending | It may still be raised |
+| PE-6 | A hold that is gone and was never charged ends the raise and its payment, by two people | Nothing can be raised or charged on it any more. Same steps as for a lost raise |
+| PE-7 | A report that comes later is only compared | A raise that was confirmed is never recorded twice |
+| PE-8 | An ended refund that was shown as pending once is also asked for by that number | Otherwise "not found" would hold back every further refund for good |
+| PE-9 | A raise whose answer was lost, and whose hold keeps the new amount, is confirmed in the same way | Until now it waited until its hold ended |
+
+**Open, by area.** What follows when a request stays "pending" for good: an owner's question, before live keys. The sandbox run is part of Z-63.
+
+Tests: `pending-end.integration.test.ts`, `not-taken.integration.test.ts`, `read-offer.test.ts`, `refund-offer.test.ts`, `ask-words.test.ts`, `not-taken.test.ts`, `reads.test.tsx`.

@@ -1193,7 +1193,12 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION' | 'AUTHORIZATION_RELEASE';
+      readonly subject:
+        | 'REFUND'
+        | 'CAPTURE'
+        | 'AUTHORIZATION'
+        | 'AUTHORIZATION_ADJUSTMENT'
+        | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
       /** `null`: only the reports that joined one of these requests. */
       readonly providerReference: string | null;

@@ -1320,6 +1320,21 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 15.** `payment.refund.outside.propose` and `payment.refund.outside.confirm` name the refund, the record, the person and the reason; the confirmation names both people. The reference is in neither.
 - **Section 16.** `commerce.refund_outside_records` and `commerce.refund_outside_confirmations` (migration `_commerce-refund-outside-records.sql`). The database refuses the same person twice, a second confirmation of a record, more than the refund, and a confirmation for a refund that is recorded as paid. Rows are never changed or deleted.
 
+# Amendment 2026-12-30: a raise or a refund that the provider answered with "pending" (G-COM-002-16, G-COM-002-33; sections 7, 8 and 15)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No action, state, event, table or permission is new.
+
+**The case.** The provider took a raise or a refund, answered "pending" and never reported on it. The request stayed open, and nobody could ask.
+
+- **Section 7: `ReconcilePayment READ`** now asks the provider for such a request, and nothing is sent again. A refund is asked for by the provider's own number from that answer. For a raise the hold itself is read.
+- **Section 7: `CONFIRM`** records what the read showed, by its id. A refund that was paid is recorded as paid. One that failed ends its request as a report of it would (`PROVIDER_DECLINED`), and the money is still owed. A hold that keeps exactly the asked amount is recorded as the raised hold. The same serves a raise that did arrive and whose answer was lost.
+- **Once only.** A report that comes after the confirmation changes nothing. One that comes before it settles the request, and the confirmation is refused.
+- **Proves nothing:** a refund that is still pending, not found or unreadable, and a hold that keeps the old amount or any other one. The request goes on waiting.
+- **Section 7: `CONFIRM_NOT_TAKEN`** also ends a raise that is pending, by two people, but only when its hold is gone and was never charged.
+- **An ended refund that was shown as pending once** and is then not found by Fixora's number is asked for once more by the provider's own number from that read (G-COM-002-33).
+- **Section 8.** Staff read `provider_read` for these requests too. The page says since when a request is pending and when it was last asked about.
+- **Not decided:** what follows when it stays "pending" for good. That is an owner's question.
+
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
 
 **Status: in force for test money only. Recommended option taken under the part-owner's standing instruction.** No command, state, event type or permission is new.

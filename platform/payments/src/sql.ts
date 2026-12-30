@@ -152,6 +152,10 @@ export const LATEST_CLOSED_CALL_READ_SQL =
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING' AND NOT coalesce(r.provider_reference = ANY($2::text[]), false)";
 
+/** G-COM-002-33: the refund that the newest "still pending" read of a request named. */
+export const CLOSED_CALL_PENDING_REFERENCE_SQL =
+  "SELECT showed_reference FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND showed = 'PENDING' AND showed_reference IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1";
+
 /**
  * Whether a read of a hold, for whatever request, showed it charged for whatever amount, and no newer read of
  * the same request showed that hold gone. `$2`: only reads that began then or later; null for every one.

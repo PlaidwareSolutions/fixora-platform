@@ -77,6 +77,18 @@ describe('a request that may never have arrived (G-COM-002-16)', () => {
     for (const said of Object.values(words)) expect(said).not.toContain('The hold stays');
   });
 
+  it('a raise that is pending did arrive: only a hold that is gone ends it, and the old amount proves nothing', () => {
+    const pending = intent({
+      command: 'AdjustAuthorization',
+      provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+    });
+    const words = notTakenWords(pending, { possible_from: FROM, read: read(false) }, (at) => at);
+    expect(words.ask).toContain('If the hold keeps the higher amount');
+    expect(words.ask).toContain(`from ${FROM} on`);
+    expect(words.noProof).toContain('proves nothing while the request is pending');
+    expect(`${words.ask} ${words.noProof}`).not.toMatch(/may still arrive|never arrived/);
+  });
+
   it('a charge that was declined after an unanswered try: the card was not charged, never "it never arrived"', () => {
     const declined = intent({
       command: 'CapturePayment',

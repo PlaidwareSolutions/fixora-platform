@@ -87,6 +87,7 @@ import {
 import { isRecordedRefundSaidFailed, showsRecordedFailed } from './refund-failed.js';
 import { closeRefundItem } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
+import { wasRefundSaidPaid } from './refund-record.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -892,6 +893,66 @@ async function confirmRefundFailed(
 }
 
 /**
+ * CONFIRM of a refund that the provider answered with "pending" and whose own record now shows it as failed
+ * (G-COM-002-16). The request is closed as one the provider declined, as after a report that says so: the money
+ * is still owed, and an item stays open that says that.
+ */
+async function confirmPendingFailed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  const { operationId } = intent;
+  const { fact } = read;
+  if (fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  // somebody said since, or before under another name, that the money moved
+  if (await wasRefundSaidPaid(runtime, tx, operationId)) throw notApplicable('REPORT_DISAGREES');
+  const about = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  const told = await openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', {
+    resolve: true,
+    fact,
+    actor: personActor(actor),
+  });
+  const kept = told.kind === 'RECONCILIATION' ? told.reconciliationItemId : null;
+  const aboutOthers =
+    fact.providerReference === null
+      ? new Set<string>()
+      : await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+          operationId,
+          providerReference: fact.providerReference,
+        });
+  const closed = about.map((i) => i.id).filter((id) => id !== kept && !aboutOthers.has(id));
+  for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
+  const after = await loadPayment(runtime, tx, payment.id);
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.reconcile.confirm',
+    before: payment,
+    after,
+    reason: input.reason,
+    extra: {
+      operation_id: operationId,
+      refund_id: intent.refundId,
+      reconciliation_item_id: kept,
+      closed_reconciliation_item_ids: closed.join(','),
+      confirmed_by_user_id: actor.userId,
+      provider_read: read.finding,
+      provider_read_id: read.id,
+      provider_read_at: read.readAt.toISOString(),
+      result: 'APPLIED',
+    },
+  });
+  const facts = await readPaymentFacts(runtime, tx, payment.id);
+  return Object.freeze({
+    outcome: 'changed' as const,
+    aggregateId: payment.id,
+    data: Object.freeze({ payment: toPaymentDto(facts), result: 'APPLIED' as const }),
+  });
+}
+
+/**
  * CONFIRM of a refund or charge whose request ended without a result (G-COM-005-13, G-COM-005-12): what
  * the latest read found, applied by this person under the request's and the payment's locks. A closed
  * request keeps the resolution it was closed with; the refund or charge itself is recorded. A rule
@@ -942,6 +1003,9 @@ async function confirmRead(
     const recorded = refunds.find((r) => r.id === intent.refundId);
     if (recorded?.status === 'COMPLETED') {
       return confirmRefundFailed(runtime, tx, input, read, refunds, recorded);
+    }
+    if (intent.resolution === null && read.finding === 'DECLINED') {
+      return confirmPendingFailed(runtime, tx, input, read);
     }
   }
   const ofRefund =
@@ -1181,7 +1245,9 @@ async function confirmNeverArrived(
     await runtime.payments.savePayment(tx, ended.change);
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   }
-  const closed = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  // read again: the item may have been opened just now
+  const named = (await runtime.intents.loadIntent(tx, operationId)) ?? intent;
+  const closed = (await itemsAboutRequest(runtime, tx, named)).filter((i) => i.status === 'OPEN');
   for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
   if (intent.providerOperation === 'capture' || intent.providerOperation === 'refund') {
     // the charge, or the refund, is still owed, and nothing else would show it

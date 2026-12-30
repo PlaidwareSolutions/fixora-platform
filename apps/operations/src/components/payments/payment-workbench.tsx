@@ -14,6 +14,7 @@ import {
   PAYOUT_STATE,
   disputeText,
   itemText,
+  pendingInWords,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -235,6 +236,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[kindOf(intent)]} {amountText(intent.amount)},{' '}
               {when(intent.asked_at)}. {requestInWords(intent.resolution, intent.provider_answer)}
+              {pendingInWords(intent, when) === undefined ? null : (
+                <span data-testid={`pending-${intent.operation_id}`}>
+                  {' '}
+                  {pendingInWords(intent, when)}
+                </span>
+              )}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -349,6 +356,7 @@ export function PaymentBody({
       offer.list,
       offer.confirm !== undefined,
       offer.failed !== undefined,
+      offer.notPaid !== undefined,
     ]),
   );
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);

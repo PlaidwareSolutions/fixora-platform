@@ -28,7 +28,7 @@ import {
   refundPayment,
 } from '../../lib/payments/payment-api';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
-import { readInWords } from '../../lib/payments/read-offer';
+import { openRefundInWords, readInWords } from '../../lib/payments/read-offer';
 import { alreadyListed, refundItemText } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
@@ -210,7 +210,7 @@ export function CallForm({
   const settled = useExceptionReport();
   const asked = `${COMMAND_LABEL[kindOf(intent)]} ${amountText(intent.amount)}`;
   const found = answerInWords(intent);
-  const read = readInWords(intent);
+  const read = readInWords(intent) ?? openRefundInWords(intent);
   const confirm = action === 'confirm';
   const ask = askInWords(intent, when);
   const question = useAskedRead(payment, intent);
@@ -242,8 +242,10 @@ export function CallForm({
       onOk={(data) => {
         reason.set('');
         if (confirm && data.result === 'APPLIED') settled();
-        // only then is the provider's record read; every other answer is dealt with as it is
-        if (!confirm && intent.provider_answer.status === 'UNKNOWN') question.asked();
+        // only then can the provider's record be read; every other answer is dealt with as it is
+        if (!confirm && ['UNKNOWN', 'PENDING'].includes(intent.provider_answer.status)) {
+          question.asked();
+        }
         return confirm ? confirmed(data.result) : ASKED;
       }}
     >

@@ -75,6 +75,32 @@ describe('a refund that is recorded as paid', () => {
   });
 });
 
+describe('a refund that the provider answered with "pending" (G-COM-002-16)', () => {
+  const open = (found: Found) =>
+    offerOf(refund({}), {
+      resolution: null,
+      provider_answer: answer('PENDING'),
+      provider_read: read(found),
+      refund_shown:
+        found === 'SUCCEEDED'
+          ? { amount: usd(5000), needs_second_person: false, read_by_user_id: null }
+          : null,
+    });
+
+  it('is confirmed as paid or as failed once a read shows that, and only waits before', () => {
+    expect(open(null)).toEqual({ request: undefined });
+    expect(open('NOTHING')).toEqual({ request: undefined });
+    const none = { again: false, withdraw: false, check: false, list: false };
+    expect(open('SUCCEEDED')).toMatchObject({ ...none, confirm: { read: { id: READ_ID } } });
+    expect(open('SUCCEEDED')).not.toHaveProperty('notPaid');
+    expect(open('DECLINED')).toMatchObject({
+      ...none,
+      confirm: undefined,
+      notPaid: { id: READ_ID },
+    });
+  });
+});
+
 describe('a refund whose request was closed with a person', () => {
   // the provider's answer, the latest read, what a waiting refund offers, what a given-up one offers
   it.each<[Status, Found, string[], string[]]>([

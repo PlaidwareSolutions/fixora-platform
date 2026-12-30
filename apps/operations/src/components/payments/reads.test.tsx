@@ -7,6 +7,7 @@ import {
   READ_ID,
   intent,
   payment,
+  refund,
   usd,
 } from '../../lib/payments/fixtures';
 import type { PaymentIntent } from '../../lib/payments/offer';
@@ -193,5 +194,68 @@ describe('reading a charge and a hold at the provider', () => {
       closed('charge', 'SUCCEEDED', { amount: { amount_minor: 1.5, currency: 'USD' } }),
     );
     expect(textOf(markup, `charge-found-${OPERATION_ID}`)).not.toContain('$');
+  });
+});
+
+describe('a request that the provider answered with "pending" (G-COM-002-16)', () => {
+  const pending = (
+    command: 'AdjustAuthorization' | 'RefundPayment',
+    found: NonNullable<PaymentIntent['provider_read']>['found'] | null,
+  ): StaffPaymentResponse => {
+    const back = refund({});
+    return payment({
+      state: command === 'RefundPayment' ? 'CAPTURED' : 'AUTHORIZED',
+      refunds: command === 'RefundPayment' ? [back] : [],
+      intents: [
+        intent({
+          command,
+          refund_id: command === 'RefundPayment' ? back.id : null,
+          provider_answer: { status: 'PENDING', amount: null, needs_confirmation: false },
+          provider_read:
+            found === null ? null : { id: READ_ID, found, read_at: '2026-12-21T09:30:00.000Z' },
+        }),
+      ],
+    });
+  };
+  const line = (markup: string) => textOf(markup, `pending-${OPERATION_ID}`);
+
+  it.each(['AdjustAuthorization', 'RefundPayment'] as const)(
+    '%s: the page says since when it is pending and when it was last asked, and offers the question',
+    (command) => {
+      const unread = page(pending(command, null));
+      expect(line(unread)).toMatch(
+        /Pending at the provider since .*2026.*No staff member has asked/,
+      );
+      expect(actions(unread)).toEqual([`ask-${OPERATION_ID}`]);
+      const read = page(pending(command, 'NOTHING'));
+      expect(line(read)).toMatch(/The provider was last asked .*2026/);
+      expect(actions(read)).toEqual([`ask-${OPERATION_ID}`]);
+      expect(textOf(read, 'provider-read')).toContain('Ask again later');
+      // settled: it is not pending any more
+      const done = pending(command, 'SUCCEEDED');
+      const settled = {
+        ...done,
+        intents: done.intents.map((i) => ({ ...i, resolution: 'APPLIED' as const })),
+      };
+      expect(line(page(settled))).toBe('not on the page');
+    },
+  );
+
+  it('a raise that the hold shows is confirmed, and not once it was asked again', () => {
+    const shown = page(pending('AdjustAuthorization', 'SUCCEEDED'));
+    expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `raise-confirm-${OPERATION_ID}`]);
+    expect(textOf(shown, `raise-found-${OPERATION_ID}`)).toContain('now keeps exactly $300.00');
+    // asked again, the older answer is not confirmed any more
+    expect(actions(page(pending('AdjustAuthorization', 'SUCCEEDED'), undefined, READ_ID))).toEqual([
+      `ask-${OPERATION_ID}`,
+    ]);
+  });
+
+  it('a refund that is shown as failed is confirmed, and the page says that no money arrived', () => {
+    const data = pending('RefundPayment', 'DECLINED');
+    const id = data.refunds[0]?.id ?? '';
+    const shown = page(data);
+    expect(actions(shown)).toEqual([`ask-${OPERATION_ID}`, `refund-not-paid-${id}`]);
+    expect(textOf(shown, `refund-found-${id}`)).toContain('The customer did not get the money');
   });
 });

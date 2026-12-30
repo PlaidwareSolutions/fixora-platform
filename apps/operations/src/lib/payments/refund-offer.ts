@@ -39,6 +39,8 @@ export type RefundOffer =
       readonly confirm: ShownPaid | undefined;
       /** It is recorded as paid, and the latest read shows it as failed (G-COM-005-37): take the record back. */
       readonly failed?: ShownFailed;
+      /** The provider answered it with "pending", and the latest read shows it as failed (G-COM-002-16). */
+      readonly notPaid?: NonNullable<PaymentIntent['provider_read']>;
     };
 
 /** What a read shows as paid, which may be another amount than Fixora asked for (G-COM-005-17). */
@@ -100,6 +102,22 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   }
   if (request !== undefined && request.operation_id === payment.refund_list_operation_id) {
     return { request, again: false, withdraw: false, check: false, list: true, confirm: undefined };
+  }
+  if (request?.resolution === null && request.provider_answer.status === 'PENDING') {
+    // its question is the ordinary one of an open request (`callOffer`)
+    const { provider_read: read } = request;
+    const confirm = shownPaid(request);
+    const notPaid = read?.found === 'DECLINED' ? read : undefined;
+    if (confirm === undefined && notPaid === undefined) return NOTHING;
+    return {
+      request,
+      again: false,
+      withdraw: false,
+      check: false,
+      list: false,
+      confirm,
+      ...(notPaid === undefined ? {} : { notPaid }),
+    };
   }
   // paid, or its request is still open or was applied: nothing here is left to a person
   if (refund.status !== 'REQUESTED' || request?.resolution !== 'RECONCILIATION') return NOTHING;

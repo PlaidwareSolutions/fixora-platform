@@ -153,6 +153,36 @@ describe('a hold of another amount than asked (G-COM-005-15)', () => {
   });
 });
 
+describe('a higher hold that was answered with "pending", or whose answer was lost (G-COM-002-16)', () => {
+  const raise = (...intents: Partial<PaymentIntent>[]): StaffPaymentResponse =>
+    payment({
+      state: 'AUTHORIZED',
+      intents: intents.map((i) => intent({ command: 'AdjustAuthorization', ...i })),
+    });
+
+  it.each([
+    ['not read', 'PENDING', null, 'nothing'],
+    ['nothing shown', 'PENDING', 'NOTHING', 'nothing'],
+    ['shown as raised', 'PENDING', 'SUCCEEDED', 'raise confirm'],
+    ['its answer lost, shown as raised', 'UNKNOWN', 'SUCCEEDED', 'raise confirm'],
+    // the recorded answer goes the ordinary way
+    ['answered', 'CONFIRMED', 'SUCCEEDED', 'nothing'],
+    ['being asked now', 'IN_PROGRESS', 'SUCCEEDED', 'nothing'],
+  ] as const)('%s', (_name, status, found, expected) => {
+    const data = raise({
+      provider_answer: answer(status),
+      provider_read: found === null ? null : read(found),
+    });
+    expect(offered(data)).toBe(expected);
+  });
+
+  it('settled already: nothing is confirmed twice', () => {
+    const done = { provider_answer: answer('PENDING'), provider_read: read('SUCCEEDED') };
+    expect(offered(raise({ ...done, ...closed, resolution: 'APPLIED' }))).toBe('nothing');
+    expect(offered(raise({ ...done, ...closed }))).toBe('nothing');
+  });
+});
+
 describe('the hold of an ended job that the provider refused to free (G-COM-004-1)', () => {
   const freeing = (overrides: Partial<PaymentIntent>): StaffPaymentResponse => {
     const whole = intent({ ...closed, provider_answer: answer('NOT_APPLIED'), ...overrides });
