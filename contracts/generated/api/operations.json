@@ -7162,6 +7162,7 @@
         "COMMERCE_PAYEE_ONBOARDING_HELD",
         "COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE",
         "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_PRECONDITION_NOT_MET",
         "COMMERCE_PROVIDER_NOT_CONFIGURED",
         "COMMERCE_REQUEST_INVALID",
         "COMMERCE_WRITE_CONFLICT",
@@ -7206,6 +7207,7 @@
         "COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE",
         "COMMERCE_PAYEE_SETUP_FINISHED",
         "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_PRECONDITION_NOT_MET",
         "COMMERCE_PROVIDER_NOT_CONFIGURED",
         "COMMERCE_REQUEST_INVALID",
         "COMMERCE_WRITE_CONFLICT",
@@ -8946,6 +8948,37 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "listUnreadableProviderEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/reconciliation-items/{reconciliationItemId}/unreadable-events",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_RECONCILIATION_ITEM_NOT_FOUND",
+        "COMMERCE_REQUEST_INVALID",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED"
       ]
     },
     {

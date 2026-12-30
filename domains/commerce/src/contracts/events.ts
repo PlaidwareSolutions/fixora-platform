@@ -160,7 +160,7 @@ export interface DisputeResolvedPayloadV1 {
 
 export interface ReconciliationExceptionCreatedPayloadV2 {
   readonly reconciliation_item_id: string;
-  /** Null when the provider's report matches no payment (every `UNMATCHED_*` kind). */
+  /** Null when the provider's report matches no payment (every `UNMATCHED_*` kind) and for `UNREADABLE_PROVIDER_EVENT`. */
   readonly payment_id: string | null;
   readonly kind: string;
   /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */

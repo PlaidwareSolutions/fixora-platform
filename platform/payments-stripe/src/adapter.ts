@@ -56,6 +56,7 @@ import {
   type StripeClient,
   type StripeFetch,
   createStripeClient,
+  accessRefused,
   failure,
   meaningOf,
 } from './transport.js';
@@ -482,7 +483,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   const rethrow =
     (operation: string) =>
     (meaning: Meaning): never => {
-      throw failure(meaning.kind === 'FAILURE' ? meaning.code : 'PROVIDER_REJECTED', operation);
+      if (meaning.kind !== 'FAILURE') throw failure('PROVIDER_REJECTED', operation);
+      if (meaning.accessRefused === true) throw accessRefused(operation);
+      throw failure(meaning.code, operation);
     };
 
   /**
@@ -1483,6 +1486,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = await send(operation, context, () =>
         stripe.accounts.retrieve(input.payeeReference),
       );
+      // an answer that does not name the account asked for says nothing about it
+      if (account.id !== input.payeeReference) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       return Object.freeze({
         status: payeeStatus(account),
         occurredAt: answeredAt(account, clock),

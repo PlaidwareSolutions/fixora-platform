@@ -608,3 +608,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 Recorded with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kind `PAYEE_NOT_READY`, with a null `payment_id`: the payment provider does not say that a payee company's account is active, and that stopped a payment or a payout. The event names no company. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-29: G-COM-006-3 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with ADR-0021, amendment "an event that cannot be read reaches a person". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.

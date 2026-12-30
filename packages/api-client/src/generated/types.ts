@@ -3436,7 +3436,7 @@ export type PaymentRequestStatus = {
   readonly status: "WAITING" | "RESOLVED";
 };
 
-/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
+/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. amount is what was asked for, and once the refund is COMPLETED what was given back. */
 export type RefundResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3445,7 +3445,12 @@ export type RefundResponse = {
   readonly requested_at: string;
   readonly completed_at: string | null;
   readonly failed_at?: string;
+  readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
+  readonly in_question?: boolean;
+  readonly covered?: boolean;
+  readonly given_back?: boolean;
+  readonly still_owed_amount?: PositiveMoney;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3562,6 +3567,7 @@ export type StaffPayoutResponse = {
   readonly way_out: "SEND_SAME_AGAIN" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
+  readonly set_up_by_user_ids?: readonly string[];
 };
 
 /** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
@@ -3731,10 +3737,20 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly not_taken_by_user_id?: string | null;
+    readonly refund_shown: {
+      readonly amount: PositiveMoney;
+      readonly needs_second_person: boolean;
+      readonly read_by_user_id: string | null;
+    } | null;
+    readonly refund_failed?: {
+      readonly read_by_user_id: string;
+    };
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
+    readonly refund_id?: string | null;
     readonly about_dispute: boolean;
     readonly id: string;
     readonly kind: string;
@@ -3791,8 +3807,33 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly unreadable_events: readonly UnreadableProviderEvent[];
+    readonly unreadable_events_total: number;
+    readonly provider_record: {
+      readonly reference: string | null;
+      readonly amount: {
+        readonly amount_minor: number;
+        readonly currency: string;
+      } | null;
+      readonly occurred_at: string;
+    } | null;
   }>;
   readonly truncated: boolean;
+};
+
+/** An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none. */
+export type UnreadableProviderEvent = {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly provider_account: string;
+  readonly payee_organization_id: string | null;
+};
+
+/** One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page. */
+export type UnreadableProviderEventListResponse = {
+  readonly events: readonly UnreadableProviderEvent[];
+  readonly total: number;
+  readonly next_after: string | null;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -6678,6 +6719,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
+  };
+  readonly listUnreadableProviderEvents: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnreadableProviderEventListResponse;
   };
   readonly listRefusedCompletions: {
     readonly params: undefined;
