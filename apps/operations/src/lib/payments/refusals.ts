@@ -185,7 +185,7 @@ const BY_CODE: Readonly<Record<string, Entry>> = Object.freeze({
   COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE: entry(
     'refetch',
     'The payment setup did not start this time',
-    `The payment provider did not take the request, or an earlier one is still being answered. ${READ_AGAIN} You can start again in a moment: no second account is made. If it keeps happening, tell the commerce lead with the reference below.`,
+    `The payment provider did not take the request, or an earlier one is still being answered. ${READ_AGAIN} You can try once more: no second account is made. If it is refused again, tell the commerce lead with the reference below.`,
   ),
   COMMERCE_PAYEE_SETUP_FINISHED: entry(
     'keep',

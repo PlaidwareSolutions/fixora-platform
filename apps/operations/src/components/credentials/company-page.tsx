@@ -114,7 +114,7 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
           <InvitationPanel context={context} contractorId={contractorId} />
         </div>
         <div className="bench-main">
-          <CompanyPaymentSetup companyId={contractorId} page={company} />
+          <CompanyPaymentSetup companyId={contractorId} page={data} />
           <Technicians company={data} />
           <section
             className="card deeds"

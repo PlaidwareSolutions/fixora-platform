@@ -1160,7 +1160,11 @@ describe('FIX-OPSW-008: getPayeeSetup', () => {
         payeeOnboarding: {
           read: (input: unknown) => {
             asked.push(input);
-            return Promise.resolve({ payee_organization_id: COMPANY, state: 'NOT_STARTED' });
+            return Promise.resolve({
+              payee_organization_id: COMPANY,
+              state: 'NOT_STARTED',
+              addresses_available: true,
+            });
           },
         },
       } as never,
@@ -1179,7 +1183,11 @@ describe('FIX-OPSW-008: getPayeeSetup', () => {
     const names = responseSchemas(operation('getPayeeSetup')).flatMap((schema) =>
       propertyNames((resolve(schema).properties as { data: Schema }).data),
     );
-    expect([...new Set(names)].sort()).toEqual(['payee_organization_id', 'state']);
+    expect([...new Set(names)].sort()).toEqual([
+      'addresses_available',
+      'payee_organization_id',
+      'state',
+    ]);
   });
 });
 

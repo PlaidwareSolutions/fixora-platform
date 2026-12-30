@@ -39,6 +39,8 @@ import { Loading } from '../blocks';
 const REPORTS: ActionReportNames = Object.freeze({ ...PAYMENT_REPORTS, route: '/ops/credentials' });
 const START = 'start-company-setup';
 const NEW_ADDRESS = 'new-setup-address';
+const HAS_ACCOUNT =
+  'This company has its account at the payment provider. Fixora can pay it only after the provider says its setup is finished.';
 
 interface FormProps {
   readonly companyId: string;
@@ -84,13 +86,20 @@ function StartSetup({ companyId, context, take, again }: FormProps & { readonly 
 }
 
 /** The company has its account, but the address where it finishes its setup was lost or ran out. */
-function NewSetupAddress({ companyId, context, take }: FormProps) {
+function NewSetupAddress({
+  companyId,
+  context,
+  take,
+  known,
+}: FormProps & { readonly known: boolean }) {
   const reason = useReason(`company-${companyId}:${NEW_ADDRESS}`);
   return (
     <>
       <p>
-        Use this only if the company has its account at the payment provider and its setup address
-        was lost or ran out. Test money only.
+        {known
+          ? `${HAS_ACCOUNT} Make a new address only if the earlier one was lost or ran out.`
+          : 'Use this only if the company has its account at the payment provider and its setup address was lost or ran out.'}{' '}
+        Test money only.
       </p>
       <PaymentCommand
         context={context}
@@ -112,13 +121,20 @@ function NewSetupAddress({ companyId, context, take }: FormProps) {
   );
 }
 
-function step(state: PayeeSetupResponse['state'], form: FormProps): ReactNode {
-  switch (state) {
+function step(setup: PayeeSetupResponse, form: FormProps): ReactNode {
+  switch (setup.state) {
     case 'NOT_STARTED':
     case 'STARTED':
-      return <StartSetup key="start" {...form} again={state === 'STARTED'} />;
+      return <StartSetup key="start" {...form} again={setup.state === 'STARTED'} />;
     case 'HAS_ACCOUNT':
-      return <NewSetupAddress {...form} />;
+      return setup.addresses_available ? (
+        <NewSetupAddress {...form} known />
+      ) : (
+        <p>
+          {HAS_ACCOUNT} No setup address can be made here: this is switched off in this environment.
+          You have missed nothing. It appears here once it is switched on.
+        </p>
+      );
     case 'NEEDS_PERSON':
       return (
         <p>
@@ -166,7 +182,7 @@ function Setup({
         {done}
         {notice}
         {panels}
-        <NewSetupAddress {...form} />
+        <NewSetupAddress {...form} known={false} />
       </>
     );
   }
@@ -184,7 +200,7 @@ function Setup({
       {panels}
       {state.phase === 'loading' ? <Loading>Reading the payment setup.</Loading> : null}
       {readRefusal === undefined ? null : <PaymentNotice refusal={readRefusal} reads="unsaid" />}
-      {state.phase === 'ready' ? step(state.data.state, form) : null}
+      {state.phase === 'ready' ? step(state.data, form) : null}
     </ShellContext.Provider>
   );
 }

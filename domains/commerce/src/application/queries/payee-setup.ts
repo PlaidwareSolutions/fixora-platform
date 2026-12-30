@@ -28,6 +28,8 @@ export type PayeeSetupState = (typeof PAYEE_SETUP_STATES)[number];
 export interface PayeeSetupDto {
   readonly payee_organization_id: string;
   readonly state: PayeeSetupState;
+  /** Whether a setup address can be made here at all: a fact of the environment, not of the company. */
+  readonly addresses_available: boolean;
 }
 
 export interface GetPayeeSetupInput {
@@ -45,11 +47,16 @@ export async function getPayeeSetup(
   const actor = userActor(input.actor, NAME);
   const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
   await requireOutsider(runtime, actor, payeeOrganizationId);
-  const answer = (state: PayeeSetupState): PayeeSetupDto =>
-    Object.freeze({ payee_organization_id: payeeOrganizationId, state });
   const { providers, onboardingIntents, payeeReferences } = runtime;
+  const addressesAvailable = providers?.payouts.onboardsPayees === true;
+  const answer = (state: PayeeSetupState): PayeeSetupDto =>
+    Object.freeze({
+      payee_organization_id: payeeOrganizationId,
+      state,
+      addresses_available: addressesAvailable,
+    });
   if (providers === undefined) return answer('NOT_AVAILABLE');
-  const { provider, payouts } = providers;
+  const { provider } = providers;
   return requireDatabase(runtime).transaction(async (tx) => {
     // no later request is recorded while a person has the item of an earlier one, so the last one tells
     const last = await onboardingIntents.loadLastOnboardingIntent(
@@ -67,7 +74,7 @@ export async function getPayeeSetup(
     // read after the request, as the start does: both are written in one commit
     const recorded = await payeeReferences.loadPayeeReference(tx, payeeOrganizationId, provider);
     if (recorded !== undefined) return answer('HAS_ACCOUNT');
-    if (!payouts.onboardsPayees) return answer('NOT_AVAILABLE');
+    if (!addressesAvailable) return answer('NOT_AVAILABLE');
     return answer(last?.resolution === null ? 'STARTED' : 'NOT_STARTED');
   });
 }

@@ -41,17 +41,21 @@ async function enter(
   page: Page,
   set: (ps: PaymentStub) => void,
   me: MeAnswer = LEAD,
+  readsCompany = true,
 ): Promise<PaymentStub> {
   const ps = new PaymentStub();
   ps.companySetup = 'NOT_STARTED';
   set(ps);
   const cs = new CredentialStub();
+  cs.companyReadAllowed = readsCompany;
   const stubs = await stub(page, me);
   stubs.handler = (request) =>
     request.path.startsWith('/api/v1/manage/payees/') ? ps.handler(request) : cs.handler(request);
   await page.goto(PAGE);
   await signInWithEmailCode(page);
-  await expect(page.getByTestId('company-name')).toBeVisible();
+  await expect(
+    page.getByTestId(readsCompany ? 'company-name' : 'company-not-permitted'),
+  ).toBeVisible();
   return ps;
 }
 
@@ -132,6 +136,23 @@ test('switched off in this environment: said in words, with no form and no butto
   expect(ps.violations).toEqual([]);
 });
 
+test('the account is there but no address can be made here: said in words, with no button', async ({
+  page,
+}) => {
+  const ps = await enter(page, (s) => {
+    s.companySetup = 'HAS_ACCOUNT';
+    s.addressesAvailable = false;
+  });
+  await expect(section(page)).toContainText(
+    'has its account at the payment provider. Fixora can pay it only after the provider says its setup is finished',
+  );
+  await expect(section(page)).toContainText('No setup address can be made here');
+  await expect(section(page).getByRole('button')).toHaveCount(0);
+  await expect(section(page).getByRole('textbox')).toHaveCount(0);
+  await expectAccessible(page, 'no address here');
+  expect(ps.violations).toEqual([]);
+});
+
 test('an open item comes first: the way to it, and no start', async ({ page }) => {
   await enter(page, (s) => {
     s.companySetup = 'NEEDS_PERSON';
@@ -155,6 +176,7 @@ test('the provider did not take it: the page says so and offers the same request
   await press(page);
   await expect(refusal(page)).toContainText('did not start this time');
   await expect(refusal(page)).toContainText('no second account is made');
+  await expect(refusal(page)).toContainText('If it is refused again, tell the commerce lead');
   await expect(heading(page, START_AGAIN)).toBeVisible();
   await expect(section(page)).toContainText('repeats the same request');
   await expect(section(page).getByLabel('Reason (required)')).toHaveValue(REASON);
@@ -275,6 +297,19 @@ test('the setup cannot be read: no form until it is, and Refresh reads it', asyn
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(heading(page, START)).toBeVisible();
   await expect(refusal(page)).toHaveCount(0);
+});
+
+test('an account that may not read the company: Refresh reads the setup again all the same', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED);
+  const ps = await enter(page, () => undefined, LEAD, false);
+  await expect(heading(page, START)).toBeVisible();
+  // somebody else started it meanwhile
+  ps.companySetup = 'HAS_ACCOUNT';
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(heading(page, NEW_ADDRESS)).toBeVisible();
+  await expect(heading(page, START)).toHaveCount(0);
 });
 
 test('offline the start is off and the reason is kept', async ({ page, context }) => {

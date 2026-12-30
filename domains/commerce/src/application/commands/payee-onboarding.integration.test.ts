@@ -869,7 +869,11 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     const stateOf = async (id: string, on?: CommerceApplication) => {
       const answer = await read(id, on === undefined ? {} : { on });
       // the company and the state, never the account
-      expect(Object.keys(answer).sort()).toEqual(['payee_organization_id', 'state']);
+      expect(Object.keys(answer).sort()).toEqual([
+        'addresses_available',
+        'payee_organization_id',
+        'state',
+      ]);
       expect(answer.payee_organization_id).toBe(id);
       return answer.state;
     };
@@ -942,6 +946,9 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
       const withheld = compose();
       expect(await stateOf(without, withheld)).toBe('NOT_AVAILABLE');
       expect(await stateOf(withAccount, withheld)).toBe('HAS_ACCOUNT');
+      // and no new address either, so the page does not offer what can only be refused
+      expect((await read(withAccount, { on: withheld })).addresses_available).toBe(false);
+      expect((await read(withAccount)).addresses_available).toBe(true);
       expect(await stateOf(without, compose({ noProvider: true }))).toBe('NOT_AVAILABLE');
     });
 

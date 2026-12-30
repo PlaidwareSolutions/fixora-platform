@@ -405,6 +405,8 @@ export class PaymentStub {
   /** How far the setup of the company is, and the answers to its start, in turn, as above. */
   companySetup: PayeeSetupResponse['state'] = 'HAS_ACCOUNT';
   setupStarts: string[] = [];
+  /** Whether this environment makes setup addresses at all. */
+  addressesAvailable = true;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
   loseAnswers = 0;
   readonly requests: Recorded[] = [];
@@ -526,6 +528,7 @@ export class PaymentStub {
       return ok({
         payee_organization_id: setup[1] ?? '',
         state: this.companySetup,
+        addresses_available: this.addressesAvailable,
       } satisfies PayeeSetupResponse);
     }
     const kept = /^\/api\/v1\/manage\/payments\/([^/]+)\/kept-hold$/.exec(path);
