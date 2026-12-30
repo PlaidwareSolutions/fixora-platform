@@ -203,20 +203,29 @@ request itself (`getDispatchRequest`: any state, the fields of a list entry), it
 the account may not see the work orders (`ops_agent` lacks `work-order.staff-read`), the rest is shown,
 that section says so, and the takeover says that a visit under way cannot be seen (G-OPSW-006-6). While
 a request waits for a person, the assign form can list the technicians of its trade and area
-(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Eleven
+(`listTechniciansForRequest`, `dispatch.assign`), only when the person asks: each page is audited. Thirteen
 Fulfillment and Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with
 the review screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
 
 What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
 `MATCHING` list the candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
-candidate or a technician by identifier; eligibility is checked again by the server, never waived);
+candidate or a technician by identifier; eligibility is checked again by the server, never waived), record a try
+to reach the customer, and close the request because the customer asked;
 `ASSIGNED` and `SCHEDULED` the takeover. The state and version are always those of the latest read of the
 request, never of an earlier answer: after a command everything is read again, and actions are off while a
 read is in flight, after a failed one and offline. Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
 Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item
 4, G-OPSW-006-1 A), and Fulfillment refuses any other code from a person.
+
+While a request waits for a person, staff record each try to reach the customer (`recordHomeownerContact`:
+the way and what came of it, two closed lists, no field to type in) and close the request because the customer
+asked (`closeServiceRequestBeforeWork`, a power action). The close is switched on only while the last recorded
+talk is a wish to close (`src/lib/dispatch/contact.ts`, held to Fulfillment's source by
+`contact.contract.test.ts`); the server checks its own record again. Closing because the customer could not be
+reached is not offered: the owner has not approved how many tries and how much waiting that needs, and the
+screen says so. No number is in the code.
 
 The takeover (`takeOverServiceRequest`) is a staff power action and cannot be undone: on
 `AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
@@ -531,7 +540,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `create_company`, `invite_administrator`, `cancel_invitation`, `place_block`, `revise_skills`, `override_availability`,
 `start_verification`, `verify_credential`, `reject_credential`, `confirm_step`, `payment_readiness`, `approve`,
 `reject_technician`, `activate`, `suspend`, `background_check`, `clear_block`; `start_matching`,
-`generate_candidates`, `offer`, `take_over`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
+`generate_candidates`, `offer`, `take_over`, `record_contact`, `close_asked`, `open-case`; `open_claim`, `record_evidence`, `decide_claim`,
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
