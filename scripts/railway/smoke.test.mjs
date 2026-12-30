@@ -1278,6 +1278,38 @@ describe('a Staging rolled back on purpose: --rolled-back --sha <the older commi
     assert.equal(w.calls.fetch.length, 0);
   });
 
+  test('a release that failed counts too: its migration may have run before it did', async () => {
+    const BROKEN = 'e'.repeat(40);
+    const failed = combined(
+      Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          status(service, { state: 'failure', description: 'Deployment failed' }),
+        ]),
+      ),
+    );
+    const onlyInBroken = (args) =>
+      args[0] === 'diff' && args.at(-1) === 'platform/database/migrations' && args.includes(BROKEN)
+        ? { status: 0, stdout: 'platform/database/migrations/0006_broken.sql\0' }
+        : gitWith()(args);
+    const w = back({
+      statuses: { [SHA]: combined(), [NEWER]: combined(), [BROKEN]: failed },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }, { sha: BROKEN }] } },
+      git: onlyInBroken,
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /a migration \(.*0006_broken\.sql\).* may have run even if its release/);
+    assert.equal(w.calls.fetch.length, 0);
+  });
+
+  test('it is refused when GitHub does not list every newer commit', async () => {
+    const w = back({
+      compare: { [SHA]: { status: 'ahead', ahead_by: 300, commits: [{ sha: NEWER }] } },
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /300 commits ahead .* cannot be compared/);
+  });
+
   test('it is refused when git cannot answer whether a migration lies between', async () => {
     for (const command of ['cat-file', 'diff']) {
       const w = back({ git: gitWith({ fails: (args) => args[0] === command }) });

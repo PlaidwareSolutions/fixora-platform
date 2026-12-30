@@ -714,7 +714,8 @@ by what serves: every service has to run that commit now (or, where the commit d
 that is current up to it), healthy, with no deployment on its way. Nothing else changes, and one check is
 stricter: each backend deployed at the commit must find its database at exactly the version its build
 expects (6). Refused, exit 2: without `--sha`, outside Staging, when `main` has deployed nothing newer, and when a
-migration lies between the commit and the newest deployed one. The SUMMARY line carries
+migration lies between the commit and the newest one of `main` (also one whose release failed: its
+migration may have run). The SUMMARY line carries
 `rolled_back=true`, and `promote.mjs` does not accept it for a promotion.
 
 **A proven skip.** When a merge touches no path a service watches, Railway marks that service's
@@ -753,8 +754,10 @@ its start line is there, no FAIL line and every other check passing. After the m
 
 - **No migration between the two commits:** in Railway's dashboard, open each service the release changed,
   its Deployments, the menu of its previous deployment, **Rollback**; or revert the pull request on `main`.
-  The CLI cannot do it: `railway deployment redeploy` only takes the latest deployment of a service. The
-  pre-deploy then plans nothing and the API starts. Freeze merges to `main` meanwhile: the next green
+  The CLI has `railway deployment redeploy --commit <sha>` (5.71.0 or newer), which deploys an older commit
+  once; whether that comes to the same as the dashboard's Rollback is not established, so the rehearsal uses
+  the dashboard. If the pre-deploy step runs, it finds nothing to apply; whether a Rollback runs it is not known
+  before the Staging rehearsal. Freeze merges to `main` meanwhile: the next green
   commit deploys over the rollback. Then run the smoke for the older commit with the option for it:
   `node scripts/railway/smoke.mjs --environment staging --sha <older commit> --rolled-back`. Without the
   option every service is superseded (exit 2).
@@ -764,12 +767,13 @@ its start line is there, no FAIL line and every other check passing. After the m
 - **Gate timeout:** if the API's build and pre-deploy finish more than 240 s after a worker
   started, that worker's deployment fails (`fixora-ai-worker` crash-loops instead) and nothing
   redeploys it until a later commit touches its paths. Once the smoke shows the ledger current
-  (check 6 on the API), deploy that same commit again for the worker: in the dashboard, the worker's
-  Deployments, the menu of the failed deployment **of that commit**, **Redeploy**. A live write, recorded
-  with its commit and UTC time; then rerun the smoke. Not `railway deployment redeploy`: the CLI has no
-  option to name a commit, and takes the latest deployment of the service, which may be another one. If
-  the smoke then refuses with "the newer deployment ... of commit <the same commit> now runs", Railway kept
-  the first deployment's name in its status; the next release that touches the worker settles it.
+  (check 6 on the API), redeploy that commit for the worker:
+  `railway deployment redeploy --service <worker> --environment staging --commit <sha>` from
+  `.railway-link/staging/` (needs CLI 5.71.0 or newer; an older one does not know `--commit`), or in the
+  dashboard the worker's Deployments, the menu of the failed deployment **of that commit**, **Redeploy**. A
+  live write, recorded with its commit and UTC time; then rerun the smoke. If the smoke then
+  refuses with "the newer deployment ... of commit <the same commit> now runs", Railway kept the first
+  deployment's name in its status; the next release that touches the worker settles it.
 
 The Production rollback is the next section (FIX-DEP-008, finding M5).
 

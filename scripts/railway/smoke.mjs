@@ -10,7 +10,7 @@
  * `--rolled-back` says that Staging was put back on purpose to the older commit named by `--sha`
  * (FIX-DEP-008 D-8). Every service is then judged by what serves, as in Production, and every other
  * check stays as it is. It is refused (exit 2) without `--sha`, outside Staging, when no newer commit was
- * deployed, and when a migration lies between the two. Its SUMMARY line carries `rolled_back=true`, which
+ * deployed, and when a migration lies between that commit and the newest one of `main`. Its SUMMARY line carries `rolled_back=true`, which
  * `promote.mjs` never accepts as the Staging pass of a promotion.
  *
  * Production (FIX-DEP-003, hand-off H-1 of FIX-DEP-008 D-4) is refused, exit 2, before any call while
@@ -863,7 +863,11 @@ function resolveSha(gh, targets, requested) {
   );
 }
 
-/** Refuses a commit that is not on `main`; returns the newer `main` commits, oldest first. */
+/**
+ * Refuses a commit that is not on `main`; returns the newer `main` commits, oldest first. GitHub lists a
+ * limited number of them, the oldest: after a rollback (D-8) the newest one has to be known, so a list cut
+ * short is refused.
+ */
 function onMain(gh, targets, sha) {
   const comparison = ghJson(gh, `repos/${targets.repo}/compare/${sha}...main`);
   if (comparison?.status !== 'ahead' && comparison?.status !== 'identical') {
@@ -872,6 +876,11 @@ function onMain(gh, targets, sha) {
     );
   }
   const commits = Array.isArray(comparison.commits) ? comparison.commits : [];
+  if (targets.rolledBack && comparison.ahead_by > commits.length) {
+    throw new Refusal(
+      `main is ${String(comparison.ahead_by)} commits ahead of ${sha}, more than GitHub lists at once; its newest commit cannot be compared`,
+    );
+  }
   return commits.map((commit) => commit?.sha).filter((value) => typeof value === 'string');
 }
 
@@ -929,8 +938,10 @@ const judgedByWhatServes = (targets) =>
 
 /**
  * Proves that `--rolled-back` describes something that can be (D-8), or refuses: a newer `main` commit was
- * deployed to the environment, and no migration lies between the smoked commit and the newest such one. An
- * older build on a newer database is never a good rollback, however healthy it looks. Returns that commit.
+ * deployed to the environment, and no migration lies between the smoked commit and the newest commit of
+ * `main`. Up to `main`, not up to the newest deployed commit: a release whose deployment FAILED may have run
+ * its migration before that. An older build on a newer database is never a good rollback, however healthy it
+ * looks. Returns the newest deployed commit.
  */
 function rolledBackFrom(io, targets, sha, newer) {
   const deployed = [...supersededServices(io.gh, targets, newer).values()];
@@ -940,7 +951,8 @@ function rolledBackFrom(io, targets, sha, newer) {
       `--rolled-back, but no newer main commit was deployed in ${targets.projectName} than ${sha}; run the smoke without it`,
     );
   }
-  for (const commit of [sha, latest]) {
+  const head = newer.at(-1);
+  for (const commit of [sha, head]) {
     if (io.git(['cat-file', '-e', `${commit}^{commit}`]).status !== 0) {
       throw new Refusal(`commit ${commit} is not in the local git; run git fetch origin and rerun`);
     }
@@ -951,15 +963,15 @@ function rolledBackFrom(io, targets, sha, newer) {
     '--no-renames',
     '-z',
     sha,
-    latest,
+    head,
     '--',
     MIGRATIONS_DIR,
   ]);
-  if (diff.status !== 0) throw new Refusal(`git diff ${sha} ${latest} failed`);
+  if (diff.status !== 0) throw new Refusal(`git diff ${sha} ${head} failed`);
   const file = diff.stdout.split('\0').find((name) => name !== '');
   if (file !== undefined) {
     throw new Refusal(
-      `a migration (${file}) lies between ${sha} and ${latest}: never go back over a migration, roll forward (docs/runbooks/bad-deployment-rollback.md, step 3)`,
+      `a migration (${file}) lies between ${sha} and main ${head}, and may have run even if its release failed: never go back over a migration, roll forward (docs/runbooks/bad-deployment-rollback.md, step 3)`,
     );
   }
   return latest;

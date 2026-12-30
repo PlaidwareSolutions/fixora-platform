@@ -52,7 +52,8 @@ service that does not start, or work that waits and is not done.
    On Production: **[owner]**.
 2. **No new migration between the two commits:** in Railway's dashboard, roll each service that the release
    changed back to its previous deployment (Deployments, the menu of that deployment, Rollback), the web apps
-   included. The command line cannot do this. Let nothing merge to `main` meanwhile: on Development and Staging
+   included. The command line can deploy an older commit too (`deploy/railway/README.md`), but whether
+   that is the same as a Rollback is not established. Let nothing merge to `main` meanwhile: on Development and Staging
    the next green commit deploys over the rollback. There it is a live write, recorded with its commit
    and UTC time. On Production: **[owner]**.
 3. **A migration lies between them:** never go back to the older build, and never change or remove a
@@ -76,7 +77,7 @@ service that does not start, or work that waits and is not done.
    release was applied.
 5. **`database migrations pending; not starting`:** see whether the release step of `fixora-api` finished later
    than the worker waited. If it finished, the worker needs the **same** commit again, not an older one: redeploy
-   that commit for that worker from the dashboard (`deploy/railway/README.md`, "Gate timeout"), then run the smoke. The AI worker may
+   that commit for that worker (`deploy/railway/README.md`, "Gate timeout"), then run the smoke. The AI worker may
    have started by itself on one of its restarts; look first. If the release step failed, go to step 4. On
    Production: **[owner]**.
 6. **Data was written wrongly by the bad release:** it is repaired by the owning domain's command or by a
