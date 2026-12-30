@@ -43,6 +43,7 @@ import {
   sweepLater,
   usd,
 } from './application.test-support.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * G-COM-005-44: a first hold, a new hold in place of another, a charge or a release that the provider answered with
@@ -586,21 +587,89 @@ describe('a hold, a charge or a release that the provider answered with "pending
       },
     );
 
-    test('another hold was named for this request before anybody looked: this one is not asked about', async () => {
-      const of = await pending(operation);
-      await report({
-        subject: SUBJECT[operation],
-        outcome: 'CONFIRMED',
-        providerReference: `pi_${randomUUID().slice(0, 12)}`,
-        amount: null,
-        operationId: of.ask.operationId,
+    describe('G-COM-005-48: another hold was named for this request before anybody looked', () => {
+      let of: Asked;
+      let other: Asked;
+      const sees = (hold: Asked, ...shows: unknown[]) => look(hold, shows);
+      const settle = async (hold: Asked) => {
+        expect((await order())[0].hold).toBe(hold.hold);
+        await sees(hold, ...cancelled(hold));
+        expect(await refusalOf(confirm(hold, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(hold);
+      };
+      const staffView = async () => (await paymentOf(of.id)).reported_charge;
+
+      beforeEach(async () => {
+        of = await pending(operation);
+        other = { ...of, hold: `pi_${randomUUID().slice(0, 12)}`, amount: usd(1n) };
+        await reported(other);
       });
-      const before = (await paymentOf(of.id)).authorizations.length;
-      const reads = fake.scripts.getPaymentStatus.callCount;
-      await look(of, []).catch(() => undefined);
-      expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
-      expect(await refusalOf(confirm(of))).toBeDefined();
-      expect((await paymentOf(of.id)).authorizations).toHaveLength(before);
+
+      test('both are gone: each is asked about by itself, two people settle each, and the request ends', async () => {
+        const before = await paymentOf(of.id);
+        expect(await staffView()).toMatchObject({ holds_to_settle: 2 });
+        const [first, second] = await order();
+        await settle(first);
+        expect(await staffView()).toMatchObject({ holds_to_settle: 1 });
+        expect(await resolutionOf(of)).not.toBe('APPLIED');
+        await settle(second);
+        const after = await paymentOf(of.id);
+        expect(after.state).toBe(operation === 'authorize' ? 'AUTH_FAILED' : 'AUTHORIZED');
+        expect(after.authorizations).toEqual(before.authorizations);
+        expect(await openItems(of.id)).toEqual([]);
+        // and the homeowner can go on
+        if (operation === 'authorize') await askHold(of.job, await newPayment(of.job));
+        else await askNewHold(of.job, of.id);
+      });
+
+      test('one of them stands, with exactly the amount asked for: nothing is recorded, and nobody can confirm it', async () => {
+        const [first] = await order();
+        await sees(first, stands(of.amount));
+        expect(await refusalOf(confirm(first))).toBeDefined();
+        const after = await paymentOf(of.id);
+        expect(after.state).toBe(waiting);
+        expect(after.authorizations).toHaveLength(operation === 'authorize' ? 0 : 1);
+        await checkHolds();
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        // the other one comes next, and after that this one again
+        const [next, last] = await order();
+        expect(next.hold).not.toBe(first.hold);
+        await settle(next);
+        await settle(last);
+        expect(await resolutionOf(of)).not.toBeNull();
+      });
+
+      test('a report after one was settled: that one is asked about again', async () => {
+        const [first] = await order();
+        await settle(first);
+        await reported(other);
+        expect(await staffView()).toMatchObject({ holds_to_settle: 2 });
+        expect(await stateOf(of.id)).toBe(waiting);
+      });
+
+      test('one of them was charged: two people record that', async () => {
+        const [first] = await order();
+        await sees(first, ...charged(first, of.amount));
+        expect(await refusalOf(confirm(first, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(first);
+        expect(await captured(of.id)).toEqual([of.amount.amountMinor]);
+      });
+
+      /** The holds in the order in which staff are asked to look at them. */
+      const order = async (): Promise<[Asked, Asked]> => {
+        const next = await inTx(async (tx) => {
+          const runtime = runtimeFor(db(), world, fake.providers);
+          const payment = await runtime.payments.loadPayment(tx, of.id);
+          const intent = await runtime.intents.loadIntent(tx, of.ask.operationId);
+          if (intent === undefined) throw new Error('no request');
+          return (await unsettledHoldsOf(runtime, tx, payment, intent))[0]?.reference;
+        });
+        return next === of.hold ? [of, other] : [other, of];
+      };
     });
 
     test.each([

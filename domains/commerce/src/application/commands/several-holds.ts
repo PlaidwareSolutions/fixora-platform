@@ -46,6 +46,9 @@ export async function severalHoldsOf(
   const call = await readPaymentCall(tx, intent.operationId);
   // the number had carried a request of another kind (G-COM-005-29)
   if (call?.operation !== intent.providerOperation) return [];
+  // it was answered with "pending", so every hold that something named for it is known, before and after the first
+  // one is settled, which closes the request (G-COM-005-48)
+  if (call.status === 'PENDING') return made;
   if (intent.resolution === null && call.status !== 'UNKNOWN') return [];
   if (intent.providerOperation === 'replaceAuthorization') return made;
   for (const hold of made) {

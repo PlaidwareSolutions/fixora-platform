@@ -3,6 +3,7 @@ import {
   type HoldListItem,
   type HoldsRead,
   latestClosedCallRead,
+  listHoldReads,
   listOwnAnswers,
   readPaymentCall,
   readUncomparedAnswer,
@@ -219,6 +220,14 @@ async function goneAtTheEnd(runtime: EndRecords, tx: Transaction, request: Ended
     );
   const answered = named(await listOwnAnswers(tx, request.operationId));
   const seen = new Set(answered.length > 0 ? answered : named(reports).slice(0, 1));
+  // or several, each read by its own reference: those whose newest look showed them gone (G-COM-005-48). What was
+  // told of one since then is asked about there (`unsettledHoldsOf`)
+  const looked = new Set<string>();
+  for (const { reference, gone } of await listHoldReads(tx, request.operationId)) {
+    if (reference === null || looked.has(reference)) continue;
+    looked.add(reference);
+    if (gone) seen.add(reference);
+  }
   return { since: read.readOrder, seen, reports };
 }
 

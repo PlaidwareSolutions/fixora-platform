@@ -932,9 +932,24 @@ Tests: `pending-end.integration.test.ts`, `not-taken.integration.test.ts`, `read
 | PH-10 | The question and the confirmation of a pending release also serve the release of a hold that was replaced. The payment does not move | That hold is no longer the payment's |
 | PH-11 | A report about a new hold that names only the hold, not our request, also counts when it came since the look: cancelled, failed or for another amount refuses "made", and a report that the hold stands refuses "no hold". One that agrees is in nobody's way | The provider's report cannot say that it is about a new hold. Without this, a hold that was cancelled after the look would have been recorded as good, and the earlier, good one freed |
 
-**What still waits.** What follows when the provider goes on saying "pending" for good: the owner's question (with G-COM-002-16). The sandbox run (Z-63). **What Fixora cannot end by itself:** a hold that somebody completed at the provider by hand after "no hold" was confirmed. It opens an item, and staff cancel it on the provider's own page (PH-9). A hold whose answer was **lost** and that the provider then shows as cancelled goes on waiting in the regular check; nobody can end it yet (G-COM-005-46). **Another hold was named for the same request, by a report about our request** (whatever amount it names): the report does not close the request, which stays open, and staff can neither ask about the first hold nor confirm it, because one hold says nothing about the other. A person must look at the provider and tell the commerce lead. No step for staff ends that yet (G-COM-005-48). Once the request is closed with a person, the look at several holds (ADR-0023 RH-16) or at every hold serves it.
+**What still waits.** What follows when the provider goes on saying "pending" for good: the owner's question (with G-COM-002-16). The sandbox run (Z-63). **What Fixora cannot end by itself:** a hold that somebody completed at the provider by hand after "no hold" was confirmed. It opens an item, and staff cancel it on the provider's own page (PH-9). A hold whose answer was **lost** and that the provider then shows as cancelled goes on waiting in the regular check; nobody can end it yet (G-COM-005-46). Another hold was named for the same request: see the next section.
 
 Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter.test.ts` ("the key of a hold never leaves the adapter"), `verifier.test.ts`, `sources.test.ts`, `read-offer.test.ts`, `ask-words.test.ts`, `reads.test.tsx`.
+
+## Two holds named for one request that was answered with "pending" (2026-12-30, G-COM-005-48, its own pull request)
+
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. It opens the step of ADR-0023 RH-16 for one more case. No migration, route, event, state or permission.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| TH-1 | It serves a request for a first hold, or for a new one in place of an earlier one, that the provider answered with "pending" and for which two or more holds were named, by its answer or by a report about our request | Before this, nobody could ask about either hold, and the homeowner stayed blocked |
+| TH-2 | Each hold is asked about by its own reference, one at a time. **Two people settle each:** whoever looked never confirms. A look counts only while it is newer than every report about any of these holds | One that is gone says nothing about the other (RH-16) |
+| TH-3 | A hold that stands settles nothing, also with exactly the amount asked for. Staff cancel it on the provider's own page, and then it is seen as gone | Nobody can say which of two is the one Fixora asked for, and recording one would leave the other without an owner |
+| TH-4 | One that was charged is recorded by two people, as every other charge that Fixora did not ask for | RH-16 |
+| TH-5 | The request ends once every hold is settled: a first payment ends and a new card can be entered; with an earlier hold, that one stays. Settling the first hold closes the request, and the others are still asked about after that | The provider's "pending" stays in the record, so the rule does not depend on whether the request is open |
+| TH-6 | A new card is allowed when the newest look at every hold showed it gone. A report about one of them after that asks for a new look | `holdNewsAfterTheEnd`, `unsettledHoldsOf` |
+
+Tests: `pending-hold.integration.test.ts`, the group named G-COM-005-48.
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 

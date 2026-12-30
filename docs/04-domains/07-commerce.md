@@ -1018,6 +1018,7 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 8.** The staff view of a read names what it showed of the hold (`hold_shown`: `MADE`, `CANCELED`, `UNFINISHED`).
 - **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
 - **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
+- **Two holds were named for one such request (G-COM-005-48).** Each is asked about by its own reference, one at a time, and two people settle each: gone, or charged and then recorded. One that stands settles nothing, also with exactly the asked amount: staff cancel it at the provider first. Once every one is settled, the payment of a first hold ends and a new card can be entered; an earlier hold stays.
 - **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
