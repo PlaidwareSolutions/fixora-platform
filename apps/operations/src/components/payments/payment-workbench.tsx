@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { foundRefundsOf, listRequestApart } from '../../lib/payments/found-refund';
 import { isDeclinedCharge, isNotTaken, notTakenOf } from '../../lib/payments/not-taken';
 import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
@@ -61,12 +62,13 @@ import {
   RefundForm,
 } from './payment-actions';
 import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
+import { FoundRefundActions } from './found-refunds';
 import { KeptHold, KeptHoldDecisions } from './kept-hold';
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
-import { RefundActions } from './refund-actions';
+import { RefundActions, RefundListForm } from './refund-actions';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -325,6 +327,8 @@ export function PaymentBody({
     // no refund is sent beside one that may be unanswered (D-15)
     return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
   });
+  const found = foundRefundsOf(payment);
+  const listApart = listRequestApart(payment);
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
   const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
   const refundReads = count(
@@ -335,7 +339,10 @@ export function PaymentBody({
       offer.failed !== undefined,
     ]),
   );
-  const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
+  const reads =
+    refundReads +
+    found.length +
+    count([toRead?.check === true, toRead?.confirm !== undefined, listApart !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const kept = isHoldKept(payment);
   const offered =
@@ -410,6 +417,24 @@ export function PaymentBody({
             context={context}
             payment={payment}
             offer={toRead}
+          />
+        ) : null}
+        {holds('ask')
+          ? found.map((one) => (
+              <FoundRefundActions
+                key={`found:${one.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                found={one}
+              />
+            ))
+          : null}
+        {listApart !== undefined && holds('ask') ? (
+          <RefundListForm
+            key={`list:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            request={listApart}
           />
         ) : null}
         {refunds.map(({ refund, offer }) => (

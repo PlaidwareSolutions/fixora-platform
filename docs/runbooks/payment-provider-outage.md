@@ -119,6 +119,13 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
      again. If the provider shows it as paid, close the item. If the provider shows it as still on its way, wait and
      check again. Before that the item cannot be closed (`CONFIRMATION_WAITING`), and no other refund of the payment
      is sent.
+   - **A refund that Fixora never asked for**, for example one that somebody made by hand at the provider. One
+     person presses "Check with the provider" at a refund that did not go through, or "Check all refunds of this
+     payment with the provider". The page then shows the refund, and **another** person records it. No money moves.
+     Look at the payment at the provider first. Fixora cannot know who made the refund: whoever did leaves the
+     confirmation to a colleague. Afterwards check the list again before a further refund. If the server refuses it
+     because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
+     lead. Do not make refunds by hand at the provider: they skip the checks of Fixora.
    - **"Was asked for again: see the newer refund"**: the newer one is on its way, or owed itself. If somebody
      closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
      if the customer is owed nothing at all.

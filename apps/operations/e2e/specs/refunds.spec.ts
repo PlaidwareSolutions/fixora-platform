@@ -270,6 +270,63 @@ test('the list of refunds did not match: the look at the whole list is offered a
   expect(ps.violations).toEqual([]);
 });
 
+test('a refund that Fixora never asked for: found by a look at the list, refused to whoever looked, recorded by a colleague', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = refunded('CONFIRMED');
+  const stored = ps.payment(1);
+  // Fixora never asked for a refund, so the list is asked for from the charge
+  stored.refunds = [];
+  stored.intents = [
+    stubIntent(1, { command: 'CapturePayment', resolution: 'APPLIED', resolved_at: AT }),
+  ];
+  stored.refund_list_operation_id = operationId(1);
+  stored.intents = stored.intents.map((i) => ({ ...i, operation_id: operationId(1) }));
+  ps.refundInList = usd(5000);
+  await open(page, ps);
+  const list = page.locator(`[data-action="refund-list-${operationId(1)}"]`);
+  await list.getByLabel('Reason (required)').fill(REASON);
+  await list.getByRole('button', { name: 'Review and confirm' }).click();
+  await list.getByRole('button', { name: /^Confirm: / }).click();
+
+  const found = page.locator('[data-action^="found-refund-"]');
+  await expect(found).toContainText('Record a refund that Fixora never asked for: $50.00');
+  await found.getByLabel('Reason (required)').fill(REASON);
+  await found.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(found).toContainText('if it was you, leave this to a colleague');
+  await expect(found).toContainText('Another staff member than the one who asked');
+  await axe(page);
+  await found.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.locator('[data-section="actions"] [data-refusal]')).toContainText(
+    'Another staff member must confirm this',
+  );
+  expect(ps.payment(1).refunds).toEqual([]);
+
+  // the same finding, asked for by somebody else
+  const asked = ps.payment(1);
+  asked.found_refunds = (asked.found_refunds ?? []).map((f) => ({
+    ...f,
+    read_by_user_id: OTHER_STAFF_ID,
+  }));
+  const named = asked.found_refunds[0]?.id ?? '';
+  await found.getByRole('button', { name: 'Review and confirm' }).click();
+  await found.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(found).toHaveCount(0);
+  await expect(page.getByText('The refund of $50.00 is recorded.')).toBeVisible();
+  expect(ps.payment(1).refunds.map((r) => [r.status, r.amount])).toEqual([
+    ['COMPLETED', usd(5000)],
+  ]);
+  const bodies = posts(ps).map(([, body]) => body as Record<string, unknown>);
+  expect(bodies.map((b) => b.action)).toEqual([
+    'READ',
+    'RECORD_FOUND_REFUND',
+    'RECORD_FOUND_REFUND',
+  ]);
+  expect(bodies.map((b) => b.provider_read_id)).toEqual([undefined, named, named]);
+  expect(ps.violations).toEqual([]);
+});
+
 test('a refund that was not sent yet: refused with the next step, then sent once', async ({
   page,
 }) => {

@@ -31,6 +31,7 @@ import {
   endRefusedRelease,
   confirmReportedCharge,
   endUnchargedPayment,
+  recordFoundRefund,
   takeBackRefund,
   endUntakenAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
@@ -84,6 +85,7 @@ import {
   isRefundListInDoubt,
   uncheckedRefundInTheWay,
 } from './refund-checks.js';
+import { isRefundUndecided } from './refund-found.js';
 import { isRecordedRefundSaidFailed, showsRecordedFailed } from './refund-failed.js';
 import { closeRefundItem } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
@@ -136,12 +138,16 @@ import {
  *
  * G-COM-002-16 (FIX-COM-005 box 2): a request whose answer was lost and that never arrived. `READ` keeps what
  * proves it, and `CONFIRM_NOT_TAKEN` by another person closes the request as one that took nothing.
+ *
+ * FIX-COM-005 box 4: `RECORD_FOUND_REFUND` by another person records a refund that Fixora never asked for and that
+ * the provider's list shows (`refund-found.ts`). It names what was found, as `CONFIRM_NOT_TAKEN` names its read.
  */
 export const RECONCILE_ACTIONS = Object.freeze([
   'READ',
   'CONFIRM',
   'SEND_AGAIN',
   'CONFIRM_NOT_TAKEN',
+  'RECORD_FOUND_REFUND',
 ] as const);
 export type ReconcileAction = (typeof RECONCILE_ACTIONS)[number];
 
@@ -1214,6 +1220,93 @@ async function confirmNeverArrived(
   });
 }
 
+/**
+ * `RECORD_FOUND_REFUND` (FIX-COM-005 box 4): the second person confirms one refund that the provider's whole list
+ * showed and that Fixora never asked for. It is recorded as given back, with the amount the provider shows. No
+ * money moves. Never the person who asked for the list; not once a newer look at the list replaced it, a report
+ * since says that it failed, or a refund that Fixora did ask for may be that very one. The item stays: the list has
+ * to be seen to agree before a further refund goes out.
+ */
+async function confirmFoundRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: Parameters<typeof confirmNeverArrived>[2],
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, paymentId, operationId, checkId } = input;
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent?.paymentId !== paymentId) throw new AppError(COMMERCE_INTENT_NOT_FOUND);
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
+  requireExpectedVersion(payment.version, input.expectedVersion);
+  if (actor.userId === payment.payerUserId) throw notParticipant();
+  if ((await organizationsOf(runtime, actor.userId)).includes(payment.payeeOrganizationId)) {
+    throw notParticipant();
+  }
+  const found = (await runtime.providerEvents.listFoundRefunds(tx, paymentId)).find(
+    (one) => one.id === checkId && one.operationId === operationId,
+  );
+  if (found === undefined) throw notApplicable('READ_REPLACED');
+  if (found.readByUserId === actor.userId) throw notApplicable('SECOND_PERSON_NEEDED');
+  const { provider } = payment;
+  const { providerReference } = found;
+  if (
+    await runtime.providerEvents.isRefundReportedFailed(tx, {
+      provider,
+      providerReference,
+      since: found.startedAt,
+    })
+  ) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  const named = { provider, providerReference };
+  if (
+    (await runtime.providerEvents.findRefundRequestOfReference(tx, named)) !== undefined ||
+    (await isRefundUndecided(runtime, tx, payment))
+  ) {
+    throw notApplicable('OTHER_REQUEST_UNDECIDED');
+  }
+  const recorded = recordFoundRefund(payment, {
+    captures: await runtime.payments.listCaptures(tx, paymentId),
+    refunds: await runtime.payments.listRefunds(tx, paymentId),
+    amount: found.amount,
+    providerReference,
+    readByUserId: found.readByUserId,
+    confirmedByUserId: actor.userId,
+  });
+  const saved = await runtime.payments.savePayment(tx, recorded.change);
+  const refundId = runtime.newId();
+  await runtime.payments.recordFoundRefund(tx, paymentId, saved.version, {
+    refundId,
+    found,
+    confirmedByUserId: actor.userId,
+    recordedAt: runtime.clock(),
+  });
+  await handOver(runtime, tx, intent.command, recorded.transitions, personActor(actor), [
+    { kind: 'REFUND_COMPLETED', paymentId, refundId },
+  ]);
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.refund.record-found',
+    before: payment,
+    after: await loadPayment(runtime, tx, paymentId),
+    reason: input.reason,
+    extra: {
+      operation_id: operationId,
+      refund_id: refundId,
+      provider_read_id: found.id,
+      provider_read_at: found.startedAt.toISOString(),
+      read_by_user_id: found.readByUserId,
+      confirmed_by_user_id: actor.userId,
+    },
+  });
+  const facts = await readPaymentFacts(runtime, tx, paymentId);
+  return Object.freeze({
+    outcome: 'changed' as const,
+    aggregateId: paymentId,
+    data: Object.freeze({ payment: toPaymentDto(facts), result: 'APPLIED' as const }),
+  });
+}
+
 export async function reconcilePaymentCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -1230,16 +1323,17 @@ export async function reconcilePaymentCommand(
     const providerReadId =
       input.providerReadId === undefined ? null : readId(input.providerReadId, 'provider_read_id');
     // only a confirmation names a read
-    if (action !== 'CONFIRM' && action !== 'CONFIRM_NOT_TAKEN' && providerReadId !== null) {
+    if ((action === 'READ' || action === 'SEND_AGAIN') && providerReadId !== null) {
       throw requestInvalid(['provider_read_id']);
     }
     requireProviders(runtime);
     const payment = await runtime.payments.loadPayment(tx, paymentId);
     if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
     requireExpectedVersion(payment.version, input.expectedVersion);
-    if (action === 'CONFIRM_NOT_TAKEN') {
+    if (action === 'CONFIRM_NOT_TAKEN' || action === 'RECORD_FOUND_REFUND') {
       if (providerReadId === null) throw requestInvalid(['provider_read_id']);
-      return confirmNeverArrived(runtime, tx, {
+      const confirm = action === 'CONFIRM_NOT_TAKEN' ? confirmNeverArrived : confirmFoundRefund;
+      return confirm(runtime, tx, {
         actor,
         paymentId,
         operationId,

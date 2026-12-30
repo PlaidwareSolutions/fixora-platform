@@ -20,7 +20,7 @@ import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
-import { isPaidSince, isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
+import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
 import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
 import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
@@ -272,7 +272,7 @@ export async function readStaffPaymentFacts(
     );
   }
   // while its refund is not recorded as paid, the ordinary question about it reads the list too
-  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const listOf = await listRequestOf(runtime, tx, facts.payment);
   const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
   const refundListToAsk =
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
@@ -288,6 +288,7 @@ export async function readStaffPaymentFacts(
   return Object.freeze({
     ...facts,
     refundListToAsk,
+    foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

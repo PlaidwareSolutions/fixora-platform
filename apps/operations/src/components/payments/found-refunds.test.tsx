@@ -1,0 +1,90 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { listRequestApart } from '../../lib/payments/found-refund';
+import {
+  OPERATION_ID,
+  PERSON_ID,
+  READ_ID,
+  REFUND_ID,
+  intent,
+  payment,
+  refund,
+  usd,
+} from '../../lib/payments/fixtures';
+import type { PaymentDeps } from '../../lib/payments/payment-api';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import type { PaymentContext } from './payment-forms';
+import { PaymentBody } from './payment-workbench';
+
+const noop = (): void => undefined;
+
+function page(data: StaffPaymentResponse, permissions = ['payment.reconcile']): string {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const context: PaymentContext = {
+    deps: { drafts: services.drafts } as unknown as PaymentDeps,
+    onDone: noop,
+    onRefetch: noop,
+    onBlock: noop,
+    onNotice: noop,
+  };
+  return render(
+    services,
+    <ShellContext.Provider value={{ userId: PERSON_ID, staleLists: undefined, permissions }}>
+      <PaymentBody payment={data} context={context} notice={null} />
+    </ShellContext.Provider>,
+  );
+}
+
+const withFound = (state: StaffPaymentResponse['state'], by = PERSON_ID): StaffPaymentResponse =>
+  payment({
+    state,
+    found_refunds: [
+      {
+        id: READ_ID,
+        operation_id: OPERATION_ID,
+        amount: usd(5000),
+        read_at: '2026-12-21T10:00:00.000Z',
+        read_by_user_id: by,
+      },
+    ],
+  });
+
+describe('a refund that Fixora never asked for', () => {
+  it('is offered for recording to everybody who may, also to whoever asked for the list', () => {
+    for (const state of ['CAPTURED', 'PARTIALLY_REFUNDED'] as const) {
+      const html = page(withFound(state));
+      expect(html).toContain(`data-action="found-refund-${READ_ID}"`);
+      expect(html).toContain('$50.00');
+    }
+  });
+
+  it('has no button without the permission, and the page says so', () => {
+    const html = page(withFound('CAPTURED'), []);
+    expect(html).not.toContain('found-refund-');
+    expect(html).toContain('not-your-action');
+  });
+
+  it('is only told, with the next step, while a dispute is open or in any other state', () => {
+    for (const state of ['DISPUTED', 'REFUNDED'] as const) {
+      const html = page(withFound(state));
+      expect(html).not.toContain(`data-action="found-refund-${READ_ID}"`);
+      expect(html).toContain(`found-refund-waits-${READ_ID}`);
+      expect(html).toContain('Tell the commerce lead');
+    }
+  });
+
+  it('offers the look at the list from the charge only when no refund on the page offers it', () => {
+    const charge = intent({ command: 'CapturePayment' });
+    const asked = { refund_list_operation_id: OPERATION_ID };
+    const apart = payment({ intents: [charge], refunds: [], ...asked });
+    expect(listRequestApart(apart)?.operation_id).toBe(OPERATION_ID);
+    expect(page(apart)).toContain(`data-action="refund-list-${OPERATION_ID}"`);
+    const own = intent({ command: 'RefundPayment', refund_id: REFUND_ID });
+    expect(
+      listRequestApart(payment({ intents: [own], refunds: [refund()], ...asked })),
+    ).toBeUndefined();
+    expect(listRequestApart(payment({ intents: [charge] }))).toBeUndefined();
+  });
+});

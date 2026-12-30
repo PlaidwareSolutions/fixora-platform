@@ -26,6 +26,7 @@ import type {
   ReconciliationItemAbout,
   ReconciliationItemSubject,
   RecordedChargeJob,
+  FoundRefund,
   Refund,
 } from '../../domain/aggregates/model.js';
 import { latestHold, refundedAmount } from '../../domain/state-machines/payment-operations.js';
@@ -347,6 +348,18 @@ export interface StaffPaymentDto extends PaymentDto {
    * Fixora's records, and nobody saw it agree since. Left out when there is none.
    */
   readonly refund_list_operation_id?: string;
+  /**
+   * FIX-COM-005 box 4: paid refunds in the provider's list that Fixora never asked for and nobody recorded, by the
+   * newest look at it. Another person than the one who looked records one (`RECORD_FOUND_REFUND`, with its `id` as
+   * the read and this request). Left out when there is none.
+   */
+  readonly found_refunds?: readonly {
+    readonly id: string;
+    readonly operation_id: string;
+    readonly amount: MoneyWire;
+    readonly read_at: string;
+    readonly read_by_user_id: string;
+  }[];
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -420,6 +433,8 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** The provider events that reported a dispute of this payment, by id. */
   readonly disputeEvents: ReadonlySet<string>;
   readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
+  /** `found_refunds`. */
+  readonly foundRefunds: readonly FoundRefund[];
   /** `refund_list_operation_id`. */
   readonly refundListToAsk: string | null;
   readonly paymentPayouts: readonly Payout[];
@@ -750,6 +765,21 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     dispute_return: facts.disputesCounted ? disputeReturn(facts) : null,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     ...(facts.refundListToAsk === null ? {} : { refund_list_operation_id: facts.refundListToAsk }),
+    ...(facts.foundRefunds.length === 0
+      ? {}
+      : {
+          found_refunds: Object.freeze(
+            facts.foundRefunds.map((found) =>
+              Object.freeze({
+                id: found.id,
+                operation_id: found.operationId,
+                amount: toWire(found.amount),
+                read_at: iso(found.startedAt),
+                read_by_user_id: found.readByUserId,
+              }),
+            ),
+          ),
+        }),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,
     fee_splits: Object.freeze(

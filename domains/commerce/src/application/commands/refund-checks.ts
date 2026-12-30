@@ -18,7 +18,8 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { refundedAmount } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
-import { tookNothing } from './capture-attempts.js';
+import { isCaptureAttempt, tookNothing } from './capture-attempts.js';
+import { foundIn } from './refund-found.js';
 import { type RefundsNow, isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { showsRecordedFailed } from './refund-failed.js';
 import { paidRefundOf } from './refund-paid.js';
@@ -79,7 +80,7 @@ export function refundsShown(
  * as every report about a refund locks it.
  */
 export async function keepRefundCheck(
-  runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
+  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
   tx: Transaction,
   intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId' | 'refundId'>,
   actor: CommerceEventActor,
@@ -120,6 +121,8 @@ export async function keepRefundCheck(
         read.showed === null &&
         shown === 'AS_RECORDED',
       refundsShown: shown,
+      found:
+        shown === 'DIFFERENT' ? await foundIn(runtime, tx, input.listed, refunds, own, intent) : [],
       startedAt: input.startedAt,
     });
   }
@@ -193,24 +196,66 @@ export async function refundListToCheck(
 }
 
 /**
+ * The request to ask about when a refund that no request is known for was reported, nobody dealt with the report,
+ * and nothing is open that would ask for the list: the newest refund that is recorded as paid, or the charge when
+ * Fixora never asked for a refund. The report names no payment, so every payment that was charged before it can be
+ * asked about, until somebody asked since.
+ */
+export async function requestOfUnknownRefund(
+  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<string | undefined> {
+  if (!(await runtime.providerEvents.hasUnplacedRefundReport(tx, payment.provider)))
+    return undefined;
+  const reported = await runtime.providerEvents.latestUnplacedRefundReportAt(tx, payment.provider);
+  if (reported === null) return undefined;
+  const checks = await runtime.providerEvents.listRefundChecks(tx, payment.id);
+  if (listAgreedBy(checks, [reported]).length > 0) return undefined;
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const asked = intents.filter((i) => i.providerOperation === 'refund');
+  const paid = asked.findLast(
+    (i) => refunds.find((r) => r.id === i.refundId)?.status === 'COMPLETED',
+  );
+  const captures = await runtime.payments.listCaptures(tx, payment.id);
+  const charge =
+    asked.length > 0 || captures.length === 0 ? undefined : intents.findLast(isCaptureAttempt);
+  const request = paid ?? charge;
+  return request !== undefined && request.createdAt <= reported ? request.operationId : undefined;
+}
+
+/**
  * Whether a question about this refund reads the provider's list again: nothing else is left to ask about it,
- * because it is recorded as paid or two people saw that it never arrived.
+ * because it is recorded as paid or two people saw that it never arrived. Of a charge only the list is read.
  */
 export async function isRefundListAsked(
   runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
   tx: Transaction,
-  intent: Pick<ProviderCallIntent, 'paymentId' | 'providerOperation' | 'refundId' | 'notTakenAt'>,
+  intent: ProviderCallIntent,
 ): Promise<boolean> {
-  if (intent.providerOperation !== 'refund') return false;
+  const isCharge = isCaptureAttempt(intent);
+  if (intent.providerOperation !== 'refund' && !isCharge) return false;
   const refunds = await runtime.payments.listRefunds(tx, intent.paymentId);
   const settled =
+    isCharge ||
     intent.notTakenAt !== null ||
     refunds.find((r) => r.id === intent.refundId)?.status === 'COMPLETED';
   if (!settled) return false;
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('isRefundListAsked: the intent names no payment');
-  return (await refundListToCheck(runtime, tx, payment)) !== undefined;
+  if (!isCharge && (await refundListToCheck(runtime, tx, payment)) !== undefined) return true;
+  return intent.operationId === (await listRequestOf(runtime, tx, payment));
 }
+
+/** The one request that a page offers to have the provider's list of refunds read again; else `undefined`. */
+export const listRequestOf = async (
+  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'provider'>,
+): Promise<string | undefined> =>
+  (await refundListToCheck(runtime, tx, payment)) ??
+  (await requestOfUnknownRefund(runtime, tx, payment));
 
 /**
  * Whether refunds that are recorded as paid gave this money back since it is owed: the newest try of the same

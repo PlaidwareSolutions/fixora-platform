@@ -1428,3 +1428,25 @@ Recommended option, taken under the part-owner's standing instruction; test mone
 - `AuthorizePayment` and `AdjustAuthorization` carry the approved scope version that the payer read with its price (`scope_version_id`). When another one stands, the answer is `VERSION_CONFLICT` and nothing is asked. The payment's own version does not tell, because approving extra work does not change the payment.
 - **The API.** `authorizePaymentV2` and `adjustAuthorizationV2` require it. The first versions are retired in place and hold nothing.
 - The amount is still read by the server and never sent. `CreatePayment` holds nothing and names no scope.
+
+# Amendment 2026-12-29: a refund that Fixora never asked for (FIX-COM-005 box 4; sections 5, 7, 8, 15 and 16)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, last part. No state, arrow, event type or permission is new.
+
+**The case.** Somebody gives money back by hand at the provider. The provider's list of refunds then never agrees with Fixora's records, so no further refund of the payment goes out, and until now nothing could record it.
+
+- **Section 7: finding it.** When a `READ` reads the provider's whole list of refunds and the list differs, every refund in it that was paid and that no request, answer or report of a request of Fixora names is kept with the person who asked. Pending and failed ones are not, and a list that was not read to its end keeps nothing.
+- **Asking for the list.** While a report of a refund that belongs to no request is not looked into, the list can be asked for at the newest refund that is recorded as paid, or at the charge when Fixora never asked for a refund of the payment. Only the list is read; the charge itself is not asked about or changed.
+- **`ReconcilePayment` with `RECORD_FOUND_REFUND`** records exactly one of them, with the amount the provider shows. It names what was found and is refused:
+  - to the person who asked for the list (`SECOND_PERSON_NEEDED`), and to the payer and the members of the paid company;
+  - when a newer look at the whole list replaced it, or it was recorded already (`READ_REPLACED`);
+  - when a report since says that it failed (`REPORT_DISAGREES`);
+  - while a refund that Fixora asked for is undecided, because it may be that very one (`OTHER_REQUEST_UNDECIDED`);
+  - when the refunds together would be more than the charge (`REFUND_EXCEEDS_REFUNDABLE`), or it is the whole charge in one step (OD-COM-003-01, `FULL_REFUND_FROM_CAPTURED`);
+  - while the payment is disputed.
+- **What Fixora cannot know.** The provider does not say who made a refund by hand. So the rule of two people is about who asked for the list and who confirms, and the page asks whoever made the refund to leave the confirmation to a colleague. The server cannot hold that.
+- **What follows. No money moves.** It is a refund that is `COMPLETED` from the start. It counts against the limit, is told with `REFUND_COMPLETED`, and stops the payout as every paid refund does (OD-W6-06). By the one rule for refunds that took nothing, it can also cover one that is still owed. Recording is not a look at the list: a further refund waits until the list was asked for again and agrees.
+- **Section 5.** The two arrows of a paid refund, reached by this command: `CAPTURED` to `PARTIALLY_REFUNDED`, and `PARTIALLY_REFUNDED` to `REFUNDED`.
+- **Section 8.** Staff read `found_refunds` on the payment: the amount, when it was found and by whom, never the provider's reference. The payer reads the refund once it is recorded.
+- **Section 15.** `payment.refund.record-found` names both people, the reason and the read.
+- **Section 16.** `commerce.found_refunds` and `commerce.found_refund_records`. The database holds that the two people differ and that what was found is recorded once. Rows are never changed.

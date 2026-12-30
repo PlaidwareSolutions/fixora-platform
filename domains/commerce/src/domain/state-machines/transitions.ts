@@ -32,6 +32,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endUnchargedPayment',
   'completeRefund',
   'takeBackRefund',
+  'recordFoundRefund',
   'openDispute',
   'requestAuthorizationRelease',
   'confirmAuthorizationRelease',
@@ -86,6 +87,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     // G-COM-005-37: the refund failed at the provider after it was recorded, and two people took it back
     row('REFUNDED', 'takeBackRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'takeBackRefund', 'CAPTURED'),
+    // a refund that Fixora never asked for, found in the provider's list by one person and confirmed by another
+    row('CAPTURED', 'recordFoundRefund', 'PARTIALLY_REFUNDED'),
+    row('PARTIALLY_REFUNDED', 'recordFoundRefund', 'REFUNDED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
     // G-COM-005-16: only a charge that two people took into the record (`openDispute`, `recordedCharge`)
     row('PARTIALLY_REFUNDED', 'openDispute', 'DISPUTED'),
@@ -155,6 +159,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   takeBackRefund: Object.freeze(['ReconcilePayment']),
+  recordFoundRefund: Object.freeze(['ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
   requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization', 'FreeKeptHold']),
   confirmAuthorizationRelease: Object.freeze([

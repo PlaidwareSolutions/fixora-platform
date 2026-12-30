@@ -272,6 +272,26 @@ export interface RefundTakeBack {
   readonly readAt: Date;
 }
 
+/** One paid refund in the provider's list that no request of Fixora is known for (migration `0190`). */
+export interface FoundRefund {
+  readonly id: string;
+  /** The request that was asked about when the list was read. */
+  readonly operationId: string;
+  readonly providerReference: string;
+  readonly amount: Money;
+  readonly readByUserId: string;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+}
+
+/** Two people recorded a refund that Fixora never asked for: one asked the provider, another one confirmed it. */
+export interface FoundRefundRecord {
+  readonly refundId: string;
+  readonly found: FoundRefund;
+  readonly confirmedByUserId: string;
+  readonly recordedAt: Date;
+}
+
 export interface Dispute {
   readonly id: string;
   readonly paymentId: string;
@@ -356,6 +376,8 @@ export interface NewRefundCheck extends Omit<RefundCheck, 'keptAt'> {
   /** `null`: only the list was read, for a refund that is recorded as paid. */
   readonly providerReadId: string | null;
   readonly paymentId: string;
+  /** The paid refunds of a list that did not agree and that no request of Fixora is known for. */
+  readonly found: readonly Pick<FoundRefund, 'providerReference' | 'amount'>[];
 }
 
 /**
@@ -488,6 +510,13 @@ export interface PaymentRepository {
     paymentId: string,
     expectedVersion: number,
     input: RefundTakeBack,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** A refund that Fixora never asked for is `COMPLETED` from the start, by two people only. */
+  recordFoundRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: FoundRefundRecord,
   ): Promise<UnderVersion<'refund', Refund>>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(
@@ -1184,6 +1213,13 @@ export interface ProviderEventRepository {
   ): Promise<Pick<RefundCheck, 'refundsShown' | 'readByUserId'> | undefined>;
   /** The checks of every refund of this payment, in the order they were kept. */
   listRefundChecks(tx: Transaction, paymentId: string): Promise<readonly RefundCheck[]>;
+  /** What the newest check of this payment found that no request of Fixora is known for and nobody recorded. */
+  listFoundRefunds(tx: Transaction, paymentId: string): Promise<readonly FoundRefund[]>;
+  /** Whether a report, stored since, says that this provider refund was not paid. */
+  isRefundReportedFailed(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string; readonly since: Date },
+  ): Promise<boolean>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,
