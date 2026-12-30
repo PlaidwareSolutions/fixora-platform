@@ -53,7 +53,7 @@ import {
   requireRetryStillSafe,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
-import { notTakenScopeOf, notTakenStanding } from './not-taken.js';
+import { isNumberUsedForUnknownHold, notTakenScopeOf, notTakenStanding } from './not-taken.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   isCaptureAttempt,
@@ -2055,6 +2055,10 @@ async function askIfNotTaken(
       ...(await statusReadScopeOf(runtime, tx, operationId)),
       ...(await notTakenScopeOf(runtime, tx, intent)),
     };
+    if (await isNumberUsedForUnknownHold(runtime, tx, intent)) {
+      const { accountReference } = scope;
+      return { scope, wholeAccount: accountReference === undefined ? {} : { accountReference } };
+    }
     if (intent.providerOperation !== 'refund') return { scope };
     const capture = (await runtime.payments.listCaptures(tx, intent.paymentId))[0];
     return { scope, captureReference: capture?.providerReference ?? null };
@@ -2064,9 +2068,28 @@ async function askIfNotTaken(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  const read = await readNothingTaken(database, providers, operationId, context, asked.scope);
-  if (read === undefined) return;
-  if (read.failureCode !== null) reportUnsettledRead(runtime, read.failureCode);
+  const own = await readNothingTaken(database, providers, operationId, context, asked.scope);
+  if (own === undefined) return;
+  if (own.failureCode !== null) reportUnsettledRead(runtime, own.failureCode);
+  let read = own;
+  if (asked.wholeAccount !== undefined && own.nothingTaken) {
+    // G-COM-005-29: the other request under this number may have been for another customer, so the account is
+    // searched for the number too. That it finds nothing proves nothing by itself; a hold that it finds counts
+    const search = await readNothingTaken(
+      database,
+      providers,
+      operationId,
+      context,
+      asked.wholeAccount,
+    );
+    if (search === undefined) return;
+    if (search.failureCode !== null) reportUnsettledRead(runtime, search.failureCode);
+    read = {
+      ...own,
+      nothingTaken: search.failureCode === null && !search.showsRequest,
+      showsRequest: search.showsRequest,
+    };
+  }
   // the refund that the provider keeps may name no request of Fixora, so every refund must be a known one
   const listed =
     asked.captureReference === undefined
