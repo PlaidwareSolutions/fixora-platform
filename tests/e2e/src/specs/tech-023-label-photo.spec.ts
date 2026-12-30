@@ -397,7 +397,10 @@ test.describe('FIX-TECH-023 a part label from a photo', () => {
       expect(sent).toHaveLength(1);
       const after = await learned();
       expect(after.equipment.identifiers).toEqual({ model: saved.model, serial: saved.serial });
-      expect(JSON.stringify(after.facts)).toContain(saved.maker);
+      // the maker is one fact and exactly the saved one: 'Northvale', as it was read, is no second one
+      expect(
+        after.facts.filter((fact) => fact.attribute === 'manufacturer').map((fact) => fact.value),
+      ).toEqual([saved.maker]);
       for (const read of [READ.model.value, READ.serial_number.value])
         expect(JSON.stringify(after)).not.toContain(read);
     } finally {
