@@ -14,6 +14,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+adjustAuthorizationV2
 approveAiRollout
 approveBusinessSettingChange
 approveFeatureFlagRollout
@@ -29,6 +30,7 @@ assignTechnicianSkills
 attachCompletionEvidence
 authorizeOpsManualAction
 authorizePayment
+authorizePaymentV2
 cancelAccountDeletion
 cancelAppointmentAsHomeowner
 cancelAppointmentAsTechnician
@@ -289,6 +291,7 @@ listTechnicians
 listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWarranties

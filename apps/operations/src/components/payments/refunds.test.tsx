@@ -27,6 +27,7 @@ import { PaymentBody } from './payment-workbench';
  * suite (`e2e/specs/refunds.spec.ts`).
  */
 const noop = (): void => undefined;
+const OTHER_REFUND = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const BOTH = ['payment.refund', 'payment.reconcile'];
 
 function page(
@@ -96,6 +97,7 @@ const PAID = {
     found: 'SUCCEEDED' as const,
     read_at: '2026-12-21T09:30:00.000Z',
   },
+  refund_shown: { amount: usd(5000), needs_second_person: false, read_by_user_id: PERSON_ID },
 };
 const actions = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
@@ -126,6 +128,28 @@ describe('the buttons on the page', () => {
     expect(markup).toMatch(
       /data-testid="refund-found-[^"]+">Asked [^<]*2026[^<]* with exactly \$50\.00\./,
     );
+  });
+
+  it('another amount than asked: not for whoever asked the provider, and a colleague confirms that amount', () => {
+    const other = (reader: string) =>
+      page(
+        closed('DECLINED', {
+          ...PAID,
+          refund_shown: {
+            amount: usd(3000),
+            needs_second_person: true,
+            read_by_user_id: reader,
+          },
+        }),
+      );
+    const check = `refund-check-${REFUND_ID}`;
+    const mine = other(PERSON_ID);
+    expect(actions(mine)).toEqual([check]);
+    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*with \$30\.00 and not the \$50\.00/);
+    const theirs = other(READ_ID);
+    expect(actions(theirs)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
+    expect(theirs).toContain('Confirm that the refund was paid: $30.00');
+    expect(theirs).not.toContain('refund-second-person');
   });
 
   it('once asked again, the older read is named as older and is not confirmed', () => {
@@ -159,6 +183,144 @@ describe('the buttons on the page', () => {
     // another item beside it, and an item once nothing is owed, keep their own words
     expect(owed('OWED', 'PROVIDER_ANSWER_CONFLICT')).not.toContain(said);
     expect(owed('CLOSED')).not.toContain(said);
+    // a declined refund is owed as well
+    expect(owed('OWED', 'PROVIDER_DECLINED')).toContain(said);
+  });
+
+  it('another refund gave the money back: nothing is owed, nothing to send again, and the item says to close it', () => {
+    const covered = (more: object) =>
+      page({
+        ...closed('DECLINED'),
+        refunds: [refund({ not_paid: 'CLOSED', ...more })],
+        reconciliation_items: [
+          item({ kind: 'PROVIDER_DECLINED', about: 'PAYMENT', refund_id: REFUND_ID }),
+        ],
+      });
+    const markup = covered({ covered: true, given_back: true });
+    expect(markup).toContain('another refund gave this money back');
+    expect(markup).toContain('Nothing is owed for this refund any more. Close the item.');
+    expect(markup).not.toContain('is still owed to the customer');
+    expect(actions(markup)).toContain(`refund-check-${REFUND_ID}`);
+    expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    expect(actions(markup)).not.toContain(`refund-withdraw-${REFUND_ID}`);
+    const replaced = covered({ covered: true });
+    expect(replaced).toContain('a newer refund counts in its place: see that one');
+    expect(replaced).toContain('See the newer refund on this page');
+    expect(replaced).not.toContain('Nothing is owed for this refund');
+    expect(actions(replaced)).not.toContain(`refund-withdraw-${REFUND_ID}`);
+    expect(actions(replaced)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    // an item that a person closed is no reason not to send it again
+    expect(actions(covered({}))).toContain(`refund-send-again-${REFUND_ID}`);
+  });
+
+  it('a refund recorded as paid that may have failed: checked first, and a colleague confirms (G-COM-005-37)', () => {
+    const at = '2026-12-21T10:00:00.000Z';
+    const said = (overrides: Partial<PaymentIntent> = {}, asked?: string) =>
+      page(
+        {
+          ...closed('CONFIRMED', { resolution: 'APPLIED', ...overrides }),
+          refunds: [refund({ status: 'COMPLETED', completed_at: at, in_question: true })],
+          reconciliation_items: [
+            item({ kind: 'PROVIDER_ANSWER_CONFLICT', about: 'PAYMENT', refund_id: REFUND_ID }),
+          ],
+        },
+        BOTH,
+        false,
+        asked,
+      );
+    const check = `refund-check-${REFUND_ID}`;
+    const reported = said();
+    expect(actions(reported)).toContain(check);
+    expect(actions(reported)).not.toContain(`refund-failed-${REFUND_ID}`);
+    expect(reported).toContain('the customer reads that Fixora is checking it');
+    expect(reported).toContain('A refund that was recorded as paid may have failed');
+
+    const failed = (reader: string) => ({
+      provider_read: {
+        id: READ_ID,
+        found: 'DECLINED' as const,
+        read_at: '2026-12-21T09:30:00.000Z',
+      },
+      refund_failed: { read_by_user_id: reader },
+    });
+    const mine = said(failed(PERSON_ID));
+    expect(actions(mine)).not.toContain(`refund-failed-${REFUND_ID}`);
+    expect(mine).toMatch(/refund-second-person-[^>]+>[^<]*Another staff member must/);
+    const theirs = said(failed(READ_ID));
+    expect(actions(theirs)).toContain(`refund-failed-${REFUND_ID}`);
+    expect(theirs).toContain('Confirm that the refund failed: $50.00');
+    expect(theirs).toContain('this refund failed after it was recorded as paid');
+    // a newer answer was asked for
+    expect(actions(said(failed(READ_ID), READ_ID))).not.toContain(`refund-failed-${REFUND_ID}`);
+    // nothing sends it again before the record is taken back
+    for (const markup of [reported, mine, theirs]) {
+      expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    }
+  });
+
+  it('another refund gave back a part: the page says how much is left, and does not send all of it again', () => {
+    const markup = page({
+      ...closed('DECLINED'),
+      refunds: [
+        refund({ not_paid: 'OWED', still_owed_amount: { amount_minor: 3000, currency: 'USD' } }),
+      ],
+    });
+    expect(actions(markup)).not.toContain(`refund-send-again-${REFUND_ID}`);
+    expect(markup).toContain('the customer still has to get $30.00: ask for a new refund');
+  });
+
+  it('the item of another refund, which only waits, does not say that money is owed', () => {
+    const about = (refundId: string | null) =>
+      page({
+        ...closed('UNKNOWN'),
+        refunds: [refund({ not_paid: 'OWED' }), refund({ id: OTHER_REFUND })],
+        reconciliation_items: [
+          item({ kind: 'PROVIDER_NOT_APPLIED', about: 'PAYMENT', refund_id: refundId }),
+        ],
+      });
+    const said = 'is still owed to the customer';
+    expect(about(REFUND_ID)).toContain(said);
+    expect(about(OTHER_REFUND)).not.toContain(said);
+    expect(about(null)).not.toContain(said);
+  });
+
+  it('whoever confirmed that a refund paid nothing reads that a colleague must ask for the next one', () => {
+    const NOTE = 'data-testid="refund-judged-by-you"';
+    const ended = (by: string | null, refunds = [refund({ not_paid: 'OWED' })]) =>
+      page({
+        ...closed('UNKNOWN', {
+          not_taken_at: '2026-12-21T10:00:00.000Z',
+          not_taken_by_user_id: by,
+        }),
+        // the charge still offers a new refund beside the old one
+        state: 'CAPTURED',
+        refunds,
+      });
+    const again = [`refund-check-${REFUND_ID}`, `refund-send-again-${REFUND_ID}`, 'payment-refund'];
+    expect(ended(PERSON_ID)).toContain(NOTE);
+    expect(actions(ended(PERSON_ID))).toEqual([`refund-check-${REFUND_ID}`]);
+    expect(ended(OTHER_REFUND)).not.toContain(NOTE);
+    expect(actions(ended(OTHER_REFUND)).sort()).toEqual(again.sort());
+    // it was given back since: this person may ask for another one
+    const paid = refund({
+      id: OTHER_REFUND,
+      status: 'COMPLETED',
+      requested_at: '2026-12-29T10:00:00.000Z',
+      completed_at: '2026-12-29T10:01:00.000Z',
+    });
+    const covered = refund({ not_paid: 'CLOSED', covered: true });
+    const givenBack = refund({ not_paid: 'CLOSED', covered: true, given_back: true });
+    expect(ended(PERSON_ID, [givenBack, paid])).not.toContain(NOTE);
+    // one that was paid beside it does not count, and one that is only on its way does not either
+    expect(ended(PERSON_ID, [refund({ not_paid: 'OWED' }), paid])).toContain(NOTE);
+    const asked = refund({ id: OTHER_REFUND, requested_at: '2026-12-29T10:00:00.000Z' });
+    expect(ended(PERSON_ID, [covered, asked])).toContain(NOTE);
+    // the same refund sent again: on its way, then paid
+    const sentAgain = { failed_at: '2026-12-29T10:00:00.000Z' };
+    expect(ended(PERSON_ID, [refund(sentAgain), asked])).toContain(NOTE);
+    const done = ended(PERSON_ID, [refund({ ...sentAgain, given_back: true }), paid]);
+    expect(done).not.toContain(NOTE);
+    expect(actions(done)).toContain('payment-refund');
   });
 
   it('each permission shows its own buttons only, and the page says that some are missing', () => {

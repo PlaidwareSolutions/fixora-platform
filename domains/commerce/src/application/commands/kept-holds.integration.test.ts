@@ -23,11 +23,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
@@ -47,6 +43,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 

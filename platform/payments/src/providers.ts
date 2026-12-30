@@ -36,6 +36,7 @@ export function registerPaymentProviders(providers: {
   if (
     !isRecord(providers) ||
     !hasMethods(providers.gateway, PAYMENT_GATEWAY_METHODS) ||
+    typeof providers.gateway.raisesHolds !== 'boolean' ||
     !hasMethods(providers.payouts, PAYOUT_PROVIDER_METHODS)
   ) {
     throw new TypeError('registerPaymentProviders: both ports with every method are required');

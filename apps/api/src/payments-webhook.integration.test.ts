@@ -67,6 +67,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   const delivered: PaymentWebhookFact[] = [];
   const acknowledged: unknown[] = [];
   const changedPayees: unknown[] = [];
+  const unreadable: unknown[] = [];
   const adm = (): DatabaseTestAdmin => {
     if (admin === undefined) throw new Error('admin not initialised');
     return admin;
@@ -111,6 +112,15 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
             changedPayees.push({ ...change, receiptCommitted: marked.length === 1 });
           },
           recorder: {
+            recordUnreadable: async (transaction, event) => {
+              unreadable.push(event);
+              if (event.eventType === 'fails') throw new Error('the domain could not write');
+              await transaction.query(
+                `INSERT INTO ${PROBE} (event_id, subject, outcome, ask) VALUES ($1, 'NONE', 'NONE', 'NONE')`,
+                [event.eventId],
+              );
+              return 'TOLD';
+            },
             record: async (transaction, delivery) => {
               delivered.push(delivery);
               await transaction.query(
@@ -255,6 +265,52 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
     expect(malformed.status).toBe(400);
   });
 
+  test('an unreadable event is recorded once in the receipt transaction, answered 2xx, and can be read later (G-COM-006-3)', async () => {
+    // what the provider's verifier answers: a receipt id of its own, and the event's labels
+    const labels = { unreadable_event: 'evt_new_shape', account_reference: 'acct_1' };
+    const text = body('evt_new_shape#unreadable', labels);
+    const first = await deliver(text);
+    expect(first.status).toBe(202);
+    expect(await first.json()).toMatchObject({
+      data: { event_id: 'evt_new_shape#unreadable', duplicate: false },
+    });
+    expect(await (await deliver(text)).json()).toMatchObject({ data: { duplicate: true } });
+    expect(unreadable).toEqual([
+      {
+        provider: 'acme',
+        eventId: 'evt_new_shape',
+        eventType: 'charge.captured',
+        accountReference: 'acct_1',
+      },
+    ]);
+    expect(await rows('evt_new_shape')).toHaveLength(1);
+    expect(delivered.filter((d) => d.eventId.startsWith('evt_new_shape'))).toEqual([]);
+    await vi.waitFor(() => {
+      expect(acknowledged).toContainEqual({
+        provider: 'acme',
+        eventId: 'evt_new_shape',
+        eventType: 'charge.captured',
+        reason: 'UNREADABLE_TOLD',
+      });
+    });
+    // its receipt is not the event's own, so the event is still new to a version that can read it
+    expect(await receipts('evt_new_shape#unreadable')).toHaveLength(1);
+    expect(await receipts('evt_new_shape')).toEqual([]);
+    // a payload that is not exactly that shape is refused as before
+    const more = body('evt_new_shape_bad', { ...labels, subject: 'CAPTURE' });
+    expect((await deliver(more)).status).toBe(400);
+  });
+
+  test('when a person could not be told, the receipt goes too and the provider sends it again', async () => {
+    const text = JSON.stringify({
+      id: 'evt_untold#unreadable',
+      type: 'fails',
+      data: { unreadable_event: 'evt_untold', account_reference: 'acct_1' },
+    });
+    expect((await deliver(text)).status).toBe(500);
+    expect(await receipts('evt_untold#unreadable')).toEqual([]);
+  });
+
   test('a changed account is only asked about, once, after its receipt committed (G-COM-002-7)', async () => {
     const text = body('evt_payee_1', { payee_changed: 'acct_1' });
     expect((await deliver(text)).status).toBe(202);
@@ -313,7 +369,10 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
           payeeChanged: () => Promise.resolve(),
-          recorder: { record: () => Promise.resolve('RECORDED') },
+          recorder: {
+            record: () => Promise.resolve('RECORDED'),
+            recordUnreadable: () => Promise.resolve('TOLD'),
+          },
         }),
       ),
       logger,
@@ -422,6 +481,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
           database: counted,
           payeeChanged: () => Promise.resolve(),
           recorder: {
+            recordUnreadable: () => Promise.resolve('TOLD'),
             record: (_tx, delivery) =>
               delivery.eventId === 'evt_throw'
                 ? Promise.reject(new Error('the owning domain refused to record'))
@@ -443,7 +503,10 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database: { transaction: () => Promise.reject(new Error('settlement down')) } as never,
           payeeChanged: () => Promise.resolve(),
-          recorder: { record: () => Promise.resolve('RECORDED') },
+          recorder: {
+            record: () => Promise.resolve('RECORDED'),
+            recordUnreadable: () => Promise.resolve('TOLD'),
+          },
         }),
       ),
       logger,

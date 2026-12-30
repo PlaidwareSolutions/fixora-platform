@@ -37,6 +37,9 @@ const OPERATIONS = [
   'getRefund',
   'authorizePayment',
   'adjustAuthorization',
+  // G-COM-005-33: the successors, which name the scope that the payer saw
+  'authorizePaymentV2',
+  'adjustAuthorizationV2',
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
@@ -67,6 +70,8 @@ const OPERATIONS = [
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
+  // G-COM-006-3: every event of an item about unreadable events
+  'listUnreadableProviderEvents',
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',
@@ -162,8 +167,10 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       ...responseSchemas(op).flatMap((schema) => propertyNames(schema)),
     ];
     expect(names.filter((name) => CARD_DATA.test(name))).toEqual([]);
-    // the one provider-originated input is the opaque method reference, on authorize only
-    expect(names.includes('payment_method_reference')).toBe(id === 'authorizePayment');
+    // the one provider-originated input is the opaque method reference: for a first hold, or a new one
+    expect(names.includes('payment_method_reference')).toBe(
+      ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2'].includes(id),
+    );
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
@@ -192,9 +199,21 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
   });
 
+  test('G-COM-005-33: version 2 names the scope that the payer saw; version 1 is deprecated and cannot', () => {
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      expect(requestSchema(operation(`${id}V2`))?.required, id).toContain('scope_version_id');
+      expect(operation(id).deprecated, id).toBe(true);
+      expect(Object.keys(requestSchema(operation(id))?.properties as object), id).not.toContain(
+        'scope_version_id',
+      );
+    }
+  });
+
   test.each([
     'authorizePayment',
     'adjustAuthorization',
+    'authorizePaymentV2',
+    'adjustAuthorizationV2',
     'capturePayment',
     'capturePaymentV2',
     'retryDeclinedCapture',
@@ -411,9 +430,10 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
 
   test('the authorize body allow-list itself refuses an amount, before any command runs', async () => {
     await expect(
-      byId('authorizePayment').handle(
+      byId('authorizePaymentV2').handle(
         request({
           expected_version: 1,
+          scope_version_id: OPERATION,
           payment_method_reference: 'pm_1',
           amount: { amount_minor: 1, currency: 'USD' },
         }),
@@ -422,8 +442,24 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
     expect(asked).toEqual([]);
   });
 
+  test('G-COM-005-33: a hold is never asked for without the scope that the person saw', async () => {
+    for (const id of ['authorizePaymentV2', 'adjustAuthorizationV2']) {
+      await expect(byId(id).handle(request({ expected_version: 1 })), id).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['scope_version_id'] },
+      });
+    }
+    expect(asked).toEqual([]);
+    // version 1 cannot say it: the command is told that nothing was seen, and refuses that itself
+    await byId('authorizePayment').handle(
+      request({ expected_version: 1, payment_method_reference: 'pm_1' }),
+    );
+    expect(asked).toEqual([expect.objectContaining({ scopeVersionId: null })]);
+    asked.length = 0;
+  });
+
   test('a replayed authorize re-runs the advance of its stored intent with the method reference of its body', async () => {
-    const route = byId('authorizePayment');
+    const route = byId('authorizePaymentV2');
     expect(route.afterReplay).toBeDefined();
     await route.afterReplay?.(request({ expected_version: 1, payment_method_reference: 'pm_1' }), {
       payment: {},
@@ -459,6 +495,48 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
   });
 });
 
+describe('G-COM-002-7: whether the company can be paid is asked before a hold', () => {
+  const PAYEE_NOT_READY = 'COMMERCE_PAYEE_NOT_READY';
+  // both hold requests name the scope the payer saw; the retired first versions hold nothing, so they ask nothing
+  const HOLDS = ['adjustAuthorizationV2', 'authorizePaymentV2'];
+
+  test('by the two requests that can make a hold, and by neither retired one', async () => {
+    const questions: unknown[] = [];
+    const stub = stubCommerceRoutes();
+    const routes = commerceRoutes({
+      ...stub,
+      application: {
+        ...stub.application,
+        payeeStatus: {
+          askBeforeFirstHold: (input: unknown) => {
+            questions.push(input);
+            return Promise.resolve();
+          },
+        },
+      } as unknown as typeof stub.application,
+    });
+    const paymentId = '00000000-0000-4000-8000-000000000001';
+    const userId = '00000000-0000-4000-8000-000000000003';
+    const request = {
+      params: { paymentId },
+      actor: { kind: 'user', id: userId },
+    } as never;
+    for (const id of HOLDS) {
+      questions.length = 0;
+      const route = routes.find((one) => one.operationId === id);
+      expect(route?.beforeTransaction, id).toBeDefined();
+      await route?.beforeTransaction?.(request);
+      expect(questions, id).toMatchObject([{ actor: { userId }, paymentId }]);
+      expect(route?.errors, id).toContainEqual(expect.objectContaining({ code: PAYEE_NOT_READY }));
+    }
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      const route = routes.find((one) => one.operationId === id);
+      expect(route, id).toBeDefined();
+      expect(route?.beforeTransaction, id).toBeUndefined();
+    }
+  });
+});
+
 describe('review round 2, B2: exactly the six provider commands re-run their advance on a replay', () => {
   test('the afterReplay set is pinned', () => {
     const declaring = commerceRoutes(stubCommerceRoutes())
@@ -467,7 +545,9 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       .sort();
     expect(declaring).toEqual([
       'adjustAuthorization',
+      'adjustAuthorizationV2',
       'authorizePayment',
+      'authorizePaymentV2',
       'capturePayment',
       'capturePaymentV2',
       // G-COM-005-9: a replayed check reads again and sends nothing
@@ -1260,6 +1340,29 @@ describe('G-COM-002-11: recoverPayeeAccount (ADR-0019, amendment 2026-12-24, par
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
     expect(names).toContain('payee_organization_id');
+  });
+});
+
+describe('G-COM-004-9: the record at the provider that a staff item is about', () => {
+  test('only the staff list of open items publishes it, and it needs the staff payment read', () => {
+    const publishing = Object.values(document.paths)
+      .flatMap((item) => Object.values(item))
+      .filter((op) => typeof op.operationId === 'string')
+      .filter((op) => JSON.stringify(op.responses).includes('application/json'))
+      .filter((op) =>
+        Object.values(op.responses as Record<string, { content?: Record<string, Schema> }>)
+          .flatMap((response) => {
+            const schema = response.content?.['application/json']?.schema as Schema | undefined;
+            return schema === undefined ? [] : propertyNames(schema);
+          })
+          .includes('provider_record'),
+      )
+      .map((op) => op.operationId);
+    expect(publishing).toEqual(['listReconciliationItems']);
+    const route = commerceRoutes({ application: {} as never }).find(
+      (r) => r.operationId === 'listReconciliationItems',
+    );
+    expect(route?.access?.permission.key).toBe('payment.staff-read');
   });
 });
 

@@ -19,7 +19,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -43,6 +42,7 @@ import {
   seedJob,
   seedProfile,
   settleOpenCaptures,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 

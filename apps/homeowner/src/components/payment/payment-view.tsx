@@ -5,8 +5,8 @@ import { COMMAND_WORDS } from '../../lib/payment/commands';
 import { formatAmount } from '../../lib/payment/money';
 import type {
   AuthorizedScopeView,
-  HoldRaise,
   PaymentView,
+  RaiseView,
   RefundView,
 } from '../../lib/payment/read';
 import {
@@ -15,18 +15,20 @@ import {
   DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
-  RAISE_COPY,
+  RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
   UNFINISHED_COPY,
   copyKey,
   differenceWords,
   pastStanding,
+  raiseCopyOf,
   statusCopy,
   undecidedObject,
 } from '../../lib/payment/status';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /**
  * The payment page's presentation (FIX-HO-013 D-4, D-5, D-10, D-15). Everything shown comes from
@@ -105,26 +107,27 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
   );
 }
 
-export function StaleNote({ onRetry }: { readonly onRetry: () => void }) {
+export function StaleNote({ onRetry }: { readonly onRetry: () => unknown }) {
   return (
     <p data-testid="payment-stale">
-      This may be out of date.{' '}
-      <button className="secondary" type="button" onClick={onRetry}>
-        Try again
-      </button>
+      This may be out of date. <TryAgain onRetry={onRetry} />
     </p>
   );
 }
 
 /** One refund in the homeowner's words. Nothing is promised once staff closed it, or while the bank decides a dispute. */
 function refundWords(refund: RefundView, disputed: boolean): string {
+  if (refund.inQuestion) {
+    return 'refund: a person at Fixora is checking whether it went through';
+  }
   if (refund.completed && refund.completedAt !== null) {
     return `refunded, ${when(refund.completedAt)}`;
   }
   if (refund.notPaid === null) return 'refund asked; waiting for the card provider';
-  return disputed || refund.notPaid === 'CLOSED'
-    ? 'refund did not go through'
-    : 'refund did not go through. Fixora still owes you this money.';
+  if (disputed || refund.notPaid === 'CLOSED') return 'refund did not go through';
+  return refund.stillOwed === null
+    ? 'refund did not go through. Fixora still owes you this money.'
+    : `refund did not go through. Another refund gave you back a part of it. Fixora still owes you ${formatAmount(refund.stillOwed)}.`;
 }
 
 function Refunds({
@@ -326,15 +329,18 @@ function Charged({ payment }: { readonly payment: PaymentView }) {
 /** The server-confirmed status, in its own polite region (a polled change is announced). */
 export function StatusSection({
   payment,
+  ranOut = false,
   owedBeside = false,
   stale,
   onRetry,
 }: {
   readonly payment: PaymentView | null;
+  /** The card provider keeps the hold no longer (G-HO-013-H5-1). */
+  readonly ranOut?: boolean;
   /** An earlier payment of the same work was charged and is still owed back (G-COM-005-16). */
   readonly owedBeside?: boolean;
   readonly stale: boolean;
-  readonly onRetry: () => void;
+  readonly onRetry: () => unknown;
 }) {
   const key = payment === null ? 'none' : copyKey(payment);
   const copy =
@@ -344,8 +350,12 @@ export function StatusSection({
           text: 'Fixora holds no payment for this work.',
           support: false,
         }
-      : statusCopy(payment, owedBeside);
-  const raised = payment !== null && payment.holds.length > 1;
+      : ranOut
+        ? RAN_OUT_COPY
+        : statusCopy(payment, owedBeside);
+  const several = payment !== null && payment.holds.length > 1;
+  // a raise is the same hold: the bank shows no earlier one then
+  const isNewHold = payment?.holds.some((one) => one.isNewHold) === true;
   // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
   const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
   return (
@@ -360,15 +370,19 @@ export function StatusSection({
         <dl className="amounts" data-testid="payment-holds">
           <div>
             <dt>
-              {key === 'chargeChecking'
-                ? RECORDED_HOLD
-                : raised
-                  ? 'Held now (the hold was raised)'
-                  : 'Held on your card'}
+              {ranOut
+                ? 'Held until it ran out'
+                : key === 'chargeChecking'
+                  ? RECORDED_HOLD
+                  : isNewHold
+                    ? 'Held now (the newest hold)'
+                    : several
+                      ? 'Held now (the hold was raised)'
+                      : 'Held on your card'}
             </dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
           </div>
-          {raised
+          {several
             ? payment.holds.slice(0, -1).map((earlier) => (
                 <div key={earlier.sequence}>
                   <dt>Earlier hold, {when(earlier.at)}</dt>
@@ -377,6 +391,12 @@ export function StatusSection({
               ))
             : null}
         </dl>
+      ) : null}
+      {isNewHold && hold !== undefined ? (
+        <p>
+          Only the newest hold counts. Your bank may still show an earlier one for a short time;
+          Fixora never charges both.
+        </p>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
       {payment === null ? null : <Refunds payment={payment} />}
@@ -439,33 +459,55 @@ export function OfferSection({
   );
 }
 
-/** H-5: raising the hold after a new total was approved. The button only where the server allows it. */
+/**
+ * H-5, G-HO-013-H5-1: a hold of the approved total: the hold on the card is raised, or a new one takes its
+ * place. The buttons only where the server allows it, and what they do is said above them.
+ */
 export function HoldRaiseSection({
-  standing,
+  raise,
   offered,
   busy,
   onAsk,
+  onOtherCard,
+  otherCardButton,
 }: {
-  readonly standing: HoldRaise;
+  readonly raise: RaiseView;
   /** False while the request waits for a sign-in, or where this deployment has no card entry. */
   readonly offered: boolean;
   readonly busy: boolean;
   readonly onAsk: () => void;
+  readonly onOtherCard: () => void;
+  readonly otherCardButton?: Ref<HTMLButtonElement>;
 }) {
-  const copy = RAISE_COPY[standing];
+  const copy = raiseCopyOf(raise);
   return (
     <section
       data-testid="payment-raise"
-      data-standing={standing}
+      data-standing={raise.standing}
+      data-new-hold={raise.newHold?.reason}
       aria-labelledby="payment-raise-heading"
     >
-      <h2 id="payment-raise-heading">The new total</h2>
+      <h2 id="payment-raise-heading">
+        {raise.newHold?.reason === 'HOLD_RAN_OUT' ? 'A new hold on your card' : 'The new total'}
+      </h2>
       <p aria-live="polite" data-testid="payment-raise-text">
         {offered && copy.askText !== undefined ? `${copy.text} ${copy.askText}` : copy.text}
       </p>
       {copy.ask !== undefined && offered ? (
         <button type="button" data-testid="payment-raise-ask" disabled={busy} onClick={onAsk}>
           {copy.ask}
+        </button>
+      ) : null}
+      {copy.otherCard !== undefined && offered ? (
+        <button
+          className="secondary"
+          type="button"
+          data-testid="payment-raise-other-card"
+          disabled={busy}
+          onClick={onOtherCard}
+          ref={otherCardButton}
+        >
+          {copy.otherCard}
         </button>
       ) : null}
       {copy.support ? (
@@ -498,6 +540,15 @@ export type Notice =
   /** Part 2 (P2-2): card entry could not be opened just now; nothing was authorized. */
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
+
+/** Why the buttons wait after a refusal as out of date; announced, and gone with the new read. */
+export function RereadingNote({ on }: { readonly on: boolean }) {
+  return (
+    <div role="status" data-testid="payment-rereading">
+      {on ? <p className="notice">{COMMAND_WORDS.rereading}</p> : null}
+    </div>
+  );
+}
 
 /** What the page says after an action, in its own polite region (never a payment result). */
 export function NoticeView({ notice }: { readonly notice: Notice }) {
@@ -640,16 +691,13 @@ export function PaymentNoWorkOrder() {
   );
 }
 
-export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void }) {
+export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => unknown }) {
   return (
     <section data-testid="payment-unreadable" aria-labelledby="payment-unreadable-heading">
       <h2 id="payment-unreadable-heading">The payment could not be shown</h2>
       <p>This app could not read what Fixora holds for this payment, so it shows nothing.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Support />
+        <TryAgain onRetry={onRetry} /> <Support />
       </p>
     </section>
   );
