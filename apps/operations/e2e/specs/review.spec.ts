@@ -101,7 +101,8 @@ test('queue: the lists the server returned, who started each, and rule R-1 on th
   ];
   const world = await enter(page, rs);
   await expect(page.getByRole('heading', { name: 'AI review', exact: true })).toBeVisible();
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const queue = page.locator('[data-section="queue"] tbody tr');
   await expect(queue).toHaveCount(3);
   await expect(queue.nth(0)).toContainText('No active safety policy (held for a person)');

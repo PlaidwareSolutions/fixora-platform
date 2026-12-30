@@ -87,3 +87,7 @@ Independent HIGH review (separate reviewer, read only): CHANGES REQUIRED on one 
 | m5 | minor | "Show older entries" had no guard against an answer of an earlier list | Fixed: a generation counter drops answers of an older read |
 | m6 | minor | `instantOf` let 30 February roll over | Fixed: the typed parts must survive the round trip; unit cases |
 | m7 | minor | The completion record was not yet in the diff | Fixed: status DONE, ledger row and reconciliation in the completing commit |
+
+## Dated note (2026-12-30): D-1, the time of an entry
+
+Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The entries are grouped by the day of that zone. The filter was already typed in it.

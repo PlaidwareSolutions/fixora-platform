@@ -284,16 +284,12 @@
       "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
       "code": [
         {
-          "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "homes and jobs only. (Placeholder)"
-        },
-        {
           "file": "apps/management/src/components/management-home.tsx",
           "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
         },
         {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "homes and jobs only. (Placeholder)"
+          "file": "packages/staff-shell/src/about-app.tsx",
+          "text": "<small>(Placeholder)</small>"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -1966,8 +1962,24 @@
       "id": "OUT-02",
       "class": "outside",
       "title": "Approved lists of claim outcomes, complaint categories and incident reasons",
-      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses.",
+      "why": "G-OPSW-009-1, G-OPSW-009-4. The lists are policy versions in a database; with none active each command refuses. The screens offer the two working lists of 2026-12-02 and say that any open claim holds the payout (OD-W6-16), each marked as a placeholder.",
       "code": [
+        {
+          "file": "apps/operations/src/components/claims/claim-list.tsx",
+          "text": "statement=\"This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, a payout of the work order that was not sent yet waits: any open claim holds it back. No block, suspension or notification follows. (Placeholder)\""
+        },
+        {
+          "file": "apps/operations/src/components/claims/claim-workbench.tsx",
+          "text": "credit or insurance can be started from it. <small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/complaints/complaint-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
+        {
+          "file": "apps/operations/src/components/incidents/incident-list.tsx",
+          "text": "<small>(Placeholder)</small>"
+        },
         {
           "file": "domains/trust-risk/src/application/commands/claim-commands.ts",
           "text": "const notApproved = (): AppError => new AppError(CLAIM_OUTCOMES_NOT_APPROVED);"

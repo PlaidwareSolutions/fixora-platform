@@ -77,7 +77,7 @@ test('a new address: asked for with a reason, shown once and nowhere else', asyn
   await expectAccessible(page, 'the confirmation');
   await confirmButton(page).click();
   await expect(address(page)).toHaveValue(ADDRESS);
-  await expect(page.getByTestId('setup-address-panel')).toContainText('2026-12-25 11:00 UTC');
+  await expect(page.getByTestId('setup-address-panel')).toContainText('Dec 25, 2026, 5:00 AM CST');
   await expect(section(page).getByLabel('Reason (required)')).toHaveValue('');
   await expect(page.locator('a[href*="ONE-TIME"]')).toHaveCount(0);
   await expectAccessible(page, 'the address');

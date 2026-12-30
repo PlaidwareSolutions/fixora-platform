@@ -6,7 +6,7 @@ import type {
   StaffUserPageResponse,
   StaffUserResponse,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -32,7 +32,6 @@ import {
   readUsers,
 } from '../../lib/users/users-api';
 import { plainName } from '../../lib/plain';
-import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -118,7 +117,7 @@ export function UserRows({
                 : user.role_assignments
                     .map((assignment) => plainName(assignment.role_key))
                     .join(', ')}
-              . Created {dayText(user.created_at)}.
+              . Created <When iso={user.created_at} day />.
             </span>
           </div>
           <span className="chip" data-tone={STATUS_TONE[user.status]}>
@@ -359,7 +358,7 @@ function Proposals({
                 </Link>
                 {request.user_id === me ? ' (you)' : ''}. Proposed by{' '}
                 {request.proposed_by === me ? 'you' : `account ${shortId(request.proposed_by)}`} on{' '}
-                {dayText(request.proposed_at)}.
+                <When iso={request.proposed_at} day />.
               </p>
               {context === undefined || !canDecide ? null : (
                 <>
