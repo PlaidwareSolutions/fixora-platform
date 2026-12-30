@@ -765,9 +765,9 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
     kept_hold_decisions: Object.freeze(
       facts.keptHoldDecisions.map((decision) =>
         toKeptHoldDecisionDto(
-          // its request was said to have taken nothing, and it did: staff read what was decided
+          // its request was said to have taken nothing, and it did: staff read what was decided, and no end
           decision.id === facts.decisionCarriedOut && decision.status === 'NOT_CHARGED'
-            ? { ...decision, status: 'DECIDED' }
+            ? { ...decision, status: 'DECIDED', endedAt: null }
             : decision,
         ),
       ),

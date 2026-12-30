@@ -393,6 +393,19 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     return rows[0]?.job ?? null;
   },
 
+  async recordedChargeRequest(tx: Transaction, paymentId) {
+    const operation = 'recordedChargeRequest';
+    assertTransaction(tx, operation);
+    assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+    const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+      `SELECT operation_id FROM commerce.false_charge_reviews
+        WHERE payment_id = $1 AND result = 'CHARGED' AND confirmed_at IS NOT NULL
+        ORDER BY confirmed_at DESC LIMIT 1`,
+      [paymentId],
+    );
+    return rows[0]?.operation_id ?? null;
+  },
+
   async listRecordedCharges(tx: Transaction, input) {
     const operation = 'listRecordedCharges';
     assertTransaction(tx, operation);

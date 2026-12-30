@@ -82,7 +82,7 @@ export async function readPaymentFacts(
     recordedChargeJob,
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
-        ? await decisionCarriedOut(runtime, tx, { captures, intents, keptHoldDecisions })
+        ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
         : null,
     disputesCounted,
     disputeReturn: disputesCounted
@@ -125,18 +125,20 @@ async function newestReadOfHold(
 async function decisionCarriedOut(
   runtime: CommerceRuntime,
   tx: Transaction,
-  facts: Pick<PaymentFacts, 'captures' | 'intents' | 'keptHoldDecisions'>,
+  facts: Pick<PaymentFacts, 'payment' | 'captures' | 'intents' | 'keptHoldDecisions'>,
 ): Promise<string | null> {
   const charged = facts.captures[0]?.amount;
   if (charged === undefined) return null;
-  for (const { id, status, charge } of facts.keptHoldDecisions) {
-    if (status !== 'DECIDED' && status !== 'NOT_CHARGED') continue;
-    const asked = facts.intents.find((intent) => intent.keptHoldDecisionId === id);
-    if (charge === null || asked === undefined || !equals(charge.amount, charged)) continue;
-    // made by the other request that its number had carried: nobody here decided that one
-    if (!(await isNumberOfOtherCharge(runtime, tx, asked))) return id;
-  }
-  return null;
+  // the request whose read the two people confirmed: another decision of the same amount is not the one
+  const confirmed = await runtime.keptHolds.recordedChargeRequest(tx, facts.payment.id);
+  const asked = facts.intents.find((intent) => intent.operationId === confirmed);
+  const decision = facts.keptHoldDecisions.find(({ id }) => id === asked?.keptHoldDecisionId);
+  if (asked === undefined || decision === undefined) return null;
+  const { id, status, charge } = decision;
+  if (status !== 'DECIDED' && status !== 'NOT_CHARGED') return null;
+  if (charge === null || !equals(charge.amount, charged)) return null;
+  // made by the other request that its number had carried: nobody here decided that one
+  return (await isNumberOfOtherCharge(runtime, tx, asked)) ? null : id;
 }
 
 const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
