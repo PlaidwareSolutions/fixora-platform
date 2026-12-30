@@ -119,10 +119,74 @@ export function refundOffer(payment: StaffPaymentResponse, refund: Refund): Refu
   return offer.again || offer.withdraw || offer.check ? offer : NOTHING;
 }
 
+export type OutsideRecord = NonNullable<Refund['outside_records']>[number];
+
+export interface OutsideOffer {
+  /** What the customer still has to get for this refund; `undefined` when nobody can say that it is owed now. */
+  readonly owed: Refund['amount'] | undefined;
+  /** Written down by one staff member, and confirmed or withdrawn by nobody yet. */
+  readonly waiting: OutsideRecord | undefined;
+}
+
+const waitingOf = (refund: Refund): OutsideRecord | undefined =>
+  refund.outside_records?.find(({ standing }) => standing === 'WAITING');
+
+/** Whether the customer still has to get money for this refund, and no bank may be giving it back. */
+const isOwed = (refund: Refund, withBank: boolean): boolean =>
+  refund.not_paid === 'OWED' && refund.covered !== true && !withBank;
+
+/**
+ * Why no refund of this payment is asked for or sent again now: a record that money was given back another way waits.
+ * The server refuses it as well (`OUTSIDE_RECORD_WAITING`).
+ */
+export function settleFirst({ refunds }: StaffPaymentResponse): string | undefined {
+  const waiting = refunds.flatMap((refund) => waitingOf(refund) ?? []);
+  return waiting.length === 0
+    ? undefined
+    : `A staff member wrote down that the customer already got ${waiting.map((r) => `${amountText(r.amount)} another way on ${r.given_back_on}`).join(', and ')}. Settle that first, so that the customer does not get this money twice: another staff member confirms the record on this page, or it is withdrawn.`;
+}
+
+/**
+ * G-COM-005-40: the provider did not pay a refund out, so staff may have given the money back another way. Only for
+ * one that is still owed and was really sent; whether the provider can still pay it is the server's answer. A record
+ * that waits stays here whatever became of the refund: people must settle it.
+ */
+export function outsideOffer(
+  payment: StaffPaymentResponse,
+  refund: Refund,
+): OutsideOffer | undefined {
+  const request = payment.intents.find((intent) => intent.refund_id === refund.id);
+  const waiting = waitingOf(refund);
+  const isOpen =
+    isOwed(refund, isWithBank(payment)) &&
+    request?.resolution === 'RECONCILIATION' &&
+    !['NOT_ASKED', 'IN_PROGRESS'].includes(request.provider_answer.status);
+  if (isOpen) return { owed: refund.still_owed_amount ?? refund.amount, waiting };
+  return waiting === undefined ? undefined : { owed: undefined, waiting };
+}
+
+const DAY_MS = 86_400_000;
+
+/** The server's rule for the day: a real one, not in the future, not before the refund was asked for. */
+export function isDayGivenBack(typed: string, refund: Refund, now: Date): boolean {
+  const at = new Date(`${typed}T00:00:00.000Z`);
+  return (
+    /^\d{4}-\d{2}-\d{2}$/u.test(typed) &&
+    !Number.isNaN(at.getTime()) &&
+    at.toISOString().slice(0, 10) === typed &&
+    at.getTime() <= now.getTime() &&
+    at.getTime() >= new Date(refund.requested_at).getTime() - 2 * DAY_MS
+  );
+}
+
+/** "$30.00 on 2026-12-22", for every amount that two people recorded; empty when there is none. */
+const outsideInWords = ({ given_back_outside: given = [] }: Refund): string =>
+  given.map((g) => `${amountText(g.amount)} on ${g.given_back_on}`).join(' and ');
+
 /**
  * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
  * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
- * the provider paid nothing is no second refund either.
+ * the provider paid nothing is no second refund either. Money that was given back another way is named as such.
  */
 export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): string {
   // a declined one can be sent again itself, so another one beside it could give the money back twice
@@ -135,9 +199,14 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
     again === undefined
       ? refunds.filter((r) => !ended(r))
       : refunds.filter((r) => r.id !== again.id && r.failed_at === undefined && !ended(r));
-  return others.length === 0
-    ? ''
-    : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
+  const listed =
+    others.length === 0
+      ? ''
+      : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
+  const outside = refunds.map(outsideInWords).filter((words) => words !== '');
+  return outside.length === 0
+    ? listed
+    : `${listed} Fixora already gave the customer ${outside.join(' and ')} another way than to the card: confirm only if you mean more money than that.`;
 }
 
 /** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
@@ -199,11 +268,31 @@ const isItemOf = (
       (item.refund_id === undefined || item.refund_id === refund.id),
   );
 
+/** Of a record that nobody confirmed and whose refund is not owed any more. No full stop at the end. */
+export const NOT_COUNTED = 'Not counted: check whether the customer got this money twice';
+
 /** One refund in words. A refund that was given up is never shown as one that is still waited for. */
 export function refundInWords(
   refund: Refund,
   at: (instant: string) => string,
   withBank = false,
+): string {
+  const outside = outsideInWords(refund);
+  const words = cardRefundInWords(refund, at, withBank, outside !== '');
+  const told =
+    outside === '' ? words : `${words}. Given back another way than to the card: ${outside}`;
+  const waiting = waitingOf(refund);
+  return waiting === undefined || isOwed(refund, withBank)
+    ? told
+    : `${told}. A record that ${amountText(waiting.amount)} was given back another way on ${waiting.given_back_on} was never confirmed. ${NOT_COUNTED}`;
+}
+
+function cardRefundInWords(
+  refund: Refund,
+  at: (instant: string) => string,
+  withBank: boolean,
+  /** Two people recorded that money of it was given back another way; that is said after these words. */
+  outside: boolean,
 ): string {
   if (refund.completed_at !== null) {
     if (refund.in_question === true) {
@@ -220,7 +309,9 @@ export function refundInWords(
   }
   if (refund.covered === true) {
     return refund.given_back === true
-      ? 'did not go through, and another refund gave this money back'
+      ? outside
+        ? 'did not go through, and the money was given back since'
+        : 'did not go through, and another refund gave this money back'
       : 'did not go through, and a newer refund counts in its place: see that one';
   }
   if (refund.not_paid !== undefined) {
@@ -228,7 +319,7 @@ export function refundInWords(
     if (withBank) return 'did not go through';
     return refund.still_owed_amount === undefined
       ? 'did not go through, and the customer still has to get it'
-      : `did not go through. Another refund gave back a part, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
+      : `did not go through. ${outside ? 'A part was given back since' : 'Another refund gave back a part'}, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
   }
   return 'asked for, not known to be refunded';
 }

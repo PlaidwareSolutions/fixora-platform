@@ -37,6 +37,9 @@ function runtimeWith(count: number, asked: number[]): StaffPaymentRuntime {
       latestDisputeCheck: () => Promise.resolve(null),
       listRefundChecks: () => Promise.resolve([]),
       latestUnplacedRefundReportAt: () => Promise.resolve(null),
+      hasUnplacedRefundReport: () => Promise.resolve(false),
+      listFoundRefunds: () => Promise.resolve([]),
+      listFoundRefundRecords: () => Promise.resolve([]),
     },
     intents: { listIntentsForPayment: none },
     keptHolds: {

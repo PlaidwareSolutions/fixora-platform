@@ -275,7 +275,7 @@ const BY_DETAIL: Readonly<
       FULL_REFUND_FROM_CAPTURED: entry(
         'keep',
         'The whole charge cannot be refunded in one step',
-        `The server allows a first refund of less than the whole charge. ${NOTHING} What you typed is kept.`,
+        `The server allows a first refund of less than the whole charge. If the provider already gave back the whole charge, tell the commerce lead. ${NOTHING} What you typed is kept.`,
       ),
       DISPUTE_UNKNOWN: entry('refetch', 'That dispute is not recorded', NOTHING),
       DISPUTE_REPORTED: entry(
@@ -351,12 +351,37 @@ const BY_DETAIL: Readonly<
       REFUND_COVERED: entry(
         'refetch',
         'Another refund stands in for this one',
-        `Another refund on this page gave the money back, or a newer one counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
+        `The money was already given back, or a newer refund counts in its place. So this one is not sent again: the customer would get the money twice. If an item about it is still open, close it. If the customer should get more, ask for a new refund. ${NOTHING}`,
       ),
       REFUND_PARTLY_COVERED: entry(
         'refetch',
-        'Another refund already gave back a part of this money',
+        'A part of this money was already given back',
         `Sending all of it again would give the customer too much. Ask for a new refund of what is left: the page says how much. ${NOTHING}`,
+      ),
+      REFUND_NOT_OWED: entry(
+        'refetch',
+        'Nothing is owed for this refund now',
+        `The money was given back since, or a staff member closed this refund. Look at the refunds on this page. ${NOTHING}`,
+      ),
+      MORE_THAN_OWED: entry(
+        'refetch',
+        'That is more than the customer still has to get',
+        `The page says how much is left for this refund. Write down no more than that. ${NOTHING} What you typed is kept.`,
+      ),
+      REFUND_NEVER_SENT: entry(
+        'refetch',
+        'This refund was never sent to the provider',
+        `So the customer can still get the money on the card: withdraw this refund on this page, then ask for a new one. ${NOTHING}`,
+      ),
+      OUTSIDE_RECORD_REPLACED: entry(
+        'refetch',
+        'This record is not waiting any more',
+        `It was confirmed or withdrawn already, or a newer one was written in its place. ${READ_AGAIN} ${NOTHING}`,
+      ),
+      OUTSIDE_RECORD_WAITING: entry(
+        'refetch',
+        'First settle what was given back another way',
+        `A staff member wrote down that the customer got money of this payment back another way, and nobody has confirmed or withdrawn that yet. The page shows the amount and the day. Until then no refund of this payment is asked for or sent. ${NOTHING}`,
       ),
       DECLINE_NOT_PROVEN: entry(
         'refetch',
@@ -440,7 +465,7 @@ const BY_DETAIL: Readonly<
       REFUND_EXCEEDS_REFUNDABLE: entry(
         'keep',
         'That is more than can still be refunded',
-        `Refunds together cannot be more than what was charged, and a refund still open counts. ${NOTHING} What you typed is kept.`,
+        `Refunds together cannot be more than what was charged, and a refund still open counts. If this refund was already made at the provider, tell the commerce lead. ${NOTHING} What you typed is kept.`,
       ),
       DISPUTE_EXCEEDS_CAPTURED: entry(
         'refetch',
@@ -530,6 +555,12 @@ const BY_DETAIL: Readonly<
         'The request behind this item is still open',
         `Settle it first. If the item is about a lost customer record or a company’s account, look for that record: the buttons are beside the item. If the provider did not take the request, send it again first: the item can be closed only when it is too late for that, or when the provider refused the request. If it is about a hold, a charge, a refund or a payout, ask the provider about it on the page of the payment or of the payout. If neither is offered, tell the commerce lead. ${NOTHING}`,
       ),
+      // this wording waits for approval
+      ANSWER_EXPECTED: entry(
+        'refetch',
+        'An answer to this older request may still arrive',
+        `Fixora holds the record or account already, and does not send this request again. Wait a few minutes, then try to close the item again. If it is refused for longer than an hour, tell the commerce lead. ${NOTHING}`,
+      ),
       NOT_RECOVERABLE: entry(
         'refetch',
         'This item cannot be settled by looking for a record',
@@ -573,7 +604,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must confirm this',
-        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
+        `You asked the provider about this payout yourself, or about a reported charge that may be false, or about a request that may never have arrived, or about a refund that failed after it was recorded as paid or was paid with another amount, or about all refunds of this payment, or you closed an item about two answers that disagree on this refund, this hold or a charge of this payment. Ask a staff member who did none of these. ${NOTHING}`,
       ),
       TOO_EARLY: entry(
         'refetch',
@@ -582,8 +613,8 @@ const BY_DETAIL: Readonly<
       ),
       OTHER_REQUEST_UNDECIDED: entry(
         'refetch',
-        'Another request of this payout may have paid too',
-        `A payout is paid once, so it cannot be recorded as paid while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
+        'Another request may have paid the same money',
+        `This payout, or this refund, is recorded once, so it cannot be recorded while that is not certain. Settle the other request first: if this page offers to ask the provider about it, do that. If not, tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_SINCE_READ: entry(
         'refetch',
