@@ -2012,9 +2012,14 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
           shown === 'NOTHING' ? succeed({ found: false as const }) : holdReads(of, 'DECLINED'),
         );
         await look(of.paymentId, operationId);
-        // the page offers no confirmation that is always refused
+        // the page offers no confirmation that is always refused, but asking again may show the charge
         if (shown === 'DISPUTED') {
-          expect((await view(of.paymentId)).reported_charge).toMatchObject({ operation_id: null });
+          expect((await view(of.paymentId)).reported_charge).toEqual({
+            operation_id: operationId,
+            read_by_user_id: null,
+            shown: null,
+            charged_amount: null,
+          });
         }
         const why = await refused(of.paymentId, async () =>
           reconcile(
@@ -2182,6 +2187,42 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         await refund(of.paymentId, 100n);
         await refund(of.paymentId, amount.amountMinor - 100n);
         expect(await stateOf(of.paymentId)).toBe('REFUNDED');
+      },
+    );
+
+    test.each(['HELD', 'GONE'] as const)(
+      'read as %s, then charged and disputed: the provider can be asked again, and two people record the charge',
+      async (before) => {
+        const of = await kept();
+        await chargeReported(of);
+        const old = await shows(of, before);
+        expect(await reported(of)).toMatchObject({ shown: before });
+        await disputeReported(of);
+        // the old read is no answer to the dispute: nobody confirms it, and the request stays to ask about
+        const operationId = await holdRequestOf(of.paymentId);
+        expect(await reported(of)).toEqual({
+          operation_id: operationId,
+          read_by_user_id: null,
+          shown: null,
+          charged_amount: null,
+        });
+        expect(await refused(of.paymentId, () => settle(of, old))).toMatchObject({
+          code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+        });
+        expect(await stateOf(of.paymentId)).toBe('AUTHORIZED');
+        const now = await shows(of, of.job.price);
+        expect(await reported(of)).toEqual({
+          operation_id: operationId,
+          read_by_user_id: STAFF,
+          shown: 'CHARGED',
+          charged_amount: wire(of.job.price),
+        });
+        expect(await refused(of.paymentId, () => settle(of, now, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await settle(of, now);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+        expect((await view(of.paymentId)).capture?.amount).toEqual(wire(of.job.price));
       },
     );
 
