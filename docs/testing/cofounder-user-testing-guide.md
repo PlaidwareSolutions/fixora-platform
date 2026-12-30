@@ -241,7 +241,7 @@ The administrator gets a one-time invitation link from staff. **Never paste the 
 | C-16 | Duplicate / closed region | Add the same area twice; pick a region marked "(not open yet)". | "That area is already in the list." Tag "In a region that is not open yet". | |
 | C-17 | Remove an area | Remove and save. | Gone after reload. | |
 | C-18 | Technician areas | Use "Service areas of" a technician. | Same behaviour per technician. | |
-| C-19 | Invite a technician | `/technicians/invite`, "Create invitation". | One-time link shown once with "Copy link". New row "Invited" appears on the roster. | |
+| C-19 | Invite a technician | `/technicians/invite`, leave "No, they are new", "Create invitation". "Yes, they were here before" makes a link and no new row. | One-time link shown once with "Copy link". New row "Invited" appears on the roster. | |
 | C-20 | Link shown once | Press "Done, I have copied the link", then reload. | "The link is no longer shown." | |
 | C-21 | Roster | `/technicians`. | Rows "Technician <id8>", status and date. "Show more" paging. Empty state when none. | |
 | C-22 | Technician detail | Open one. | Status, "Eligible"/"Not eligible" with reason codes, credentials panel (add and upload), skills. Each part loads separately. | |

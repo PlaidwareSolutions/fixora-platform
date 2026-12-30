@@ -97,7 +97,8 @@ export const STATUS_COPY: Readonly<Record<TechnicianStatus, StatusCopy>> = Objec
   },
   REJECTED: {
     heading: 'Not approved',
-    meaning: 'Your profile was not approved. Ask your company or Fixora support what happens next.',
+    meaning:
+      'Your profile was not approved, and you cannot start again at this company yet. Ask your company or Fixora support what happens next.',
     tone: 'blocked',
   },
   SUSPENDED: {
@@ -108,7 +109,8 @@ export const STATUS_COPY: Readonly<Record<TechnicianStatus, StatusCopy>> = Objec
   },
   INACTIVE: {
     heading: 'Inactive',
-    meaning: 'Your profile is inactive. Ask your company if this is not expected.',
+    meaning:
+      'Your profile is inactive, and you cannot start again at this company yet. Ask your company or Fixora support what happens next.',
     tone: 'blocked',
   },
 });

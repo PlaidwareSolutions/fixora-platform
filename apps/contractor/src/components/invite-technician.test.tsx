@@ -6,13 +6,35 @@ import { CreatePanel, LinkLostPanel, LinkPanel } from './invite-technician';
 const LINK =
   'https://contractor.example.test/organization-invitations/accept#token=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
 
+const create = (cameBack: boolean): string =>
+  renderToStaticMarkup(
+    <CreatePanel
+      working={false}
+      cameBack={cameBack}
+      onCameBack={() => undefined}
+      onCreate={() => undefined}
+    />,
+  );
+
 describe('the invitation panels (FIX-CON-004)', () => {
   it('says before anything is created who sends the link, and what the technician does with it', () => {
-    const markup = renderToStaticMarkup(<CreatePanel working={false} onCreate={() => undefined} />);
+    const markup = create(false);
     expect(markup).toContain('Fixora does not email the link. You copy it and send it yourself.');
     expect(markup).toContain('signs in with their own email address');
     expect(markup).not.toContain('do not send this link');
     expect(markup).toContain('Create invitation');
+  });
+
+  it('asks whether the person was here before, and says what each answer and a wrong one does', () => {
+    const fresh = create(false);
+    expect(fresh).toContain('a new entry on your list');
+    expect(fresh).toContain('the next new technician takes it');
+    const back = create(true);
+    expect(back).toContain('no new entry on your list');
+    expect(back).toContain('If it says Inactive or Not approved, they cannot continue with it');
+    expect(back).toContain('create another invitation here and answer No');
+    for (const markup of [fresh, back])
+      expect(markup).toContain('Fixora cannot check your answer.');
   });
 
   it('shows the link in a read-only field with the server expiry and says it is shown once', () => {

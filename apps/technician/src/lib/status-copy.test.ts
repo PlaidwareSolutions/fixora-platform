@@ -34,6 +34,13 @@ describe('technician status copy (FIX-TECH-001 D6)', () => {
     for (const status of ['APPROVED', 'ACTIVE']) expect(copyFor(status).tone).toBe('ready');
   });
 
+  it('says of an ended profile that a new invitation does not start another yet', () => {
+    for (const status of ['REJECTED', 'INACTIVE']) {
+      expect(copyFor(status).meaning).toContain('you cannot start again at this company yet');
+    }
+    expect(copyFor('SUSPENDED').meaning).not.toContain('start again');
+  });
+
   it('says nothing about the content of the training and practice steps (OD-W3-10 is open)', () => {
     for (const status of ['TRAINING_PENDING', 'SANDBOX_TEST']) {
       expect(copyFor(status).meaning).toMatch(/not available in this app yet/);

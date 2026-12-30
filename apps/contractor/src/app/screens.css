@@ -358,6 +358,11 @@ main:has(> .front) {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-height: 44px;
+  margin: 0;
+}
+legend:has(~ .choice) {
+  padding-inline: 0;
 }
 .choice > input {
   flex: none;
