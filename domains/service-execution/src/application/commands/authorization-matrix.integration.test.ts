@@ -262,8 +262,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       command: 'confirmRejectionPath',
       stage: 'REJECTED_WITH_CHOICE',
       input: () => ({}),
-      // O-1: any person but the work order's own technician (F-1); the route narrows to staff
-      allow: { colleague: 'OK', otherTech: 'OK', otherUser: 'OK', staff: 'OK', creator: 'OK' },
+      // G-OPS-006-4: a person independent of the job, as for the staff close (D-5); the route narrows to staff
+      allow: { otherTech: 'OK', otherUser: 'OK', staff: 'OK' },
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
     {

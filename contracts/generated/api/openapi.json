@@ -23120,8 +23120,9 @@
     "/api/v1/contractors/{contractorId}/payouts": {
       "get": {
         "operationId": "listContractorPayouts",
+        "deprecated": true,
         "summary": "Read my company's payouts",
-        "description": "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read.",
+        "description": "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read. Retired in place (2026-12-29): `unfinished_jobs` is always empty, because its fields hold amounts of the homeowner that a company does not see (OD-W6-20 option A); the successor is listContractorPayoutsV2.",
         "security": [
           {
             "bearerAuth": []
@@ -23154,6 +23155,89 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/ContractorPayoutsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/contractors/{contractorId}/payouts/v2": {
+      "get": {
+        "operationId": "listContractorPayoutsV2",
+        "summary": "Read my company's payouts",
+        "description": "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. For a job that ended unfinished, what was decided and when, and never what the homeowner was charged or got back. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payouts are read (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ContractorPayoutsV2Response"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -28484,7 +28568,7 @@
       "post": {
         "operationId": "escalateManualDispatch",
         "summary": "Escalate to manual dispatch",
-        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID. A person who asked for the job, or who belongs to the household of its home, is refused 403 FULFILLMENT_ACTOR_NOT_PERMITTED.",
         "security": [
           {
             "bearerAuth": []
@@ -28589,6 +28673,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -36864,7 +36949,7 @@
       "post": {
         "operationId": "confirmRejectionPath",
         "summary": "Confirm the path after a rejection",
-        "description": "ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). Permission work-order.rejection-path.confirm.",
+        "description": "ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). By a person independent of the job, as for the staff close (closeWorkOrderAfterAssignmentEnded): anyone else is refused 403, and another staff member confirms it. Permission work-order.rejection-path.confirm.",
         "security": [
           {
             "bearerAuth": []
@@ -64040,7 +64125,7 @@
           "unfinished_jobs": {
             "type": "array",
             "maxItems": 100,
-            "description": "FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.",
+            "description": "Always empty since 2026-12-29 (retired in place; see ContractorPayoutsV2Response). FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.",
             "items": {
               "type": "object",
               "required": [
@@ -64110,6 +64195,140 @@
                       "pattern": "^[A-Z]{3}$"
                     }
                   }
+                },
+                "decided_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "pay_waiting": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way.",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "since"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ContractorPayoutsV2Response": {
+        "description": "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "as_of",
+          "has_more",
+          "payouts",
+          "unfinished_jobs",
+          "pay_waiting"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Commerce read the payouts."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "True when the company has older payouts than the list holds."
+          },
+          "payouts": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "Empty when no payout to the company is recorded.",
+            "items": {
+              "type": "object",
+              "required": [
+                "payout_id",
+                "work_order_id",
+                "status",
+                "status_changed_at",
+                "recorded_at",
+                "amount"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "payout_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_ELIGIBLE",
+                    "ELIGIBLE",
+                    "HOLD",
+                    "RELEASE_PENDING",
+                    "RELEASED",
+                    "PAID",
+                    "FAILED"
+                  ]
+                },
+                "status_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/PositiveMoney"
+                }
+              }
+            }
+          },
+          "unfinished_jobs": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what was decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: a person at Fixora looks at it. CHARGED: the homeowner was charged. It is not a payout. No amount is given: what the homeowner was charged or got back is not shown to a company (OD-W6-20 option A). A payout of the job, if there is one, is in `payouts`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "outcome",
+                "decided_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "NOTHING_CHARGED",
+                    "BEING_CHARGED",
+                    "BEING_CHECKED",
+                    "CHARGED"
+                  ]
                 },
                 "decided_at": {
                   "type": "string",

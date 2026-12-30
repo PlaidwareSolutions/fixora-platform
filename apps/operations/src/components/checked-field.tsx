@@ -1,3 +1,5 @@
+import { TwiceNote, twiceText } from '@fixora/staff-shell';
+
 /** What a field that holds a record's identifier says when the text is not one. */
 export const NOT_AN_IDENTIFIER =
   'This is not a full reference. Paste it exactly as a screen shows it.';
@@ -35,8 +37,10 @@ export function CheckedField({
   readonly numeric?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const twice = type === 'datetime-local' ? twiceText(value) : undefined;
   const described = [
     ...(hint === undefined ? [] : [`${id}-hint`]),
+    ...(twice === undefined ? [] : [`${id}-twice`]),
     ...(invalid ? [`${id}-error`] : []),
   ];
   return (
@@ -60,6 +64,7 @@ export function CheckedField({
           {hint}
         </p>
       )}
+      <TwiceNote value={type === 'datetime-local' ? value : ''} id={`${id}-twice`} />
       {invalid ? (
         <p id={`${id}-error`} className="field-error">
           {error}

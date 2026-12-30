@@ -243,3 +243,25 @@ export const ACTION_STATE_TEXT: Readonly<Record<OpsManualActionView['state'], st
     FAILED:
       'Failed: the call to the owning domain did not complete. Check the record before proposing it again.',
   });
+
+/** What the owning domains answer when somebody behind the action has a tie to the record. */
+const NOT_INDEPENDENT: ReadonlySet<string> = new Set([
+  'FULFILLMENT_ACTOR_NOT_PERMITTED',
+  'SERVICE_ACTOR_NOT_PERMITTED',
+  'SUPPLY_SELF_APPROVAL_REFUSED',
+]);
+
+/** The next step after a refusal; `undefined` when the code says enough. */
+export function outcomeNextStep(kind: string, code: string | null): string | undefined {
+  if (code === 'SUPPLY_DECIDER_SCOPE_UNKNOWN') {
+    return 'Fixora could not check whether somebody behind this action belongs to the company, so it refused the action. Nothing was changed. Propose it again later.';
+  }
+  if (code === null || !NOT_INDEPENDENT.has(code)) return undefined;
+  const others =
+    'another staff member to propose it again, and others to authorize and execute it. None of them may have a connection to the job or to the company.';
+  // the same code when the technician chose to go on and the assignment has ended: no staff member can
+  // confirm that one, and the action does not say which of the two it was
+  return kind === 'REJECTION_PATH_CONFIRM'
+    ? `If the technician chose to go on with the work and their assignment has ended, nobody can confirm that: propose “${kindEntry('WORK_ORDER_STAFF_CLOSE')?.label ?? ''}” instead. In every other case, ask ${others}`
+    : `Ask ${others}`;
+}

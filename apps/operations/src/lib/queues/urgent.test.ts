@@ -46,7 +46,7 @@ describe('an open incident', () => {
   it('is spoken when it appears and never again for the same answer', () => {
     const first = hear(NOTHING_HEARD, queue(1, T1));
     expect(first.spoken).toBe(
-      'Urgent: incident. 1 incident is open and nobody has taken it. It may involve an injury, so look at it first. The newest was opened 26 Dec 2026, 10:00:05 UTC.',
+      'Urgent: incident. 1 incident is open and nobody has taken it. It may involve an injury, so look at it first. The newest was opened Dec 26, 2026, 4:00:05 AM CST.',
     );
     // the same answer read again is the same object: no render, nothing said
     expect(hear(first, queue(1, T1))).toBe(first);
@@ -60,7 +60,7 @@ describe('an open incident', () => {
   it('one taken while another arrives in the same minute is spoken, though the count did not change', () => {
     const first = hear(NOTHING_HEARD, queue(1, T1));
     const next = hear(first, queue(1, T2));
-    expect(next.spoken).toContain('10:00:40');
+    expect(next.spoken).toContain('4:00:40 AM CST');
     expect(next.spoken).not.toBe(first.spoken);
   });
 

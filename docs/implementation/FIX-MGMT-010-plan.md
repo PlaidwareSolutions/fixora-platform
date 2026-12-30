@@ -112,3 +112,7 @@ One pass by an independent reviewer on the first three commits. No blocker. Secu
 | n-4 | A repeated `limit` or `after` takes the first value; an uppercase cursor is refused | Left: the client sends one lowercase cursor the server gave |
 | n-5 | A campaign committed late by a long transaction can fall inside a page already read | Left: the screen reads again from the top after every command |
 | n-6 | "adds version n + 1" assumes contiguous numbers | Left: true of the server today |
+
+## Dated note (2026-12-30): D-8, the time of a run is the person's own
+
+Owner's standing instruction of 2026-12-30 for the staff screens: every staff screen shows the time of the person's own computer, with the short name of its zone ("Dec 21, 2026, 4:00 AM CST"); the UTC time is the title of the element. One helper of the staff shell writes it for both apps (`packages/staff-shell/src/when.tsx`). What is sent to the server and what is stored stay UTC. The date and the time of a run are typed in the zone of the approver's computer; the hint names the zone, and the statement repeats the time with its zone before anything is sent. The server gets the same instant as before.

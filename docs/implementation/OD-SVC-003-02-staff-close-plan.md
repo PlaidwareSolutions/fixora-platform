@@ -184,7 +184,7 @@ Break-by-hand (each after a commit, restored): (B1) the shared rule drops the in
 ### 8.5 Open and registered
 
 - **G-SVC-003-05-1 (engineering, new):** a work order whose assignment is still live but whose technician is no longer `ACTIVE` (the second half of OD-SVC-003-05's question) is still not closable: the decision speaks of an ended assignment. Placeholder: unchanged (it reaches a person through the OD-W5-02 path, read from the records).
-- Contractor staff who are not technicians (OD-SVC-003-04) remain unrefused; no port states organization membership for the contractor's company here.
+- Contractor staff who are not technicians (OD-SVC-003-04): closed 2026-12-30, they are refused too (the note on that decision). As raised: they remained unrefused; no port stated organization membership for the contractor's company here.
 - Retention of the close's audit row: still the platform's audit retention (round 25 did not set one).
 
 ### 8.6 Ambiguities for the lead (registered, not resolved by choosing)

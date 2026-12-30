@@ -315,6 +315,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Contractor half built 2026-12-01 by FIX-CON-010 (on its branch; `docs/implementation/FIX-CON-010-plan.md` D-2, D-6, D-7).** `/payouts` and `listContractorPayouts` show the company's own payouts (newest first, at most 100) with each payout's status and the amount paid out, exportable as CSV (built in the browser from the current answer; formula cells escaped). Read by the `contractor_admin` role only (`contractor.payout-report.read`, migration 0126); a technician of the company and staff are refused. The amount is the payout's own recorded amount (the share less the processing fee), with no payout adjustment applied or listed (`commerce.payout_adjustments` is not read). The payee share and processing-fee breakdown is not shown (the narrow reading of "payout amounts"; it follows OD-W6-05 and the provider's fee). New lead items G-CON-010-1 and G-CON-010-2.
 
+**Corrected 2026-12-29: the built answer follows option A again.** FIX-COM-005 had added to the report what the homeowner of an unfinished job was charged and got back. That is not a payout amount of the company, so it was wider than option A. It is gone from the query, the contract and the page (`listContractorPayoutsV2`): the company sees the job, what was decided and the date, and its own payout with its amount if there is one. The owner may widen it again.
+
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A confirmed 2026-12-02 (owner, decision card 16:19 UTC).** A staff member starts the provider's hosted onboarding for each contractor company; no contractor screen yet. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. B and C stay open before real payouts.
@@ -1431,6 +1433,22 @@ Dana approves a new total of $185.50 while her card holds $125.00. Her card has 
 Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
 
 **Sandbox run of 2026-12-29 (platform account, test money):** the account does not have it, and Stripe then refuses the hold itself when the hold asks for raises, also `if_available`. So no hold asks for them any more, and every raise is refused before any send (`holdRaises` in `PAYMENT_ENVIRONMENTS`, withheld). It is switched on by reviewed code once Stripe has switched the feature on for the accounts that charge; until then see G-HO-013-H5-1.
+
+**Condition for ever switching raises on (2026-12-30; blocks raises, not live keys by itself).** A raise that arrived while its answer and its report were both lost cannot be told apart from one that never arrived: the adapter answers "not found" to every read of a raise. It cannot happen while raises are withheld, because no raise is sent. Before `holdRaises` changes in any environment, the way out must be built and every case below shown in the provider's test mode, on a connected account:
+
+| Case | Do | Must show |
+| --- | --- | --- |
+| R0 | A hold that asks for raises (`if_available`), on a test card that allows them | Held, and `incremental_authorization.status` is `available` on its charge. Refused, as on 2026-12-29: stop |
+| R1 | Raise it, throw the answer away, read the hold | The raise's operation id in the metadata and the new amount, at the first read |
+| R2 | The same raise again, with the same key | The first answer again, the same amount |
+| R3 | A raise that the card declines | The earlier amount, and the operation id is **not** in the metadata. This case decides: if it is there, the id proves nothing |
+| R4 | A second raise with another operation id | Only the second id |
+| R5 | The reports of R1 and R3 | R1: `payment_intent.amount_capturable_updated` with the key of the raise |
+| R6 | Cancel the raised hold | Cancelled; whether the id stays is written down |
+
+- **The way out, not built.** A read of a raise by its hold and its operation id. Its id with the amount asked for: it arrived, and it is settled as a lost first hold is. Its id with another amount: a person looks. Another id, or none, with a changed amount: not proven. The earlier amount without its id: two people end it, as today. A hold that is gone: as today.
+- **Limits in the provider's documentation (read 2026-12-30).** At most 10 raise attempts per hold, declined ones included. Each raise at most 500 USD, or 500%, above the amount held before, whichever is higher. The feature belongs to interchange-plus pricing; with standard pricing it must be asked for. Fixora has no rule for the two limits yet; it needs one before raises are switched on.
+- **What holds it closed:** `environments.test.ts` fails when an environment has raises switched on while a case of `adjustAuthorization` is still in `unproven-cases.json`.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
