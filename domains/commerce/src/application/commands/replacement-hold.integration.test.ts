@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -9,7 +10,7 @@ import {
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { callPaymentProvider, readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   ageTestPaymentCall,
@@ -43,6 +44,7 @@ import {
   usd,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { holdsToCheck } from './false-charge.js';
 
 /**
  * G-HO-013-H5-1 (ADR-0023 RH-11 to RH-15): a new hold takes the place of the one on the card, for a new total or
@@ -971,6 +973,13 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
       });
 
+      /** The holds of the payment that a person can ask about now. */
+      const inDoubt = () =>
+        inTx(async (tx) => {
+          const runtime = runtimeFor(handle.db(), world, fake.providers);
+          const payment = await runtime.payments.loadPayment(tx, id);
+          return (await holdsToCheck(runtime, tx, payment)).map((hold) => hold.reference);
+        });
       const settledGone = async (operationId: string, reference: string) => {
         await look(operationId, gone(reference));
         await confirm(operationId);
@@ -1026,6 +1035,100 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           kind: 'APPLIED',
         });
         expect(fake.sentInputs('capture')).toMatchObject([{ authorizationReference: NEW }]);
+      });
+
+      describe('the answer to the charge of the new hold is lost, that hold is seen gone, and then the earlier one is said to be charged', () => {
+        let next: string;
+        beforeEach(async () => {
+          fake.scripts.releaseAuthorization.script(freed());
+          await sweep();
+          const asked = followUpOf(await charge());
+          fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+          await app.providerCalls.advance(asked);
+          next = asked.operationId;
+          await inTx((tx) => ageTestPaymentCall(tx, next, TOO_OLD));
+          await saidCharged(NEW, NEW_TOTAL);
+          // an open request is first asked about by its own id, where a charge leaves nothing to find
+          fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
+          await look(next, gone(NEW));
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: next,
+            shown: 'GONE',
+          });
+          expect(await inDoubt()).toEqual([]);
+          await saidCharged(OLD);
+          expect(await refusal(confirm(next))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+          expect(await inDoubt()).toEqual([OLD]);
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: await oldRequest(),
+            shown: null,
+          });
+        });
+
+        test('the earlier one is gone too: it is settled first, then the charge can be confirmed', async () => {
+          await settledGone(await oldRequest(), OLD);
+          expect((await staffView()).reported_charge).toMatchObject({
+            operation_id: next,
+            shown: 'GONE',
+          });
+          await confirm(next);
+          expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.sentInputs('capture')).toHaveLength(1);
+        });
+
+        test('the earlier one was charged: that is recorded, and nothing more is charged', async () => {
+          const old = await oldRequest();
+          await look(old, charged(OLD, job.price));
+          await confirm(old);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', recorded_charge: true });
+          // what was said about the new hold is settled once the provider answered its release
+          fake.scripts.releaseAuthorization.script(freed(NEW, NEW_TOTAL));
+          await sweep();
+          await sweep();
+          const latest = await newRequest();
+          expect((await staffView()).reported_charge).toMatchObject({ operation_id: latest });
+          await settledGone(latest, NEW);
+          expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+          expect(await openItems()).toEqual([]);
+          expect(fake.sentInputs('capture')).toHaveLength(1);
+        });
+      });
+
+      test('the number of the charge had carried a charge of the earlier hold: only that hold is in doubt, until two people settle it', async () => {
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        const asked = followUpOf(await charge());
+        fake.scripts.capture.script(answered('SUCCEEDED', OLD, usd(100n)));
+        await callPaymentProvider(
+          handle.db(),
+          fake.providers,
+          {
+            operation: 'capture',
+            input: {
+              operationId: asked.operationId,
+              authorizationReference: OLD,
+              amount: usd(100n),
+              platformFee: usd(0n),
+            },
+          },
+          { correlationId: 'test', cancellation: NEVER_CANCELLED },
+        );
+        expect(await app.providerCalls.advance(asked)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_MISMATCH',
+        });
+        const old = await oldRequest();
+        expect(await inDoubt()).toEqual([OLD]);
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: old,
+          shown: null,
+        });
+        expect(await look(old, gone(OLD))).toMatchObject([{ providerReference: OLD }]);
+        expect(await inDoubt()).toEqual([OLD]);
+        await confirm(old);
+        expect(await inDoubt()).toEqual([]);
+        expect((await staffView()).reported_charge).toBeNull();
+        expect(fake.sentInputs('capture')).toHaveLength(1);
       });
 
       test('a newer report of the same hold is not set aside, and a dispute never is', async () => {

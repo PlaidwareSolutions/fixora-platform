@@ -11,7 +11,11 @@ import type { FalseChargeRead, PayoutRepository } from '../../domain/aggregates/
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
-import { isReplacedHoldFreed, isReplacedHoldRelease } from '../commands/capture-attempts.js';
+import {
+  isCaptureAttempt,
+  isReplacedHoldFreed,
+  isReplacedHoldRelease,
+} from '../commands/capture-attempts.js';
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { needsEveryHold } from '../commands/every-hold.js';
@@ -111,7 +115,7 @@ const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
 /**
  * A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. A
  * payment with several holds can have more than one: they are told of one after the other, first the one whose read
- * waits for a second person (ADR-0023 RH-14).
+ * waits for a second person, unless that confirmation needs the other hold settled (ADR-0023 RH-14).
  */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
@@ -148,6 +152,16 @@ async function reportedChargeOf(
     // whatever this read showed, the second person's confirmation is always refused: the page offers nothing
     if (waitsForTwo && (await isNeverConfirmed(runtime, tx, payment, intent, forTwo.result))) {
       return NOBODY_CAN_ASK;
+    }
+    // that the charge took nothing is confirmed only once no other hold is in doubt, so that one comes first
+    const own = holdOfRequest(holds, intent)?.reference;
+    if (
+      waitsForTwo &&
+      isCaptureAttempt(intent) &&
+      forTwo.result === 'FALSE' &&
+      said.some((hold) => hold.reference !== own)
+    ) {
+      continue;
     }
     // a read from before the dispute is not an answer to it: the provider is asked again
     const confirmable =

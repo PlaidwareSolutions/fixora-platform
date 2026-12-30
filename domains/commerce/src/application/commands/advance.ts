@@ -92,6 +92,7 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
+import { holdsOf } from './holds.js';
 import { makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import {
@@ -2582,6 +2583,20 @@ async function keepFalseChargeRead(
     readByUserId: actor.id,
     result: read.ofHold === 'CHARGED' || read.finding === 'SUCCEEDED' ? 'CHARGED' : 'FALSE',
   });
+  if (
+    intent.resolution === null &&
+    isCaptureAttempt(intent) &&
+    read.finding === 'DECLINED' &&
+    payment !== undefined &&
+    (await holdsOf(runtime, tx, payment)).length > 1
+  ) {
+    // the answer to the charge was lost and its hold is gone, so nothing is awaited any more. Left open, it would
+    // stop the question about another hold of the payment that this confirmation may need first (RH-14)
+    return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+      resolve: true,
+      actor,
+    });
+  }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(
     tx,
     intent.paymentId,
