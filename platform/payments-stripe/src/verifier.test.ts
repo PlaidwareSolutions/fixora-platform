@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { inspect } from 'node:util';
 
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
@@ -762,9 +763,11 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
     for (const [type, data, key, subject, outcome] of cases) {
       const delivered = await readPaymentWebhook(
         tx,
-        await verified(event(type, data, {}, key)),
+        await verified(event(type, { ...data, client_secret: 'pi_secret_of_the_hold' }, {}, key)),
         'stripe',
       );
+      // G-COM-005-44: the key of a hold is not kept with its report
+      expect(inspect(delivered, { depth: null, showHidden: true })).not.toContain('pi_secret_of');
       expect(delivered.eventId).toBe('evt_Fx0000000001');
       expect(delivered.fact, type).toMatchObject({
         subject,

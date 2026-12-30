@@ -150,8 +150,8 @@ export async function runDisputeCheck(
       throw new TypeError('runDisputeCheck: the providers are not those of the payment');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);
-    const startedAt = await runtime.providerEvents.providerAskStart(tx);
-    return { charges: new Set(captures.map((c) => c.providerReference)), startedAt };
+    const start = await runtime.providerEvents.providerAskStart(tx);
+    return { charges: new Set(captures.map((c) => c.providerReference)), ...start };
   });
   if (begun === undefined) return undefined;
   let listed: DisputeListItem[] | null = [];
@@ -203,6 +203,7 @@ export async function runDisputeCheck(
       askedByUserId,
       finding,
       startedAt: begun.startedAt,
+      startedOrder: begun.startedOrder,
       knownReports,
       returned,
       most:

@@ -82,6 +82,7 @@ import {
   racedDatabase,
   usd,
   asCarriedOver,
+  keptByOldVersion,
   failingDatabase,
   failingReads,
   pausedAfterAnswer,
@@ -4015,6 +4016,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await why(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
           expect(await why(tryClose(s))).toBe('PAYOUT_STUCK');
           expect((await requestShown(s, operationId)).outcome_step).toBe('ASK_PROVIDER');
+          // G-COM-005-39: the clock is set back, and what two people confirm next is still the last word
+          await inTx(async (tx) => {
+            await tx.query('SET LOCAL session_replication_role = replica');
+            await tx.query(
+              `UPDATE commerce.payout_outcome_reviews SET read_at = read_at + interval '1 hour'
+                WHERE payout_id = $1`,
+              [s.payout.id],
+            );
+          });
+          const again = await readAs(s, operationId, { [x]: 'SUCCEEDED' });
+          await settle(s, operationId, 'CONFIRM', OTHER_STAFF, again);
+          expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+          expect((await requestShown(s, operationId)).outcome_step).toBeNull();
         });
 
         test('a report since the read, or a newer read, refuses the confirmation', async () => {
@@ -9176,6 +9190,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('G-COM-005-39: found failed, and then found paid by the version before the counter during a deploy: nobody confirms the first, and nothing is sent again', async () => {
+        const { s, operationId, reference } = await handedOver();
+        await ask(s.payout.id, operationId, shows('DECLINED', reference));
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await inTx((tx) => keptByOldVersion(tx, { operationId }));
+        await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+        await expect(retry(s.payout.id)).rejects.toBeDefined();
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        // the next question settles it
+        await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+        await reconcile(s.payout.id, operationId, 'CONFIRM');
+        expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      });
+
       test('an answer that does not count changes nothing, and replaces the one before it', async () => {
         const { s, operationId, reference } = await handedOver();
         for (const [name, answer] of [
@@ -9246,6 +9274,74 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect((await payoutNow(s.payout.id)).state).toBe(state);
         },
       );
+
+      describe('G-COM-005-39: a look that the version before the counter kept during a deploy', () => {
+        const byOldVersion = async (id: string, operationId: string, shown: unknown) => {
+          await ask(id, operationId, shown as Parameters<typeof ask>[2]);
+          await inTx((tx) => keptByOldVersion(tx, { operationId }));
+        };
+        test.each([
+          ['released', 'paid', 'SUCCEEDED', 'DECLINED'],
+          ['released', 'failed', 'DECLINED', 'CONFIRMED'],
+          ['handed over', 'paid', 'SUCCEEDED', 'DECLINED'],
+          ['handed over', 'failed', 'DECLINED', 'CONFIRMED'],
+        ] as const)(
+          'a report that disagrees with it moves nothing, and nobody confirms the look itself (%s, it showed %s)',
+          async (stage, _shown, showed, reported) => {
+            const { s, operationId, reference } =
+              stage === 'released' ? await releasedSilent() : await handedOver();
+            const before = await payoutNow(s.payout.id);
+            await byOldVersion(s.payout.id, operationId, shows(showed, reference));
+            await refusedBecause(s.payout.id, operationId, 'NOTHING_TO_CONFIRM');
+            expect((await report(reference, reported)).disposition).toBe('RECONCILIATION');
+            expect((await payoutNow(s.payout.id)).state).toBe(before.state);
+            expect(movesOf()).toEqual([]);
+          },
+        );
+
+        test.each([
+          ['paid', 'SUCCEEDED', 'DECLINED'],
+          ['failed', 'DECLINED', 'CONFIRMED'],
+        ] as const)(
+          'it does not hide that an earlier look showed the payout %s',
+          async (_shown, showed, reported) => {
+            const { s, operationId, reference } = await releasedSilent();
+            await ask(s.payout.id, operationId, shows(showed, reference));
+            await byOldVersion(s.payout.id, operationId, shows('PENDING', reference));
+            expect((await report(reference, reported)).disposition).toBe('RECONCILIATION');
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+          },
+        );
+
+        test.each([
+          ['the look itself was contradicted', 'released', false, 'DECLINED', 'FAILED'],
+          ['the look itself was contradicted', 'handed over', false, 'SUCCEEDED', 'PAID'],
+          ['an earlier look was contradicted', 'handed over', true, 'DECLINED', 'FAILED'],
+          ['an earlier look was contradicted', 'released', true, 'SUCCEEDED', 'PAID'],
+        ] as const)(
+          '%s: the first fresh look already takes two people, also when it agrees with the report (%s)',
+          async (_name, stage, earlier, fresh, state) => {
+            const { s, operationId, reference } =
+              stage === 'released' ? await releasedSilent() : await handedOver();
+            if (earlier) await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+            const old = earlier ? 'PENDING' : 'SUCCEEDED';
+            await byOldVersion(s.payout.id, operationId, shows(old, reference));
+            expect((await report(reference, 'DECLINED')).disposition).toBe('RECONCILIATION');
+            await ask(s.payout.id, operationId, shows(fresh, reference));
+            await refusedBecause(s.payout.id, operationId, 'SECOND_PERSON_NEEDED');
+            expect(movesOf()).toEqual([]);
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect((await payoutNow(s.payout.id)).state).toBe(state);
+          },
+        );
+
+        test('a newer look whose start is known takes it back', async () => {
+          const { s, operationId, reference } = await releasedSilent();
+          await byOldVersion(s.payout.id, operationId, shows('SUCCEEDED', reference));
+          await ask(s.payout.id, operationId, shows('PENDING', reference));
+          expect((await report(reference, 'DECLINED')).disposition).toBe('APPLIED');
+        });
+      });
 
       test('a paid report of another amount blocks the confirmation of a paid read', async () => {
         const { s, operationId, reference } = await releasedSilent();

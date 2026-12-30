@@ -53,6 +53,67 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/manage/payees/{organizationId}/onboarding:
+    get:
+      operationId: getPayeeSetup
+      summary: "Read how far a contractor company's payment setup is (staff)"
+      description: "GetPayeeSetup (FIX-OPSW-008): whether staff can start the setup of a contractor company at the payment provider, read from Fixora's own records. It asks no provider, changes nothing and never names the company's account. Refused 403 for a member of that company and 404 for a company that is not a contractor company, as the start is. The start checks everything again. Permission payment.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: 'The contractor company (organization) id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PayeeSetupResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYEE_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
     post:
       operationId: startPayeeOnboarding
       summary: "Start a contractor company's provider onboarding (staff)"
@@ -44136,6 +44197,17 @@ components:
           properties:
             url: { type: string, format: uri }
             valid_until: { type: string, format: date-time }
+    PayeeSetupResponse:
+      description: "How far a contractor company's payment setup is (FIX-OPSW-008). NOT_AVAILABLE: it has no account at the payment provider and none can be made here. NOT_STARTED: no account and no request for one. STARTED: a request without its final answer; the same start again repeats it and makes no second account. NEEDS_PERSON: an open item about the account comes first. HAS_ACCOUNT: the account is recorded; the company may still have to finish its details. addresses_available: whether a setup address can be made in this environment at all."
+      type: object
+      required: [payee_organization_id, state, addresses_available]
+      additionalProperties: false
+      properties:
+        payee_organization_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum: [NOT_AVAILABLE, NOT_STARTED, STARTED, NEEDS_PERSON, HAS_ACCOUNT]
+        addresses_available: { type: boolean }
     RenewPayeeOnboardingAddressRequest:
       description: "RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client."
       type: object
@@ -45581,7 +45653,7 @@ components:
                 type: [string, 'null']
                 format: uuid
               provider_read:
-                description: 'What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15), or about a refund or a raise that the provider answered with pending, or a raise whose answer was lost (G-COM-002-16; SUCCEEDED for a raise: the hold keeps the asked amount); null when none was made. It is not a result until a person confirms it by its id.'
+                description: 'What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown, or about a hold of another amount than asked, where DECLINED says that it is gone (G-COM-005-13, G-COM-005-12, G-COM-005-15), or about a refund or a raise that the provider answered with pending, or a raise whose answer was lost (G-COM-002-16; SUCCEEDED for a raise: the hold names it and keeps the asked amount), or about a hold or a charge that it answered with pending (G-COM-005-44); null when none was made. It is not a result until a person confirms it by its id.'
                 type: [object, 'null']
                 required: [id, found, read_at]
                 additionalProperties: false
@@ -45589,6 +45661,10 @@ components:
                   id: { type: string, format: uuid }
                   found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
                   read_at: { type: string, format: date-time }
+                  hold_shown:
+                    description: 'G-COM-005-44: only of a hold that the provider answered with pending, and only when the read says what became of it. MADE: it stands with exactly the asked amount (found is then NOTHING, because SUCCEEDED of a hold would say that it was charged). CANCELED, and UNFINISHED (never completed at the provider): there is no hold (found is DECLINED). An older server leaves it out.'
+                    type: string
+                    enum: [MADE, CANCELED, UNFINISHED]
               not_taken:
                 description: 'G-COM-002-16: a request whose outcome nobody knows, or a refund that was sent more than once and then declined, or that is shown as paid as one Fixora recorded for another refund (G-COM-005-17, G-COM-005-13); null for every other one. From possible_from it cannot arrive any more. A READ after that says whether the provider record shows that nothing was taken (read; null when nobody asked since), and another person than read_by_user_id then confirms it by its id with CONFIRM_NOT_TAKEN. Also a charge that was sent more than once and then declined (G-COM-005-12 d): the read then shows whether its hold still stands, uncharged. With every_hold (G-COM-005-15) the provider told of a hold and no single one can be asked about: the read shows whether every hold of the payer since the request is gone and was never charged. Also a raise that the provider answered with pending: only a hold that is gone and was never charged proves something then.'
                 type: [object, 'null']

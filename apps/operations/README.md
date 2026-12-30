@@ -369,8 +369,14 @@ same request is sent with the same key.
 - **A company's setup address** may come with the answer to "send again". It is shown once, as text to
   copy (`src/components/payments/setup-address.tsx`), and is never a link, stored, logged or reported.
   When it was lost or ran out, a holder of `payee.onboard` makes a new one on the company's page
-  (`src/components/payments/new-setup-address.tsx`, `renewPayeeOnboardingAddress`; G-COM-002-11 a): one
+  (`src/components/payments/company-payment-setup.tsx`, `renewPayeeOnboardingAddress`; G-COM-002-11 a): one
   press is one request, and a member of the company is refused by the server.
+- **The start of a company's payment setup** (`startPayeeOnboarding`; G-COM-002-7) is in the same section, for
+  a holder of `payee.onboard`. What the section offers follows `getPayeeSetup` (`payment.staff-read`): the start
+  for a company without an account, a plain sentence instead of a button where the environment withholds it, a
+  link to the payments page while an open item comes first, and a new address once the account is there. A
+  repeated start makes no second account: the server repeats its open request. Without `payment.staff-read` only
+  the new address is offered.
 
 Rule R-1 applies: on stubs only, test money only.
 
@@ -551,10 +557,10 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
-`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `take_back_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`, `confirm_hold_raised`,
+`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `take_back_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`, `confirm_hold_made`, `confirm_hold_raised`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
-`look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
+`look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `start_company_setup`, `new_setup_address` (the last two from a company's
 page, so with the route `/ops/credentials`).
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set

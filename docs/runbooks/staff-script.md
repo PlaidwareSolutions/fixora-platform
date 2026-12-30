@@ -257,6 +257,7 @@ Every mutation takes `expected_version` (from `getPaymentAsStaff`, `getPayoutAsS
 | Ask the provider about the disputes of a payment | `checkPaymentDisputes` | `paymentId` |
 | Decide a hold that waits for a person | `getKeptHoldOptions`; `proposeKeptHoldCharge`, `confirmKeptHoldCharge`, `withdrawKeptHoldCharge`; `freeKeptHold` | `paymentId`; the proposal takes `amount`, `charged_for` and `evidence`, the next two `decision_id`. Another person confirms |
 | Close an item | `resolveReconciliationItem`; for one that matches no payment `resolveUnmatchedReconciliationItem` | `reconciliationItemId`, the first also `paymentId`. **Closing moves no money and corrects no record.** Close it only when what it tells of is settled |
+| See how far a company's payment setup is | `getPayeeSetup` | `organizationId`. It names no account number |
 | Check whether a payout may go out | `evaluatePayoutEligibility` | `payoutId`; no reason |
 | Release a payout | `releasePayout` | `payoutId` |
 | Settle a payout that is unclear | `reconcilePayout` | `payoutId`; `operation_id`, `action` `READ` or `CONFIRM` (`provider_read_id`; by a second person) |
@@ -264,7 +265,7 @@ Every mutation takes `expected_version` (from `getPaymentAsStaff`, `getPayoutAsS
 
 **Never try the next command because one was refused.** The refusal says why, and the money may have moved. After no answer, repeat the same call with the printed `--idempotency-key`, never with a new one.
 
-**The script refuses four payment calls**, because they take no idempotency key: `startPayeeOnboarding`, `renewPayeeOnboardingAddress`, `recoverCustomerRecord` and `recoverPayeeAccount`. They are made on the pages of the Management and Operations apps.
+**The script refuses four payment calls**, because they take no idempotency key: `startPayeeOnboarding`, `renewPayeeOnboardingAddress`, `recoverCustomerRecord` and `recoverPayeeAccount`. They are made in the Operations app: the first two on the company's page, `recoverCustomerRecord` on the payment's page and `recoverPayeeAccount` in the list of payments.
 
 ## Other calls
 

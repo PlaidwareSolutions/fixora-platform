@@ -102,6 +102,7 @@ operations:
     - GetContractorPayouts
     # Amendment 2026-12-28 (FIX-COM-005 box 4)
     - GetKeptHoldOptions
+    - GetPayeeSetup
   # Section 16
   jobs:
     - ProcessProviderWebhook

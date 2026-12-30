@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, basisPoints, splitFee } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { countedOrNull } from '@fixora/platform-payments';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -991,8 +992,8 @@ export function createPaymentRepository(): PaymentRepository {
         operation,
         `INSERT INTO commerce.refund_take_backs
            (refund_id, payment_id, operation_id, provider_read_id, read_by_user_id,
-            confirmed_by_user_id, completed_at, taken_back_at, read_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING refund_id`,
+            confirmed_by_user_id, completed_at, taken_back_at, read_at, read_no)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING refund_id`,
         [
           input.refundId,
           paymentId,
@@ -1003,6 +1004,7 @@ export function createPaymentRepository(): PaymentRepository {
           input.completedAt,
           input.takenBackAt,
           input.readAt,
+          countedOrNull(input.readOrder),
         ],
       );
       const row = (

@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import type { EventOrder } from '@fixora/platform-payments';
 
 import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { UNPAID_REFUND_ITEM_KINDS } from './advance.js';
@@ -17,10 +18,12 @@ export interface RefundNews {
   readonly unsettled: boolean;
   /** When a person last dealt with news about it, by the database's clock. */
   readonly settledAt: Date | null;
+  /** The same by the database's counter, which a clock that is set back does not disturb (G-COM-005-39). */
+  readonly settledOrder: EventOrder | null;
 }
 
-const latest = (times: readonly (Date | null)[]): Date | null =>
-  times.reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
+const latest = <T extends Date | EventOrder>(times: readonly (T | null)[]): T | null =>
+  times.reduce<T | null>((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
 
 export async function readRefundNews(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
@@ -29,7 +32,7 @@ export async function readRefundNews(
 ): Promise<RefundNews> {
   const { operationId } = intent;
   // one that is still open is in the way itself
-  if (intent.resolution === null) return { unsettled: false, settledAt: null };
+  if (intent.resolution === null) return { unsettled: false, settledAt: null, settledOrder: null };
   const items = (await runtime.reconciliation.listItemsOfOperation(tx, operationId)).filter(
     (item) => item.status === 'RESOLVED' && !UNPAID_REFUND_ITEM_KINDS.has(item.kind),
   );
@@ -40,6 +43,7 @@ export async function readRefundNews(
   return Object.freeze({
     unsettled: reports.unsettled,
     settledAt: latest([reports.settledAt, ...items.map((item) => item.updatedAt)]),
+    settledOrder: latest([reports.settledOrder, ...items.map((item) => item.closedOrder)]),
   });
 }
 
@@ -63,8 +67,10 @@ export async function refundNewsSinceAsked(
   if (own?.providerOperation !== 'refund') return undefined;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, own.paymentId)) {
     if (intent.providerOperation !== 'refund' || intent.operationId === operationId) continue;
-    const { settledAt } = await readRefundNews(runtime, tx, intent);
+    const { settledAt, settledOrder } = await readRefundNews(runtime, tx, intent);
     if (settledAt !== null && settledAt >= own.createdAt) return intent.operationId;
+    // the clock may have been set back in between
+    if (settledOrder !== null && settledOrder > own.askedOrder) return intent.operationId;
   }
   return undefined;
 }
