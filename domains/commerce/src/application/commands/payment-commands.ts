@@ -40,6 +40,7 @@ import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
 import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
+import { stillTellsOfOtherRequest } from './provider-record.js';
 import { isRefundCovered, refundsNotPaidOf } from './refund-cover.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
@@ -593,7 +594,10 @@ export async function retryDeclinedCaptureCommand(
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
     // the one that says that the hold stays is not about the charge: it stays until the card was charged
-    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
+    const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
+    const closed = items.filter(
+      (i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED' && !toldOfOther.has(i.id),
+    );
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     // a decided charge that was declined, or a newer proposal: nobody is told that amount any more

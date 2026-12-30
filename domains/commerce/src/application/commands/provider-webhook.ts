@@ -42,6 +42,7 @@ import {
   isPayoutFactSubject,
   lockPayoutRelease,
   lockRequestsOfHeldReport,
+  lockCompanyOfHeldReport,
   namedRequestToKeep,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
@@ -480,11 +481,43 @@ export async function recordProviderWebhook(
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = checked(delivery);
   // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
-  const { named } = delivery;
+  const { named, payoutAccount } = delivery;
   const run = () =>
-    record(runtime, events, tx, { eventId, provider, fact, occurredAt, named }, payouts);
+    record(
+      runtime,
+      events,
+      tx,
+      { eventId, provider, fact, occurredAt, named, payoutAccount },
+      payouts,
+    );
   if (getContext() !== undefined) return run();
   return runWithContext({ correlation_id: runtime.newId() }, run);
+}
+
+/**
+ * G-COM-005-15: a report names the request of an ended payment and another hold than its recorded answer, so it
+ * joins no call and nobody would be told. That hold may stand on the homeowner's card, so a person looks, as for
+ * a report of the answered one: closing this item lets a new card through. Reports share the open item. The caller holds the locks of both.
+ */
+async function tellOfHoldAfterTheEnd(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  fact: PaymentProviderFact,
+  providerEventId: string,
+): Promise<string | null> {
+  if (fact.subject !== 'AUTHORIZATION' || fact.outcome === 'DECLINED') return null;
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation !== 'authorize' || intent.resolution !== 'RECONCILIATION') {
+    return null;
+  }
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTH_FAILED') return null;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return (
+    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
+    (await openUnlinkedItem(runtime, tx, intent, kind, { actor: RUN.actor, fact, providerEventId }))
+  );
 }
 
 /**
@@ -517,6 +550,7 @@ async function record(
     readonly fact: PaymentProviderFact;
     readonly occurredAt: Date;
     readonly named: NamedPayoutRequest | null;
+    readonly payoutAccount: string | null;
   },
   payouts: PayoutRuntime | undefined,
 ): Promise<ProviderWebhookOutcome> {
@@ -538,7 +572,12 @@ async function record(
   const named = ask.kind === 'HELD' ? heldOperationIdOf(fact) : null;
   const about = named ?? (await requestOfHeldRefund(runtime, tx, provider, fact));
   if (about !== null) {
-    const held = await runtime.intents.loadIntent(tx, about);
+    const known = await runtime.intents.loadIntent(tx, about);
+    // the request before its payment, as everywhere: an item about an ended hold may be opened below
+    const held =
+      known?.providerOperation === 'authorize'
+        ? await runtime.intents.lockIntent(tx, about)
+        : known;
     if (held !== undefined) await runtime.payments.lockPayment(tx, held.paymentId);
   }
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
@@ -554,6 +593,11 @@ async function record(
   if (payouts !== undefined) {
     await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
   }
+  // part 3: after the requests, as the claim of a send takes the two
+  const payeeProviderReferenceId =
+    payouts === undefined
+      ? null
+      : await lockCompanyOfHeldReport(payouts, tx, provider, fact, input.payoutAccount);
   const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
@@ -573,11 +617,11 @@ async function record(
   const source: FactSource = { kind: 'PROVIDER_EVENT', providerEventId: event.id, eventId };
   let outcome: Settled;
   if (ask.kind === 'HELD') {
-    // one that names a request has that request's payment locked already; the sweep looks at it
+    // one that names a request has that request and its payment locked already; the sweep looks at it
     const told =
       named === null
         ? await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })
-        : null;
+        : await tellOfHoldAfterTheEnd(runtime, tx, named, fact, event.id);
     outcome = settled('HELD', told ?? null);
   } else if (release !== undefined && payouts !== undefined) {
     outcome = await applyPayoutFact(payouts, tx, release, fact, {
@@ -614,6 +658,7 @@ async function record(
     amount: fact.amount,
     echoedOperationId: named,
     namedRequest,
+    payeeProviderReferenceId,
     ask:
       ask.kind === 'RECORDED'
         ? {

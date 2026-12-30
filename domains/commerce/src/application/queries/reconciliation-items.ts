@@ -55,7 +55,11 @@ export interface ListedReconciliationItemDto {
   readonly version: number;
   readonly payment_id: string | null;
   readonly payout_id: string | null;
-  /** The company of an onboarding request whose answer was lost (G-COM-002-11 (b)). */
+  /**
+   * The company an item without a payment is about: of an onboarding request whose answer was lost
+   * (G-COM-002-11 (b)), of an account that is not active (G-COM-002-7), or whose account sent a payout
+   * report that matches nothing (G-COM-002-20, part 3).
+   */
   readonly payee_organization_id: string | null;
   /**
    * Events of an `UNREADABLE_PROVIDER_EVENT` item, oldest first, at most `UNREADABLE_EVENTS_SHOWN`; empty

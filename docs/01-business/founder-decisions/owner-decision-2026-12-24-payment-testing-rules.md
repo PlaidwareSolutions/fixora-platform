@@ -211,3 +211,12 @@ The following are recommended options taken under the part-owner's standing inst
 1. When the payment company held another amount than Fixora asked for, the payment may end only after Fixora itself has read there that this hold is gone.
 2. A named staff member then confirms that read, with a reason. A staff member's word alone is not enough. If the hold is still there, or the read shows nothing, it is refused.
 3. The homeowner may then enter a card again.
+
+## Addition 2026-12-29: who may send a payout again when its releaser also judged something (standing instruction, not a separate answer)
+
+**The recommended option, taken under the part-owner's standing instruction, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-23.
+
+1. A payout that the payment company was too busy to take may be sent again by a staff member who neither released it nor judged anything about it, such as a dispute, a refund or two answers that disagree.
+2. That person must ask after the last judgement of whoever released it. If the releaser judges something after that, nothing is sent, and somebody has to ask again.
+3. Whoever released it, and whoever judged anything about it, stays refused.
+4. The same request goes out again, inside the same 23 hours and after the same checks.

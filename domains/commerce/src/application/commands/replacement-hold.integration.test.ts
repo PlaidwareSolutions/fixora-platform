@@ -37,6 +37,7 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
@@ -400,6 +401,104 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       await askAndSend(made());
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    describe('it never arrived, and a hold is reported (G-COM-005-15)', () => {
+      const nothing = succeed({ found: false, nothingTaken: true } as never);
+      /** The answer about the new hold is lost, and its time is over. */
+      const lost = async (card?: string) => {
+        const { operationId } = await askAndSend(
+          scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
+          card,
+        );
+        await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+        return operationId;
+      };
+      const look = async (operationId: string) => {
+        fake.scripts.getPaymentStatus.script(nothing, nothing);
+        await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+          resolverUserId: STAFF,
+        });
+        return (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+          ?.read;
+      };
+      const stray = () =>
+        report({
+          subject: 'AUTHORIZATION',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+        });
+      const inList = (reference: string, operationId: string | null) => ({
+        providerReference: reference,
+        operationId,
+        gone: false,
+      });
+
+      test('one that names no request: the list must show only holds of other requests', async () => {
+        // an earlier new hold was declined: a request of its own, which the list may name
+        const { operationId: earlier } = await askAndSend(declined());
+        const first = (await staffView()).intents[0]?.operation_id ?? '';
+        const operationId = await lost('pm_other');
+        await stray();
+        const known = [inList(OLD, first), inList('pi_other', earlier)];
+        fake.scripts.listHolds.script(
+          succeed({ complete: true, holds: [...known, inList(NEW, null)] } as never),
+        );
+        expect(await look(operationId)).toMatchObject({ nothing_taken: false });
+        fake.scripts.listHolds.script(succeed({ complete: true, holds: known } as never));
+        expect(await look(operationId)).toMatchObject({ nothing_taken: true, hold_gone: false });
+      });
+
+      test('told of after two people ended it: the next new hold waits until a person closed the item', async () => {
+        const operationId = await lost();
+        const read = await look(operationId);
+        expect(fake.scripts.listHolds.callCount).toBe(0);
+        await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+        await report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: NEW_TOTAL,
+          operationId,
+        });
+        expect(await itemsOf()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+        expect(await refusal(ask())).toMatchObject({ precondition: 'EARLIER_ANSWER_IN_CONFLICT' });
+        for (const item of (await staffView()).reconciliation_items) {
+          if (item.status !== 'OPEN') continue;
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId: id,
+              reconciliationItemId: item.id,
+              reason: 'looked at the provider',
+              expectedVersion: item.version,
+            }),
+          );
+        }
+        await askAndSend(made(`${NEW}_2`));
+        expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+      });
+
+      test('a hold that only such a report names is known by its reference', async () => {
+        const operationId = await lost();
+        await report({
+          subject: 'AUTHORIZATION_REPLACEMENT',
+          outcome: 'CONFIRMED',
+          providerReference: NEW,
+          amount: job.price,
+          operationId,
+        });
+        const { providerEvents } = runtimeFor(handle.db(), world, fake.providers);
+        expect(
+          await inTx((tx) =>
+            providerEvents.findHoldRequestOfReference(tx, {
+              provider: fake.providers.provider,
+              providerReference: NEW,
+            }),
+          ),
+        ).toBe(operationId);
+      });
     });
 
     test.each([

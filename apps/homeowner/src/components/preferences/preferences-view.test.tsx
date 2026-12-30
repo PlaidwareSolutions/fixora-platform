@@ -78,6 +78,12 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
     expect(notNow).toHaveLength(1);
     const html = renderToStaticMarkup(<PreferenceList {...props()} />);
     expect(html).toContain('Needs your marketing consent');
+    // the way on is beside the choice, and only while the server does not offer it
+    expect(byTestId(tree, 'preference-consent-link').map((e) => e.props.href)).toEqual([
+      '/account/privacy',
+    ]);
+    const offered = PreferenceList(props({ choices: choices(wireChoice('marketing')) }));
+    expect(byTestId(offered, 'preference-consent-link')).toHaveLength(0);
     expect(html).not.toMatch(/cannot be (turned|switched) off/i);
   });
 
