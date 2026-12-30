@@ -249,8 +249,8 @@ export async function isOtherHoldSaidCharged(
 
 /**
  * Whether the server refuses to confirm what a read of this request showed, whoever confirms and whatever it is
- * read as again (G-COM-005-29): the hold is said not to be charged and a charge of it was disputed, another hold was said to be charged for this payment, or the charged hold is that
- * of the other request that this number had carried, so nobody here knows whose card it was.
+ * read as again (G-COM-005-29): another hold was said to be charged for this payment, or the charged hold is that of
+ * the other request that this number had carried, so nobody here knows whose card it was.
  */
 export async function isNeverConfirmed(
   runtime: CommerceRuntime,
@@ -262,17 +262,27 @@ export async function isNeverConfirmed(
   if (result === 'CHARGED' && (await holdInDoubt(runtime, tx, intent)) === 'NUMBER_USED')
     return true;
   const holds = await holdsOfPayment(runtime, tx, payment, intent);
-  // only a charge can be disputed, so nobody confirms that there was none
-  if (
+  return isOtherHoldSaidCharged(runtime, tx, payment, holds);
+}
+
+/**
+ * Whether this read says that the hold was not charged although a charge of it was disputed. Only a charge can be
+ * disputed, so nobody confirms this read, but a new one may show the charge.
+ */
+export async function isDisputedChargeDenied(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  result: 'CHARGED' | 'FALSE',
+): Promise<boolean> {
+  return (
     result === 'FALSE' &&
     (await runtime.providerEvents.isDisputedCharge(tx, {
       provider: payment.provider,
-      references: holds,
+      references: await holdsOfPayment(runtime, tx, payment, intent),
     }))
-  ) {
-    return true;
-  }
-  return isOtherHoldSaidCharged(runtime, tx, payment, holds);
+  );
 }
 
 /**

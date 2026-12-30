@@ -18,7 +18,12 @@ import {
 import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
-import { isNeverConfirmed, isReportToCheck, readStandingOf } from '../commands/false-charge.js';
+import {
+  isDisputedChargeDenied,
+  isNeverConfirmed,
+  isReportToCheck,
+  readStandingOf,
+} from '../commands/false-charge.js';
 import { notTakenStanding } from '../commands/not-taken.js';
 import { holdInDoubt } from '../commands/provider-record.js';
 import { isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
@@ -149,9 +154,12 @@ async function reportedChargeOf(
     if (waitsForTwo && (await isNeverConfirmed(runtime, tx, payment, intent, forTwo.result))) {
       return NOBODY_CAN_ASK;
     }
+    // a read from before the dispute is not an answer to it: the provider is asked again
+    const confirmable =
+      waitsForTwo && !(await isDisputedChargeDenied(runtime, tx, payment, intent, forTwo.result));
     asked = intent.operationId;
-    read = waitsForTwo ? latest : undefined;
-    kept = waitsForTwo ? forTwo : undefined;
+    read = confirmable ? latest : undefined;
+    kept = confirmable ? forTwo : undefined;
   }
   if (!toCheck && asked === null) {
     return (await isHoldBeyondReading(runtime, tx, intents)) ? NOBODY_CAN_ASK : null;

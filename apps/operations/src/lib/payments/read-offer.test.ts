@@ -278,6 +278,16 @@ describe('a charge that was reported after the payment had ended (FIX-COM-005)',
     ['nobody can ask', ended(null, { ...unseen, operation_id: null }), 'nothing'],
     // a read from before the report is not an answer to it
     ['an older read', ended('DECLINED', unseen), 'reported check'],
+    [
+      'a kept hold, read as gone before its charge was disputed',
+      { ...ended('DECLINED', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
+    [
+      'a kept hold, read as still there before its charge was disputed',
+      { ...ended('NOTHING', unseen), state: 'AUTHORIZED' as const },
+      'reported check',
+    ],
     ['shown as gone', ended('DECLINED', seen), 'reported check confirm'],
     ['shown as charged', ended('SUCCEEDED', unseen), 'reported check'],
     ['nothing shown', ended('NOTHING', unseen), 'reported check'],
