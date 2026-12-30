@@ -33,9 +33,10 @@ import {
 } from './ports.js';
 
 /**
- * The one suite every payment provider passes (FIX-COM-006, box 4: "the adapter passes the same port
- * suite as the fake"). TEST-ONLY, on `@fixora/platform-payments/testing`. It names no vendor and no
- * test framework: a provider's test file turns each case into a test.
+ * The one suite every payment provider passes (FIX-COM-006, box 4: an adapter passes every case its
+ * provider's test mode can give; the others are named exceptions). TEST-ONLY, on
+ * `@fixora/platform-payments/testing`. It names no vendor and no test framework: a provider's test file
+ * turns each case into a test.
  *
  * A new case here also needs a new recorded run in Stripe's test mode, or an entry in the list of the
  * unproven cases (`platform/payments-stripe/src/unproven-cases.json`): that list's test runs against a

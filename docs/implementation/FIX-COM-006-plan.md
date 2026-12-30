@@ -604,7 +604,7 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 
 - **Beyond the suite, all five as expected**, as in the second run.
 - **Fixtures.** Every object seen agreed with its fixture in every field, and every error shape seen has one. The same two fixtures were never seen.
-- **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stays open.
+- **What it does not show.** Everything named under the second run, and a new hold on the card of a hold that the provider ended by itself after seven days. That Stripe itself makes a new hold for another amount than asked was not seen either: that case is `ALTERED`. The box stayed open with this run; it was closed later the same day by the owner's decision (last section of this plan).
 
 **Rollback:** revert; no data, setting or contract changes. The adapter would again fail to refund a charge without a fee.
 
@@ -613,6 +613,13 @@ If Stripe pays a test payout before it is read, `getPayoutStatus: PENDING` and `
 Box 4 stays open and the requirement stays IN PROGRESS. Until now, that six cases were never reached was only written down. This makes it a rule, whatever the owner decides about the box.
 
 **Later the same day** the owner amended the wording of box 4 (`docs/01-business/founder-decisions/owner-decision-2026-12-29-port-suite-in-test-mode.md`), for test money only. The box is ticked and the requirement is DONE; the rule of this section stays as it is.
+
+### Completion of the requirement (2026-12-29, test money only)
+
+- **Built:** Part 1 (section 10) and Part 2 (P2-7 to P2-10, and this section).
+- **Evidence:** each acceptance box of the requirement names its test or run. The third run in Stripe's test mode: 125 of 131 cases passed, 0 failed, 6 not reached.
+- **Review:** tier HIGH; the lock of this section and the completing change were each checked by an independent reviewer.
+- **Still open under their own numbers, before live money:** raises (G-HO-013-H5-2), a charge declined after its hold (G-COM-005-11), the owner steps of P2-5 and the vendor confirmations. Every environment keeps the provider unselected.
 
 | Part | What it does |
 | --- | --- |

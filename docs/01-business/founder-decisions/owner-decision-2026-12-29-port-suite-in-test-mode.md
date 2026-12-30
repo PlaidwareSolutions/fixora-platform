@@ -39,9 +39,11 @@ The second run, of the 123 cases the suite had before a new card hold could take
 
 ## Decision
 
-**Option A.** The owner's words: "yes, close COM-006 with the six named exceptions, test money only".
+**FIX-COM-006 is closed for test money only, with the six cases as named exceptions.** The owner's words: "yes, close COM-006 with the six named exceptions, test money only".
 
 What they were told before they answered: the newest test run had 131 cases and none failed; six could not be triggered in Stripe's test mode and stay listed as exceptions; real payments stay locked.
+
+What they were not shown when they answered: the exact wording of the criterion above, options A and B, and the table of the run. These are engineering's. So they had not been told that 31 of the 125 passes are answers changed on our side, 27 are connections cut on our side and 10 are refusals we provoked. Engineering reads the answer as option A.
 
 ## What follows (engineering reading)
 

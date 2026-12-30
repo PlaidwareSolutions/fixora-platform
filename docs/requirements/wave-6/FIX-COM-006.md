@@ -11,7 +11,7 @@
 **Dependencies:** FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007; OD-W6-17 (Part 2 only), OD-W6-24
 **Required reading:** Initial Deployment Specification sections 4, 29, 32 and 41; Architecture Constitution sections 14, 15 and 23; Commerce Domain Specification sections 6, 13, 17 and 18; API and Contract Specification section 22; `platform/adapters/README.md`; `platform/webhooks/README.md`; `platform/idempotency/README.md`; `platform/retention/src/registry.ts` (`webhook-receipt-marker`); FIX-PLAT-008 and FIX-API-005 records; `docs/execution/wave-6/outline.md` (G-2, G-3, G-13); `docs/execution/wave-6/founder-decisions-needed.md`
 
-> **Boxes compared with the code on 2026-12-28:** nine boxes were ticked with their evidence below. The tenth, the run of the adapter in the provider's test mode, was ticked with the owner decision that amends its wording.
+> **Boxes compared with the code on 2026-12-28:** every box but one was ticked, with its evidence below. The last one, the run of the adapter in the provider's test mode, was ticked on 2026-12-29 with the owner decision that amends its wording.
 
 > Draft added by correction W6-C3 (`docs/execution/wave-6/outline.md` section 8). **READY for planning: the owner approved the sequence, OD-W6-01 and this row in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. No founder, legal, commercial or vendor value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
@@ -86,7 +86,7 @@ Set by the plan, following the provider-call ADR and the FIX-PLAT-008 and FIX-AP
   - Evidence (2026-12-28): `apps/api/src/payments-webhook.integration.test.ts` (real pipeline and database).
 - [x] Part 2: the adapter passes every case of the port suite that Stripe's test mode can give on this account, with 0 failed; live-mode keys are refused in Development and Staging. Exceptions: the five outcomes of `adjustAuthorization` (raises are withheld in every environment, G-HO-013-H5-2) and `capture: DECLINED` (G-COM-005-11). Both stay open and block live keys. Cases staged by us are counted apart.
   - Amended by `docs/01-business/founder-decisions/owner-decision-2026-12-29-port-suite-in-test-mode.md`. It read: "the adapter passes the same port suite as the fake in test mode; live-mode keys are refused in Development and Staging."
-  - Evidence (third run of 2026-12-29 on commit `cb6cd777f`, plan P2-10): 125 of 131 cases passed, 0 failed, 6 not reached (the exceptions above; the same six as in the second run, on `f3d5a998e`). By who made the outcome: 56 Stripe's own answer, 10 Stripe's refusal of a request with an unknown field added, 27 a connection broken on our side, 31 a real answer changed on our side, 1 the suite's own table. Live keys: `platform/payments-stripe/src/config.test.ts`.
+  - Evidence (third run of 2026-12-29 on commit `cb6cd777f`, plan P2-10): 125 of 131 cases passed, 0 failed, 6 not reached (the exceptions above; the same six as in the second run, on `f3d5a998e`). By who made the outcome: 56 Stripe's own answer, 10 Stripe's refusal of a request with an unknown field added, 27 a connection broken on our side, 31 a real answer changed on our side, 1 the suite's own table. The adapter changed once after that run (#1193, `transport.ts`): an answer that is no Stripe object, or an error status without an error, now counts as unclear; a genuine answer of Stripe is read as before, so the run was not repeated. Live keys: `platform/payments-stripe/src/config.test.ts`.
 - [x] Part 2: the `webhook-receipt-marker` class carries the provider's stated horizon with its source.
   - Evidence (2026-12-28): `platform/retention/src/registry.ts`: active, 30 days, with the horizons the provider states and where they are recorded (G-COM-006-2); held by `registry.contract.test.ts`.
 
@@ -103,6 +103,7 @@ Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-0
 - [x] A fact delivered twice (the synchronous answer, then the webhook) reaches the rules as the same reference and amount, which they answer `ALREADY_APPLIED` (FIX-COM-003 D-27).
   - Evidence (2026-12-28): Commerce `provider-facts.integration.test.ts` (the answer, then the webhook: applied, then `ALREADY_APPLIED`).
 - [x] The provider-call record of OD-W6-24 persists the amount asked for each hold, raise, capture and refund, so a confirmation is checked against the recorded ask.
+  - Evidence (2026-12-29): the table `platform.payment_provider_call_amounts` (migration 0067) and `platform/payments/src/calls.integration.test.ts`.
 
 ## Tests
 
