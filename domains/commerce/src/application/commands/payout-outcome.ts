@@ -2,10 +2,12 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PayoutReadBasis,
   type SilentPayoutRead,
+  isPaymentCallInRepeatWindow,
   latestSilentPayoutRead,
   listOwnAnswers,
   newestPayoutReadOf,
   payoutReadOfId,
+  readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
@@ -13,15 +15,20 @@ import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { mayAskAboutPayout, reportDisagreesWith } from './payout-silence.js';
 import { isProvenUnpaid, undecidedRequests } from './payout-start-again.js';
 import {
+  type ListBasis,
   isStuck,
+  mayMissPayout,
   namedPayoutsOf,
   openItemOfRelease,
   readStands,
+  readsWholeList,
   reportsOf,
   stuckBasis,
+  wholeListBasis,
 } from './payout-stuck.js';
 import { requireDatabase } from './runtime.js';
 
@@ -63,8 +70,10 @@ async function paymentConfirmed(
   );
   if (last?.finding !== 'PAID') return false;
   const read = await payoutReadOfId(tx, operationId, last.providerReadId);
-  const now = await namedPayoutsOf(runtime, tx, request);
-  return read !== undefined && now !== undefined && readStands(read, now);
+  if (read === undefined) return false;
+  const wholeList = read.basis !== null && readsWholeList(read.basis);
+  const now = await (wholeList ? wholeListBasis : namedPayoutsOf)(runtime, tx, request);
+  return now !== undefined && readStands(read, now);
 }
 
 /** Whether a report about this request says that a payout failed. */
@@ -104,10 +113,11 @@ export async function isOutcomeUndecided(
 }
 
 /**
- * What such a read asks the provider about: every payout named for the request. `undefined`, so it cannot
- * be read, when an answer may still come, when nobody named a payout, or when one may exist that nobody
- * named. One request number stands for one payout at the provider, so an attempt whose answer was not kept
- * is explained by the only payout known; two different ones show that this did not hold.
+ * What such a read asks the provider about: every payout named for the request, or the account's whole payout
+ * list when nobody named one or when one may exist that nobody named. `undefined`, so it cannot be read,
+ * while an answer may still come, and when a report names no payout. One request number stands for one payout at the
+ * provider, so an attempt whose answer was not kept is explained by the only payout known; two different
+ * ones show that this did not hold.
  */
 async function outcomeBasis(
   runtime: PayoutRuntime,
@@ -117,11 +127,57 @@ async function outcomeBasis(
   const call = await readPaymentCallStanding(tx, request.operationId);
   if (call === undefined || call.answerExpected) return undefined;
   const basis = await namedPayoutsOf(runtime, tx, request);
-  if (basis === undefined) return undefined;
-  const named = basis.references.length;
+  if (basis === undefined) return wholeListBasis(runtime, tx, request);
   const answers = (await listOwnAnswers(tx, request.operationId)).length;
-  if (named > 1 && (answers < call.attempts || call.attempts > named)) return undefined;
+  const unanswered = basis.references.length > 1 && answers < call.attempts;
+  return unanswered || mayMissPayout(basis, call.attempts)
+    ? wholeListBasis(runtime, tx, request)
+    : basis;
+}
+
+/**
+ * The same for a stuck payout that its named payouts cannot settle (G-COM-005-19): the whole list. Not for a
+ * request that provably moved nothing, because a new one can be started; nor for one that the provider was
+ * too busy for while it can be sent again as it is.
+ */
+async function stuckListBasis(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  request: PayoutReleaseIntent,
+): Promise<ListBasis | undefined> {
+  if (await isProvenUnpaid(runtime, tx, request, true)) return undefined;
+  const basis = await wholeListBasis(runtime, tx, request);
+  if (basis === undefined) return undefined;
+  const answer = await readPaymentCall(tx, request.operationId);
+  const nothingSaid = basis.references.length === 0 && basis.reports === 0;
+  if (
+    nothingSaid &&
+    answer?.status === 'NOT_APPLIED' &&
+    answer.code !== 'PROVIDER_REJECTED' &&
+    (await isPaymentCallInRepeatWindow(tx, request.operationId))
+  ) {
+    return undefined;
+  }
   return basis;
+}
+
+/**
+ * The payout's last request, sent again and then refused or declined: that answer says nothing about the
+ * first attempt, so the request stays open with its item, and a report still moves it. A call that is
+ * pending or unknown has its own read (G-COM-002-10, G-COM-002-8).
+ */
+async function isTurnedDownAgain(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  request: PayoutReleaseIntent,
+): Promise<boolean> {
+  if (payout.state !== 'RELEASE_PENDING' || request.resolution !== null) return false;
+  if (request.reconciliationItemId === null) return false;
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  if (requests.at(-1)?.operationId !== request.operationId) return false;
+  const answer = await readPaymentCall(tx, request.operationId);
+  return isLaterAttemptTurnedDown(tx, request.operationId, answer);
 }
 
 /** How a person's `READ` of this request asks the provider. */
@@ -142,6 +198,13 @@ export async function readWayOf(
 ): Promise<PayoutReadWay | undefined> {
   const stuck = await stuckBasis(runtime, tx, payout, request);
   if (stuck !== undefined) return { way: 'STUCK', basis: stuck };
+  if (
+    (await isStuck(runtime, tx, payout, request)) ||
+    (await isTurnedDownAgain(runtime, tx, payout, request))
+  ) {
+    const basis = await stuckListBasis(runtime, tx, request);
+    return basis && { way: 'OUTCOME', basis };
+  }
   const silent = await mayAskAboutPayout(runtime, tx, payout, request);
   // released by a report while the call itself was turned down: the read of the call cannot serve it
   const releasedByReport =

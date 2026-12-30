@@ -1,4 +1,4 @@
-import { isZero, toWire, zero } from '@fixora/money';
+import { equals, isZero, toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -12,7 +12,7 @@ import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import {
-  isAboutHold,
+  isCaptureAttempt,
   isReplacedHoldFreed,
   isReplacedHoldRelease,
 } from '../commands/capture-attempts.js';
@@ -24,15 +24,22 @@ import {
 } from '../commands/given-back.js';
 import { needsEveryHold } from '../commands/every-hold.js';
 import {
+  holdOfRequest,
+  holdsToCheck,
   isDisputedChargeDenied,
   isNeverConfirmed,
   isReportToCheck,
   readStandingOf,
 } from '../commands/false-charge.js';
+import { holdsOf } from '../commands/holds.js';
 import { notTakenStanding } from '../commands/not-taken.js';
-import { holdInDoubt } from '../commands/provider-record.js';
-import { isPaidSince, isRefundListAsked, refundListToCheck } from '../commands/refund-checks.js';
-import { isRefundInQuestion, showsRecordedFailed } from '../commands/refund-failed.js';
+import { holdInDoubt, isNumberOfOtherCharge } from '../commands/provider-record.js';
+import { isPaidSince, isRefundListAsked, listRequestOf } from '../commands/refund-checks.js';
+import {
+  foundRefundsInQuestion,
+  isRefundInQuestion,
+  showsRecordedFailed,
+} from '../commands/refund-failed.js';
 import { amountsStillOwed, refundsNotPaidOf } from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -63,7 +70,7 @@ export async function readPaymentFacts(
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
   const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
   const notPaid = await refundsNotPaidOf(runtime, tx, intents);
-  const inQuestion = new Set<string>();
+  const inQuestion = new Set(await foundRefundsInQuestion(runtime, tx, payment));
   for (const refund of refunds) {
     const intent = intents.find((i) => i.refundId === refund.id);
     if (intent !== undefined && (await isRefundInQuestion(runtime, tx, payment, refund, intent))) {
@@ -84,6 +91,10 @@ export async function readPaymentFacts(
     chargeInDoubt:
       payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
+    decisionCarriedOut:
+      recordedChargeJob === 'ENDED'
+        ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
+        : null,
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -106,19 +117,24 @@ export async function readPaymentFacts(
   });
 }
 
-/** The newest read of any request about the hold, in the order in which `confirmRead` asks for it. */
-async function newestReadOfHold(
+/** `PaymentFacts.decisionCarriedOut` of a charge that two people recorded for an ended job. */
+async function decisionCarriedOut(
+  runtime: CommerceRuntime,
   tx: Transaction,
-  intents: PaymentFacts['intents'],
-  reads: ReadonlyMap<string, ClosedCallRead>,
-): Promise<ClosedCallRead | undefined> {
-  const aboutHold = intents.filter(isAboutHold).map((intent) => intent.operationId);
-  for (const operationId of aboutHold) {
-    const read = reads.get(operationId);
-    if (read !== undefined && !(await isClosedCallReadReplaced(tx, read.id, aboutHold)))
-      return read;
-  }
-  return undefined;
+  facts: Pick<PaymentFacts, 'payment' | 'captures' | 'intents' | 'keptHoldDecisions'>,
+): Promise<string | null> {
+  const charged = facts.captures[0]?.amount;
+  if (charged === undefined) return null;
+  // the request whose read the two people confirmed: another decision of the same amount is not the one
+  const confirmed = await runtime.keptHolds.recordedChargeRequest(tx, facts.payment.id);
+  const asked = facts.intents.find((intent) => intent.operationId === confirmed);
+  const decision = facts.keptHoldDecisions.find(({ id }) => id === asked?.keptHoldDecisionId);
+  if (asked === undefined || decision === undefined) return null;
+  const { id, status, charge } = decision;
+  if (status !== 'DECIDED' && status !== 'NOT_CHARGED') return null;
+  if (charge === null || !equals(charge.amount, charged)) return null;
+  // made by the other request that its number had carried: nobody here decided that one
+  return (await isNumberOfOtherCharge(runtime, tx, asked)) ? null : id;
 }
 
 const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
@@ -128,7 +144,11 @@ const NOBODY_CAN_ASK: ReportedChargeDto = Object.freeze({
   charged_amount: null,
 });
 
-/** A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. */
+/**
+ * A charge that only a report tells of, on an ended payment or a kept hold, or a doubt about one that waits. A
+ * payment with several holds can have more than one: they are told of one after the other, first the one whose read
+ * waits for a second person, unless that confirmation needs the other hold settled (ADR-0023 RH-14).
+ */
 async function reportedChargeOf(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -136,7 +156,9 @@ async function reportedChargeOf(
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReportedChargeDto | null> {
   const toCheck = await isReportToCheck(runtime, tx, payment);
-  const newest = await newestReadOfHold(tx, intents, reads);
+  const holds = await holdsOf(runtime, tx, payment);
+  const said = await holdsToCheck(runtime, tx, payment);
+  const charged = PAYMENT_STATES_CHARGED.includes(payment.state);
   let asked: string | null = null;
   let read: ClosedCallRead | undefined;
   let kept: FalseChargeRead | undefined;
@@ -144,34 +166,61 @@ async function reportedChargeOf(
     const latest = reads.get(intent.operationId);
     const forTwo =
       latest === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, latest.id);
-    const waitsForTwo = forTwo !== undefined && !forTwo.confirmed && latest?.id === newest?.id;
+    // every request about one hold is answered by the same record, so only its newest read counts
+    const about = (holdOfRequest(holds, intent)?.requests ?? [intent]).map((r) => r.operationId);
+    const waitsForTwo =
+      forTwo !== undefined &&
+      !forTwo.confirmed &&
+      latest !== undefined &&
+      !(await isClosedCallReadReplaced(tx, latest.id, about));
+    const isSaid = said.some((hold) =>
+      hold.madeBy.some((request) => request.operationId === intent.operationId),
+    );
     // while the payment waits, one person confirms what a read shows, unless it was kept for two
-    if (!waitsForTwo && !(toCheck && intent.providerOperation === 'authorize')) continue;
+    if (!waitsForTwo && !isSaid) continue;
     // the newest answer about the hold is the one to confirm, whichever request it was asked for
-    if (asked !== null && !waitsForTwo) continue;
+    if (asked !== null && (!waitsForTwo || kept !== undefined)) continue;
     if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') continue;
     // whatever this read showed, the second person's confirmation is always refused: the page offers nothing
     if (waitsForTwo && (await isNeverConfirmed(runtime, tx, payment, intent, forTwo.result))) {
       return NOBODY_CAN_ASK;
     }
+    // that the charge took nothing is confirmed only once no other hold is in doubt, so that one comes first
+    const own = holdOfRequest(holds, intent)?.reference;
+    if (
+      waitsForTwo &&
+      isCaptureAttempt(intent) &&
+      forTwo.result === 'FALSE' &&
+      said.some((hold) => hold.reference !== own)
+    ) {
+      continue;
+    }
     // a read from before the dispute is not an answer to it: the provider is asked again
     const confirmable =
       waitsForTwo && !(await isDisputedChargeDenied(runtime, tx, payment, intent, forTwo.result));
     asked = intent.operationId;
-    read = confirmable ? latest : undefined;
+    // a second charge beside a recorded one: nobody can confirm it here, and staff are told what was shown
+    const second = !waitsForTwo && forTwo === undefined && charged && latest?.ofHold === 'CHARGED';
+    read = confirmable || second ? latest : undefined;
     kept = confirmable ? forTwo : undefined;
   }
   if (!toCheck && asked === null) {
     return (await isHoldBeyondReading(runtime, tx, intents)) ? NOBODY_CAN_ASK : null;
   }
   const shown =
-    kept === undefined ? null : kept.result === 'CHARGED' ? 'CHARGED' : (read?.ofHold ?? 'GONE');
-  const charged = shown === 'CHARGED' ? (read?.holdCharge ?? read?.fact)?.amount : undefined;
+    kept === undefined
+      ? read === undefined
+        ? null
+        : 'CHARGED'
+      : kept.result === 'CHARGED'
+        ? 'CHARGED'
+        : (read?.ofHold ?? 'GONE');
+  const amount = shown === 'CHARGED' ? (read?.holdCharge ?? read?.fact)?.amount : undefined;
   return Object.freeze({
     operation_id: asked,
     read_by_user_id: kept?.readByUserId ?? null,
     shown,
-    charged_amount: charged === undefined || charged === null ? null : toWire(charged),
+    charged_amount: amount === undefined || amount === null ? null : toWire(amount),
   });
 }
 
@@ -229,7 +278,7 @@ async function notTakenOf(
 async function refundsShownOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { payment, intents, refunds, captures }: PaymentFacts,
+  { payment, intents, refunds, captures, recordedChargeJob }: PaymentFacts,
   reads: ReadonlyMap<string, ClosedCallRead>,
 ): Promise<ReadonlyMap<string, RefundShownDto>> {
   const found = new Map<string, RefundShownDto>();
@@ -241,7 +290,8 @@ async function refundsShownOf(
     const amount = shown?.fact.amount ?? null;
     if (shown === undefined || amount === null || !shown.confirmable) continue;
     // RS-7: the whole charge, given back for a part of it: no command records that yet
-    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount })) continue;
+    const recordedCharge = recordedChargeJob !== null;
+    if (isWholeRefundOfCaptured(payment, { captures, refunds, amount, recordedCharge })) continue;
     found.set(
       intent.operationId,
       Object.freeze({
@@ -317,7 +367,7 @@ export async function readStaffPaymentFacts(
     );
   }
   // while its refund is not recorded as paid, the ordinary question about it reads the list too
-  const listOf = await refundListToCheck(runtime, tx, facts.payment);
+  const listOf = await listRequestOf(runtime, tx, facts.payment);
   const aboutList = facts.intents.find((intent) => intent.operationId === listOf);
   const refundListToAsk =
     aboutList !== undefined && (await isRefundListAsked(runtime, tx, aboutList))
@@ -333,6 +383,7 @@ export async function readStaffPaymentFacts(
   return Object.freeze({
     ...facts,
     refundListToAsk,
+    foundRefunds: await runtime.providerEvents.listFoundRefunds(tx, facts.payment.id),
     reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,

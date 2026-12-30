@@ -77,7 +77,13 @@ interface PaymentState {
   /** What the server states about raising the hold (H-5); absent: null. */
   raise?: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING' | undefined;
   /** Set when a new hold is made instead of a raise (G-HO-013-H5-1); absent: null. */
-  newHold?: { reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT'; both: boolean } | undefined;
+  newHold?:
+    | {
+        reason: 'NEW_TOTAL' | 'HOLD_RAN_OUT';
+        both: boolean;
+        notAccepted?: 'EARLIER_CARD' | 'ENTERED_CARD' | 'BOTH_CARDS';
+      }
+    | undefined;
   /** The hold of a job that ended (G-COM-004-1 step 3); absent: null. */
   release?: 'PENDING' | 'RELEASED' | undefined;
   /** What was charged for work that was not completed (FIX-COM-005 box 4); absent: null. */
@@ -349,6 +355,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                         reason: p.newHold.reason,
                         standing: p.raise,
                         both_holds_may_show: p.newHold.both,
+                        ...(p.newHold.notAccepted === undefined
+                          ? {}
+                          : { method_not_accepted: p.newHold.notAccepted }),
                       },
                 hold_release: p.release ?? null,
               },
@@ -1765,6 +1774,35 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   await checkAccessibility();
 });
 
+test('the card provider refused the new total on this card: said plainly, and only another card or support is offered', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: {
+      ...toRaise(),
+      raise: 'NOT_RAISED',
+      newHold: { reason: 'NEW_TOTAL', both: true, notAccepted: 'EARLIER_CARD' },
+    },
+    afterRaise: { requests: ['RESOLVED', 'WAITING'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId('payment-raise-text')).toContainText(
+    'The card provider did not accept a hold of the new total on the card that was used. This request charged nothing.',
+  );
+  await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
+  await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');
+  await checkAccessibility();
+  await page.getByTestId('payment-raise-other-card').click();
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-raise')).toHaveAttribute('data-standing', 'WAITING');
+  expect(posts(stub, '/adjust-authorization/v2').map((s) => s.body)).toMatchObject([
+    { payment_method_reference: expect.any(String) as unknown },
+  ]);
+});
+
 test('G-HO-013-H5-1: a new hold: that two may show is read before the press, and another card can be entered', async ({
   page,
   signInAs,
@@ -1903,6 +1941,33 @@ test('H-5: the provider answers between the two reads of one refresh: the page s
   };
   await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 15_000 });
   await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
+});
+
+test('H-5: a read that takes longer than the 5 s between two reads is not given up: the page shows its answer', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: toRaise(),
+    afterRaise: { requests: ['RESOLVED', 'WAITING'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-ask').click();
+  const raise = page.getByTestId('payment-raise');
+  await expect(raise).toHaveAttribute('data-standing', 'WAITING');
+  // from now on every read of the page needs 7 s
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 7_000));
+    await route.fallback();
+  });
+  stub.payment = {
+    ...toRaise(),
+    version: 4,
+    requests: ['RESOLVED', 'RESOLVED'],
+    raise: 'NOT_RAISED',
+  };
+  await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 40_000 });
 });
 
 test('H-5: an offer that is out of date: the refusal is a changed payment, the page reads again and sends nothing more', async ({

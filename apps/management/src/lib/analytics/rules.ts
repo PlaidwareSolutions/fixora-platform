@@ -5,7 +5,7 @@ import type {
   AnalyticsDisplayedValue,
 } from '@fixora/api-client';
 
-import { whenText } from '../when';
+import { dayText, whenText } from '../when';
 
 /**
  * The words and the small presentation rules of the analytics screens (FIX-MGMT-011 D-4 to D-8).
@@ -126,11 +126,17 @@ export function placeText(value: {
   return 'All markets';
 }
 
-/** A time as the server sent it, in UTC. */
 export const at = (value: string | null): string => whenText(value, 'not yet');
 
-export const periodText = (start: string, end: string): string =>
-  `${at(start).replace(/ UTC$/, '')} to ${at(end)}`;
+const DAY_MS = 86_400_000;
+
+/** A figure is of one closed day, and the server counts its days in UTC: the day is said, not two moments. */
+export const periodText = (start: string, end: string): string => {
+  const from = Date.parse(start);
+  return from % DAY_MS === 0 && Date.parse(end) - from === DAY_MS
+    ? `${dayText(start, 'UTC')} (UTC day)`
+    : `${at(start)} to ${at(end)}`;
+};
 
 /** The newest version of a metric that is recorded, if any. */
 export function recordedVersion(

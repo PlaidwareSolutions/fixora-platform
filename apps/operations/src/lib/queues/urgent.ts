@@ -1,6 +1,6 @@
 import type { OpsCaseSummary } from '@fixora/api-client';
 
-import { whenText } from '../words';
+import { whenText } from '@fixora/staff-shell';
 import type { OpsQueue } from './use-queue-data';
 
 /**
@@ -61,7 +61,8 @@ export function hearNew(
     count > before.count ||
     (newest !== null && before.newest !== null && Date.parse(newest) > Date.parse(before.newest));
   // to the second, so two incidents in one minute are two different sentences
-  const spoken = appeared && newest !== null ? sentence(count, whenText(newest, true)) : '';
+  const spoken =
+    appeared && newest !== null ? sentence(count, whenText(newest, { seconds: true })) : '';
   return Object.freeze({ count, newest, spoken });
 }
 

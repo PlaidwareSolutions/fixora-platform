@@ -182,7 +182,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
 - **Place a staff block** and **change a technician's skills** are power actions, with the fresh sign-in above.
   The skills are sent as the complete set, at the version that set was read at.
 - **Change when a technician can work** is for a technician who cannot use their own page. It needs
-  `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
+  `technician.availability.override`; without it the times are shown only. The times are typed and shown
+  in the zone of the person's own computer. The complete list is sent, in UTC,
   at the version it was read at, with a reason from a fixed list (an engineering proposal), which the server
   requires and records with the times before and after. A time that is over, or whose start is past, is named before it is added and
   is not refused, as the server does not refuse it. "Over" is judged by the browser's clock.
@@ -269,10 +270,11 @@ Trust & Risk lists complaints and incidents by work order only, so `/ops/complai
 `/ops/incidents` read nothing until a work order identifier is typed (`listComplaints`, `listIncidents`:
 at most 50, newest first; the screen says when more exist; G-OPSW-009-3). Each page also opens a new
 record on a work order: a complaint with what it is about (the job, the technician or the contractor)
-and a typed category code; an incident with a typed reason code and when it occurred (the browser's
-time zone, sent as an instant with an offset). No text and no party is taken, and no list of codes is
-read or shown: until the owner approves the category and reason lists the server refuses every open and
-the refusal is shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
+and a category from a list; an incident with a reason from a list and when it occurred (the time of
+the person's own computer, sent as an instant). No text and no party is taken. The lists are the
+working lists of 2026-12-02 (`src/lib/risk-lists.ts`), because no read gives the server's list: the server
+refuses a code that is not on its active list, or every code while none is active, and the refusal is
+shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
 allows (`complaintOffer` in `src/lib/complaints/offer.ts`, held by `offer.test.ts` to the domain's
 machine: triage, investigate, propose a resolution, resolve, close), to a holder of
 `risk.complaint.advance`; a step carries no content and each statement says nothing follows from it
@@ -534,7 +536,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `check_refund_list`,
-`confirm_refund_paid`, `confirm_refund_failed`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`confirm_refund_paid`, `confirm_refund_failed`, `record_found_refund`, `propose_refund_given_back`, `confirm_refund_given_back`, `withdraw_refund_given_back`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
 `free_kept_hold`, `propose_kept_hold_charge`, `confirm_kept_hold_charge`, `withdraw_kept_hold_charge`,
 `check_reported_charge`, `confirm_report_false`, `confirm_not_taken`,
 `look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's

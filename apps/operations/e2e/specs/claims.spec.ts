@@ -89,7 +89,8 @@ test('the claims in one state: what the server listed, the navigation entry and 
   await enter(page, cs, '/ops/claims');
   await expect(page.getByRole('heading', { name: 'Claims', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Claims');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="claim-list"] tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId('claim-list-truncated')).toBeVisible();
@@ -260,7 +261,7 @@ test('the payout hold is stated while open and no money control exists (AC-2)', 
     }),
   ];
   await enter(page, cs, workbench(1));
-  await expect(page.getByTestId('payout-hold')).toContainText('any open claim holds the payout');
+  await expect(page.getByTestId('payout-hold')).toContainText('Any open claim holds it back.');
   await expect(page.getByTestId('payout-hold')).toContainText('moves no money');
   const actions = page.locator('[data-section="actions"] [data-action]');
   await expect(actions).toHaveCount(1);

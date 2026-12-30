@@ -45,6 +45,7 @@ import {
   endUnchargedPayment,
   failAuthorization,
   openDispute,
+  recordFoundRefund,
   takeBackRefund,
   prepareAuthorizationAdjustment,
   prepareAuthorizationReplacement,
@@ -59,6 +60,7 @@ import {
   retryDeclinedCapture,
   resolveDispute,
   retryDeclinedRefund,
+  giveBackOutside,
   withdrawUnsentRefund,
 } from './payment-operations.js';
 import {
@@ -210,6 +212,9 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
               'VOID_PENDING>VOIDED',
               // FIX-COM-005 box 4: a charge that Fixora asked for, and one that only the provider told of
               'CAPTURE_PENDING>CAPTURED',
+              // a refund that Fixora asked for, and one that only the provider's list tells of
+              'CAPTURED>PARTIALLY_REFUNDED',
+              'PARTIALLY_REFUNDED>REFUNDED',
             ]
           : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
@@ -385,6 +390,16 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       readByUserId: 'staff-who-asked',
       confirmedByUserId: 'staff-who-confirms',
     }),
+  recordFoundRefund: (p) =>
+    recordFoundRefund(p, {
+      captures: [capture()],
+      refunds: p.state === 'PARTIALLY_REFUNDED' ? [refund(usd(4_000n), 'COMPLETED')] : [],
+      amount: p.state === 'PARTIALLY_REFUNDED' ? usd(6_000n) : usd(4_000n),
+      providerReference: 're_FOUND_1',
+      readByUserId: 'staff-who-asked',
+      confirmedByUserId: 'staff-who-confirms',
+      outside: usd(0n),
+    }),
   openDispute: (p) =>
     openDispute(p, {
       appliedAt: APPLIED_AT,
@@ -482,7 +497,8 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
   test.each(
     PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const))
       // G-COM-005-5: a further dispute, which moves no state (`openFurtherDispute` below)
-      .filter(([s, o]) => !(s === 'DISPUTED' && o === 'openDispute')),
+      // and a record taken back beside a dispute (G-COM-002-26): the payment stays DISPUTED
+      .filter(([s, o]) => !(s === 'DISPUTED' && (o === 'openDispute' || o === 'takeBackRefund'))),
   )('Payment %s x %s', (state: PaymentState, operation: PaymentOperation) => {
     const to = targetOf(PAYMENT_MACHINE, state, operation);
     const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
@@ -511,6 +527,13 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
       }
     },
   );
+
+  test('G-COM-002-26: a refund that failed afterwards is taken back beside a dispute without a move', () => {
+    expect(PAYMENT_RUNS.takeBackRefund(payment('DISPUTED'))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+  });
 
   test('the refusal names the machine, the state and the operation; on a provider path it asks for reconciliation (review M2)', () => {
     try {
@@ -545,6 +568,8 @@ const PLANNED_CHILD_STATES = {
   // FIX-COM-005 box 4: after an earlier charge that took nothing
   requestKeptHoldCharge: ['CAPTURE_PENDING'],
   retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  // G-COM-005-40
+  giveBackOutside: ['CAPTURED', 'PARTIALLY_REFUNDED'],
   withdrawUnsentRefund: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
@@ -646,6 +671,16 @@ describe('operations that move no state run only in their states', () => {
         },
         stillOwed: null,
         requestedAt: NOW,
+      }),
+    giveBackOutside: (p) =>
+      giveBackOutside(p, {
+        actor: STAFF,
+        captures: [capture()],
+        counted: [],
+        refund: refund(usd(1_000n)),
+        amount: usd(1_000n),
+        stillOwed: usd(1_000n),
+        outside: usd(0n),
       }),
     withdrawUnsentRefund: (p) =>
       withdrawUnsentRefund(p, {

@@ -20,6 +20,7 @@ import {
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   latestHold,
+  outsideTotal,
   retryDeclinedCapture,
   preparePayment,
   prepareRefund,
@@ -36,7 +37,11 @@ import { closeItem } from './advance.js';
 import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import { requestInTheWay, requireNoEarlierRequest } from './earlier-requests.js';
 import { dealtWithRefusedDispute, isGivenBack, returnedOf } from './given-back.js';
-import { isDisputeOnlyReported, refundsNotCounted } from './refund-attempts.js';
+import {
+  isDisputeOnlyReported,
+  refundsNotCounted,
+  requireNoOutsideRecord,
+} from './refund-attempts.js';
 import { needsActivePayee, prepareHoldRaise } from './hold-raise.js';
 import { endOpenDecision } from './kept-hold-end.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
@@ -581,14 +586,7 @@ export async function retryDeclinedCaptureCommand(
       authorizations,
       currentApprovedPrice: price,
       amount: held?.amount ?? price.amount,
-      standing: await readCaptureStanding(
-        runtime,
-        tx,
-        payment,
-        authorizations,
-        attempts,
-        actor.userId,
-      ),
+      standing: await readCaptureStanding(runtime, tx, payment, attempts, actor.userId),
       now: runtime.clock(),
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
@@ -694,6 +692,7 @@ export async function refundPaymentCommand(
       amount,
       requestedAt: now,
       ...(await returnedOf(runtime, tx, payment)),
+      outside: outsideTotal(payment.currency, refunds),
     });
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
@@ -707,6 +706,8 @@ export async function refundPaymentCommand(
       actor.userId,
     );
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // the save took the payment's lock, under which a record is written too (G-COM-005-40)
+    await requireNoOutsideRecord(runtime, tx, payment);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
       id: runtime.newId(),
       amount: asked.refund.amount,

@@ -393,7 +393,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await expect(statement).toContainText(
       'signed test delivery of Scripted webhook (scripted-webhook)',
     );
-    await expect(statement).toContainText('https://hooks.example (registered 30 Nov 2026');
+    await expect(statement).toContainText('https://hooks.example (registered Nov 30, 2026');
     await panel(page, send)
       .getByRole('button', { name: /^Confirm: / })
       .click();

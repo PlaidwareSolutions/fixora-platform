@@ -1,5 +1,6 @@
 'use client';
 
+import { When } from '@fixora/staff-shell';
 import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   AnalyticsCatalogMetric,
@@ -21,7 +22,6 @@ import {
 import { type AnalyticsRefusal, analyticsCopy } from '../../lib/analytics/refusals';
 import {
   MAX_REASON_LENGTH,
-  at,
   isShown,
   kindWords,
   metricWords,
@@ -182,7 +182,9 @@ export function ValueTable({
                   <td data-label="Figure" data-testid="figure">
                     {valueText(row.value, kind)}
                   </td>
-                  <td data-label="Worked out">{at(row.computed_at)}</td>
+                  <td data-label="Worked out">
+                    <When iso={row.computed_at} />
+                  </td>
                 </tr>
               );
             })}
