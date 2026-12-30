@@ -5,15 +5,14 @@ import type { ReasonOption } from '../lib/reason-codes';
 /**
  * A reason picked from the approved list (founder round 34 item 4). Only the list's codes can be
  * chosen; the empty first entry means nothing is chosen, and the action stays off until one is. The
- * code is shown with its label, because the code is what the server records and audits. A list the
- * owner has not approved brings its own `hint`, without that claim.
+ * person reads the words; the code behind them is what the server records and audits.
  */
 export function ReasonSelect({
   id,
   value,
   options,
   onChange,
-  hint = 'The reason is recorded and audited with the action. The list is the one the owner approved; Fixora refuses any other reason.',
+  hint = 'The reason is kept with the action, under your name.',
 }: {
   readonly id: string;
   readonly value: string;
@@ -35,7 +34,7 @@ export function ReasonSelect({
         <option value="">Choose a reason</option>
         {options.map((o) => (
           <option key={o.code} value={o.code}>
-            {`${o.label} (${o.code})`}
+            {o.label}
           </option>
         ))}
       </select>

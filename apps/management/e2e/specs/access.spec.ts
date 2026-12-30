@@ -140,6 +140,16 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(found.locator(`[data-user="${PERSON}"]`)).toBeVisible();
     const lookup = as.requestsTo(/user-lookups\/email/);
     expect(lookup.map((r) => r.body)).toEqual([{ email: PERSON_EMAIL }]);
+    await expect(page.getByTestId('no-account-help')).toHaveCount(0);
+
+    // an administrator who wants to add a colleague: the steps, and what no match means
+    const steps = page.getByTestId('add-colleague');
+    await steps.getByText('How to add a colleague').click();
+    await expect(steps.getByRole('listitem')).toHaveCount(4);
+    await axe(page);
+    await page.getByLabel('Email address').fill('nobody@example.test');
+    await page.getByRole('button', { name: 'Find', exact: true }).click();
+    await expect(page.getByTestId('no-account-help')).toContainText('no Fixora account yet');
     expect(as.requests.filter((r) => r.path.includes('example'))).toEqual([]);
     expect(as.violations).toEqual([]);
   });

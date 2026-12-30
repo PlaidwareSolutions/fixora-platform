@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import {
+  DISPATCH_EXCEPTION_PERMISSION,
   JOB_FAILURE_READ_PERMISSION,
   OPS_CASE_READ_PERMISSION,
   WORK_ORDER_STAFF_READ_PERMISSION,
@@ -81,58 +82,123 @@ const stateOf = (state: string | null): ReactNode =>
   state === null ? 'None' : <span className="chip">{readableCode(state)}</span>;
 const ref = (id: string | null): ReactNode => (id === null ? 'None' : <code>{shortRef(id)}</code>);
 
+/** The request a record belongs to: its page is where a dispatcher goes on. */
+function RequestRef({ id }: { readonly id: string }) {
+  const { permissions = [] } = useShell();
+  if (!holdsAny(permissions, DISPATCH_EXCEPTION_PERMISSION)) return ref(id);
+  return (
+    <Link href={`/ops/dispatch/${id}`} aria-label={`Open request ${shortRef(id)}`}>
+      {shortRef(id)}
+    </Link>
+  );
+}
+
+/** The codes, versions and full references of a list, for whoever reports a row to an engineer. */
+function RowSupport({
+  rows,
+}: {
+  readonly rows: readonly {
+    readonly key: string;
+    readonly facts: Readonly<Record<string, string | null>>;
+  }[];
+}) {
+  return (
+    <details className="support" data-testid="row-support">
+      <summary>Details for support</summary>
+      {rows.map((row) => (
+        <dl className="facts" key={row.key}>
+          {Object.entries(row.facts).map(([name, value]) => (
+            <Fact key={name} label={name}>
+              {value === null ? 'None' : <code>{value}</code>}
+            </Fact>
+          ))}
+        </dl>
+      ))}
+    </details>
+  );
+}
+
 export function NeedsPersonTable({ data }: { readonly data: NeedsPersonRecordListResponse }) {
   return (
-    <Records
-      label="List: Records a person must resolve"
-      caption="Oldest first"
-      columns={[
-        'Record',
-        'What happened',
-        'Code',
-        'Request',
-        'Work order',
-        'Work order state',
-        'Recorded',
-      ]}
-    >
-      {data.records.map((r) => (
-        <tr role="row" key={r.record_id} data-record={r.record_id}>
-          <RowHead>{ref(r.record_id)}</RowHead>
-          <Cell label="What happened">{label(NEEDS_PERSON_KIND, r.kind)}</Cell>
-          <Cell label="Code">{orNone(r.error_code)}</Cell>
-          <Cell label="Request">{ref(r.service_request_id)}</Cell>
-          <Cell label="Work order">{ref(r.work_order_id)}</Cell>
-          <Cell label="Work order state">{stateOf(r.work_order_state)}</Cell>
-          <Cell label="Recorded">
-            <When iso={r.recorded_at} />
-          </Cell>
-        </tr>
-      ))}
-    </Records>
+    <>
+      <Records
+        label="List: Records a person must resolve"
+        caption="Oldest first"
+        columns={[
+          'Record',
+          'What happened',
+          'Why',
+          'Request',
+          'Work order',
+          'Work order state',
+          'Recorded',
+        ]}
+      >
+        {data.records.map((r) => (
+          <tr role="row" key={r.record_id} data-record={r.record_id}>
+            <RowHead>{ref(r.record_id)}</RowHead>
+            <Cell label="What happened">{label(NEEDS_PERSON_KIND, r.kind)}</Cell>
+            <Cell label="Why">{readableCode(r.error_code)}</Cell>
+            <Cell label="Request">
+              <RequestRef id={r.service_request_id} />
+            </Cell>
+            <Cell label="Work order">{ref(r.work_order_id)}</Cell>
+            <Cell label="Work order state">{stateOf(r.work_order_state)}</Cell>
+            <Cell label="Recorded">
+              <When iso={r.recorded_at} />
+            </Cell>
+          </tr>
+        ))}
+      </Records>
+      <RowSupport
+        rows={data.records.map((r) => ({
+          key: r.record_id,
+          facts: {
+            Record: r.record_id,
+            Code: r.error_code,
+            Request: r.service_request_id,
+            'Work order': r.work_order_id,
+          },
+        }))}
+      />
+    </>
   );
 }
 
 export function RefusedCompletionTable({ data }: { readonly data: RefusedCompletionListResponse }) {
   return (
-    <Records
-      label="List: Refused completions"
-      caption="Oldest first; each row is one refused attempt and the refusal still stands"
-      columns={['Work order', 'Why', 'Code', 'Version read', 'State now', 'Attempted']}
-    >
-      {data.refused_completions.map((r) => (
-        <tr role="row" key={r.record_id} data-record={r.record_id}>
-          <RowHead>{ref(r.work_order_id)}</RowHead>
-          <Cell label="Why">{label(COMPLETION_BASIS, r.basis)}</Cell>
-          <Cell label="Code">{orNone(r.refusal_code)}</Cell>
-          <Cell label="Version read">{r.work_order_version}</Cell>
-          <Cell label="State now">{stateOf(r.work_order_state)}</Cell>
-          <Cell label="Attempted">
-            <When iso={r.attempted_at} />
-          </Cell>
-        </tr>
-      ))}
-    </Records>
+    <>
+      <Records
+        label="List: Refused completions"
+        caption="Oldest first; each row is one refused attempt and the refusal still stands"
+        columns={['Work order', 'Why', 'Request', 'State now', 'Attempted']}
+      >
+        {data.refused_completions.map((r) => (
+          <tr role="row" key={r.record_id} data-record={r.record_id}>
+            <RowHead>{ref(r.work_order_id)}</RowHead>
+            <Cell label="Why">{label(COMPLETION_BASIS, r.basis)}</Cell>
+            <Cell label="Request">
+              <RequestRef id={r.service_request_id} />
+            </Cell>
+            <Cell label="State now">{stateOf(r.work_order_state)}</Cell>
+            <Cell label="Attempted">
+              <When iso={r.attempted_at} />
+            </Cell>
+          </tr>
+        ))}
+      </Records>
+      <RowSupport
+        rows={data.refused_completions.map((r) => ({
+          key: r.record_id,
+          facts: {
+            'Work order': r.work_order_id,
+            Code: r.refusal_code,
+            'Version read': String(r.work_order_version),
+            Request: r.service_request_id,
+          },
+        }))}
+      />
+    </>
   );
 }
 
@@ -142,23 +208,37 @@ export function RejectionPathTable({
   readonly data: UnconfirmedRejectionPathListResponse;
 }) {
   return (
-    <Records
-      label="List: Rejected changes to confirm"
-      caption="Oldest choice first"
-      columns={['Work order', 'Technician’s choice', 'Chosen', 'Version', 'Can it be confirmed']}
-    >
-      {data.rejection_paths.map((r) => (
-        <tr role="row" key={r.work_order_id} data-record={r.work_order_id}>
-          <RowHead>{ref(r.work_order_id)}</RowHead>
-          <Cell label="Technician’s choice">{label(PATH_CHOICE, r.choice)}</Cell>
-          <Cell label="Chosen">
-            <When iso={r.chosen_at} />
-          </Cell>
-          <Cell label="Version">{r.work_order_version}</Cell>
-          <Cell label="Can it be confirmed">{label(PATH_LIVENESS, r.liveness)}</Cell>
-        </tr>
-      ))}
-    </Records>
+    <>
+      <Records
+        label="List: Rejected changes to confirm"
+        caption="Oldest choice first"
+        columns={['Work order', 'Technician’s choice', 'Chosen', 'Request', 'Can it be confirmed']}
+      >
+        {data.rejection_paths.map((r) => (
+          <tr role="row" key={r.work_order_id} data-record={r.work_order_id}>
+            <RowHead>{ref(r.work_order_id)}</RowHead>
+            <Cell label="Technician’s choice">{label(PATH_CHOICE, r.choice)}</Cell>
+            <Cell label="Chosen">
+              <When iso={r.chosen_at} />
+            </Cell>
+            <Cell label="Request">
+              <RequestRef id={r.service_request_id} />
+            </Cell>
+            <Cell label="Can it be confirmed">{label(PATH_LIVENESS, r.liveness)}</Cell>
+          </tr>
+        ))}
+      </Records>
+      <RowSupport
+        rows={data.rejection_paths.map((r) => ({
+          key: r.work_order_id,
+          facts: {
+            'Work order': r.work_order_id,
+            Version: String(r.work_order_version),
+            Request: r.service_request_id,
+          },
+        }))}
+      />
+    </>
   );
 }
 
@@ -252,59 +332,69 @@ export function JobFailureTable({
   readonly casesLinked: boolean;
 }) {
   return (
-    <Records
-      label="List: Job failures"
-      caption="Open failures, newest last failure first"
-      columns={[
-        'Job type',
-        'Record',
-        'Last error code',
-        'Attempts',
-        'First failed',
-        'Last failed',
-        'Case',
-        'Held back',
-      ]}
-    >
-      {data.job_failures.map((r) => (
-        <tr role="row" key={r.job_failure_id} data-record={r.job_failure_id}>
-          <RowHead>{orNone(r.job_type, 'Withheld')}</RowHead>
-          <Cell label="Record">
-            {r.entity_type === null ? null : (
-              <>
-                <code>{r.entity_type}</code>{' '}
-              </>
-            )}
-            {r.entity_type !== null && r.entity_id === null ? null : ref(r.entity_id)}
-          </Cell>
-          <Cell label="Last error code">{orNone(r.last_error_code, 'Withheld')}</Cell>
-          <Cell label="Attempts">{r.attempt_count}</Cell>
-          <Cell label="First failed">
-            <When iso={r.first_failed_at} />
-          </Cell>
-          <Cell label="Last failed">
-            <When iso={r.last_failed_at} />
-          </Cell>
-          <Cell label="Case">
-            {r.ops_case_id === null ? (
-              'None'
-            ) : casesLinked ? (
-              <Link
-                href={`/ops/cases/${r.ops_case_id}`}
-                aria-label={`Open case ${shortRef(r.ops_case_id)}`}
-              >
-                {shortRef(r.ops_case_id)}
-              </Link>
-            ) : (
-              <code>{shortRef(r.ops_case_id)}</code>
-            )}
-          </Cell>
-          <Cell label="Held back">
-            {r.withheld.length === 0 ? 'Nothing' : r.withheld.join(', ')}
-          </Cell>
-        </tr>
-      ))}
-    </Records>
+    <>
+      <Records
+        label="List: Job failures"
+        caption="Open failures, newest last failure first"
+        columns={[
+          'Job type',
+          'Record',
+          'Last error',
+          'Attempts',
+          'First failed',
+          'Last failed',
+          'Case',
+        ]}
+      >
+        {data.job_failures.map((r) => (
+          <tr role="row" key={r.job_failure_id} data-record={r.job_failure_id}>
+            <RowHead>{orNone(r.job_type, 'Withheld')}</RowHead>
+            <Cell label="Record">
+              {r.entity_type === null ? null : (
+                <>
+                  <code>{r.entity_type}</code>{' '}
+                </>
+              )}
+              {r.entity_type !== null && r.entity_id === null ? null : ref(r.entity_id)}
+            </Cell>
+            <Cell label="Last error">
+              {r.last_error_code === null ? 'Withheld' : readableCode(r.last_error_code)}
+            </Cell>
+            <Cell label="Attempts">{r.attempt_count}</Cell>
+            <Cell label="First failed">
+              <When iso={r.first_failed_at} />
+            </Cell>
+            <Cell label="Last failed">
+              <When iso={r.last_failed_at} />
+            </Cell>
+            <Cell label="Case">
+              {r.ops_case_id === null ? (
+                'None'
+              ) : casesLinked ? (
+                <Link
+                  href={`/ops/cases/${r.ops_case_id}`}
+                  aria-label={`Open case ${shortRef(r.ops_case_id)}`}
+                >
+                  {shortRef(r.ops_case_id)}
+                </Link>
+              ) : (
+                <code>{shortRef(r.ops_case_id)}</code>
+              )}
+            </Cell>
+          </tr>
+        ))}
+      </Records>
+      <RowSupport
+        rows={data.job_failures.map((r) => ({
+          key: r.job_failure_id,
+          facts: {
+            Failure: r.job_failure_id,
+            'Last error code': r.last_error_code,
+            'Fields held back': r.withheld.length === 0 ? null : r.withheld.join(', '),
+          },
+        }))}
+      />
+    </>
   );
 }
 
@@ -346,8 +436,9 @@ export function ExceptionLists() {
       <details className="more">
         <summary>How a record is resolved</summary>
         <p>
-          Open the case about the record and use its manual actions. Where there is no manual action
-          for it, it is resolved with the staff script.
+          Find the case about the record in its queue on the Operations home, open it, and use its
+          manual actions. Where there is no manual action for it, ask your lead: an engineer
+          resolves it.
         </p>
       </details>
       {secondFactor === undefined ? null : (

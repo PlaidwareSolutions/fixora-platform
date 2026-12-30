@@ -55,6 +55,29 @@ test('the home prompts a holder to look, and the page shows every list with the 
   expect(es.requests.filter((r) => r.method !== 'GET')).toEqual([]);
 });
 
+test('a dispatcher goes on from a record to its request; the codes are one press away', async ({
+  page,
+}) => {
+  const es = new ExceptionsStub();
+  await enter(page, es, [...ALL, 'dispatch.exception.read'], '/ops/exceptions');
+  const needs = list(page, 'needs-person');
+  await expect(needs.getByRole('link', { name: 'Open request 00000301' })).toHaveAttribute(
+    'href',
+    `/ops/dispatch/${uuid(301)}`,
+  );
+  const code = needs.getByText('SERVICE_OPEN_WORK_ORDER_EXISTS', { exact: true }).first();
+  await expect(code).toBeHidden();
+  await needs.getByText('Details for support').click();
+  await expect(code).toBeVisible();
+  // the whole reference, for whoever reports it
+  await expect(needs.getByText(uuid(901), { exact: true })).toBeVisible();
+
+  // without that key the request is named, not linked
+  await enter(page, new ExceptionsStub(), ALL, '/ops/exceptions');
+  await expect(list(page, 'needs-person').locator('tbody tr').first()).toContainText('00000301');
+  await expect(list(page, 'needs-person').getByRole('link')).toHaveCount(0);
+});
+
 test('a list pages by the server’s cursor and returns to the first page', async ({ page }) => {
   const es = new ExceptionsStub();
   await enter(page, es, ALL, '/ops/exceptions');
