@@ -18,6 +18,7 @@ import { isEverSaidCharged } from './ended-payments.js';
 import { holdsOf, releaseSaidCharged, reportsCountFrom } from './holds.js';
 import { isHoldReportedCharged, wrongHoldReference } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
+import { unsettledHoldsOf } from './several-holds.js';
 
 /**
  * FIX-COM-005 box 4 (recommended option taken under the part-owner's standing instruction of
@@ -127,6 +128,8 @@ export async function isLastSignOfStuckRequest(
   }
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   const last = !about.some((other) => other.status === 'OPEN' && other.id !== item.id);
+  // one of several holds of this request is not settled yet (RH-16)
+  if (last && (await unsettledHoldsOf(runtime, tx, payment, intent)).length > 0) return true;
   // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
   if (await isHoldReportedCharged(runtime, tx, intent)) return last;
   // the hold that a new one took the place of was charged: the new one is never charged then (ADR-0023 RH-14)

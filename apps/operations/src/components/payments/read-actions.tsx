@@ -208,6 +208,8 @@ export function reportedWords(
   // the payment waited for this hold or this charge, so it ends once the hold is gone
   const waited = command === 'CapturePayment' || payment.state === 'AUTHORIZATION_PENDING';
   const shown = payment.reported_charge?.shown ?? null;
+  // one request made several holds, and each is settled by itself (ADR-0023 RH-16)
+  const toSettle = payment.reported_charge?.holds_to_settle;
   if (shown === 'CHARGED') {
     const amount = payment.reported_charge?.charged_amount ?? null;
     const charged = amountText(amount);
@@ -241,8 +243,8 @@ export function reportedWords(
     return {
       shown: `this hold was charged: ${charged}`,
       title: `Confirm that the hold was charged: ${charged}`,
-      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.`,
-      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it.${others} It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
+      found: `showed that ${charged} was charged on the hold of ${hold}, although ${toFree ? 'Fixora had asked to free it' : 'nobody at Fixora charged it'}.${isLess(amount, asked) ? ` That is less than the approved ${hold}: once this is recorded, the rest is not charged.` : ''}`,
+      effect: `Confirming records the charge of ${charged}, under your name, and closes the open items about it.${others}${(toSettle ?? 0) > 1 ? ' The request made another hold too: an item about that one stays open, and it is checked next.' : ''} It does not give the money back. After that, refund the customer what they do not owe: what is above ${hold}, or all of it if the job has another payment by now or nothing should have been charged, a part first and then the rest. ${PAY_WAITS} The server refuses it when a newer report says something else.`,
       applied: `The charge is recorded. Refund the customer now what they do not owe. For all of it: a part first, then the rest. ${PAY_WAITS}`,
     };
   }
@@ -280,6 +282,23 @@ export function reportedWords(
                   ? OWED
                   : 'The payment goes on, and the card can be charged when the work is completed.'
                 : `Nothing can be charged on this hold any more, so the payment ends without a charge, unless the job itself has ended: staff then decide about it. ${NEW_CARD}`;
+  if (toSettle !== undefined) {
+    const another = toSettle > 1;
+    const then = another
+      ? 'The request made another hold too. An item about it stays open, and it is checked next. No card can be charged or entered until every hold is settled.'
+      : waited
+        ? `If nothing else was reported about this request, the payment ends without a charge. ${NEW_CARD} Otherwise look at every hold of the customer next.`
+        : ended || payment.capture !== null
+          ? next
+          : NEW_HOLD_AGAIN;
+    return {
+      shown: 'this hold is gone and was not charged',
+      title: `Confirm that one hold is gone: asked for as ${hold}`,
+      found: `showed that one of the holds that Fixora’s request for ${hold} made is gone and was not charged.`,
+      effect: `Confirming settles this one hold, under your name. The server refuses it when a newer report about any of these holds came, or the charge of this one was disputed. ${then}`,
+      applied: `This hold is settled. ${then}`,
+    };
+  }
   if (isHoldInDoubt(payment)) {
     return {
       shown: 'the hold is gone and was not charged',
@@ -297,6 +316,15 @@ export function reportedWords(
     applied: `The report is set aside. ${next}`,
   };
 }
+
+/** Whether less was charged than Fixora had asked for, in the same currency. */
+const isLess = (
+  charged: { readonly amount_minor: number; readonly currency: string } | null,
+  asked: { readonly amount_minor: number; readonly currency: string },
+): boolean =>
+  charged !== null &&
+  charged.currency === asked.currency &&
+  charged.amount_minor < asked.amount_minor;
 
 /** The new hold was never recorded, because it was made for another amount than asked. */
 const isWrongNewHold = (payment: StaffPaymentResponse, request: ReadOffer['request']): boolean =>
@@ -318,6 +346,7 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
   const mine = userId !== undefined && payment.reported_charge?.read_by_user_id === userId;
   const words = reportedWords(payment, request, hold);
   const charged = payment.reported_charge?.shown === 'CHARGED';
+  const several = payment.reported_charge?.holds_to_settle !== undefined;
   return (
     <>
       {confirm === undefined ? null : mine ? (
@@ -345,8 +374,16 @@ function ReportedActions({ context, payment, offer: { request, check, confirm } 
           id={`reported-check-${id}`}
           testId={`reported-read-${id}`}
           reportAs="check_reported_charge"
-          title={`Check with the provider whether the hold was charged: ${hold}`}
-          about="whether this hold was charged, as something reported"
+          title={
+            several
+              ? `Check the next hold with the provider: asked for as ${hold}`
+              : `Check with the provider whether the hold was charged: ${hold}`
+          }
+          about={
+            several
+              ? 'what became of one of the holds that this request made, because each is checked by itself'
+              : 'whether this hold was charged, as something reported'
+          }
           next={
             payment.capture === null
               ? 'Whatever the provider shows clearly, a charge or none, another staff member confirms next.'

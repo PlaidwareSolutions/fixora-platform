@@ -323,6 +323,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {

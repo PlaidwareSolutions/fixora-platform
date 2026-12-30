@@ -22,11 +22,7 @@ import {
 } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldNewsSince, needsEveryHold } from './every-hold.js';
-import {
-  holdInDoubt,
-  isHoldReportedCharged,
-  isHoldUnnamed,
-} from './provider-record.js';
+import { holdInDoubt, isHoldReportedCharged, isHoldUnnamed } from './provider-record.js';
 import { namedHolds } from './holds.js';
 import { paidRefundOf } from './refund-paid.js';
 import { readRefundRecord, recordedForOthers, wasRefundSaidPaid } from './refund-record.js';
@@ -68,7 +64,7 @@ export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
 type StandingRecords = Pick<
   CommerceRuntime,
-  'payments' | 'providerEvents' | 'reconciliation' | 'intents'
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents' | 'keptHolds'
 >;
 
 /**

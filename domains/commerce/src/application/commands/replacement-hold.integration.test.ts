@@ -1287,6 +1287,200 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
       });
     });
+
+    describe('one request made two new holds (ADR-0023 RH-16)', () => {
+      let TWIN: string;
+      let request: string;
+      const twinReported = (subject: 'AUTHORIZATION_REPLACEMENT' | 'CAPTURE') =>
+        report({
+          subject,
+          outcome: 'CONFIRMED',
+          providerReference: TWIN,
+          amount: OTHER_TOTAL,
+          operationId: subject === 'CAPTURE' ? null : request,
+        });
+      const settle = async (answer: unknown) => {
+        const asked = await look(request, answer);
+        await confirm(request);
+        return asked;
+      };
+
+      beforeEach(async () => {
+        TWIN = `pi_twin_${randomUUID()}`;
+        await askAndSend(made(NEW, OTHER_TOTAL));
+        request = await newRequest();
+        await twinReported('AUTHORIZATION_REPLACEMENT');
+      });
+
+      test('both are gone: each is asked about by itself, two people settle each, and the homeowner asks again', async () => {
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: request,
+          shown: null,
+          holds_to_settle: 2,
+        });
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: 'GONE',
+          read_by_user_id: STAFF,
+          holds_to_settle: 2,
+        });
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        expect((await appRejection(confirm(request, job.payerUserId))).code).toBe(
+          'COMMERCE_ACTOR_NOT_PERMITTED',
+        );
+        await confirm(request);
+        // one that is gone says nothing about the other: nothing is charged, held or closed yet
+        expect((await staffView()).reported_charge).toMatchObject({
+          operation_id: request,
+          shown: null,
+          holds_to_settle: 1,
+        });
+        expect(await openItems()).not.toEqual([]);
+        expect(await refusal(charge())).toMatchObject({
+          precondition: expect.stringMatching(/^EARLIER_/) as unknown,
+        });
+        expect(await refusal(ask())).toMatchObject({
+          precondition: expect.stringMatching(/^EARLIER_/) as unknown,
+        });
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', reported_charge: null });
+        expect(await status()).toMatchObject({ hold_replacement: { standing: 'NOT_RAISED' } });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        NEW = `pi_again_${randomUUID()}`;
+        await askAndSend(made());
+        expect(await chargeNew()).toMatchObject({ kind: 'APPLIED' });
+      });
+
+      test('gone first, then charged: the charge is recorded, and only then the earlier hold is freed', async () => {
+        await settle(gone(NEW));
+        await sweep();
+        expect(releases()).toEqual([]);
+        await look(request, charged(TWIN, OTHER_TOTAL));
+        // a person sees what was charged beside what was approved
+        const page = await staffView();
+        expect(page.reported_charge).toMatchObject({
+          shown: 'CHARGED',
+          charged_amount: { amount_minor: 15_000 },
+        });
+        expect(page.intents.find((i) => i.operation_id === request)?.amount).toMatchObject({
+          amount_minor: 20_000,
+        });
+        await sweep();
+        expect(releases()).toEqual([]);
+        expect(await refusal(confirm(request, STAFF))).toMatchObject({
+          reason: 'SECOND_PERSON_NEEDED',
+        });
+        await confirm(request);
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          recorded_charge: true,
+          capture: { amount: { amount_minor: 15_000 } },
+          reported_charge: null,
+        });
+        expect(releases()).toEqual([]);
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(releases()).toEqual([OLD]);
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('charged first, then gone: the item stays until the other one is settled', async () => {
+        await settle(charged(NEW, OTHER_TOTAL));
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          reported_charge: { operation_id: request, shown: null, holds_to_settle: 1 },
+        });
+        expect(await openItems()).toHaveLength(1);
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        fake.scripts.releaseAuthorization.script(freed());
+        await sweep();
+        expect(releases()).toEqual([OLD]);
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await staffView()).toMatchObject({ state: 'CAPTURED', reported_charge: null });
+        expect(await openItems()).toEqual([]);
+        expect(fake.scripts.capture.callCount).toBe(0);
+      });
+
+      test('both were charged: one charge is recorded, and a person keeps the item about the other', async () => {
+        await settle(charged(NEW, OTHER_TOTAL));
+        await look(request, charged(TWIN, OTHER_TOTAL));
+        expect(await staffView()).toMatchObject({
+          reported_charge: { shown: 'CHARGED', read_by_user_id: null, holds_to_settle: 1 },
+        });
+        await appRejection(confirm(request));
+        expect(await openItems()).not.toEqual([]);
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+        expect(await staffView()).toMatchObject({
+          state: 'CAPTURED',
+          capture: { amount: { amount_minor: 15_000 } },
+        });
+      });
+
+      test.each([
+        ['gone', () => gone(NEW)],
+        ['charged', () => charged(NEW, OTHER_TOTAL)],
+      ])(
+        'two people confirm at the same moment that it is %s: one counts',
+        async (_name, answer) => {
+          await look(request, answer());
+          const results = await Promise.allSettled([
+            confirm(request),
+            confirm(request, randomUUID()),
+          ]);
+          expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+          expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 1 });
+          expect(await openItems()).not.toEqual([]);
+        },
+      );
+
+      test('something is reported about the other hold after the read: the read does not count, and that one comes first', async () => {
+        await look(request, gone(NEW));
+        await twinReported('CAPTURE');
+        expect((await staffView()).reported_charge).toMatchObject({
+          shown: null,
+          read_by_user_id: null,
+        });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'REPORT_DISAGREES' });
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).toEqual([]);
+        expect(await staffView()).toMatchObject({ state: 'AUTHORIZED', charge_in_doubt: false });
+      });
+
+      test('a report after one was settled: that one is asked about again', async () => {
+        await settle(gone(NEW));
+        await twinReported('CAPTURE');
+        expect((await staffView()).reported_charge).toMatchObject({ holds_to_settle: 2 });
+        await settle(gone(TWIN));
+        await settle(gone(NEW));
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('one is disputed: that it is gone is never confirmed, and the item stays', async () => {
+        await settle(gone(NEW));
+        await disputed(TWIN, OTHER_TOTAL);
+        await look(request, gone(TWIN));
+        expect((await staffView()).reported_charge).toMatchObject({ shown: null });
+        expect(await refusal(confirm(request))).toMatchObject({ reason: 'CHARGE_REPORTED' });
+        await appRejection(charge());
+        while ((await openItems()).length > 1) await close();
+        expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
+      });
+
+      test('still on the card: nothing can be confirmed, and the same one is asked about again', async () => {
+        await look(request, stillHeld());
+        await appRejection(confirm(request));
+        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+      });
+    });
   });
 
   /** G-COM-002-7: the reason of the new hold decides whether the company is asked about, never the card. */

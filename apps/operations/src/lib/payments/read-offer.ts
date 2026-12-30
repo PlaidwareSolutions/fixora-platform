@@ -224,6 +224,9 @@ export function reportedInWords(
   if (reported?.shown === 'CHARGED') {
     return `The provider showed that this hold was charged: ${amountText(reported.charged_amount)}`;
   }
+  if (reported?.holds_to_settle !== undefined && request.provider_read?.found === 'NOTHING') {
+    return 'The provider did not show that this hold is gone. Cancel it at the provider or wait until it lapses, then ask again';
+  }
   return readInWords(request, 'reported');
 }
 

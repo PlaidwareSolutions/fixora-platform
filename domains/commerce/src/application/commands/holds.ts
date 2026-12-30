@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   closedCallShowedCharge,
+  listHoldReads,
   listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
@@ -141,20 +142,27 @@ export const referencesOf = (
 /**
  * From when on what is said about a charge of this hold counts: the start of the last read of it that showed no
  * charge and that two people confirmed (FIX-COM-005 box 4). `null`: always. A finding about one hold sets
- * nothing aside that was said about another.
+ * nothing aside that was said about another, also when one request made both (`reference`, RH-16).
  */
 export async function reportsCountFrom(
   runtime: Pick<CommerceRuntime, 'keptHolds'>,
   tx: Transaction,
   paymentId: string,
-  requests: readonly Pick<ProviderCallIntent, 'operationId'>[],
+  requests: readonly Pick<ProviderCallIntent, 'operationId' | 'providerOperation'>[],
+  reference: string | null = null,
 ): Promise<Date | null> {
   let from: Date | null = null;
-  for (const { operationId, readAt } of await runtime.keptHolds.listFalseChargeReads(
-    tx,
-    paymentId,
-  )) {
-    if (!requests.some((request) => request.operationId === operationId)) continue;
+  for (const {
+    operationId,
+    readAt,
+    providerReadId,
+  } of await runtime.keptHolds.listFalseChargeReads(tx, paymentId)) {
+    const about = requests.find((request) => request.operationId === operationId);
+    if (about === undefined) continue;
+    if (reference !== null && makesHold(about)) {
+      const read = (await listHoldReads(tx, operationId)).find(({ id }) => id === providerReadId);
+      if ((read?.reference ?? reference) !== reference) continue;
+    }
     if (from === null || readAt > from) from = readAt;
   }
   return from;
@@ -206,9 +214,14 @@ export async function isHoldShownCharged(
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
     if (intent.providerOperation === 'refund' || intent.providerOperation === 'adjustAuthorization')
       continue;
-    const hold = holds.find((h) => h.requests.some((r) => r.operationId === intent.operationId));
-    const since = await reportsCountFrom(runtime, tx, payment.id, hold?.requests ?? [intent]);
-    if (await closedCallShowedCharge(tx, intent.operationId, since)) return true;
+    const about = holds.filter((h) => h.requests.some((r) => r.operationId === intent.operationId));
+    // each hold of a request that made more than one was read, and settled, by itself
+    for (const hold of about.length === 0 ? [undefined] : about) {
+      const reference = about.length > 1 ? (hold?.reference ?? null) : null;
+      const requests = hold?.requests ?? [intent];
+      const since = await reportsCountFrom(runtime, tx, payment.id, requests, reference);
+      if (await closedCallShowedCharge(tx, intent.operationId, since, reference)) return true;
+    }
   }
   return false;
 }
@@ -243,9 +256,12 @@ export async function isHoldSaidCharged(
   said: SaidOfHolds,
 ): Promise<boolean> {
   const since =
-    said.ever === true ? null : await reportsCountFrom(runtime, tx, payment.id, hold.requests);
+    said.ever === true
+      ? null
+      : await reportsCountFrom(runtime, tx, payment.id, hold.requests, hold.reference);
   for (const request of hold.requests) {
-    if (await closedCallShowedCharge(tx, request.operationId, since)) return true;
+    const named = makesHold(request) ? hold.reference : null;
+    if (await closedCallShowedCharge(tx, request.operationId, since, named)) return true;
     if (
       request.command === 'ReleaseReplacedHold' &&
       (await releaseSaidCharged(runtime, tx, payment, request, since))
