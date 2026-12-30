@@ -282,6 +282,25 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(pending.identity, 'consent.read')).toBe('allow');
   });
 
+  test('FIX-ID-010: a person who lost every role still withdraws an own consent, and nothing more', async () => {
+    const person = await userAt(h(), 'ACTIVE');
+    await db().transaction((tx) =>
+      tx.query('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
+        person.userId,
+      ]),
+    );
+    expect(await decide(person.identity, 'consent.withdraw')).toBe('allow');
+    expect(await decide(person.identity, 'consent.withdraw', user(person.userId))).toBe('allow');
+    expect(await decide(person.identity, 'consent.withdraw', user(administrator))).toBe('deny');
+    expect(
+      await decide(person.identity, 'consent.withdraw', { type: 'property', id: randomUUID() }),
+    ).toBe('deny');
+    for (const key of ['consent.grant', 'consent.read', 'account.close', 'household.create']) {
+      expect(await decide(person.identity, key), key).toBe('deny');
+    }
+    expect(await decide(newIdentity(), 'consent.withdraw')).toBe('deny'); // nobody registered
+  });
+
   test('D3, R18: CLOSED keeps only its own context; SUSPENDED keeps the recovery keys (AC-08)', async () => {
     const closed = await userAt(h(), 'CLOSED');
     expect(await decide(closed.identity, 'account.read')).toBe('allow');

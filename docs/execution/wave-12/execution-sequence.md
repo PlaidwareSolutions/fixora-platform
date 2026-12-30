@@ -10,8 +10,8 @@
 - **Wave 12 does not hold the paid pilot.** No row of Waves 0 to 11 depends on it, and it is not on the FIX-PROD-007 checklist.
 - **Open rows of Waves 5 to 11 keep priority.** The limits of operating model section 13 stand: at most five build threads, and one thread per client application and domain package.
 - **Lane A (label reading) may start as soon as a thread is free.** Its first row's dependencies are DONE.
-- **Lane B (voice) may start with its no-vendor half** (FIX-PLAT-012 Part 1) once OD-W12-06 is decided and FIX-ID-010 is DONE. Its real half waits for the owner's vendor choice (OD-W12-05).
-- No calendar date is set: the pace depends on the open rows ahead of it and on those two decisions.
+- **Lane B (voice) may start with its no-vendor half** (FIX-PLAT-012 Part 1) once FIX-ID-010 is DONE. The rule of OD-W12-06 was decided on 2026-12-28. Its real half waits for the owner's vendor choice (OD-W12-05).
+- No calendar date is set: the pace depends on the open rows ahead of it, on that choice and on counsel's wording.
 
 ## Ordered sequence
 
@@ -37,4 +37,4 @@
 
 ## Decisions that gate a start
 
-OD-W12-05 (speech vendor) and OD-W12-06 (voice consent) are the two the owner must answer before voice can be finished. Neither blocks Lane A.
+OD-W12-05 (speech vendor) and the wording of OD-W12-06 (voice consent, with counsel) must be answered before voice can be finished. The rule of OD-W12-06 is decided and gates no start any more. Neither blocks Lane A.
