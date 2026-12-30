@@ -299,17 +299,15 @@ function holdListAnswers(): MethodCases['answers'] {
     (answer: unknown, references: References) => {
       const valid = readHoldListAnswer(answer);
       assert.ok(valid.complete, 'the list was read to its end');
+      // every hold, not their order: a provider may list the newest one first
       assert.deepEqual(
-        valid.holds.map((one) => one.gone),
-        gone,
+        valid.holds.map((one) => one.gone).sort(),
+        [...gone].sort(),
         'every hold, each as the provider shows it',
       );
       if (gone.length > 0) {
-        assert.equal(
-          valid.holds[0]?.providerReference,
-          references.authorization,
-          'the hold that was read',
-        );
+        const read = valid.holds.find((one) => one.providerReference === references.authorization);
+        assert.equal(read?.gone, gone[0], 'the hold that was read');
       }
     };
   return { FOUND: read(true), SEVERAL: read(true, false), NOT_FOUND: read() };

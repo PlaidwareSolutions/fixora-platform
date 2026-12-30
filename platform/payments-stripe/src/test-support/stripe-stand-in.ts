@@ -149,6 +149,10 @@ export function stripeStandIn(
           metadata,
         };
       case 'payment_intents': {
+        if (method === 'GET' && id === '') {
+          const of = [...intents.values()].filter((one) => one.customer === form.get('customer'));
+          return list(of.reverse());
+        }
         if (id === '') {
           if (!customers.some((one) => one.id === form.get('customer'))) {
             throw refuse(400, 'resource_missing');
