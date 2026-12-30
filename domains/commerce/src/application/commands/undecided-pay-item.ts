@@ -12,7 +12,7 @@ import type { ReconciliationKind } from './advance.js';
  * - `PAY_WAITS_DISPUTE_UNSETTLED` (G-COM-005-6): the payout is refused for a dispute that was not lost for certain:
  *   an inquiry that ended without a decision, reports that do not agree, or a dispute that is still open. Only a
  *   win lets the payout go, so nothing else would show it once the items of the dispute are closed.
- * - `PAY_WAITS_REFUND_PAID` (OD-W6-06): money was given back before the company was paid. What that takes from the
+ * - `PAY_WAITS_REFUND_PAID` (OD-W6-06): money was given back before the company was paid, to the card or another way (G-COM-005-40). What that takes from the
  *   company's share is not decided.
  *
  * All but the first only when the work is on record as completed, or two people charged the work of an unfinished job.

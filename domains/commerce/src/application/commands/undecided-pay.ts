@@ -3,7 +3,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
-import type { Payment, Payout, ReconciliationItem } from '../../domain/aggregates/model.js';
+import type { Payment, Payout, ReconciliationItem, Refund } from '../../domain/aggregates/model.js';
 import { disputeStands } from '../../domain/state-machines/dispute-result.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
@@ -79,7 +79,11 @@ async function undecidedPayOf(
   }
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const failed = await refundsSaidFailed(runtime, tx, payment, refunds);
-  if (refunds.some((r) => r.status === 'COMPLETED' && !failed.has(r.id))) {
+  const isBack = ({ id, status, outside = [] }: Refund): boolean =>
+    (status === 'COMPLETED' && !failed.has(id)) ||
+    // or two people wrote down that the customer got it another way (G-COM-005-40)
+    outside.some((o) => o.confirmedAt !== null);
+  if (refunds.some(isBack)) {
     causes.push('PAY_WAITS_REFUND_PAID');
   }
   return { causes, payout };

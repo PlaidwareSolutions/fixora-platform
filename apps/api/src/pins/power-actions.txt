@@ -16,6 +16,7 @@ closeServiceRequestBeforeWork
 closeUserAccount
 configureIntegration
 confirmKeptHoldCharge
+confirmRefundOutside
 createEligibilityBlock
 createIntegration
 createMessageTemplateVersion
@@ -39,6 +40,7 @@ placeRetentionHold
 proposeAiRollout
 proposeFeatureFlagRollout
 proposeKeptHoldCharge
+proposeRefundOutside
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -87,4 +89,5 @@ takeOverServiceRequest
 testIntegration
 withdrawClaim
 withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

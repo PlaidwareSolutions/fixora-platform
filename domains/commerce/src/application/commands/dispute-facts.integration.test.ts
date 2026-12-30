@@ -2002,6 +2002,40 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           });
         });
 
+        test('money of a declined refund that was given back another way is told once two people recorded it', async () => {
+          const { job, paymentId } = await charged();
+          await workDone(job);
+          await declinedRefund(paymentId);
+          await inTx((tx) => seenUnpaid(tx, paymentId));
+          const seen = async () => {
+            const { version, refunds } = await app.queries.getPaymentAsStaff(paymentId);
+            return { version, refund: refunds.at(-1) };
+          };
+          const by = async (staff: string) => ({
+            actor: person(staff),
+            paymentId,
+            refundId: (await seen()).refund?.id,
+            expectedVersion: (await seen()).version,
+            reason: 'the card could not take it',
+          });
+          const asked = await by(STAFF);
+          await inTx((tx) =>
+            app.commands.proposeRefundOutside(tx, {
+              ...asked,
+              amount: { amount_minor: 500, currency: 'USD' },
+              givenBackOn: world.now.toISOString().slice(0, 10),
+              reference: 'TEST-REF 17',
+            }),
+          );
+          // one person's word counts for nothing
+          expect(await told(paymentId)).toEqual([]);
+          const confirmed = await by(OTHER_STAFF);
+          const recordId = (await seen()).refund?.outside_records?.at(-1)?.id;
+          await inTx((tx) => app.commands.confirmRefundOutside(tx, { ...confirmed, recordId }));
+          expect(await kindsTold(paymentId)).toEqual(['PAY_WAITS_REFUND_PAID:OPEN']);
+          await stays(paymentId);
+        });
+
         test('the only refund is reported as failed afterwards: its cause is gone, and the item can be closed', async () => {
           const { job, paymentId } = await charged();
           await workDone(job);
