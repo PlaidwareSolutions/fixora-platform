@@ -279,6 +279,12 @@ describe('reading a charge and a hold at the provider', () => {
         expect(html).toContain('Check the next hold with the provider');
       });
 
+      it('one is still on the card: the page says that the next check asks about another one', () => {
+        const next = 'The next check asks about another hold of this request';
+        expect(page(of('HELD', 2))).toContain(next);
+        expect(page(of('HELD', 1))).not.toContain(next);
+      });
+
       it('a first request: the payment ends after the last one', () => {
         const waits = { state: 'AUTHORIZATION_PENDING' } as const;
         expect(words(of('GONE', 1, waits)).effect).toContain('the payment ends without a charge');

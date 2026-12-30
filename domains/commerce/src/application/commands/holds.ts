@@ -235,7 +235,8 @@ type Records = Pick<
  * Whether the provider's own answer to a charge of this hold says that it worked. The answer counts from when it is
  * saved, before anything compared it: a charge that stalled can answer after a person looked, or after two people
  * ended the payment, and then nothing else says it yet. The answer to another request under the same number is not
- * this charge (`isOwnHoldSaidChargedByOther`).
+ * this charge (`isOwnHoldSaidChargedByOther`). An answer that names another known hold of the payment is about that
+ * one, whichever hold the charge was asked for.
  *
  * The answer of the recorded charge raises no doubt: it is left out when that answer was applied. When two people
  * recorded the charge from the provider's record it still counts, as that record does (`closedCallShowedCharge`):
@@ -246,14 +247,20 @@ async function isAnsweredCharged(
   runtime: Records,
   tx: Transaction,
   hold: PaymentHold,
+  holds: readonly PaymentHold[],
   attempts: readonly ProviderCallIntent[],
   since: Date | null,
 ): Promise<boolean> {
   for (const { operationId, resolution } of attempts) {
     if (resolution === 'APPLIED') continue;
-    if (!hold.requests.some((request) => request.operationId === operationId)) continue;
+    const isAsked = hold.requests.some((request) => request.operationId === operationId);
     const said = (await listOwnAnswers(tx, operationId)).some(
-      ({ state, savedAt }) => state === 'SUCCEEDED' && (since === null || savedAt >= since),
+      ({ state, savedAt, providerReference: named }) =>
+        state === 'SUCCEEDED' &&
+        (since === null || savedAt >= since) &&
+        (named === null || !holds.some((one) => one.reference === named)
+          ? isAsked
+          : named === hold.reference),
     );
     if (!said) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -264,7 +271,8 @@ async function isAnsweredCharged(
 
 /**
  * Whether this charge says only what two people found to be false: every answer of its own that it worked was saved
- * before the look that they confirmed. It is compared late then, and tells nobody anything new.
+ * before the look that they confirmed. It is compared late then, and tells nobody anything new. A look says nothing
+ * about another hold, so an answer that names one counts as judged only after a look at that very hold.
  */
 export async function isAnswerSetAside(
   runtime: Records,
@@ -273,15 +281,19 @@ export async function isAnswerSetAside(
 ): Promise<boolean> {
   const payment = await runtime.payments.loadPayment(tx, charge.paymentId);
   if (payment === undefined) return false;
-  const hold = (await holdsOf(runtime, tx, payment)).find((h) =>
-    h.requests.some((request) => request.operationId === charge.operationId),
-  );
-  const since = await reportsCountFrom(runtime, tx, payment.id, hold?.requests ?? [charge]);
-  if (since === null) return false;
+  const holds = await holdsOf(runtime, tx, payment);
+  const asked = holds.find((h) => h.requests.some((r) => r.operationId === charge.operationId));
   const worked = (await listOwnAnswers(tx, charge.operationId)).filter(
     (own) => own.state === 'SUCCEEDED',
   );
-  return worked.length > 0 && worked.every((own) => own.savedAt < since);
+  for (const { providerReference: named, savedAt } of worked) {
+    const about = named === null ? asked : holds.find((h) => h.reference === named);
+    if (about === undefined) return false;
+    const { requests, reference } = about;
+    const since = await reportsCountFrom(runtime, tx, payment.id, requests, reference);
+    if (since === null || savedAt >= since) return false;
+  }
+  return worked.length > 0;
 }
 
 export interface SaidOfHolds {
@@ -329,7 +341,7 @@ export async function isHoldSaidCharged(
   const own = hold.reference === null ? [] : [hold.reference];
   // never set aside, not even by two people
   if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: own })) return true;
-  if (await isAnsweredCharged(runtime, tx, hold, said.attempts, since)) return true;
+  if (await isAnsweredCharged(runtime, tx, hold, holds, said.attempts, since)) return true;
   if (said.namedOnly === true) {
     if (hold.reference === null) return false;
     const reports = await runtime.providerEvents.listRequestReports(tx, {

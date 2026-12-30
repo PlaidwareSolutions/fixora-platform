@@ -91,7 +91,8 @@ export async function isAnyReportedSince(
  * Of the holds of such a request, those that nobody settled yet, the next one to ask about first. A hold is settled
  * when its charge is recorded, or when the newest read that names it showed it gone, two people confirmed that, and
  * nothing was reported about any of the holds since, nor anything said that this one was charged. A dispute always
- * says it.
+ * says it. After a look that showed the hold neither gone nor charged, the one after it comes next, so that a hold
+ * that stays on the card does not keep the others from being asked about.
  */
 export async function unsettledHoldsOf(
   runtime: Records,
@@ -128,7 +129,16 @@ export async function unsettledHoldsOf(
     else if (isSaid) first.push(hold);
     else next.push(hold);
   }
-  return Object.freeze([...first, ...next, ...last]);
+  const order = [...first, ...next];
+  let looks = 0;
+  for (const { reference, readAt } of reads) {
+    if (reference !== null) continue;
+    // a report since then says anew which one comes first
+    if (await isAnyReportedSince(runtime, tx, payment, intent, several, readAt, recorded)) break;
+    looks += 1;
+  }
+  const from = order.length === 0 ? 0 : looks % order.length;
+  return Object.freeze([...order.slice(from), ...order.slice(0, from), ...last]);
 }
 
 /** Whether a person may ask the provider about the next hold; as `providerReadStanding`. */

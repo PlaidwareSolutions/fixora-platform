@@ -1395,7 +1395,7 @@ FAILED -> PAID
 
 **The case.** The provider named two different holds for one request: a request for a new hold in place of an earlier one, or a first request once something said that one of its holds was charged. One that is gone says nothing about the other, so until now nobody could ask and the payment waited for good.
 
-- **One hold at a time.** Fixora picks the hold and asks for exactly that one: first one that something says was charged, then the others. While a charge or another request about the money of this payment is on its way, nobody asks.
+- **One hold at a time.** Fixora picks the hold and asks for exactly that one: first one that something says was charged, then the others. After a look that showed the hold neither gone nor charged, the next look asks about another one. While a charge or another request about the money of this payment is on its way, nobody asks.
 - **Two people for each hold,** whatever the read showed, never the payer and never a member of the company.
 - **A read counts only while it is the newest news.** Any report about any of these holds, or about their request, that is stored after the read began refuses the confirmation (`REPORT_DISAGREES`), and a hold that was already settled is asked about again. Reports about a charge that is recorded are not counted: they are about that one.
 - **Gone:** the hold is settled, and nothing else moves while another one is left. The open item stays, and closing the last one is refused (`REQUEST_STUCK`).
@@ -1403,6 +1403,7 @@ FAILED -> PAID
 - **Every hold is gone:** a first request ends its payment (`AUTHORIZATION_PENDING` to `AUTH_FAILED`), and a card can be entered again. A request for a new hold ends, the earlier hold goes on, and the homeowner can ask again. When a hold of a first request was also told of without its name, or one that names no request, the homeowner's whole list is read next (amendment "every hold of a request is gone").
 - **A dispute always wins:** a hold whose charge was disputed is never confirmed as gone.
 - **Two of them were charged:** the first is recorded; the second is not, and its item cannot be closed. That case needs an owner's rule (above).
+- **Without a command yet:** a request for a new hold that two people had ended as "it never arrived", and for which several holds were reported afterwards, one of them said to be charged. Nobody can ask about one of them, the item stays, and nothing is charged. It blocks live keys (G-HO-013-H5-1).
 - **Section 8.** `reported_charge.holds_to_settle` says how many of the holds are left.
 
 # Amendment 2026-12-29: a dispute that an ordinary payment cannot show (G-COM-005-34; sections 7 and 8)

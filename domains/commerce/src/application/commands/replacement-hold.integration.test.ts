@@ -1126,7 +1126,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
 
       describe('the charge of the new hold stalls, a person sees that hold gone, and then the charge answers that it worked', () => {
         /** Lets the charge answer; resolves once that is saved, and compared when `compared`. */
-        let answers: () => Promise<unknown>;
+        let answers: (named?: string) => Promise<unknown>;
         let next: string;
         /** `word`: what is said to be charged before the look. `null`: nothing. */
         const stall = async (word: 'earlier' | 'new' | null, compared = true) => {
@@ -1161,8 +1161,8 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           fake.scripts.getPaymentStatus.script(succeed({ found: false } as never));
           await look(next, gone(NEW));
           if (word === 'earlier') await settledGone(await oldRequest(), OLD);
-          answers = async () => {
-            fake.scripts.capture.script(made(NEW));
+          answers = async (named = NEW) => {
+            fake.scripts.capture.script(made(named));
             gate.resolve();
             return sent;
           };
@@ -1235,9 +1235,10 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           });
         });
 
-        test('the answer was saved before the look, and is compared after two people settled it: nobody is told again', async () => {
+        /** The charge answered before anybody looked, and nothing compared that yet. */
+        const answeredBeforeTheLook = async (named: string) => {
           await stall(null, false);
-          await answers();
+          await answers(named);
           // an open request that was answered goes the ordinary way, so it is closed as at a look before that answer
           await inTx((tx) =>
             tx.query(
@@ -1247,13 +1248,40 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
             ),
           );
           await look(next, gone(NEW));
-          await confirm(next);
+        };
+        const nobodyIsToldAgain = async () => {
           expect(await staffView()).toMatchObject({ state: 'AUTH_FAILED', reported_charge: null });
           expect(await openItems()).toEqual([]);
           await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
           expect(await openItems()).toEqual([]);
           expect(await inTx((tx) => readUncomparedAnswer(tx, next))).toBeUndefined();
           expect(await newCard()).toBeDefined();
+        };
+
+        test('the answer was saved before the look, and is compared after two people settled it: nobody is told again', async () => {
+          await answeredBeforeTheLook(NEW);
+          await confirm(next);
+          await nobodyIsToldAgain();
+        });
+
+        test('the same, but the answer names the earlier hold: the look said nothing about that one, so it is looked at too', async () => {
+          await answeredBeforeTheLook(OLD);
+          await appRejection(confirm(next));
+          expect((await staffView()).state).toBe('CAPTURE_PENDING');
+          expect(await inDoubt(holdsSaidCharged)).toEqual([OLD]);
+          await settledGone(await oldRequest(), OLD);
+          await look(next, gone(NEW));
+          await confirm(next);
+          await nobodyIsToldAgain();
+          expect(fake.scripts.capture.callCount).toBe(1);
+        });
+
+        test('the same, and it is compared before anybody looked at the earlier hold: a person is told', async () => {
+          await answeredBeforeTheLook(OLD);
+          await app.jobs.reconcilePayments({ now: new Date(Date.now() + 3_600_000) });
+          expect(await openItems()).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          await appRejection(confirm(next));
+          expect(await inDoubt(holdsSaidCharged)).toContain(OLD);
         });
 
         test('the earlier hold was recorded as charged by then: a person is told of the second charge', async () => {
@@ -1770,10 +1798,21 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
         expect(await refusal(close())).toMatchObject({ reason: 'REQUEST_STUCK' });
       });
 
-      test('still on the card: nothing can be confirmed, and the same one is asked about again', async () => {
-        await look(request, stillHeld());
+      test('one is still on the card: nothing can be confirmed, and the other one is asked about next', async () => {
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
         await appRejection(confirm(request));
-        expect(await look(request, gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: TWIN }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        expect(await settle(gone(TWIN))).toMatchObject([{ providerReference: TWIN }]);
+        expect(await settle(gone(NEW))).toMatchObject([{ providerReference: NEW }]);
+        expect(await openItems()).toEqual([]);
+      });
+
+      test('one is still on the card, and then the same one is said to be charged: it comes first again', async () => {
+        await look(request, stillHeld());
+        await saidCharged(NEW, OTHER_TOTAL);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: NEW }]);
+        expect(await look(request, stillHeld())).toMatchObject([{ providerReference: TWIN }]);
       });
     });
   });
