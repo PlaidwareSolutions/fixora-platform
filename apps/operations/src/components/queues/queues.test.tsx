@@ -371,13 +371,17 @@ describe('the queue page (D-4 to D-7)', () => {
       </ShellContext.Provider>,
     );
     expect(
-      markup.match(/<button type="button" class="secondary" disabled="">Take<\/button>/g),
+      markup.match(
+        /<button type="button" class="secondary" disabled="" aria-label="Take: case [0-9a-f]{8}">Take<\/button>/g,
+      ),
     ).toHaveLength(3);
   });
 
   it('shows the short references, each linking to its case workspace (D-7; FIX-OPSW-010 D-6)', () => {
     const markup = markupOf(<QueuePageBody page={PAGE} now={NOW} take={take} />);
-    expect(markup).toContain(`<a href="/ops/cases/${CASES[0]?.id ?? 'x'}">00000800</a>`);
+    expect(markup).toContain(
+      `<a aria-label="Open case 00000800" href="/ops/cases/${CASES[0]?.id ?? 'x'}">00000800</a>`,
+    );
     expect(markup).not.toContain(CASES[0]?.subject_id ?? 'x');
     expect(markup.match(/href="\/ops\/cases\//g)).toHaveLength(CASES.length);
   });
