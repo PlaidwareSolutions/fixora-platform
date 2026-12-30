@@ -384,6 +384,8 @@ export const COMMAND_WORDS = Object.freeze({
   stepUp:
     'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',
   resend: 'Send the authorization',
+  keptPriceChanged:
+    'The price has changed since you entered your card. Check the new price on this page before you send.',
   raiseSent:
     'Fixora asked the card provider to hold the total. This page shows its answer once Fixora has it.',
   raiseOffline: 'This needs a connection, and nothing was sent. Connect, then try again.',
