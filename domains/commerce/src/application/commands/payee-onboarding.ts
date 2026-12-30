@@ -422,10 +422,38 @@ export async function startPayeeOnboardingCommand(
   const actor = userActor(input.actor, NAME);
   const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
   const reason = reasonText(input.reason);
-  return observed(runtime, NAME, undefined, async () => {
+  return startSetup(runtime, {
+    name: NAME,
+    actor,
+    payeeOrganizationId,
+    reason,
+    cancellation: input.cancellation,
+    requirePermitted: () => requireOutsider(runtime, actor, payeeOrganizationId),
+  });
+}
+
+/** One request for a company's setup: what it is, and the check of who may ask it. */
+export interface SetupRequest {
+  /** The operation, for the metrics only. */
+  readonly name: string;
+  readonly actor: UserActor;
+  readonly payeeOrganizationId: string;
+  readonly reason: string;
+  readonly cancellation: ProviderCallContext['cancellation'] | undefined;
+  /** Refuses whoever may not ask. It runs before anything is written or sent. */
+  readonly requirePermitted: () => Promise<void>;
+}
+
+/** The start itself, whoever asks: one recorded request and one account for a company. */
+export async function startSetup(
+  runtime: PayeeOnboardingRuntime,
+  request: SetupRequest,
+): Promise<PayeeOnboardingDto> {
+  const { actor, payeeOrganizationId, reason } = request;
+  return observed(runtime, request.name, undefined, async () => {
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
-    await requireOutsider(runtime, actor, payeeOrganizationId);
+    await request.requirePermitted();
     const ask = (): Promise<Asked> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),
@@ -447,7 +475,7 @@ export async function startPayeeOnboardingCommand(
       database,
       providers,
       { operation: 'onboardPayee', input: { operationId, payeeOrganizationId } },
-      contextOf(operationId, input.cancellation),
+      contextOf(operationId, request.cancellation),
       {
         // a person may have ended the ask since it was read (`mayEndUntaken`): nothing goes out then
         beforeSend: async (tx) => {

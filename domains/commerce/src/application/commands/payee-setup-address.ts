@@ -21,6 +21,7 @@ import {
 import { hasDifferentAnswers, heldItemOf } from './held-asks.js';
 import {
   type PayeeOnboardingRuntime,
+  type SetupRequest,
   recordSetupPerson,
   requireNoPayoutSentBy,
   requireOutsider,
@@ -83,22 +84,38 @@ export async function renewPayeeOnboardingAddressCommand(
   const actor = userActor(input.actor, NAME);
   const payeeOrganizationId = readId(input.payeeOrganizationId, 'organization_id');
   const reason = reasonText(input.reason);
-  return observed(runtime, NAME, undefined, async () => {
+  return renewSetupAddress(runtime, {
+    name: NAME,
+    actor,
+    payeeOrganizationId,
+    reason,
+    cancellation: input.cancellation,
+    requirePermitted: () => requireOutsider(runtime, actor, payeeOrganizationId),
+  });
+}
+
+/** The new address itself, whoever asks. */
+export async function renewSetupAddress(
+  runtime: PayeeOnboardingRuntime,
+  request: SetupRequest,
+): Promise<PayeeOnboardingAddressDto> {
+  const { actor, payeeOrganizationId, reason } = request;
+  return observed(runtime, request.name, undefined, async () => {
     const providers = requireProviders(runtime);
     const database = requireDatabase(runtime);
     const { provider } = providers;
-    await requireOutsider(runtime, actor, payeeOrganizationId);
+    await request.requirePermitted();
 
     const context: ProviderCallContext = Object.freeze({
       correlationId: getContext()?.correlation_id ?? runtime.newId(),
-      cancellation: input.cancellation ?? NEVER_CANCELLED,
+      cancellation: request.cancellation ?? NEVER_CANCELLED,
     });
     /** The last request was refused for good, or is withheld: sending it again now does not help. */
     let refused = false;
     /** One request; a provider failure is answered as `undefined` and logged by its code only. */
-    const ask = async <T>(request: () => Promise<T>): Promise<T | undefined> => {
+    const ask = async <T>(send: () => Promise<T>): Promise<T | undefined> => {
       try {
-        return await request();
+        return await send();
       } catch (error) {
         if (!isProviderFailure(error)) throw error;
         refused = error.code === PROVIDER_REJECTED.code;
