@@ -166,7 +166,7 @@ export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAns
     return { kind: 'unreadable' };
   }
   // absent: the last request was not refused, or an API older than this page
-  const notAccepted = REFUSED_CARDS.find((card) => card === own(rawNew, 'card_not_accepted'));
+  const notAccepted = REFUSED_CARDS.find((card) => card === own(rawNew, 'method_not_accepted'));
   const newHold = Object.freeze({
     reason,
     bothMayShow,

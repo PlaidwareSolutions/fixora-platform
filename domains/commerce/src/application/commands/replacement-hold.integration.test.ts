@@ -924,7 +924,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           reason: 'NEW_TOTAL',
           standing: 'NOT_RAISED',
           both_holds_may_show: true,
-          card_not_accepted: 'EARLIER_CARD',
+          method_not_accepted: 'EARLIER_CARD',
         },
       });
       // the last request counts: another card, and it was not accepted either
@@ -935,7 +935,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       await app.providerCalls.advance(followUpOf(await ask('pm_other')));
       expect((await status()).hold_replacement).toMatchObject({
         standing: 'NOT_RAISED',
-        card_not_accepted: 'ENTERED_CARD',
+        method_not_accepted: 'ENTERED_CARD',
       });
       // the same card once more is a new hold, never the refused raise
       await askAndSend(made());

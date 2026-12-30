@@ -1497,7 +1497,7 @@ Tier HIGH, test money only. **The defect:** when the provider refused to raise a
 | # | Rule | Held by | Proven in `replacement-hold.integration`, "where the account can raise a hold" |
 | --- | --- | --- | --- |
 | RC-1 | A raise that the provider refused counts like a declined one: the next request is a new hold, never the same raise again | `isCardNotAccepted` | "the provider refuses the raise itself ..." |
-| RC-2 | The payer's status names which card was not accepted: the card of the earlier hold, or the one entered since (`card_not_accepted`) | `GetPaymentStatus` | the same |
+| RC-2 | The payer's status names which card was not accepted: the card of the earlier hold, or the one entered since (`method_not_accepted`) | `GetPaymentStatus` | the same |
 | RC-3 | The page says plainly that this card did not accept it. After the earlier card it offers another card or support; after another card also the earlier one | The homeowner's page | `status.test.ts`; `ho-013-payment-states.spec.ts` |
 | RC-4 | A raise that never arrived says nothing about the card: it is raised again | `isCardNotAccepted` | "a raise that never arrived says nothing about the card ..." |
 

@@ -220,7 +220,7 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
                   hold_replacement: {
                     properties: {
                       reason: { enum: string[] };
-                      card_not_accepted: { enum: string[] };
+                      method_not_accepted: { enum: string[] };
                     };
                   };
                 };
@@ -234,7 +234,7 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
     expect([...HOLD_RAISES, null]).toEqual(properties.hold_raise.enum);
     expect([...NEW_HOLD_REASONS]).toEqual(properties.hold_replacement.properties.reason.enum);
     expect([...REFUSED_CARDS]).toEqual(
-      properties.hold_replacement.properties.card_not_accepted.enum,
+      properties.hold_replacement.properties.method_not_accepted.enum,
     );
     expect(Object.keys(RAISE_COPY)).toEqual([...HOLD_RAISES]);
   });

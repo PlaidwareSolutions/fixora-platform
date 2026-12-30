@@ -357,7 +357,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                         both_holds_may_show: p.newHold.both,
                         ...(p.newHold.notAccepted === undefined
                           ? {}
-                          : { card_not_accepted: p.newHold.notAccepted }),
+                          : { method_not_accepted: p.newHold.notAccepted }),
                       },
                 hold_release: p.release ?? null,
               },

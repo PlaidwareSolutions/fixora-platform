@@ -119,7 +119,7 @@ export async function getPaymentStatus(
                       both_holds_may_show: newHold.bothHoldsMayShow,
                       ...(newHold.cardNotAccepted === null
                         ? {}
-                        : { card_not_accepted: newHold.cardNotAccepted }),
+                        : { method_not_accepted: newHold.cardNotAccepted }),
                     }),
             }),
     });

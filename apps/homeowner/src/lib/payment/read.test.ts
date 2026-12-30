@@ -88,12 +88,12 @@ describe('FIX-HO-013 D-3: the payment status allowlist', () => {
       newHold: { reason: 'HOLD_RAN_OUT', bothMayShow: false },
     });
     for (const card of ['EARLIER_CARD', 'ENTERED_CARD']) {
-      expect(read('NOT_RAISED', { ...more, card_not_accepted: card })).toMatchObject({
+      expect(read('NOT_RAISED', { ...more, method_not_accepted: card })).toMatchObject({
         newHold: { cardNotAccepted: card },
       });
     }
     // a word this page does not know changes nothing about what it offers
-    expect(read('NEEDED', { ...more, card_not_accepted: 'OTHER' })).toMatchObject({
+    expect(read('NEEDED', { ...more, method_not_accepted: 'OTHER' })).toMatchObject({
       newHold: { reason: 'NEW_TOTAL', bothMayShow: true },
     });
     // the page must say that two holds may show before the person asks, so it guesses nothing here
