@@ -1049,6 +1049,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       diagnosticCaseOwner: async (id: string) => (await caseOwners.caseOwner(id)) ?? null,
       serviceRequestRequester: async (id: string) =>
         (await decisionFulfillmentLookups.requestFacts(id))?.requesterUserId ?? null,
+      // keep in step with createNoticeRecipients (apps/worker/src/engagement-composition.ts)
       homeownerQuestionAnswerer: async (id: string) => {
         const question = await decisionFulfillmentLookups.homeownerQuestion(id);
         if (question === undefined) return null;
