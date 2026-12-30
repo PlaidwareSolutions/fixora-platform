@@ -98,6 +98,20 @@ export function draftOf(view: AvailabilityView): readonly DraftRow[] {
   return view.windows.map((w) => rowOf(w.startsAt, w.endsAt));
 }
 
+/** The rows after the device changed its zone: a time nobody changed is written anew, a typed one stays. */
+export const inZoneNow = (rows: readonly DraftRow[]): readonly DraftRow[] =>
+  rows.map((row) => {
+    const anew = (text: string, given: GivenTime | undefined) =>
+      given?.text === text ? { text: localInputOf(given.iso), iso: given.iso } : given;
+    const [givenStart, givenEnd] = [anew(row.start, row.givenStart), anew(row.end, row.givenEnd)];
+    return {
+      start: givenStart !== row.givenStart ? (givenStart?.text ?? '') : row.start,
+      end: givenEnd !== row.givenEnd ? (givenEnd?.text ?? '') : row.end,
+      ...(givenStart === undefined ? {} : { givenStart }),
+      ...(givenEnd === undefined ? {} : { givenEnd }),
+    };
+  });
+
 export type SaveBuild =
   | { readonly ok: true; readonly payload: SetAvailabilityRequest }
   | {

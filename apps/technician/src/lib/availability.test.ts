@@ -8,6 +8,7 @@ import {
   bodyOf,
   buildSave,
   draftOf,
+  inZoneNow,
   instantOf,
   isDirty,
   loadAvailability,
@@ -175,6 +176,25 @@ describe('the complete replacement list (D10)', () => {
     const later = buildSave([second], 1);
     vi.unstubAllEnvs();
     expect(later.ok && later.payload.windows).toEqual(given);
+  });
+  it('follows the device into another zone: an untouched time is written anew, a typed one stays', () => {
+    const row = rowOf('2030-01-05T15:00:00Z', '2030-01-05T19:00:00Z');
+    const rows = [
+      { ...row, end: '2030-01-05T14:00' },
+      { start: '', end: '' },
+    ];
+    vi.stubEnv('TZ', 'America/Denver');
+    const now = inZoneNow(rows);
+    const built = buildSave(now, 1);
+    vi.unstubAllEnvs();
+    expect(now.map(({ start, end }) => [start, end])).toEqual([
+      ['2030-01-05T08:00', '2030-01-05T14:00'],
+      ['', ''],
+    ]);
+    // what is sent is what the form shows, in the zone it names
+    expect(built.ok && built.payload.windows).toEqual([
+      { starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T21:00:00.000Z' },
+    ]);
   });
   it('is dirty only when the built list differs from what the server holds', () => {
     expect(isDirty(draftOf(held), held)).toBe(false);

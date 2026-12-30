@@ -17,6 +17,7 @@ export {
   localTimeProblem,
   ownZone,
   twiceText,
+  usableZone,
   utcText,
   whenText,
 } from './local-time.js';

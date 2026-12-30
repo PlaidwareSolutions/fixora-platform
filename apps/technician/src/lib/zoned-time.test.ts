@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { clockHere, whenHere } from './time';
 import { offerStarts } from './visit-time';
 import {
   clockIn,
@@ -46,6 +47,19 @@ describe('the zone the server states (FIX-TECH-020, gap G-TECH-020-1)', () => {
     expect(zoneSentence(CHICAGO)).toBe(
       "Times are in Central Time (America/Chicago), the time zone of this job's area.",
     );
+  });
+
+  it('is UTC, named so, where the browser cannot tell the zone of the device; no screen fails', () => {
+    const real = new Intl.DateTimeFormat().resolvedOptions();
+    for (const unknown of [undefined, 'Etc/Unknown']) {
+      const spy = vi
+        .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockReturnValue({ ...real, timeZone: unknown as never });
+      expect(deviceZone(), String(unknown)).toEqual({ id: 'UTC', local: false, label: 'UTC' });
+      expect(whenHere('2030-01-05T15:00:00Z')).toBe('Sat, Jan 5, 3:00 PM UTC');
+      expect(clockHere(0)).toBe('12:00 AM UTC');
+      spy.mockRestore();
+    }
   });
 
   it('formats an instant in that zone with its abbreviation, never in the device zone', () => {

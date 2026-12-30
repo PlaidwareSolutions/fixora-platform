@@ -565,8 +565,11 @@ function RescheduleForm({
       <h2 id="reschedule-heading">Propose a new arrival window</h2>
       <p>
         Enter the times in <span data-testid="reschedule-zone">{deviceZone().label}</span>, the time
-        zone of this device. Fixora decides whether the window is acceptable; nothing changes until
-        it confirms.
+        zone of this device.
+        {zone.local && zone.id !== deviceZone().id
+          ? ` The job is in ${zone.label}; the form says what your window is there.`
+          : ''}{' '}
+        Fixora decides whether the window is acceptable; nothing changes until it confirms.
       </p>
       <form
         noValidate

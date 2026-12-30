@@ -117,6 +117,17 @@ describe('the appointment detail (FIX-TECH-004)', () => {
       'Enter the times in <span data-testid="reschedule-zone">Central Time (America/Winnipeg)</span>',
     );
     expect(out).not.toContain('UTC');
+    expect(out).not.toContain('The job is in');
+    // before anything is typed: the job is in another zone
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({ allowed: ['RESCHEDULE'], timeZone: 'America/Denver' }),
+        form: 'reschedule',
+      }),
+    ).toContain(
+      'The job is in Mountain Time (America/Denver); the form says what your window is there.',
+    );
     expect(out).toContain('type="datetime-local"');
     expect(out).toContain('nothing changes until it confirms');
   });

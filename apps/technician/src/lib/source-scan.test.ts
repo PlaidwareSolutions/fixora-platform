@@ -54,6 +54,25 @@ const PRICE_FILES: readonly string[] = [
 ];
 /** FIX-TECH-013: the earnings screen's files, which may name the earnings read (never an amount). */
 const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnings.tsx'];
+/** Every way the app makes a date: from now or from milliseconds, at once an instant again. */
+const INSTANTS = [
+  'new Date().toISOString()',
+  'new Date(ms).toISOString()',
+  'new Date(at).toISOString()',
+  'new Date(now()).toISOString()',
+];
+const INSTANTS_OF: Readonly<Record<string, readonly string[]>> = {
+  // milliseconds here, not typed texts
+  'lib/visit-time.ts': [
+    'new Date(start).toISOString()',
+    'new Date(end).toISOString()',
+    'new Date(startMs).toISOString()',
+    'new Date(startMs + arrivalMinutes * 60_000).toISOString()',
+  ],
+  'components/visit-time.tsx': ['new Date(starts[0] ?? 0).toISOString()'],
+  'lib/evidence.ts': ['new Date(expires)'],
+};
+
 const code = (file: string): string =>
   readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -399,7 +418,21 @@ describe('FIX-TECH-001 source scans', () => {
       expect(text, name).not.toMatch(/resolvedOptions\(\)\.timeZone|getTimezoneOffset|toLocale/);
       expect(text, name).not.toMatch(/['"](America|Europe|Asia|Pacific|US)\/[A-Za-z_]+['"]/);
       if (name !== 'lib/zoned-time.ts') {
-        expect(text, name).not.toMatch(/Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day)\(/);
+        expect(text, name).not.toMatch(
+          /Intl\.DateTimeFormat|\.get(Hours|Minutes|Date|Day|Month|FullYear)\(|to(Time|Date)String/,
+        );
+        // the shared texts would leave out whose zone it is; a day is read in a named zone
+        expect(text, name).not.toMatch(/\b(whenText|clockText)\b/);
+        for (const use of text.matchAll(/\bdayText\(([^)]*)\)/g)) {
+          expect(use[1], use[0]).toMatch(/, 'UTC'$/);
+        }
+        // a date is made only of now or of milliseconds, never of a typed or a served text, and is
+        // written only as an instant
+        const own = [...INSTANTS, ...(INSTANTS_OF[name] ?? [])];
+        expect(
+          own.reduce((left, instant) => left.replaceAll(instant, ''), text),
+          name,
+        ).not.toMatch(/new Date\b/);
       }
     }
     const zoned = code(join(SRC, 'lib/zoned-time.ts'));

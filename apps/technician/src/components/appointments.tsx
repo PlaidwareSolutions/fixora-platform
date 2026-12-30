@@ -195,8 +195,9 @@ export function AppointmentsScreen() {
   return (
     <>
       <p className="notice" data-testid="pull-note">
-        Times are in {deviceZone().label}, the time zone of this device. This page checks again
-        every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
+        Times are in {deviceZone().label}, the time zone of this device. The page of a visit shows
+        them in the time zone of its area, where Fixora states it. This page checks again every{' '}
+        {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
       </p>
       <p>{refreshButton}</p>
       {freshness}

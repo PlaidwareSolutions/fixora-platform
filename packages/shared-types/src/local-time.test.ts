@@ -7,6 +7,7 @@ import {
   instantOfLocal,
   localInputOf,
   localTimeProblem,
+  ownZone,
   twiceText,
   utcText,
   whenText,
@@ -84,6 +85,28 @@ describe('times in the zone of the device', () => {
     for (const once of ['2026-11-01T00:59', '2026-11-01T02:00', '2026-03-08T02:30', '', 'x']) {
       expect(twiceText(once), once).toBeUndefined();
     }
+  });
+
+  it('is UTC, and says so, where the browser cannot tell its zone', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    const real = new Intl.DateTimeFormat().resolvedOptions();
+    for (const unknown of [undefined, '', 'Etc/Unknown', 'Not/AZone']) {
+      const spy = vi
+        .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockReturnValue({ ...real, timeZone: unknown as never });
+      expect(ownZone(), String(unknown)).toBe('UTC');
+      expect(whenText('2026-12-21T10:00:00Z')).toBe('Dec 21, 2026, 10:00 AM UTC');
+      expect(clockText('2026-12-21T10:00:00Z')).toBe('10:00 AM UTC');
+      expect(dayText('2026-12-21T02:00:00Z')).toBe('Dec 21, 2026');
+      // what is typed is read in the zone that is named
+      expect(instantOfLocal('2026-12-21T10:00')).toBe('2026-12-21T10:00:00.000Z');
+      expect(instantOfLocal('2026-12-21T10:00:30')).toBe('2026-12-21T10:00:30.000Z');
+      expect(instantOfLocal('2026-03-08T02:30')).toBe('2026-03-08T02:30:00.000Z');
+      expect(localInputOf('2026-12-21T10:00:00Z')).toBe('2026-12-21T10:00');
+      expect(twiceText('2026-11-01T01:30')).toBeUndefined();
+      spy.mockRestore();
+    }
+    expect(ownZone()).toBe('America/Chicago');
   });
 
   it('writes an instant as the text of its minute, the same text for both of two equal hours', () => {

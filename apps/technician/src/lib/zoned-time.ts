@@ -1,4 +1,4 @@
-import { ownZone } from '@fixora/shared-types';
+import { ownZone, usableZone } from '@fixora/shared-types';
 
 /**
  * Times in a named zone (FIX-TECH-020 lead ruling; gap G-TECH-020-1). For a job or a visit the zone comes
@@ -24,15 +24,6 @@ export interface Zone {
   readonly label: string;
 }
 
-function usable(id: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: id });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function named(id: string, local: boolean): Zone {
   if (id === 'UTC' || id === 'Etc/UTC') return Object.freeze({ id: 'UTC', local, label: 'UTC' });
   let generic: string | undefined;
@@ -48,7 +39,7 @@ function named(id: string, local: boolean): Zone {
 }
 
 let device: Zone | undefined;
-/** The zone this device is set to, named. Asked each time: a phone changes it on the way. */
+/** The zone this device is set to, named; UTC where the browser cannot tell (`ownZone`). Asked each time: a phone changes it on the way. */
 export function deviceZone(): Zone {
   const id = ownZone();
   if (device?.id !== id) device = named(id, false);
@@ -57,7 +48,7 @@ export function deviceZone(): Zone {
 
 /** The zone the server stated, named; the device's own when none was stated or it is not usable here. */
 export function zoneOf(stated: string | null | undefined): Zone {
-  return typeof stated !== 'string' || stated === '' || stated.length > 64 || !usable(stated)
+  return typeof stated !== 'string' || stated === '' || stated.length > 64 || !usableZone(stated)
     ? deviceZone()
     : named(stated, true);
 }

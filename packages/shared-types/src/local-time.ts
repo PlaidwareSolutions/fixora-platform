@@ -13,13 +13,37 @@ export interface WhenOptions {
   readonly seconds?: boolean | undefined;
 }
 
+/** Whether this browser can write times in the zone. */
+export function usableZone(id: string): boolean {
+  try {
+    new Intl.DateTimeFormat(LOCALE, { timeZone: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A browser that cannot tell its zone answers `Etc/Unknown`, or nothing at all. */
+function statedZone(): string | undefined {
+  const id = new Intl.DateTimeFormat().resolvedOptions().timeZone as string | undefined;
+  return id === undefined || id === '' || id === 'Etc/Unknown' || !usableZone(id) ? undefined : id;
+}
+
+/**
+ * The name of the zone the device is set to, such as "America/New_York": times are shown in it and a
+ * typed time is read in it. Where the browser cannot tell, all of that is UTC, under the name UTC.
+ */
+export const ownZone = (): string => statedZone() ?? 'UTC';
+
 /** Some engines put a narrow no-break space before AM and PM. */
 const plain = (text: string): string => text.replace(/[\u202f\u00a0]/g, ' ');
 
 function format(iso: string, options: Intl.DateTimeFormatOptions, zone?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Unknown';
-  return plain(new Intl.DateTimeFormat(LOCALE, { ...options, timeZone: zone }).format(date));
+  return plain(
+    new Intl.DateTimeFormat(LOCALE, { ...options, timeZone: zone ?? ownZone() }).format(date),
+  );
 }
 
 const DAY = { year: 'numeric', month: 'short', day: 'numeric' } as const;
@@ -75,6 +99,10 @@ const isAt = (at: Date, [year, month, day, hour, minute]: readonly number[]): bo
 export function instantOfLocal(value: string): string | undefined {
   const parts = realMinute(value);
   if (parts === undefined) return undefined;
+  if (statedZone() === undefined) {
+    const utc = new Date(value.length === 16 ? `${value}:00Z` : `${value}Z`);
+    return utc.toISOString();
+  }
   const at = new Date(value);
   return isAt(at, parts) ? at.toISOString() : undefined;
 }
@@ -87,6 +115,7 @@ export function instantOfLocal(value: string): string | undefined {
 export function localInputOf(iso: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
+  if (statedZone() === undefined) return at.toISOString().slice(0, 16);
   const two = (part: number): string => String(part).padStart(2, '0');
   const day = `${String(at.getFullYear()).padStart(4, '0')}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
   return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`;
@@ -102,7 +131,7 @@ export const localTimeProblem = (value: string, otherwise: string): string =>
 export function twiceText(value: string): string | undefined {
   const parts = realMinute(value);
   const first = instantOfLocal(value);
-  if (parts === undefined || first === undefined) return undefined;
+  if (parts === undefined || first === undefined || statedZone() === undefined) return undefined;
   const at = new Date(first);
   // the clocks go back once within the next hours, or this time comes only once
   const later = new Date(at.getTime() + 3 * 3_600_000);
@@ -111,6 +140,3 @@ export function twiceText(value: string): string | undefined {
     ? `This time comes twice, because the clocks go back. The first one is taken: ${whenText(first)}.`
     : undefined;
 }
-
-/** The name of the zone the device is set to, such as "America/New_York": a typed time is read in it. */
-export const ownZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;

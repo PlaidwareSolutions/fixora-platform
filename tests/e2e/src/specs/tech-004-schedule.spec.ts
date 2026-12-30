@@ -943,6 +943,77 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
   });
 
+  test.describe('a device that travels', () => {
+    // the test sets the zone itself, more than once
+    test.use({ timezoneId: undefined });
+    test('the device changes its zone while the form is open: the form follows, and nothing is sent that it did not show', async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      await mock(page, {
+        availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+        availabilitySet: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      });
+      const cdp = await page.context().newCDPSession(page);
+      const travel = (timezoneId: string) =>
+        cdp.send('Emulation.setTimezoneOverride', { timezoneId });
+      await travel('America/Winnipeg');
+      await page.goto('/availability');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T09:00');
+      await page.getByLabel('Window 1 ends').fill('2030-01-05T14:30');
+      // back on the page in another zone: the form follows, and the person stays in their field
+      await travel('America/New_York');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.getByTestId('device-zone')).toHaveText('Eastern Time (America/New_York)');
+      await expect(page.getByTestId('zone-moved')).toContainText('Check the ones you typed');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T10:00');
+      await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-05T14:30');
+      await expect(page.getByLabel('Window 1 ends')).toBeFocused();
+      // and where the page did not notice before the save
+      await travel('America/Denver');
+      await page.getByTestId('save').click();
+      await expect(page.getByTestId('save-notice')).toContainText('nothing was sent');
+      expect(posts).toEqual([]);
+      await expect(page.getByTestId('device-zone')).toHaveText('Mountain Time (America/Denver)');
+      await expect(page.getByTestId('zone-moved')).toContainText('Check the ones you typed');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T08:00');
+      await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-05T14:30');
+      await page.getByTestId('save').click();
+      await expect(page.getByTestId('save-notice')).toContainText('did not allow this');
+      expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+        expected_version: 4,
+        windows: [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T21:30:00.000Z' }],
+      });
+    });
+  });
+
+  for (const unknown of [undefined, 'Etc/Unknown']) {
+    test(`a browser that cannot tell its zone (${String(unknown)}): the screens stand, in UTC and named so`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      await page.addInitScript((zone) => {
+        const real = new Intl.DateTimeFormat().resolvedOptions();
+        Object.defineProperty(Intl.DateTimeFormat.prototype, 'resolvedOptions', {
+          value: () => ({ ...real, timeZone: zone }),
+        });
+      }, unknown);
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+      });
+      await page.goto('/availability');
+      await expect(page.getByTestId('device-zone')).toHaveText('UTC');
+      await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+      await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T15:00');
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    });
+  }
+
   test('a lost response is not final; the check resends the SAME key and body', async ({
     page,
     signInAs,
