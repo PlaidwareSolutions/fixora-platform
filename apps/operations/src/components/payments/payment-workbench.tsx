@@ -19,6 +19,7 @@ import {
   PAYOUT_STATE,
   disputeText,
   itemText,
+  pendingInWords,
   requestInWords,
 } from '../../lib/payments/labels';
 import { isHoldKept } from '../../lib/payments/kept-hold';
@@ -248,6 +249,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
               {isNumberUsed(payment, intent)
                 ? 'It was never sent: its number had already carried another request.'
                 : requestInWords(intent.resolution, intent.provider_answer)}
+              {pendingInWords(intent, when) === undefined ? null : (
+                <span data-testid={`pending-${intent.operation_id}`}>
+                  {' '}
+                  {pendingInWords(intent, when)}
+                </span>
+              )}
               {!isNotTaken(intent)
                 ? ''
                 : isDeclinedCharge(intent)
@@ -369,6 +376,7 @@ export function PaymentBody({
       offer.list,
       offer.confirm !== undefined,
       offer.failed !== undefined,
+      offer.notPaid !== undefined,
     ]),
   );
   const reads =

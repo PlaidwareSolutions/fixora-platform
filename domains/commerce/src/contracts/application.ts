@@ -302,6 +302,11 @@ import {
   getKeptHoldOptions,
 } from '../application/queries/kept-hold.js';
 import {
+  type GetPayeeSetupInput,
+  type PayeeSetupDto,
+  getPayeeSetup,
+} from '../application/queries/payee-setup.js';
+import {
   type PaymentViewer,
   getPayment,
   getPaymentAsStaff,
@@ -404,6 +409,7 @@ export type { AlertedCheck, CheckAlertPort, CheckRun, CheckRunEnd, NotedCheck };
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
 export type { PayeeOnboardingAddressDto, RenewPayeeOnboardingAddressInput };
+export type { GetPayeeSetupInput, PayeeSetupDto };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -730,6 +736,8 @@ export interface CommerceApplication {
    */
   readonly payeeOnboarding: {
     readonly start: (input: StartPayeeOnboardingInput) => Promise<PayeeOnboardingDto>;
+    /** How far the setup of a company is, for staff (FIX-OPSW-008). It asks no provider. */
+    readonly read: (input: GetPayeeSetupInput) => Promise<PayeeSetupDto>;
     /** G-COM-002-11 (a): `RenewPayeeOnboardingAddress`, for a company that has its account. */
     readonly renewAddress: (
       input: RenewPayeeOnboardingAddressInput,
@@ -991,6 +999,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
+      read: (input: GetPayeeSetupInput) => getPayeeSetup(onboardingRuntime, input),
       renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
         renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
@@ -1147,7 +1156,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       ),
       noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
-      releaseHolds: createReleaseHoldsSweep(runtime),
+      releaseHolds: createReleaseHoldsSweep(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

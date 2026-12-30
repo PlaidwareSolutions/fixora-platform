@@ -105,7 +105,7 @@ export async function readPaymentFacts(
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
         ? await decisionCarriedOut(runtime, tx, { payment, captures, intents, keptHoldDecisions })
-        : null,
+        : await runtime.keptHolds.chargedDecision(tx, paymentId),
     disputesCounted,
     disputeReturn: disputesCounted
       ? await disputeReturnOf(runtime, tx, payment)
@@ -386,10 +386,8 @@ export async function readStaffPaymentFacts(
   const answers = new Map<string, ProviderAnswerDto>();
   const reads = new Map<string, ClosedCallRead>();
   for (const intent of facts.intents) {
-    if (intent.providerOperation !== 'adjustAuthorization') {
-      const read = await latestClosedCallRead(tx, intent.operationId);
-      if (read !== undefined) reads.set(intent.operationId, read);
-    }
+    const read = await latestClosedCallRead(tx, intent.operationId);
+    if (read !== undefined) reads.set(intent.operationId, read);
     answers.set(
       intent.operationId,
       await providerAnswerOf(tx, {

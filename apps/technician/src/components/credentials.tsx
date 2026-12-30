@@ -2,7 +2,7 @@
 
 import { dayText } from '@fixora/shared-types';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
@@ -17,7 +17,8 @@ import {
   reasonWords,
 } from '../lib/credentials';
 import { ROUTES } from '../lib/routes';
-import { useLoad } from '../lib/use-load';
+import { useKeepFocus } from '../lib/use-keep-focus';
+import { useLoad, useReturn } from '../lib/use-load';
 import { StateView } from './state-view';
 
 /**
@@ -78,12 +79,27 @@ export function CredentialAlerts({
   );
 }
 
-export function EligibilityAnswer({ view }: { readonly view: CredentialStatusView }) {
+export function EligibilityAnswer({
+  view,
+  checking = false,
+}: {
+  readonly view: CredentialStatusView;
+  /** It is being read again: a "Yes" is not repeated until the server says it again. */
+  readonly checking?: boolean;
+}) {
+  if (checking && view.eligible) {
+    return (
+      <p data-testid="eligibility-checking">
+        Can you take new work? <strong>Checking...</strong>
+      </p>
+    );
+  }
   return (
     <>
       <p data-testid="eligibility-answer" data-eligible={view.eligible ? 'true' : 'false'}>
         Can you take new work?{' '}
         <strong>{view.eligible ? 'Yes, Fixora says you can.' : 'No, Fixora says not now.'}</strong>
+        {checking ? <span data-testid="eligibility-checking"> Checking...</span> : null}
       </p>
       {view.eligible || view.reasons.length === 0 ? null : (
         <ul aria-label="Why not" data-testid="eligibility-reasons">
@@ -162,6 +178,8 @@ function summaryOf(view: CredentialStatusView): string {
   return alerts === 0 ? answer : `${answer} ${String(alerts)} item(s) need your attention.`;
 }
 
+const NOT_AVAILABLE: ReadonlySet<string> = new Set(['forbidden', 'not_found']);
+
 export function CredentialStatusPanel({
   technicianId,
   contractorName,
@@ -169,24 +187,37 @@ export function CredentialStatusPanel({
 }: {
   readonly technicianId: string;
   readonly contractorName: string | undefined;
-  /** `/credentials` shows the list of credentials; Today shows the alerts and the answer. */
+  /**
+   * `/credentials` shows the list of credentials under the company's name; Today shows the alerts and
+   * the answer inside the company's card, which names it already.
+   */
   readonly full: boolean;
 }) {
   const { api } = useServices();
-  const { result, retry } = useLoad(
+  // a read that fails on the way back shows its error: no "Yes" is ever drawn from an earlier answer
+  const { result, retry, refresh, checking, since } = useLoad(
     (correlationId) => loadCredentialStatus(api, technicianId, correlationId),
     `credential-status-${technicianId}`,
   );
+  useReturn(refresh);
+  const box = useRef<HTMLElement>(null);
+  useKeepFocus(box);
   const id = `credentials-${technicianId}`;
-  // the live region speaks only after "Check with Fixora again", never on the first read
+  // the live region speaks after "Check with Fixora again" and when a return to the page brought news,
+  // never on the first read
   const [asked, setAsked] = useState(false);
   const again = () => {
     setAsked(true);
     retry();
   };
   const title = contractorName ?? 'Your company';
-  const refresh = (
-    <button type="button" onClick={again} data-testid="credential-refresh">
+  const checkAgain = (
+    <button
+      type="button"
+      className={full ? undefined : 'secondary'}
+      onClick={again}
+      data-testid="credential-refresh"
+    >
       Check with Fixora again
     </button>
   );
@@ -194,71 +225,72 @@ export function CredentialStatusPanel({
   if (result.phase === 'loading') {
     body = <StateView state="loading" />;
   } else if (result.phase === 'error') {
-    body =
-      result.state === 'forbidden' || result.state === 'not_found' ? (
-        <section className="state" data-testid="credential-status-unavailable">
-          <p>
-            Your credential status is not available here. Ask your company or Fixora support if this
-            is not expected.
-          </p>
-        </section>
-      ) : (
-        <div data-testid="credential-status-error">
-          <p>We could not check your credentials right now, so nothing is shown.</p>
-          <StateView
-            state={result.state}
-            reference={result.failure.correlationId}
-            onRetry={again}
-          />
-        </div>
-      );
+    body = NOT_AVAILABLE.has(result.state) ? (
+      <section className="state" data-testid="credential-status-unavailable">
+        <p>
+          Your credential status is not available here. Ask your company or Fixora support if this
+          is not expected.
+        </p>
+      </section>
+    ) : (
+      <div data-testid="credential-status-error">
+        <p>We could not check your credentials right now, so nothing is shown.</p>
+        <StateView state={result.state} reference={result.failure.correlationId} onRetry={again} />
+      </div>
+    );
   } else {
     const view = result.data;
     body = (
       <>
         <CredentialAlerts view={view} headingId={`${id}-alerts`} />
-        <EligibilityAnswer view={view} />
+        <EligibilityAnswer view={view} checking={checking} />
         {full ? <CredentialList view={view} headingId={`${id}-list`} /> : null}
         {full ? null : (
           <p>
             <Link href={ROUTES.credentials}>See your credentials</Link>
           </p>
         )}
-        {refresh}
+        {checkAgain}
       </>
     );
+  }
+  let said = '';
+  if (result.phase === 'success') {
+    const now = summaryOf(result.data);
+    const news =
+      since?.failed === true || (since?.data !== undefined && summaryOf(since.data) !== now);
+    if (asked || news) said = now;
+  } else if (result.phase === 'error' && NOT_AVAILABLE.has(result.state) && since !== undefined) {
+    // every other error is an alert of its own
+    said = 'Your credential status is not available here.';
   }
   return (
     <section
       className="credential-status"
       aria-labelledby={id}
-      aria-busy={result.phase === 'loading'}
+      aria-busy={result.phase === 'loading' || checking}
+      tabIndex={-1}
+      ref={box}
       data-testid="credential-status"
       data-technician-id={technicianId}
       data-phase={result.phase}
     >
-      <h2 id={id}>Credentials and eligibility: {title}</h2>
+      {full ? <h2 id={id}>Credentials and eligibility: {title}</h2> : <h3 id={id}>New work</h3>}
       <div
         aria-live="polite"
         aria-atomic="true"
         data-testid="credential-live"
         style={VISUALLY_HIDDEN}
       >
-        {asked && result.phase === 'success' ? summaryOf(result.data) : ''}
+        {said}
       </div>
       {body}
     </section>
   );
 }
 
-/** The credential panels of every technician profile of the person, Today's summary or the full view. */
-export function CredentialPanels({
-  context,
-  full,
-}: {
-  readonly context: TechnicianContext;
-  readonly full: boolean;
-}) {
+/** The credential panels of every technician profile of the person, in the full view. */
+export function CredentialPanels({ context }: { readonly context: TechnicianContext }) {
   if (context.kind === 'none') return null;
   return (
     <>
@@ -267,7 +299,7 @@ export function CredentialPanels({
           key={profile.technician.id}
           technicianId={profile.technician.id}
           contractorName={profile.contractorName}
-          full={full}
+          full
         />
       ))}
     </>
@@ -297,5 +329,5 @@ export function CredentialsScreen() {
       </section>
     );
   }
-  return <CredentialPanels context={result.data} full />;
+  return <CredentialPanels context={result.data} />;
 }

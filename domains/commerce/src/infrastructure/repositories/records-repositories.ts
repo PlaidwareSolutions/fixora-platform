@@ -2012,10 +2012,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertTransaction(tx, operation);
       assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
       const { rows } = await tx.query<
-        { readonly refund_id: string; readonly provider_reference: string } & QueryRow
+        {
+          readonly refund_id: string;
+          readonly provider_reference: string;
+          readonly operation_id: string;
+        } & QueryRow
       >(
-        `SELECT r.refund_id, r.provider_reference
+        `SELECT r.refund_id, r.provider_reference, c.operation_id
            FROM commerce.found_refund_records r
+           JOIN commerce.found_refunds found ON found.id = r.found_refund_id
+           JOIN commerce.refund_checks c ON c.id = found.refund_check_id
            JOIN commerce.found_refund_take_backs t ON t.refund_id = r.refund_id
           CROSS JOIN LATERAL (SELECT greatest(
               (SELECT max(${eventOrderSql('f.stored_no', 'f.created_at')})
@@ -2029,16 +2035,20 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 WHERE l.refund_id = r.refund_id AND l.shown = 'NOT_FAILED')) AS place) paid
           WHERE r.payment_id = $1 AND paid.place IS NOT NULL
             AND NOT EXISTS (
-              SELECT 1 FROM commerce.refund_checks c
-               WHERE c.payment_id = r.payment_id AND c.refunds_shown <> 'NOT_WHOLE'
-                 AND NOT ${isStartUnknownSql('c')}
-                 AND ${eventOrderSql('c.started_no', 'c.started_at')} > paid.place)
+              SELECT 1 FROM commerce.refund_checks since
+               WHERE since.payment_id = r.payment_id AND since.refunds_shown <> 'NOT_WHOLE'
+                 AND NOT ${isStartUnknownSql('since')}
+                 AND ${eventOrderSql('since.started_no', 'since.started_at')} > paid.place)
           ORDER BY r.recorded_at, r.refund_id`,
         [paymentId],
       );
       return Object.freeze(
         rows.map((row) =>
-          Object.freeze({ refundId: row.refund_id, providerReference: row.provider_reference }),
+          Object.freeze({
+            refundId: row.refund_id,
+            providerReference: row.provider_reference,
+            operationId: row.operation_id,
+          }),
         ),
       );
     },

@@ -9315,6 +9315,28 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           },
         );
 
+        test.each([
+          ['the look itself was contradicted', 'released', false, 'DECLINED', 'FAILED'],
+          ['the look itself was contradicted', 'handed over', false, 'SUCCEEDED', 'PAID'],
+          ['an earlier look was contradicted', 'handed over', true, 'DECLINED', 'FAILED'],
+          ['an earlier look was contradicted', 'released', true, 'SUCCEEDED', 'PAID'],
+        ] as const)(
+          '%s: the first fresh look already takes two people, also when it agrees with the report (%s)',
+          async (_name, stage, earlier, fresh, state) => {
+            const { s, operationId, reference } =
+              stage === 'released' ? await releasedSilent() : await handedOver();
+            if (earlier) await ask(s.payout.id, operationId, shows('SUCCEEDED', reference));
+            const old = earlier ? 'PENDING' : 'SUCCEEDED';
+            await byOldVersion(s.payout.id, operationId, shows(old, reference));
+            expect((await report(reference, 'DECLINED')).disposition).toBe('RECONCILIATION');
+            await ask(s.payout.id, operationId, shows(fresh, reference));
+            await refusedBecause(s.payout.id, operationId, 'SECOND_PERSON_NEEDED');
+            expect(movesOf()).toEqual([]);
+            await reconcile(s.payout.id, operationId, 'CONFIRM', OTHER_STAFF);
+            expect((await payoutNow(s.payout.id)).state).toBe(state);
+          },
+        );
+
         test('a newer look whose start is known takes it back', async () => {
           const { s, operationId, reference } = await releasedSilent();
           await byOldVersion(s.payout.id, operationId, shows('SUCCEEDED', reference));

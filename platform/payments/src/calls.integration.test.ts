@@ -3003,6 +3003,24 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       expect(await doubts()).toEqual(['UNKNOWN']);
     });
 
+    test('G-COM-005-39: after the clock was set back, the refund that the newest "still pending" read named is asked for', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, null);
+      fake.scripts.getPaymentStatus.script(shows('PENDING', 're_a'));
+      await ask(fake, operationId);
+      await clockWasAhead('payment_closed_call_reads', operationId);
+      fake.scripts.getPaymentStatus.script(shows('PENDING', 're_b'));
+      await ask(fake, operationId);
+      fake.scripts.getPaymentStatus.script(
+        succeed({ found: false as const }),
+        shows('SUCCEEDED', 're_b'),
+      );
+      expect(await ask(fake, operationId)).toMatchObject({ finding: 'SUCCEEDED' });
+      expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({
+        providerReference: 're_b',
+      });
+    });
+
     test('and "not paid" about the refund that the call itself named clears every doubt', async () => {
       const fake = createScriptedPaymentProvider();
       const operationId = await declinedRefund(fake, 're_own');
@@ -3370,17 +3388,18 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     test('only a recorded refund, charge or hold is read, outside any transaction, and the reads are append only', async () => {
       const fake = createScriptedPaymentProvider();
       expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });
-      const raise: PaymentCallRequest = {
-        operation: 'adjustAuthorization',
+      // the company's money has its own read
+      const payout: PaymentCallRequest = {
+        operation: 'createPayout',
         input: {
           operationId: randomUUID(),
-          authorizationReference: 'pi_1',
+          payeeReference: 'acct_1',
           amount: USD(ASKED),
         },
       };
-      fake.scripts.adjustAuthorization.script(declinedAnswer(null));
-      await run(fake, raise);
-      expect(await ask(fake, raise.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
+      fake.scripts.createPayout.script(declinedAnswer(null));
+      await run(fake, payout);
+      expect(await ask(fake, payout.input.operationId)).toEqual({ kind: 'NOT_RECORDED' });
       expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
       const operationId = await declinedRefund(fake, 're_mine');
       await expect(db().transaction(() => ask(fake, operationId))).rejects.toThrow(/transaction/);

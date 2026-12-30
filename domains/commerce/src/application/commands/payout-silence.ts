@@ -106,16 +106,51 @@ export async function reportDisagreesWith(
   read: PaymentProviderFact,
 ): Promise<boolean> {
   if (read.providerReference === null) throw new Error('payout read: a finding names its payout');
+  return reportContradicts(runtime, tx, payout, intent, {
+    findings: [resultOf(read)],
+    providerReference: read.providerReference,
+  });
+}
+
+/**
+ * The same for everything that the kept reads of this accepted payout showed and no later one took back, also a read
+ * that the version before the counter kept during a deploy (G-COM-005-39).
+ */
+export async function reportDisagreesWithStanding(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  intent: PayoutReleaseIntent,
+): Promise<boolean> {
+  const findings = await standingPayoutFindings(tx, intent.operationId);
+  const call = await readPaymentCall(tx, intent.operationId);
+  // such a read is of the payout that the call itself names
+  if (call?.status !== 'PENDING' && call?.status !== 'SUCCEEDED') return false;
+  const { providerReference } = call;
+  return reportContradicts(runtime, tx, payout, intent, { findings, providerReference });
+}
+
+async function reportContradicts(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  intent: PayoutReleaseIntent,
+  shown: {
+    readonly findings: readonly ('PAID' | 'FAILED' | null)[];
+    readonly providerReference: string;
+  },
+): Promise<boolean> {
+  if (shown.findings.length === 0) return false;
   const reports = await runtime.providerEvents.listUnappliedPayoutReports(tx, {
     provider: intent.provider,
     operationId: intent.operationId,
-    providerReference: read.providerReference,
+    providerReference: shown.providerReference,
   });
-  const found = resultOf(read);
   return reports.some((report) => {
     const reported = resultOf(report);
     if (reported === null) return false;
-    return reported !== found || (reported === 'PAID' && !sameAmount(report.amount, payout.amount));
+    if (reported === 'PAID' && !sameAmount(report.amount, payout.amount)) return true;
+    return shown.findings.some((found) => found !== reported);
   });
 }
 

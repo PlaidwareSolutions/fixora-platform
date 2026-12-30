@@ -42,6 +42,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | `UNMATCHED_AUTHORIZATION` | a card hold that no payment has | none | one: a hold took no money and ends by itself. As before |
 | `UNMATCHED_DISPUTE`, `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | a dispute | `CheckPaymentDisputes` | one, with the rules they had: whoever closes one does not release that payout. Not changed here |
 | `HOLD_NOT_RELEASED` | the hold of a job that ended | the decision about a kept hold | one, only once it is decided (`REQUEST_STUCK`) |
+| `CHARGED_JOB_ENDED` | the charge of a job that ended before its work was completed (G-COM-002-27) | `RefundPayment`, or the news of the completion | one, only once the homeowner has the whole charge back or the completion is on record (`REQUEST_STUCK`) |
 | `PAYOUT_NOT_CREATED` | a payout that could not be set up | `CheckCaptureAgain` | one, never while the amounts differ (`AMOUNT_DIFFERS`) |
 | `CONFIRMATION_REQUIRED` | a late answer | `ReconcilePayment`, `ReconcilePayout` | one, only when it is settled (`INTENT_OPEN`) |
 | `PROVIDER_CALL_NOT_SENT`, `PROVIDER_NOT_APPLIED`, `WORK_ORDER_NOT_CHARGEABLE` | nothing was sent, or the provider did not take it | the next request | one: no money moved |

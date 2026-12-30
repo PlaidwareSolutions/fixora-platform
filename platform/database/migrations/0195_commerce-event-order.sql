@@ -8,8 +8,10 @@
 -- counts. Expand only: nullable columns, no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 
 -- each table is locked by its first statement here, so the order is the one in which the version that still runs takes
--- them: a report locks its request, then opens an item, then writes its fact. Then neither waits for the other in a
--- circle. Every column is added before it gets its default, so that no existing row is numbered
+-- them for a report: it locks its request, then opens an item, then writes its fact. Then neither waits for the other
+-- in a circle. The regular check of kept reports locks the fact first and then the request, so it still can. PostgreSQL
+-- then ends one of the two, nothing of it is written, and a migration that failed is simply run again.
+-- Every column is added before it gets its default, so that no existing row is numbered
 
 -- when a request was asked for, and its last change; the second number follows `updated_at`
 ALTER TABLE commerce.provider_call_intents ADD COLUMN asked_no bigint;

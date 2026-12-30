@@ -128,15 +128,20 @@ function proofOf(
   }
   const keeps = (answer: StatusAnswer) =>
     !answer.found && answer.holdStands === true ? (answer.heldAmount ?? null) : null;
+  // the hold names this very raise: it did arrive, whatever amount is shown (G-HO-013-H5-2)
+  const named = (answer: StatusAnswer) => !answer.found && answer.raisedBy === row.operation_id;
   return {
     ask,
     proves: (answer) => {
       const now = keeps(answer);
-      return isHoldGone(answer, holdReference) || (now !== null && sameMoney(now, heldAmount));
+      return (
+        isHoldGone(answer, holdReference) ||
+        (now !== null && sameMoney(now, heldAmount) && !named(answer))
+      );
     },
     showsRequest: (answer) => {
       const now = keeps(answer);
-      return charged(answer) || (now !== null && !sameMoney(now, heldAmount));
+      return charged(answer) || named(answer) || (now !== null && !sameMoney(now, heldAmount));
     },
   };
 }
