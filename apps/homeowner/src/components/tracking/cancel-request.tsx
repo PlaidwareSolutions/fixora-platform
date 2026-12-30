@@ -76,6 +76,7 @@ export function CancelRequestView({
   underWay,
   since = 'landed',
   yields = false,
+  asked = 0,
   reference,
   onStep,
   onVisit,
@@ -102,6 +103,8 @@ export function CancelRequestView({
   readonly since?: ReadSince;
   /** The person opened a form of the visit instead: it has the focus. */
   readonly yields?: boolean;
+  /** Counts the times the person asked for this form elsewhere on the page: each takes the focus here. */
+  readonly asked?: number;
   readonly reference: string | undefined;
   readonly onStep: (step: CancelStep) => void;
   /** Only the visit was chosen: its own card goes on. */
@@ -112,7 +115,7 @@ export function CancelRequestView({
 }) {
   const heading = useStepFocus(
     // a question that lost a choice is a new one: the button that had the focus may be gone
-    refusal ?? (step === 'ask' && !visitToo ? 'ask-request' : step),
+    `${String(asked)}:${refusal ?? (step === 'ask' && !visitToo ? 'ask-request' : step)}`,
     false,
     yields,
   );
@@ -289,6 +292,7 @@ export function CancelRequest({
   underWay,
   reads,
   yields,
+  asked = 0,
   onVisit,
   onForm,
   onSent,
@@ -306,6 +310,8 @@ export function CancelRequest({
   readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
+  /** Counts the times the person asked for this form elsewhere on the page: each opens it. */
+  readonly asked?: number;
   readonly onVisit: () => void;
   /** Whether the question or the form is open: if the request ends meanwhile, the page takes the focus. */
   readonly onForm: (open: boolean) => void;
@@ -325,6 +331,13 @@ export function CancelRequest({
     onForm(next !== 'closed');
   };
   if (yields && step !== 'closed' && state.phase === 'idle') setStepHere('closed');
+  const [askedSeen, setAskedSeen] = useState(asked);
+  if (asked !== askedSeen) {
+    setAskedSeen(asked);
+    // the person said there that the whole request ends: nothing is left to choose
+    setStepHere('form');
+    setBack(false);
+  }
   const failed = state.phase === 'failed' ? state.outcome : undefined;
   const failure = failed?.failure;
   // the choice went away while the person was making it: said, not taken from under them
@@ -346,6 +359,7 @@ export function CancelRequest({
       underWay={underWay}
       since={since}
       yields={yields && !back}
+      asked={asked}
       reference={failure?.correlationId}
       onStep={setStep}
       onVisit={onVisit}

@@ -367,6 +367,11 @@ Reached from the `READY` step of the progress screen. The case id is the only th
   cancelled; assigned and scheduled are tracked states (FIX-HO-009: appointment window, server-allowed reschedule and cancel); the appointment's own state `EN_ROUTE` or `ARRIVED` reads "on the way" or "arrived" and nothing else does (FIX-HO-010; polling only, no ETA, position or technician: OD-W4-05, 06 and 09 are open); an unknown state is neutral. No cancel
   control (OD-W4-10), no price, estimate or payment text anywhere (OD-W2-06, OD-W4-08); the server's
   own commitment wording is shown as it arrives.
+- **A question from Fixora (G-ID-009-4):** while a request waits for a person, staff can ask the
+  requester if Fixora should go on looking. `getServiceRequest` then carries `question`; the page shows
+  fixed placeholder wording. "Yes" is `answerHomeownerQuestion`, and the page thanks only when the
+  request, read again, still waits. "No" opens the one form that cancels the request. An answer is
+  never kept for later, and no answer changes nothing.
 - **Funnel events:** `booking_offer_viewed` (`offered`), `booking_request_sent` (`sent`),
   `booking_outcome_viewed` (`matching`, `manual`, `none`, `cancelled`, `assigned`, `scheduled`, `neutral`); no id,
   window, code or wording.
