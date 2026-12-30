@@ -11,7 +11,7 @@ import { listMoneyItems } from './customer-items.js';
 import { RELEASE_HOLD_ACTOR } from './actors.js';
 import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
 import { chargeJobOf } from './false-charge.js';
-import { isChargeWithoutWork, isCompletionOverdue, tellOfChargedJob } from './ended-job-charge.js';
+import { isChargeWithoutWork, completionStanding, tellOfChargedJob } from './ended-job-charge.js';
 import { type JobEnd, RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
@@ -146,6 +146,8 @@ export function createReleaseHoldsSweep(
   let afterCharge: string | undefined;
   let afterUnfinished: string | undefined;
   const failures = new Map<string, Failures>();
+  /** Charges of completed work of an open visit that the last look found without the completion. */
+  const undated = new Set<string>();
 
   function keepsFailing(paymentId: string, now: Date): boolean {
     const { alertAfterFailures, failureSpacingMs } = RELEASE_HOLDS_SETTINGS;
@@ -324,7 +326,11 @@ export function createReleaseHoldsSweep(
           count(`charged_job_${end.toLowerCase()}`);
           const ended = end === 'ENDED' || end === 'WORK_MAY_HAVE_STARTED' || end === 'UNKNOWN';
           // completed: that news is on its way to Commerce, unless it takes too long
-          const overdue = !ended && (await isCompletionOverdue(runtime, payment, end, now));
+          const news = ended ? 'NO' : await completionStanding(runtime, payment, end, now);
+          // without a date the next run has to see the same: the news takes seconds
+          const overdue = news === 'OVERDUE' || (news === 'UNDATED' && undated.has(payment.id));
+          if (news === 'UNDATED' && !overdue) undated.add(payment.id);
+          else undated.delete(payment.id);
           if (overdue) count('charged_job_completion_overdue');
           const tellNow = (tx: Transaction) =>
             tellOfChargedJob(runtime, tx, payment.id, RELEASE_COMMAND, ACTOR);

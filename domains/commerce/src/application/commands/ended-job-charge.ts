@@ -52,25 +52,25 @@ export async function isChargeWithoutWork(
 export const COMPLETION_OVERDUE_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * Whether Service Execution says that the work was completed, and that news has not reached Commerce although it
- * had time enough: since the payment last changed its state, and since the assignment ended when it did. No payout can be
- * made without it, so without this nobody would hear of the charge. Asked outside any transaction, and only for a
- * charge without a completion on record. While the assignment is live nothing says when the work was completed:
- * a person may then be told as soon as an old charge is found, and can close the item once the news is there.
+ * `OVERDUE`: Service Execution says that the work was completed, and that news has not reached Commerce although
+ * it had time enough: since the payment last changed its state, and since the assignment ended. No payout can be
+ * made without it, so without this nobody would hear of the charge. `UNDATED`: the visit is still open, so nothing
+ * says when the work was completed, and that news may be on its way at this moment. Asked outside any transaction,
+ * and only for a charge without a completion on record.
  */
-export async function isCompletionOverdue(
+export async function completionStanding(
   runtime: PayoutRuntime,
   payment: Payment,
   end: JobEnd,
   now: Date,
-): Promise<boolean> {
-  if (end !== 'COMPLETED_FIRST' && end !== 'RUNNING') return false;
+): Promise<'NO' | 'OVERDUE' | 'UNDATED'> {
+  if (end !== 'COMPLETED_FIRST' && end !== 'RUNNING') return 'NO';
   const isOverdue = (since: Date): boolean =>
     now.getTime() - since.getTime() >= COMPLETION_OVERDUE_MS;
-  if (!isOverdue(payment.stateChangedAt)) return false;
+  if (!isOverdue(payment.stateChangedAt)) return 'NO';
   const scope = await approvedScopeOf(runtime, payment.workOrderId);
   if (scope === undefined || !WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState)) {
-    return false;
+    return 'NO';
   }
   if (runtime.parties === undefined) throw portUnavailable();
   let endedAt: Date | null;
@@ -81,7 +81,8 @@ export async function isCompletionOverdue(
   } catch {
     throw portUnavailable();
   }
-  return endedAt === null || isOverdue(endedAt);
+  if (endedAt === null) return 'UNDATED';
+  return isOverdue(endedAt) ? 'OVERDUE' : 'NO';
 }
 
 /**

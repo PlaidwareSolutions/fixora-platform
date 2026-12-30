@@ -419,7 +419,10 @@ describe('G-COM-002-27: a charge for a job that ended before its work was comple
       await check({ now: after(due - 1) });
       expect(await itemsOf(of.paymentId)).toEqual([]);
       await check({ now: after(due) });
+      // while the visit is open nothing says since when, so the next run has to see the same
+      expect(await itemsOf(of.paymentId)).toEqual(ended === undefined ? [] : [`${KIND}:OPEN`]);
       await check({ now: after(due + 300_000) });
+      await check({ now: after(due + 450_000) });
       expect(await itemsOf(of.paymentId)).toEqual([`${KIND}:OPEN`]);
       await refusedClosing(of.paymentId);
       await completed(of);
@@ -429,7 +432,7 @@ describe('G-COM-002-27: a charge for a job that ended before its work was comple
     },
   );
 
-  test('told at once of an old charge while the visit is still open: only a notice, and it holds nothing back', async () => {
+  test('told of an old charge while the visit is still open: only a notice, and it holds nothing back', async () => {
     // a provider of its own, so that the payouts of this payment only are looked at
     fake = createScriptedPaymentProvider({ provider: `scripted-${randomUUID().slice(0, 8)}` });
     app = composeFor(db(), world, fake.providers, { outbox });
@@ -457,6 +460,7 @@ describe('G-COM-002-27: a charge for a job that ended before its work was comple
     scope(of.job, { workOrderState: 'COMPLETED', workStart: 'STARTED' });
     const before = await view(of.paymentId);
     await check({ now });
+    await check({ now });
     expect(await itemsOf(of.paymentId)).toEqual([`${KIND}:OPEN`]);
     const { state, version } = await view(of.paymentId);
     expect({ state, version }).toEqual({ state: before.state, version: before.version });
@@ -469,6 +473,16 @@ describe('G-COM-002-27: a charge for a job that ended before its work was comple
     expect(await payout()).toEqual(['HOLD']);
     expect(await itemsOf(of.paymentId)).toEqual([`${KIND}:OPEN`]);
     expect(fake.scripts.refund.callCount + fake.scripts.createPayout.callCount).toBe(0);
+  });
+
+  test('an old charge, and the check runs just before the news of the completion arrives: nobody is told', async () => {
+    const of = await charged();
+    const now = (await sinceCharge(of))(10 * COMPLETION_OVERDUE_MS);
+    scope(of.job, { workOrderState: 'COMPLETED', workStart: 'STARTED' });
+    await check({ now });
+    await completed(of);
+    await check({ now });
+    expect(await itemsOf(of.paymentId)).toEqual([]);
   });
 
   test('work that goes on for long after the charge is no case', async () => {
