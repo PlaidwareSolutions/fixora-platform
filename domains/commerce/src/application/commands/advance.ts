@@ -2537,6 +2537,7 @@ async function advanceInContext(
   // FIX-COM-005 box 2 (G-COM-002-16, G-COM-002-29): a question never sends anything. A request that was not
   // taken goes out again only when a person asks for exactly that
   const onlyReads = options.read === true && options.sendAgain !== true;
+  const sentAgainBy = options.sendAgain === true ? options.resolverUserId : undefined;
   let outcome: CallOutcome;
   const held =
     prepared.kind === 'CALL' && options.noResend === true
@@ -2581,7 +2582,6 @@ async function advanceInContext(
         await requireRepeatWindow(runtime, tx, operationId);
         await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        const sentAgainBy = options.sendAgain === true ? options.resolverUserId : undefined;
         if (!(await noDisputeOfRefund(runtime, tx, operationId, sentAgainBy))) {
           throw new RefundRetryBlocked('DISPUTE');
         }
