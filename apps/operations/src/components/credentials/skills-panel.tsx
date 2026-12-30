@@ -76,6 +76,7 @@ function ReviseSkills({
           <li key={choice.id}>
             <label>
               <input
+                id={`skill-${choice.id}`}
                 type="checkbox"
                 checked={plan.next.includes(choice.id)}
                 onChange={(event) => {
@@ -118,7 +119,8 @@ function Skills({
   if (state.phase === 'loading') return <Loading>Reading the skills.</Loading>;
   if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   // a set older than the technician just read is on its way out: no change may start from it
-  const behind = busy || state.data.version < version;
+  // (after a failed read none is on its way: the panel is switched off, and nobody waits for it)
+  const behind = busy || (state.stale === undefined && state.data.version < version);
   return (
     <ShellContext.Provider
       value={{

@@ -1561,13 +1561,14 @@ Example: staff refund $50 by mistake and the provider says no. No money went bac
 
 Owner: the lead.
 
-### G-COM-005-29 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
+### G-COM-005-29 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Built 2026-12-29 for test money. Its rest blocks live keys.**
 
 Example: Fixora asks for a hold of $300 on Ben's card. The provider reports that it holds the money, and its own answer says that the card was declined. Nobody can say which is true. The same happens when, through a defect, the request number already carried another request.
 
-- **Now (fails closed):** the payment stays `AUTHORIZATION_PENDING`, no new card is taken for the job (`COMMERCE_LIVE_PAYMENT_EXISTS`), nothing can be charged, and staff cannot ask the provider again because the request is closed.
+- **Until then (fails closed):** the payment stays `AUTHORIZATION_PENDING`, no new card is taken for the job (`COMMERCE_LIVE_PAYMENT_EXISTS`), and nothing can be charged.
 - **Found and corrected 2026-12-25:** the item could be closed by hand, and then no list showed the payment. The last one now stays (`REQUEST_STUCK`), also for a charge that nothing proves took no money.
-- **Remedy, not built:** as for a hold of another amount (G-COM-005-15): Fixora reads at the provider that no hold is left, a named person confirms that read, and the payment ends. **Deadline:** before live keys. Owner: the lead.
+- **Built 2026-12-29 (test money).** One person asks the provider, and another one confirms what it showed. When the hold is gone, the payment ends and Ben enters a card again. The same when the request number had carried another request and the provider has no hold under it. A charge whose number was used is settled on the payment's own hold. Recommended option taken under the part-owner's standing instruction; `docs/implementation/FIX-COM-005-plan.md`, last part.
+- **Still without a command:** two different holds are named; a conflict that names no hold; the number was used for a request of another kind; the named hold is a valid one of another homeowner; a hold that only a search finds; two cases of a charge whose number was used. The plan names them. **For the owner:** when the other request's hold was charged, who gets the money back. In all of them the money stays blocked and the alert stays open. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-005-32 A payout that failed cannot be paid again when Stripe's report beat its answer to the repeat (lead item; found and reproduced by the last review of #869, 2026-12-25). **Built 2026-12-28 for test money.**
 

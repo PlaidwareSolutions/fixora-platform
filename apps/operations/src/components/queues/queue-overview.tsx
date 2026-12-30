@@ -53,7 +53,7 @@ export function QueueTable({
 }) {
   return (
     <Records
-      label="Queues"
+      label="Queues (list)"
       caption="Cases that are not closed, in each queue"
       columns={['Queue', 'Open cases', 'Oldest opened', 'Age of the oldest']}
       testId="queue-table"
