@@ -3854,6 +3854,7 @@ export type StaffPaymentResponse = {
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
     readonly refund_id?: string | null;
     readonly about_dispute: boolean;
+    readonly record_held?: boolean;
     readonly id: string;
     readonly kind: string;
     readonly status: "OPEN" | "RESOLVED";
@@ -3916,6 +3917,7 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly record_held?: boolean;
     readonly unreadable_events: readonly UnreadableProviderEvent[];
     readonly unreadable_events_total: number;
     readonly provider_record: {

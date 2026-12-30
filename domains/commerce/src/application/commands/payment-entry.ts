@@ -29,7 +29,7 @@ import { isPayeeReadyForHold } from './payee-status.js';
 import {
   type HeldKind,
   conflictWasClosed,
-  endSpareAsk,
+  endSpareCustomerAsk,
   heldItemOf,
   openHeldItem,
 } from './held-asks.js';
@@ -101,6 +101,8 @@ export interface PaymentEntryDto {
   readonly provider: string;
   readonly entry: PaymentEntryView;
 }
+
+const NAME = 'PreparePaymentEntry';
 
 const unavailable = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_UNAVAILABLE);
 const held = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_HELD);
@@ -260,28 +262,6 @@ async function recordedOrAsked(
   return { kind: 'ASK', intent, payeeReference: payee.providerPayeeReference };
 }
 
-/** Ends the ask of a payer whose recorded customer reference is another one; see `endSpareAsk`. */
-async function endSpare(
-  runtime: PaymentEntryRuntime,
-  tx: Transaction,
-  actor: UserActor,
-  payment: Payment,
-  intent: CustomerReferenceIntent,
-  recorded: string,
-): Promise<void> {
-  await endSpareAsk(runtime, tx, intent, recorded, 'PreparePaymentEntry', async (resolution) => {
-    const { operationId } = intent;
-    await runtime.customerReferences.resolveIntent(tx, operationId, resolution, runtime.clock());
-    await auditPayment(runtime, tx, {
-      actor,
-      action: 'payment.customer-reference.close',
-      before: payment,
-      after: payment,
-      extra: { operation_id: operationId },
-    });
-  });
-}
-
 /** Writes the answered reference once, under the ask's lock, and resolves the ask (plan D-3, D-8). */
 async function recordReference(
   runtime: PaymentEntryRuntime,
@@ -301,7 +281,15 @@ async function recordReference(
   );
   if (profile !== undefined && profile.providerCustomerReference !== customerReference) {
     // an older version of the server recorded another customer meanwhile: that one stays the payer's
-    await endSpare(runtime, tx, actor, payment, intent, profile.providerCustomerReference);
+    await endSpareCustomerAsk(
+      runtime,
+      tx,
+      actor,
+      payment,
+      intent,
+      profile.providerCustomerReference,
+      NAME,
+    );
     return profile.providerCustomerReference;
   }
   if (intent.resolution === null) {
@@ -381,7 +369,7 @@ async function customerReferenceOf(
       await database.transaction(async (tx) => {
         const intent = await runtime.customerReferences.lockIntent(tx, spare);
         if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
-        await endSpare(runtime, tx, actor, payment, intent, customerReference);
+        await endSpareCustomerAsk(runtime, tx, actor, payment, intent, customerReference, NAME);
       });
     }
     return customerReference;
