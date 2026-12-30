@@ -177,7 +177,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     for (const id of ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2']) {
       const properties = requestSchema(operation(id))?.properties as Record<string, Schema>;
       const reference = properties.payment_method_reference;
-      // the command checks it (`providerReference`); the contract says the rule in words
+      // the command checks it (`isProviderReference`); the contract says the rule in words
       expect(reference, id).toMatchObject({ type: 'string' });
       expect(reference, id).not.toHaveProperty('pattern');
       expect(reference?.description, id).toContain('1 to 255 visible ASCII characters');
