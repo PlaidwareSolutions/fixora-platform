@@ -100,23 +100,27 @@ const EVIDENCE_OF_REPORT_SQL = `WITH own AS (
 
 /**
  * Whoever asked for the money that the request `$1` moved, or recorded what became of it. For a payout every
- * request of it counts, because the alert may be about a payout that went out twice. For a hold or a charge also
- * whoever decided what to charge of a kept hold, and whoever confirmed what was charged on the payment.
+ * request of it counts, because the alert may be about a payout that went out twice. The same for a hold
+ * or a charge: a report names only the hold, so everybody counts who asked for a hold or a charge of the payment,
+ * decided what to charge of a kept hold, or confirmed what was charged.
  */
 const ACTORS_SQL = `WITH release AS (
     SELECT o.operation_id, o.asked_by_user_id FROM commerce.payout_release_intents r
       JOIN commerce.payout_release_intents o ON o.payout_id = r.payout_id WHERE r.operation_id = $1),
   refund AS (
     SELECT refund_id FROM commerce.provider_call_intents
-     WHERE operation_id = $1 AND refund_id IS NOT NULL)
+     WHERE operation_id = $1 AND refund_id IS NOT NULL),
+  card AS (
+    SELECT o.payment_id, o.asked_by_user_id, o.kept_hold_decision_id FROM commerce.provider_call_intents i
+      JOIN commerce.provider_call_intents o ON o.payment_id = i.payment_id AND o.refund_id IS NULL
+     WHERE i.operation_id = $1 AND i.refund_id IS NULL)
   SELECT asked_by_user_id AS user_id FROM commerce.provider_call_intents WHERE operation_id = $1
-  UNION SELECT d.person FROM commerce.provider_call_intents i
-          JOIN commerce.kept_hold_decisions k ON k.id = i.kept_hold_decision_id
+  UNION SELECT asked_by_user_id FROM card
+  UNION SELECT d.person FROM commerce.kept_hold_decisions k
          CROSS JOIN LATERAL (VALUES (k.proposed_by_user_id), (k.decided_by_user_id)) d (person)
-         WHERE i.operation_id = $1
-  UNION SELECT r.confirmed_by_user_id FROM commerce.provider_call_intents i
-          JOIN commerce.false_charge_reviews r ON r.payment_id = i.payment_id
-         WHERE i.operation_id = $1 AND i.refund_id IS NULL AND r.confirmed_by_user_id IS NOT NULL
+         WHERE k.id IN (SELECT kept_hold_decision_id FROM card)
+  UNION SELECT confirmed_by_user_id FROM commerce.false_charge_reviews
+         WHERE payment_id IN (SELECT payment_id FROM card)
   UNION SELECT asked_by_user_id FROM release
   UNION SELECT asked_by_user_id FROM commerce.payout_release_repeats
          WHERE operation_id IN (SELECT operation_id FROM release)

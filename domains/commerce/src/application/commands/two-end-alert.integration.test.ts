@@ -667,9 +667,9 @@ describe('an alert about money needs two people', () => {
       const open = (await paymentOf(of.paymentId)).reconciliation_items.filter(
         (i) => i.status === 'OPEN',
       );
-      const last = open.pop();
+      const last = open.find((i) => i.kind === 'PROVIDER_ANSWER_CONFLICT');
       if (last === undefined) throw new Error('no item');
-      for (const item of open) await confirm(item, await state(item));
+      for (const item of open) if (item !== last) await confirm(item, await state(item));
       // the last one that tells of it stays until two people recorded what was given back
       expect(await why(closeAlone(of.paymentId, last))).toBe('CONFIRMATION_WAITING');
       expect(await why(state(last))).toBe('CONFIRMATION_WAITING');

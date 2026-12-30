@@ -30,6 +30,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   closeAlert,
   type Job,
@@ -3604,22 +3605,37 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
     );
 
     describe('two people end an alert about a charge outside Fixora: whoever had a part in it does not confirm', () => {
-      const endOutside = async (of: Kept, partakers: readonly string[]) => {
-        await chargeReported(of, usd(5n));
-        const item = (await view(of.paymentId)).reconciliation_items.find(
-          (i) => i.status === 'OPEN' && i.kind === 'PROVIDER_ANSWER_CONFLICT',
-        );
+      const endOutside = async (
+        of: Kept,
+        asked: ReturnType<typeof followUpOf>,
+        partakers: readonly string[],
+      ) => {
+        // an alert about the charge, as a report that contradicts it opens one
+        const alertId = randomUUID();
+        await inTx(async (tx) => {
+          await reconciliationRepository.createReconciliationItem(tx, {
+            id: alertId,
+            kind: 'PROVIDER_ANSWER_CONFLICT',
+            paymentId: of.paymentId,
+            difference: usd(0n),
+            detectedAt: world.now,
+          });
+          await reconciliationRepository.recordItemOperation(tx, alertId, asked.operationId);
+        });
+        const item = (await view(of.paymentId)).reconciliation_items.find((i) => i.id === alertId);
+        if (item === undefined) throw new Error('no alert');
         const settle = (actor: string, more: Record<string, unknown>) =>
           inTx((tx) =>
             app.commands.settleReconciliationItemOutside(tx, {
               actor: person(actor),
-              reconciliationItemId: item?.id,
+              reconciliationItemId: item.id,
               reason: 'looked at the provider',
-              expectedVersion: item?.version,
+              expectedVersion: item.version,
+              action: 'STATE',
               ...more,
             }),
           );
-        const stated = await settle(THIRD_STAFF, { action: 'STATE', finding: 'REPORT_WAS_WRONG' });
+        const stated = await settle(THIRD_STAFF, { finding: 'REPORT_WAS_WRONG' });
         const statementId = stated.data.reconciliation_item.statement?.id;
         for (const actor of partakers) {
           expect(
@@ -3636,15 +3652,17 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
         const asked = followUpOf(await confirm(of));
         fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(1_000n)));
         await app.providerCalls.advance(asked);
-        await endOutside(of, [STAFF, OTHER_STAFF]);
+        await endOutside(of, asked, [STAFF, OTHER_STAFF]);
       });
 
       test('who confirmed at the provider that the charge was made', async () => {
         const of = await held();
         completed(of.job);
+        const charge = followUpOf(await captureAsk(of.paymentId));
         await chargeReported(of);
+        await app.providerCalls.advance(charge);
         await byTwo(of, of.job.price);
-        await endOutside(of, [OTHER_STAFF]);
+        await endOutside(of, charge, [STAFF, OTHER_STAFF]);
       });
     });
 
