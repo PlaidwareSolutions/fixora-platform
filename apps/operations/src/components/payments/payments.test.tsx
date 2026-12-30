@@ -605,7 +605,9 @@ describe('whoever helped to set up the company does not send its payout: said to
       expect(markup).toContain(NOTE);
       expect(markup).toContain('cannot send money to it: the server refuses that');
       expect(markup).toContain('If nobody else can');
-      expect(actions(markup).some((one) => /^payout-(release|retry|start|send-same)$/.test(one))).toBe(true);
+      expect(
+        actions(markup).some((one) => /^payout-(release|retry|start|send-same)$/.test(one)),
+      ).toBe(true);
       // the same page for everybody
       expect(markup).toBe(payoutPage({ ...data(), set_up_by_user_ids: [PAYOUT_ID] }));
     },
