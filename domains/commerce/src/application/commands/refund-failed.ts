@@ -127,6 +127,7 @@ export async function lastAlertsOfFoundRefunds(
   return last;
 }
 
+/**
  * Those whose record was taken back because they had failed, and that the provider calls paid since (G-COM-005-42).
  * Until a whole list shows them as not paid once more, nobody can say that this money is still there.
  */
