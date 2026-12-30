@@ -41,6 +41,7 @@ import { blockContextOf } from '../../domain/state-machines/booking-blocks.js';
 import { regionZoneOf } from './region-zone.js';
 import { schedulingContextOf } from './scheduling-context.js';
 import { escalateRequest, openOfferExists } from './escalation.js';
+import { tiesOf } from './staff-independence.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -406,6 +407,13 @@ export async function escalateManualDispatch(
       };
     }
     const request = await loadOrThrow(runtime, tx, requestId);
+    // it withdraws every open offer: not for a job of the person's own (G-FUL-002-2); the matching job has none
+    if (actor.type === 'user') {
+      const ties = tiesOf({ parties: runtime.jobParties, logger: runtime.logger }, actor.userId);
+      const independence = await ties.household(request);
+      if (independence === 'TIED') throw actorNotPermitted();
+      if (independence === 'NOT_KNOWN') throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+    }
     const at = runtime.clock();
     if (input.keepLiveOffer === true) {
       const offers = await runtime.offers.listOffersForRequest(tx, requestId);

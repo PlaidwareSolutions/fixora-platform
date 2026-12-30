@@ -16,6 +16,7 @@ import {
   DIFFERENCE_COPY,
   type Offer,
   PAST_COPY,
+  OTHER_HOLD_AFTER_CHARGE,
   RAN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
@@ -428,6 +429,9 @@ export function StatusSection({
         </p>
       ) : null}
       {payment === null ? null : <Charged payment={payment} />}
+      {isNewHold && payment.capture !== null ? (
+        <p data-testid="payment-other-hold">{OTHER_HOLD_AFTER_CHARGE}</p>
+      ) : null}
       {payment === null ? null : <Refunds payment={payment} />}
       {stale ? <StaleNote onRetry={onRetry} /> : null}
       {copy.support ? (

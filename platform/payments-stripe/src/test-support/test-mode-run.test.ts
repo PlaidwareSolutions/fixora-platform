@@ -62,10 +62,10 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
     expect(record.status).toBe('INCOMPLETE');
     expect(code).toBe(0);
     const { stripe = 0, line = 0, altered = 0, spoiled = 0, table = 0 } = record.passed;
-    expect(record.passed).toEqual({ stripe: 61, line: 29, altered: 30, spoiled: 11, table: 1 });
+    expect(record.passed).toEqual({ stripe: 64, line: 31, altered: 31, spoiled: 12, table: 1 });
     expect(stripe + line + altered + spoiled + table + record.notReached.length).toBe(record.cases);
-    // 61 answers and 4 failures of each of the 19 methods, and the table itself
-    expect(record.cases).toBe(138);
+    // 64 answers and 4 failures of each of the 20 methods, and the table itself
+    expect(record.cases).toBe(145);
   });
 
   test('prints no id, key, address or message', async () => {
@@ -152,7 +152,7 @@ describe('the port suite in test mode', { timeout: 14_000 }, () => {
   test('a refusal we caused with an unknown field is told as such, and is not Stripe finding a fault', async () => {
     const { record } = await run();
     const spoiled = record.results.filter((one) => one.madeBy === 'SPOILED');
-    expect(spoiled).toHaveLength(11);
+    expect(spoiled).toHaveLength(12);
     for (const one of spoiled) {
       expect(one.case).toContain('PROVIDER_REJECTED');
       const refused = '400 invalid_request_error parameter_unknown';

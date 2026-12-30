@@ -99,7 +99,7 @@ export function costWords(answer: AiCostResponse): CostWords | undefined {
   }
   const unpriced = answer.unpriced_calls;
   return {
-    period: `${dayText(answer.period_start).replace(/^\d+ /, '')}: from ${dayText(answer.period_start)} up to, not including, ${dayText(answer.period_end)} (UTC)`,
+    period: `${dayText(answer.period_start, 'UTC').replace(/ \d+,/, '')}: from ${dayText(answer.period_start, 'UTC')} up to, not including, ${dayText(answer.period_end, 'UTC')} (UTC)`,
     rows: [
       {
         key: 'cost',

@@ -13,7 +13,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { payoutFailureConfirmed } from './payout-stuck.js';
+import { failureCoversEveryPayout, payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
  * Whether the provider call of an earlier request can still turn out to have paid (G-COM-002-19). The
@@ -338,9 +338,13 @@ export async function judgeEarlierRequests(
   // G-COM-005-9: a person read every payout named for this request at the provider, all had failed, and
   // nothing said otherwise since. That answers its reports and its own answers
   const confirmed = new Set<string>();
+  const whole = new Set<string>();
   for (const request of earlier) {
-    if (await payoutFailureConfirmed(runtime, tx, request, input.itemsAside))
-      confirmed.add(request.operationId);
+    if (!(await payoutFailureConfirmed(runtime, tx, request, input.itemsAside))) continue;
+    confirmed.add(request.operationId);
+    if (await failureCoversEveryPayout(runtime, tx, request, input.itemsAside)) {
+      whole.add(request.operationId);
+    }
   }
   // a report that names none of these requests, nor a payout known for one, is unexplained
   const reports = await runtime.providerEvents.listPayoutRequestReports(
@@ -354,9 +358,10 @@ export async function judgeEarlierRequests(
   const undecided: string[] = [];
   for (const { operationId } of earlier) {
     const about = reports.filter((r) => r.operationId === operationId);
-    // also when a person confirmed the failure: they read the payouts that were named, not this one
+    // also when a person confirmed the failure: they read the payouts that were named, not this one,
+    // unless the provider's whole list was read
     const decided =
-      !(await attemptUnexplained(tx, operationId, about)) &&
+      (whole.has(operationId) || !(await attemptUnexplained(tx, operationId, about))) &&
       (confirmed.has(operationId) ||
         ((await isSettled(tx, operationId)) && (await statementsAllow(tx, operationId, about))));
     if (!decided) undecided.push(operationId);

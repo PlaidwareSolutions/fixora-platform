@@ -176,7 +176,7 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
     });
   }
   // FIX-CON-010: two payouts, so the table and the export are on screen
-  if (path === `/contractors/${ORG}/payouts`) {
+  if (path === `/contractors/${ORG}/payouts/v2`) {
     const row = (n: number, status: string) => ({
       payout_id: `44444444-4444-4444-8444-00000000000${String(n)}`,
       work_order_id: `66666666-6666-4666-8666-00000000000${String(n)}`,

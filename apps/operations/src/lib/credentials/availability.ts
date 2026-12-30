@@ -1,4 +1,5 @@
 import type { TechnicianAvailabilityResponse } from '@fixora/api-client';
+import { instantOfLocal } from '@fixora/staff-shell';
 
 import type { TechnicianStatus } from './offer';
 
@@ -18,22 +19,10 @@ export const MAX_WINDOWS = 200;
 export const availabilityOffered = (status: TechnicianStatus): boolean =>
   status !== 'REJECTED' && status !== 'INACTIVE';
 
-const INPUT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-
-/** A `datetime-local` value read as UTC, as an instant; `undefined` when it is no real minute. */
-export function utcMinute(value: string): string | undefined {
-  if (!INPUT.test(value)) return undefined;
-  const at = new Date(`${value}:00Z`);
-  // a date that does not exist (30 February) rolls over to another text
-  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(value)
-    ? at.toISOString()
-    : undefined;
-}
-
 /** The typed time, or `undefined` while one end is missing or it does not end after it starts. */
 export function windowOf(start: string, end: string): Window | undefined {
-  const from = utcMinute(start);
-  const to = utcMinute(end);
+  const from = instantOfLocal(start);
+  const to = instantOfLocal(end);
   return from === undefined || to === undefined || Date.parse(to) <= Date.parse(from)
     ? undefined
     : { starts_at: from, ends_at: to };

@@ -2608,7 +2608,7 @@ paths:
     post:
       operationId: reconcilePayout
       summary: 'Reconcile a payout release call (staff)'
-      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9). A request whose reports contradict each other is served too, also when the payout is PAID or FAILED or a later request replaced this one (release_requests[].outcome_step; G-COM-005-19): another person than the one who asked confirms (SECOND_PERSON_NEEDED), the payout then says what the provider shows (PAID can become FAILED, FAILED can become PAID), and PAID is refused while another request of the payout may have paid (OTHER_REQUEST_UNDECIDED). Every CONFIRM of a read names the newest read of any request of the payout (READ_REPLACED); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9). A request whose reports contradict each other is served too, also when the payout is PAID or FAILED or a later request replaced this one (release_requests[].outcome_step; G-COM-005-19): another person than the one who asked confirms (SECOND_PERSON_NEEDED), the payout then says what the provider shows (PAID can become FAILED, FAILED can become PAID), and PAID is refused while another request of the payout may have paid (OTHER_REQUEST_UNDECIDED). When nobody named a payout for the request, or fewer than it was sent, READ asks for the whole payout list of the company's account since the request, also for a stuck payout, and two people settle it in the same way; a list that is not complete, or that shows no payout of the request, settles nothing. Every CONFIRM of a read names the newest read of any request of the payout (READ_REPLACED); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -16793,8 +16793,9 @@ paths:
   /api/v1/contractors/{contractorId}/payouts:
     get:
       operationId: listContractorPayouts
+      deprecated: true
       summary: "Read my company's payouts"
-      description: "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read."
+      description: "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read. Retired in place (2026-12-29): `unfinished_jobs` is always empty, because its fields hold amounts of the homeowner that a company does not see (OD-W6-20 option A); the successor is listContractorPayoutsV2."
       security:
         - bearerAuth: []
       parameters:
@@ -16819,6 +16820,65 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/ContractorPayoutsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/contractors/{contractorId}/payouts/v2:
+    get:
+      operationId: listContractorPayoutsV2
+      summary: "Read my company's payouts"
+      description: "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. For a job that ended unfinished, what was decided and when, and never what the homeowner was charged or got back. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company whose payouts are read (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorPayoutsV2Response'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -20679,7 +20739,7 @@ paths:
     post:
       operationId: escalateManualDispatch
       summary: 'Escalate to manual dispatch'
-      description: "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID."
+      description: "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID. A person who asked for the job, or who belongs to the household of its home, is refused 403 FULFILLMENT_ACTOR_NOT_PERMITTED."
       security:
         - bearerAuth: []
       parameters:
@@ -20754,6 +20814,7 @@ paths:
         - FULFILLMENT_IDEMPOTENCY_MISMATCH
         - FULFILLMENT_INVALID_STATE_TRANSITION
         - FULFILLMENT_OPEN_OFFER_EXISTS
+        - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_PRECONDITION_NOT_MET
         - FULFILLMENT_REQUEST_INVALID
         - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
@@ -26803,7 +26864,7 @@ paths:
     post:
       operationId: confirmRejectionPath
       summary: 'Confirm the path after a rejection'
-      description: 'ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). Permission work-order.rejection-path.confirm.'
+      description: 'ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). By a person independent of the job, as for the staff close (closeWorkOrderAfterAssignmentEnded): anyone else is refused 403, and another staff member confirms it. Permission work-order.rejection-path.confirm.'
       security:
         - bearerAuth: []
       parameters:
@@ -43921,7 +43982,9 @@ components:
           description: 'As in AuthorizePaymentV2Request.'
           type: string
           format: uuid
-        payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     AuthorizePaymentRequest:
       description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
       type: object
@@ -43929,7 +43992,9 @@ components:
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
-        payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     AuthorizePaymentV2Request:
       description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
       type: object
@@ -43941,7 +44006,9 @@ components:
           description: 'The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.'
           type: string
           format: uuid
-        payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     CapturePaymentRequest:
       description: 'A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server.'
       type: object
@@ -44684,7 +44751,7 @@ components:
           type: string
           enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION]
     PayoutReleaseRequestStatus:
-      description: "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. outcome_step says that the reports about this request contradict each other and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain."
+      description: "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read found, of a payout the provider never reported on or whose reports contradict each other (provider_read; null when none was made; it is not a result until a person confirms it by its id). provider_read.read_by_user_id is the person who asked when another person must confirm, otherwise null. provider_read.unnamed_payouts is present only when the company's whole payout list was read and shows payouts that name no request and did not fail, and says how many: somebody may have made them by hand, so a person looks at them before confirming (G-COM-005-19). outcome_step says that the reports about this request contradict each other, or that a payout may exist that nobody named for it, and only the provider's record settles it (G-COM-005-19): ASK_PROVIDER is reconcilePayout with READ, CONFIRM_FOUND is reconcilePayout with CONFIRM by another person than the one who asked; null when that is not so, or not possible. outcome says which request paid the company (PAID) and which one did not (NOT_PAID), also after a later request replaced it; null while that is not certain."
       type: object
       required:
         [
@@ -44716,6 +44783,7 @@ components:
             found: { type: string, enum: [PAID, FAILED, NOTHING] }
             read_at: { type: string, format: date-time }
             read_by_user_id: { type: [string, 'null'], format: uuid }
+            unnamed_payouts: { type: integer, minimum: 1 }
         outcome_step:
           type: [string, 'null']
           enum: [ASK_PROVIDER, CONFIRM_FOUND, null]
@@ -44819,7 +44887,7 @@ components:
               type: [string, 'null']
               enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
             hold_replacement:
-              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. Null: no new hold is needed, or it cannot be asked now.'
+              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
               type: [object, 'null']
               required: [reason, standing, both_holds_may_show]
               additionalProperties: false
@@ -44827,6 +44895,8 @@ components:
                 reason: { type: string, enum: [NEW_TOTAL, HOLD_RAN_OUT] }
                 standing: { type: string, enum: [NEEDED, WAITING, NOT_RAISED, CHECKING] }
                 both_holds_may_show: { type: boolean }
+                method_not_accepted:
+                  { type: string, enum: [EARLIER_CARD, ENTERED_CARD, BOTH_CARDS] }
             hold_release:
               description: 'G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.'
               type: [string, 'null']
@@ -44866,7 +44936,7 @@ components:
         unfinished_jobs:
           type: array
           maxItems: 100
-          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
+          description: 'Always empty since 2026-12-29 (retired in place; see ContractorPayoutsV2Response). FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what Fixora decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: the card provider did not carry out what was asked, or its answer is not known, and a person at Fixora looks at it; no amount is given. CHARGED: `amount` was really charged to the homeowner, also when the hold was to be freed; it is not a payout.'
           items:
             type: object
             required: [work_order_id, outcome, amount, given_back, decided_at]
@@ -44891,6 +44961,62 @@ components:
                 properties:
                   amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
                   currency: { type: string, pattern: '^[A-Z]{3}$' }
+              decided_at: { type: string, format: date-time }
+        pay_waiting:
+          type: array
+          maxItems: 100
+          description: "G-COM-005-16: jobs of the company whose card payment was not the ordinary one, newest first. The company's pay for such a job waits until a person at Fixora has settled it; no amount and no date is given. A job leaves the list only when an earlier charge that stood in the way was given back in full. A job whose other payment was charged already is not listed: its payout goes its ordinary way."
+          items:
+            type: object
+            required: [work_order_id, since]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              since: { type: string, format: date-time }
+    ContractorPayoutsV2Response:
+      description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
+      type: object
+      required: [contractor_id, as_of, has_more, payouts, unfinished_jobs, pay_waiting]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        as_of:
+          type: string
+          format: date-time
+          description: 'When Commerce read the payouts.'
+        has_more:
+          type: boolean
+          description: 'True when the company has older payouts than the list holds.'
+        payouts:
+          type: array
+          maxItems: 100
+          description: 'Empty when no payout to the company is recorded.'
+          items:
+            type: object
+            required: [payout_id, work_order_id, status, status_changed_at, recorded_at, amount]
+            additionalProperties: false
+            properties:
+              payout_id: { type: string, format: uuid }
+              work_order_id: { type: string, format: uuid }
+              status:
+                type: string
+                enum: [NOT_ELIGIBLE, ELIGIBLE, HOLD, RELEASE_PENDING, RELEASED, PAID, FAILED]
+              status_changed_at: { type: string, format: date-time }
+              recorded_at: { type: string, format: date-time }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+        unfinished_jobs:
+          type: array
+          maxItems: 100
+          description: 'FIX-COM-005: the jobs of the company that ended after work was started and before it was completed, and what was decided about the payment, newest first. NOTHING_CHARGED: the homeowner pays nothing. BEING_CHARGED: a charge is asked for. BEING_CHECKED: a person at Fixora looks at it. CHARGED: the homeowner was charged. It is not a payout. No amount is given: what the homeowner was charged or got back is not shown to a company (OD-W6-20 option A). A payout of the job, if there is one, is in `payouts`.'
+          items:
+            type: object
+            required: [work_order_id, outcome, decided_at]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              outcome:
+                { type: string, enum: [NOTHING_CHARGED, BEING_CHARGED, BEING_CHECKED, CHARGED] }
               decided_at: { type: string, format: date-time }
         pay_waiting:
           type: array

@@ -4,7 +4,7 @@ import type {
   AnalyticsCatalogProjection,
   AnalyticsDashboardProjectionResponse,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -82,7 +82,9 @@ function Counts({
         </div>
         <div>
           <dt>Since</dt>
-          <dd>{at(changed)}</dd>
+          <dd>
+            <When iso={changed} />
+          </dd>
         </div>
       </dl>
       {cleared ? (
