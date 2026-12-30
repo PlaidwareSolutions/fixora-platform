@@ -82,6 +82,14 @@ describe('the support contact', () => {
     ).toEqual([]);
   });
 
+  test('only an example says "(Placeholder)" in its hours', () => {
+    const real = { placeholder: false, phone: '+19992345678', email: 'help@fixora.zz' };
+    for (const hours of ['9 am to 5 pm (Placeholder)', 'placeholder']) {
+      expect(fieldsOf({ ...real, hours }), hours).toEqual(['hours']);
+      expect(fieldsOf({ hours }), hours).toEqual([]);
+    }
+  });
+
   test('nothing else is accepted beside the four parts', () => {
     expect(fieldsOf({ note: 'x' })).toEqual(['note']);
     expect(fieldsOf({ placeholder: 'true' })).toEqual(['placeholder']);

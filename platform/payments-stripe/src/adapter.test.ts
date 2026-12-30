@@ -1095,6 +1095,14 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['400 parameter_unknown', error('parameter_unknown'), 'PROVIDER_REJECTED'],
     ['400 url_invalid', error('url_invalid'), 'PROVIDER_REJECTED'],
     ['409 a concurrent request under the key', error('conflict'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    // an answer that did not come from Stripe, whatever its status
+    ...[200, 400, 503].flatMap((status) =>
+      ['a word', 1, true, null].map((body): [string, Reply, string] => [
+        `${String(status)} with ${JSON.stringify(body)} for a body`,
+        { status, body },
+        'PROVIDER_OUTCOME_UNKNOWN',
+      ]),
+    ),
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['a connection reset after the send', thrown('ECONNRESET'), 'PROVIDER_OUTCOME_UNKNOWN'],
@@ -1137,6 +1145,73 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
       expect(p.sent).toHaveLength(1);
     });
   }
+});
+
+describe('an answer that Stripe cannot have given is unclear for every kind of call (SC-8)', () => {
+  const list = { object: 'list', data: [], has_more: false };
+  const intent = object('payment_intent_captured');
+  const bodies: readonly [string, readonly number[], unknown][] = [
+    ['a word', [200, 400, 503], 'a word'],
+    ['a number', [200, 400, 503], 1],
+    ['true', [200, 400, 503], true],
+    ['an empty list', [400, 429, 503], list],
+    ['a payment', [400, 429, 503], intent],
+    ['a message', [400, 429, 503], { message: 'Service Unavailable' }],
+    ['an empty error', [400, 429, 503], { ...intent, error: null }],
+    ['an array', [400, 503], []],
+    ['null', [400, 503], null],
+  ];
+  const calls: readonly [string, (p: ReturnType<typeof ports>) => Promise<unknown>][] = [
+    ['a hold', (p) => p.gateway.authorize(AUTHORIZE, CONTEXT)],
+    [
+      'a raise',
+      (p) =>
+        p.gateway.adjustAuthorization(
+          {
+            operationId: OP,
+            authorizationReference: CAPTURE.authorizationReference,
+            amount: USD(15_000n),
+          },
+          CONTEXT,
+        ),
+    ],
+    ['a charge', (p) => p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)],
+    [
+      'the list of refunds',
+      (p) => p.gateway.listRefunds({ captureReference: `${ACCOUNT}/pi_Fx0000000001` }, CONTEXT),
+    ],
+    [
+      'the search for a hold',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          {
+            subject: 'AUTHORIZATION',
+            operationId: OP,
+            accountReference: ACCOUNT,
+            customerReference: `${ACCOUNT}/cus_Fx0000000001`,
+            notBefore: NOW,
+          },
+          CONTEXT,
+        ),
+    ],
+    [
+      'the status of a payee',
+      (p) => p.payouts.getPayeeStatus({ payeeReference: ACCOUNT }, CONTEXT),
+    ],
+    [
+      'a new payee account',
+      (p) => p.payouts.onboardPayee({ operationId: OP, payeeOrganizationId: OP }, CONTEXT),
+    ],
+  ];
+  describe.each(calls)('%s', (_call, run) => {
+    test.each(bodies)('%s', async (_name, statuses, body) => {
+      for (const status of statuses) {
+        const p = ports([{ status, body }], { payeeOnboarding: ONBOARDING });
+        expect([status, await failureCode(run(p))]).toEqual([status, 'PROVIDER_OUTCOME_UNKNOWN']);
+        expect(p.sent).toHaveLength(1);
+      }
+    });
+  });
 });
 
 describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', () => {
