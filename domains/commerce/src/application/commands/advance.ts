@@ -94,8 +94,9 @@ import {
   readNeedsTwo,
 } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
-import { holdsOf, makesHold } from './holds.js';
+import { holdsOf, isAnswerSetAside, makesHold } from './holds.js';
 import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
+import { severalHoldsOf } from './several-holds.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -106,7 +107,7 @@ import {
 import {
   countFailedRefundAgain,
   failCountedRefundAgain,
-  noDisputeOfRefund,
+  disputeStopsRefund,
   noOutsideRecordOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
@@ -860,6 +861,14 @@ export async function compareOnResolvedIntent(
 ): Promise<boolean> {
   const recorded = await isStepRecorded(runtime, tx, intent);
   const said = outcome.kind === 'RESULT' ? outcome.result : undefined;
+  if (
+    !recorded &&
+    said?.status === 'SUCCEEDED' &&
+    isCaptureAttempt(intent) &&
+    (await isAnswerSetAside(runtime, tx, intent))
+  ) {
+    return false;
+  }
   if (
     recorded &&
     intent.resolution === 'RECONCILIATION' &&
@@ -1775,8 +1784,10 @@ export function intentStillOpen(
 
 /** Why a refund is not sent: the fixed codes of its audit row. */
 export type RefundBlock =
-  /** A dispute of the payment was reported. */
+  /** A dispute of the payment stops every refund. */
   | 'DISPUTE'
+  /** The refund itself could leave, but whoever asked for it had dealt with the dispute. */
+  | 'SAME_PERSON'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
   /** A record that money was given back another way waits for a second person (G-COM-005-40). */
@@ -2606,7 +2617,14 @@ async function keepFalseChargeRead(
   const read = await latestClosedCallRead(tx, intent.operationId);
   if (actor.type !== 'user' || read?.id !== readId) return undefined;
   if (!(await readNeedsTwo(runtime, tx, payment, intent, read))) {
-    const hold = await holdToCheckOf(runtime, tx, payment, intent);
+    const hold =
+      (await holdToCheckOf(runtime, tx, payment, intent)) ??
+      // a second charge by one of several holds of one request (RH-16)
+      (read.ofHold === 'CHARGED'
+        ? (await severalHoldsOf(runtime, tx, payment, intent)).find(
+            (one) => one.reference === (read.holdCharge ?? read.fact)?.providerReference,
+          )
+        : undefined);
     if (hold === undefined || payment === undefined) return undefined;
     const charged = read.ofHold === 'CHARGED';
     // that it is still on the card ends nothing for a payment that ended, or a hold that was never recorded
@@ -2850,9 +2868,8 @@ async function advanceInContext(
         await requireRepeatWindow(runtime, tx, operationId);
         await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        if (!(await noDisputeOfRefund(runtime, tx, operationId, sentAgainBy))) {
-          throw new RefundRetryBlocked('DISPUTE');
-        }
+        const stop = await disputeStopsRefund(runtime, tx, operationId, sentAgainBy);
+        if (stop !== undefined) throw new RefundRetryBlocked(stop);
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
         }
@@ -2896,7 +2913,7 @@ async function advanceInContext(
         }
         const waits =
           sent instanceof RefundRetryBlocked &&
-          sent.by === 'DISPUTE' &&
+          (sent.by === 'DISPUTE' || sent.by === 'SAME_PERSON') &&
           (await triedRefundWaits(runtime, tx, intent));
         if (sent instanceof RefundRetryBlocked && !waits) {
           await runtime.audit(tx, {

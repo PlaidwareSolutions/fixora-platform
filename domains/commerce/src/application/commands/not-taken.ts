@@ -64,7 +64,7 @@ export type NotTakenStanding = 'ASK' | 'TOO_EARLY' | 'NO';
 
 type StandingRecords = Pick<
   CommerceRuntime,
-  'payments' | 'providerEvents' | 'reconciliation' | 'intents'
+  'payments' | 'providerEvents' | 'reconciliation' | 'intents' | 'keptHolds'
 >;
 
 /**
