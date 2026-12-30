@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type EventOrder,
   closedCallShowedCharge,
+  listHoldReads,
   listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
@@ -148,20 +149,28 @@ export interface CountsFrom {
 /**
  * From when on what is said about a charge of this hold counts: the start of the last read of it that showed no
  * charge and that two people confirmed (FIX-COM-005 box 4). `null`: always. A finding about one hold sets
- * nothing aside that was said about another.
+ * nothing aside that was said about another, also when one request made both (`reference`, RH-16).
  */
 export async function reportsCountFrom(
   runtime: Pick<CommerceRuntime, 'keptHolds'>,
   tx: Transaction,
   paymentId: string,
-  requests: readonly Pick<ProviderCallIntent, 'operationId'>[],
+  requests: readonly Pick<ProviderCallIntent, 'operationId' | 'providerOperation'>[],
+  reference: string | null = null,
 ): Promise<CountsFrom | null> {
   let from: CountsFrom | null = null;
-  for (const { operationId, readAt, readOrder } of await runtime.keptHolds.listFalseChargeReads(
-    tx,
-    paymentId,
-  )) {
-    if (!requests.some((request) => request.operationId === operationId)) continue;
+  for (const {
+    operationId,
+    readAt,
+    readOrder,
+    providerReadId,
+  } of await runtime.keptHolds.listFalseChargeReads(tx, paymentId)) {
+    const about = requests.find((request) => request.operationId === operationId);
+    if (about === undefined) continue;
+    if (reference !== null && makesHold(about)) {
+      const read = (await listHoldReads(tx, operationId)).find(({ id }) => id === providerReadId);
+      if ((read?.reference ?? reference) !== reference) continue;
+    }
     if (from === null || readOrder > from.order) from = { order: readOrder, at: readAt };
   }
   return from;
@@ -214,9 +223,16 @@ export async function isHoldShownCharged(
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
     if (intent.providerOperation === 'refund' || intent.providerOperation === 'adjustAuthorization')
       continue;
-    const hold = holds.find((h) => h.requests.some((r) => r.operationId === intent.operationId));
-    const since = await reportsCountFrom(runtime, tx, payment.id, hold?.requests ?? [intent]);
-    if (await closedCallShowedCharge(tx, intent.operationId, since?.order)) return true;
+    const about = holds.filter((h) => h.requests.some((r) => r.operationId === intent.operationId));
+    // each hold of a request that made more than one was read, and settled, by itself
+    for (const hold of about.length === 0 ? [undefined] : about) {
+      const reference = about.length > 1 ? (hold?.reference ?? null) : null;
+      const requests = hold?.requests ?? [intent];
+      const since = await reportsCountFrom(runtime, tx, payment.id, requests, reference);
+      if (await closedCallShowedCharge(tx, intent.operationId, since?.order, reference)) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -230,30 +246,65 @@ type Records = Pick<
  * Whether the provider's own answer to a charge of this hold says that it worked. The answer counts from when it is
  * saved, before anything compared it: a charge that stalled can answer after a person looked, or after two people
  * ended the payment, and then nothing else says it yet. The answer to another request under the same number is not
- * this charge (`isOwnHoldSaidChargedByOther`).
+ * this charge (`isOwnHoldSaidChargedByOther`). An answer that names another known hold of the payment is about that
+ * one, whichever hold the charge was asked for.
+ *
+ * The answer of the recorded charge raises no doubt: it is left out when that answer was applied. When two people
+ * recorded the charge from the provider's record it still counts, as that record does (`closedCallShowedCharge`):
+ * who asks about a charged payment leaves the hold of its recorded charge out. "It never arrived" is refused while
+ * such an answer is saved, so one that is there after that confirmation always counts.
  */
 async function isAnsweredCharged(
   runtime: Records,
   tx: Transaction,
   hold: PaymentHold,
+  holds: readonly PaymentHold[],
   attempts: readonly ProviderCallIntent[],
   since: CountsFrom | null,
 ): Promise<boolean> {
-  for (const { operationId, notTakenOrder, resolution } of attempts) {
-    // that answer is the recorded charge
+  for (const { operationId, resolution } of attempts) {
     if (resolution === 'APPLIED') continue;
-    if (!hold.requests.some((request) => request.operationId === operationId)) continue;
+    const isAsked = hold.requests.some((request) => request.operationId === operationId);
     const said = (await listOwnAnswers(tx, operationId)).some(
-      ({ state, savedOrder }) =>
+      ({ state, savedOrder, providerReference: named }) =>
         state === 'SUCCEEDED' &&
         (since === null || savedOrder >= since.order) &&
-        (notTakenOrder === null || savedOrder >= notTakenOrder),
+        (named === null || !holds.some((one) => one.reference === named)
+          ? isAsked
+          : named === hold.reference),
     );
     if (!said) continue;
     const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
     if (!items.some((item) => item.kind === 'PROVIDER_CALL_MISMATCH')) return true;
   }
   return false;
+}
+
+/**
+ * Whether this charge says only what two people found to be false: every answer of its own that it worked was saved
+ * before the look that they confirmed. It is compared late then, and tells nobody anything new. A look says nothing
+ * about another hold, so an answer that names one counts as judged only after a look at that very hold.
+ */
+export async function isAnswerSetAside(
+  runtime: Records,
+  tx: Transaction,
+  charge: ProviderCallIntent,
+): Promise<boolean> {
+  const payment = await runtime.payments.loadPayment(tx, charge.paymentId);
+  if (payment === undefined) return false;
+  const holds = await holdsOf(runtime, tx, payment);
+  const asked = holds.find((h) => h.requests.some((r) => r.operationId === charge.operationId));
+  const worked = (await listOwnAnswers(tx, charge.operationId)).filter(
+    (own) => own.state === 'SUCCEEDED',
+  );
+  for (const { providerReference: named, savedOrder } of worked) {
+    const about = named === null ? asked : holds.find((h) => h.reference === named);
+    if (about === undefined) return false;
+    const { requests, reference } = about;
+    const since = await reportsCountFrom(runtime, tx, payment.id, requests, reference);
+    if (since === null || savedOrder >= since.order) return false;
+  }
+  return worked.length > 0;
 }
 
 export interface SaidOfHolds {
@@ -284,9 +335,12 @@ export async function isHoldSaidCharged(
   said: SaidOfHolds,
 ): Promise<boolean> {
   const since =
-    said.ever === true ? null : await reportsCountFrom(runtime, tx, payment.id, hold.requests);
+    said.ever === true
+      ? null
+      : await reportsCountFrom(runtime, tx, payment.id, hold.requests, hold.reference);
   for (const request of hold.requests) {
-    if (await closedCallShowedCharge(tx, request.operationId, since?.order)) return true;
+    const named = makesHold(request) ? hold.reference : null;
+    if (await closedCallShowedCharge(tx, request.operationId, since?.order, named)) return true;
     if (
       request.command === 'ReleaseReplacedHold' &&
       (await releaseSaidCharged(runtime, tx, payment, request, since))
@@ -298,7 +352,7 @@ export async function isHoldSaidCharged(
   const own = hold.reference === null ? [] : [hold.reference];
   // never set aside, not even by two people
   if (await runtime.providerEvents.isDisputedCharge(tx, { provider, references: own })) return true;
-  if (await isAnsweredCharged(runtime, tx, hold, said.attempts, since)) return true;
+  if (await isAnsweredCharged(runtime, tx, hold, holds, said.attempts, since)) return true;
   if (said.namedOnly === true) {
     if (hold.reference === null) return false;
     const reports = await runtime.providerEvents.listRequestReports(tx, {

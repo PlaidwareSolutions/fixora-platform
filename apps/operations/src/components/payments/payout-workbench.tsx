@@ -299,6 +299,21 @@ function unnamedInWords(request: ReleaseRequest): string | undefined {
     : `The company’s account at the provider also has ${String(count)} payouts that name no request of Fixora and did not fail. Somebody may have made them by hand. Look at them in the provider’s dashboard before you confirm: one may be this money, sent in another amount.`;
 }
 
+/** Why a read settled nothing, and whether asking again helps (G-COM-005-19). */
+function unsettledInWords(read: NonNullable<ReleaseRequest['provider_read']>): string {
+  const asked = `Asked at ${when(read.read_at)}, the provider’s records did not settle it`;
+  if (read.too_early_until !== undefined) {
+    return `${asked}, because that was too soon after the last try to send this payout. A try whose answer got lost can still reach the provider. You can ask again from ${when(read.too_early_until)}.`;
+  }
+  const count = read.unnamed_payouts;
+  if (count === undefined) {
+    return `${asked}. You can ask again later. If it stays so, tell the commerce lead.`;
+  }
+  return count === 1
+    ? `${asked}. The company’s account there also has 1 payout that names no request of Fixora and did not fail. Look at it in the provider’s dashboard. If it has the same amount as this payout, it may be this money: Fixora cannot tell, and asking again does not help. Then tell the commerce lead. Otherwise you can ask again later.`
+    : `${asked}. The company’s account there also has ${String(count)} payouts that name no request of Fixora and did not fail. Look at them in the provider’s dashboard. If one has the same amount as this payout, it may be this money: Fixora cannot tell, and asking again does not help. Then tell the commerce lead. Otherwise you can ask again later.`;
+}
+
 const PRESS_REFRESH = ' Press Refresh in a moment.';
 
 /** The same when two people settle a request whose reports contradict each other (G-COM-005-19). */
@@ -439,7 +454,7 @@ function Undecided({
         {read === null || found
           ? ''
           : read.found === 'NOTHING'
-            ? `Asked at ${when(read.read_at)}, the provider’s records did not settle it. You can ask again later. If it stays so, tell the commerce lead.`
+            ? unsettledInWords(read)
             : `What it showed at ${when(read.read_at)} can no longer be confirmed here. Ask again.`}
       </p>
       {found && mayConfirm ? (

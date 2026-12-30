@@ -159,6 +159,8 @@ export {
   closedCallDoubts,
   closedCallLastShown,
   closedCallShowedCharge,
+  type ClosedCallReadOfObject,
+  listHoldReads,
   isClosedCallReadReplaced,
   latestClosedCallRead,
   readClosedCall,
@@ -207,6 +209,7 @@ export {
 export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
+  standingPayoutFindings,
   newestPayoutReadOf,
   payoutReadOfId,
   readSilentPayout,

@@ -236,4 +236,37 @@ Any change the review asks for goes through `proposeRoleChange` and a second adm
 
 **Revealing contact details (founder round 33, OD-ID-009-02 point 2).** This script cannot call `revealUserContactDetails` (nor `findUsersByEmail`): both are POSTs that take no idempotency key, so the script refuses them, and their bodies (a reason, an email address) would land in the local record as an unsalted hash (G-ID-009-2). As built the reveal has no caller: no Operations or Management screen calls it. Its first caller must send a reason and handle `AUTH_RECENT_SIGN_IN_REQUIRED` (a power action: a sign-in within 15 minutes). G-ID-009-2 must be fixed (write `body_sha256` as `null` for these two operations, or use a keyed HMAC) before this script is ever opened to them.
 
+## Payments and payouts
+
+**OD-W6-08: a named engineer, test money only.** `platform_admin` only, two factors, a sign-in within 15 minutes for every call that changes something, and a reason that is kept in the audit record. No provider is connected in any environment today, so a call that needs one answers `COMMERCE_PROVIDER_NOT_CONFIGURED`. When something went wrong, read [Payment provider outage](payment-provider-outage.md), [Payment dispute item](payment-dispute-item.md) and [Card hold release](card-hold-release.md) first: they say **which** command is right. This list only says what each one is called.
+
+> **Screen in progress (FIX-OPSW-008).** The Operations app's payment pages (`/ops/payments`) offer the same commands with the words that explain them. Until they are live on Staging and rule R-1 is lifted, the script stays the current path.
+
+Every mutation takes `expected_version` (from `getPaymentAsStaff`, `getPayoutAsStaff` or, for an item, the list it is in) and, unless the table says otherwise, a `reason`. No name, address, card number or provider key belongs in a reason. `describe <operation>` prints the whole body.
+
+| What | Operation | Parameters and the rest of the body |
+| --- | --- | --- |
+| See a payment, a payout, the open items | `getPaymentAsStaff`, `getPayoutAsStaff`, `listReconciliationItems` | `paymentId`; `payoutId`; none |
+| See what the provider sent and Fixora could not read | `listUnreadableProviderEvents` | `reconciliationItemId` |
+| Charge finished work | `capturePaymentV2` | `paymentId`. Not `capturePayment`: that is the old form without a reason |
+| Charge again after a decline; look whether a charge worked | `retryDeclinedCapture`; `checkCaptureAgain` | `paymentId` |
+| Refund | `refundPayment` | `paymentId`; `amount` (`{"amount_minor": 1000, "currency": "USD"}` is $10.00) |
+| Send a declined refund again; withdraw one that was never sent | `retryDeclinedRefund`; `withdrawUnsentRefund` | `paymentId`, `refundId` |
+| Write down that a refund the provider did not pay out was given back another way; confirm it; take it back | `proposeRefundOutside`; `confirmRefundOutside`; `withdrawRefundOutside` | `paymentId`, `refundId`, the last two `recordId`; the first takes `amount`, `given_back_on` and `reference`. Another person confirms. **Fixora sends no money for it** |
+| Settle a request that is unclear | `reconcilePayment` | `paymentId`; `operation_id`, `action`: `READ` asks the provider, `CONFIRM` and `CONFIRM_NOT_TAKEN` record what a read showed (`provider_read_id`; mostly by a second person), `SEND_AGAIN` sends the same request once more |
+| Ask the provider about the disputes of a payment | `checkPaymentDisputes` | `paymentId` |
+| Decide a hold that waits for a person | `getKeptHoldOptions`; `proposeKeptHoldCharge`, `confirmKeptHoldCharge`, `withdrawKeptHoldCharge`; `freeKeptHold` | `paymentId`; the proposal takes `amount`, `charged_for` and `evidence`, the next two `decision_id`. Another person confirms |
+| Close an item | `resolveReconciliationItem`; for one that matches no payment `resolveUnmatchedReconciliationItem` | `reconciliationItemId`, the first also `paymentId`. **Closing moves no money and corrects no record.** Close it only when what it tells of is settled |
+| End an item that says that money may be in the wrong place, and that no command settles (`OUTSIDE_NEEDS_TWO`) | `settleReconciliationItemOutside` | `reconciliationItemId`; `action`: `STATE` with a `finding` (the list in the contract), then `CONFIRM` by another person who had no part in that money, with the `statement_id`; `WITHDRAW` by the one who stated it. **It moves no money and corrects no record.** When somebody has to bear a loss, leave the item open and tell the commerce lead |
+| Check whether a payout may go out | `evaluatePayoutEligibility` | `payoutId`; no reason |
+| Release a payout | `releasePayout` | `payoutId` |
+| Settle a payout that is unclear | `reconcilePayout` | `payoutId`; `operation_id`, `action` `READ` or `CONFIRM` (`provider_read_id`; by a second person) |
+| Pay out again | `repeatPayoutRelease` (the same request once more, another person), `retryFailedPayout` (the provider said it failed), `startPayoutAgain` (the request was refused and never arrived) | `payoutId`. The staff view of the payout says in `way_out` which one is open |
+
+**Never try the next command because one was refused.** The refusal says why, and the money may have moved. After no answer, repeat the same call with the printed `--idempotency-key`, never with a new one.
+
+**The script refuses four payment calls**, because they take no idempotency key: `startPayeeOnboarding`, `renewPayeeOnboardingAddress`, `recoverCustomerRecord` and `recoverPayeeAccount`. They are made on the pages of the Management and Operations apps.
+
+## Other calls
+
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

@@ -23,6 +23,7 @@ import {
   INSERT_CLOSED_CALL_FEE_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
+  LIST_CLOSED_CALL_READS_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
 } from './sql.js';
@@ -469,12 +470,14 @@ export async function closedCallLastShown(
  * Whether the provider's record showed the hold of this request as charged, for exactly what was asked or for
  * another amount, and no newer read of the request showed that hold gone. A read that failed or found nothing
  * takes nothing back. `since`: only reads that began then or later. For a charge, a hold, or a request to free
- * one, never for a refund. A plain `SELECT`, so the claim of another call may ask it too.
+ * one, never for a refund. `holdReference`: only what a read of that hold showed, when the request made more than
+ * one. A plain `SELECT`, so the claim of another call may ask it too.
  */
 export async function closedCallShowedCharge(
   tx: Transaction,
   operationId: string,
   since: EventOrder | null = null,
+  holdReference: string | null = null,
 ): Promise<boolean> {
   const where = 'closedCallShowedCharge';
   assertTransaction(tx, where);
@@ -482,8 +485,56 @@ export async function closedCallShowedCharge(
   const { rows } = await tx.query<{ readonly charged: boolean }>(CLOSED_CALL_SHOWED_CHARGE_SQL, [
     operationId,
     since,
+    holdReference,
   ]);
   return rows[0]?.charged === true;
+}
+
+/** One kept read of a request, and the object of the provider that it was about. */
+export interface ClosedCallReadOfObject {
+  readonly id: string;
+  /** The hold that it showed as gone or as charged; `null` when it showed neither. */
+  readonly reference: string | null;
+  readonly gone: boolean;
+  readonly charged: boolean;
+  readonly readAt: Date;
+  /** When the provider was asked, among everything that was kept (G-COM-005-39). */
+  readonly readOrder: EventOrder;
+}
+
+/**
+ * Every kept read of the request for a hold, the newest first, each with the hold it was about: a request can have
+ * made more than one, and one that is gone says nothing about the other. A plain `SELECT`.
+ */
+export async function listHoldReads(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly ClosedCallReadOfObject[]> {
+  const where = 'listHoldReads';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{
+    readonly read_id: string;
+    /** The finding, or nothing when nobody knows when the read began: then it takes nothing back. */
+    readonly proven: ClosedCallFinding;
+    readonly finding: ClosedCallFinding;
+    readonly showed: string | null;
+    readonly reference: string | null;
+    readonly started_at: Date;
+    readonly started_order: number;
+  }>(LIST_CLOSED_CALL_READS_SQL, [operationId]);
+  return Object.freeze(
+    rows.map((row) =>
+      Object.freeze({
+        id: row.read_id,
+        reference: row.reference,
+        gone: row.proven === 'DECLINED',
+        charged: row.finding === 'SUCCEEDED' || row.showed === 'CHARGED',
+        readAt: row.started_at,
+        readOrder: row.started_order,
+      }),
+    ),
+  );
 }
 
 /**
