@@ -99,6 +99,67 @@ export const holdGoneWords = ({ replaces_hold }: Pick<ReadOffer['request'], 'rep
         applied: `The payment has ended. ${NEW_CARD}`,
       };
 
+/**
+ * A hold that was answered with "pending" (G-COM-005-44), by what the provider showed of it since. Each is said
+ * plainly: it is on the card, it was cancelled, or it was never completed.
+ */
+export function pendingHoldWords(
+  request: ReadOffer['request'],
+  shownAs: NonNullable<NonNullable<ReadOffer['confirm']>['hold_shown']>,
+  hold: string,
+) {
+  const isNew = request.replaces_hold === true;
+  if (shownAs === 'MADE') {
+    const next = isNew
+      ? 'Fixora then asks the provider to free the earlier hold.'
+      : 'The card can be charged when the work is completed.';
+    return {
+      title: `Confirm that the hold was made: ${hold}`,
+      found: `showed the hold on the card, with exactly ${hold}.`,
+      effect: `Confirming records the hold of ${hold}, under your name, and closes the open items about it. Nothing is charged by this. ${next} If the job has ended by now, the hold is freed. The server refuses it when a newer report says something else.`,
+      applied: `The hold of ${hold} is recorded. Nothing was charged. ${next}`,
+    };
+  }
+  const why =
+    shownAs === 'CANCELED'
+      ? 'showed the hold as cancelled.'
+      : 'showed that the hold was never completed: a step of the customer or their bank was still missing.';
+  const late = 'If the provider reports this hold all the same later, an open item tells staff.';
+  return {
+    title: `Confirm that there is no hold: asked for as ${hold}`,
+    found: `${why} Nothing is held on the card, and nothing was charged.`,
+    effect: isNew
+      ? `Confirming records that this new hold was not made, under your name, and closes the open items about it. ${NEW_HOLD_AGAIN} ${late}`
+      : `Confirming ends this payment without a hold, under your name, and closes the open items about it. ${NEW_CARD} ${late}`,
+    applied: isNew ? `That is recorded. ${NEW_HOLD_AGAIN}` : `The payment has ended. ${NEW_CARD}`,
+  };
+}
+
+function PendingHoldActions({ context, payment, offer: { request, confirm } }: ReadProps) {
+  const shownAs = confirm?.hold_shown;
+  if (confirm === undefined || shownAs === undefined) return null;
+  const words = pendingHoldWords(request, shownAs, amountText(request.amount));
+  const id = request.operation_id;
+  return (
+    <ConfirmReadForm
+      key={confirm.id}
+      context={context}
+      payment={payment}
+      request={request}
+      read={confirm}
+      id={`hold-confirm-${id}`}
+      testId={`hold-found-${id}`}
+      reportAs={shownAs === 'MADE' ? 'confirm_hold_made' : 'confirm_hold_gone'}
+      title={words.title}
+      found={`Asked ${when(confirm.read_at)}, the provider ${words.found}`}
+      effect={words.effect}
+      applied={words.applied}
+      // it is recorded with its amount, so an unreadable one is not confirmed here
+      valid={shownAs !== 'MADE' || readAmount(request.amount) !== undefined}
+    />
+  );
+}
+
 function HoldActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
   const shown = amountText(request.amount);
   const same = { context, payment, request };
@@ -190,7 +251,11 @@ function ReleaseActions({ context, payment, offer: { request, check, confirm } }
           reportAs="confirm_hold_gone"
           title={`Confirm that the hold is gone: ${shown}`}
           found={`Asked ${when(confirm.read_at)}, the provider showed that the hold of ${shown} is gone. The card was not charged.`}
-          effect="Confirming records the hold as freed, under your name, and closes the open items about it. Nothing can be charged on this payment any more."
+          effect={
+            request.command === 'ReleaseReplacedHold'
+              ? 'Confirming records the earlier hold as freed, under your name, and closes the open items about it. The newer hold stays as it is.'
+              : 'Confirming records the hold as freed, under your name, and closes the open items about it. Nothing can be charged on this payment any more.'
+          }
           applied="The hold is recorded as freed. Nothing was charged."
         />
       )}
@@ -406,6 +471,8 @@ const ACTIONS = {
 } as const;
 
 export function ReadActions(props: ReadProps) {
-  const Actions = ACTIONS[props.offer.subject];
+  const { subject, confirm } = props.offer;
+  const Actions =
+    subject === 'hold' && confirm?.hold_shown !== undefined ? PendingHoldActions : ACTIONS[subject];
   return <Actions {...props} />;
 }
