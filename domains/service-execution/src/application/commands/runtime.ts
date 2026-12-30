@@ -237,17 +237,31 @@ export async function requireIndependentOf(
   runtime: ServiceRuntime,
   userId: string,
   workOrder: WorkOrder,
-): Promise<{ readonly userId: string | null; readonly contractorId: string }> {
+): Promise<void> {
+  requireNotTechnician(await technicianRowOf(runtime, workOrder), userId);
+}
+
+type TechnicianRow = Awaited<ReturnType<ServiceTechnicianPort['ownerOfTechnician']>>;
+
+/** The user and the contractor of the work order's own technician row; `null` when Supply knows none. */
+export async function technicianRowOf(
+  runtime: ServiceRuntime,
+  workOrder: WorkOrder,
+): Promise<TechnicianRow> {
   if (runtime.technicians === undefined) throw portUnavailable();
-  let owner;
   try {
-    owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
+    return await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
   } catch {
     throw portUnavailable();
   }
-  if (owner === null || owner.userId === userId) throw notParticipant();
-  // OD-SVC-003-02 D-5: the staff close also reads the row's contractor
-  return owner;
+}
+
+/** The one comparison of a person with that row (`requireIndependentOf`, `requireIndependentOfJob`). */
+export function requireNotTechnician(
+  row: TechnicianRow,
+  userId: string,
+): asserts row is NonNullable<TechnicianRow> {
+  if (row === null || row.userId === userId) throw notParticipant();
 }
 
 /**

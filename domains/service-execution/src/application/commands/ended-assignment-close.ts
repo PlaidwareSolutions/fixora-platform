@@ -33,8 +33,9 @@ import {
   requestInvalid,
   requestParties,
   requireExpectedVersion,
-  requireIndependentOf,
+  requireNotTechnician,
   result,
+  technicianRowOf,
   unchanged,
   userActor,
 } from './runtime.js';
@@ -64,7 +65,7 @@ export interface CloseAfterAssignmentEndedCommandInput {
 /**
  * D-5: "a staff member independent of the job", from the facts the ports state, each refused with
  * the one non-participant answer: (b) the user of the work order's own technician row (whatever its
- * status) and a row Supply does not know (`requireIndependentOf`); (c) the request's creator, and a
+ * status) and a row Supply does not know (`requireNotTechnician`); (c) the request's creator, and a
  * request Fulfillment does not know; (e) OD-SVC-003-04 option D (founder round 25; plan D-R2): a
  * user who may access the request's property through Customer & Identity (an owner or member of the
  * household holding it, `getPropertyAccess`); (d) a holder of a technician row of any status at the
@@ -87,9 +88,23 @@ export async function requireIndependentOfJob(
     actor.userId,
     ...alsoDecidedBy.map((id) => readId(id, 'also_decided_by')),
   ]);
-  await everyCheck(
-    [...people].map((userId) => () => requireOneIndependent(runtime, userId, workOrder)),
-  );
+  // what is the same for everybody is read once
+  const job: JobFacts = {
+    technician: once(() => technicianRowOf(runtime, workOrder)),
+    parties: once(() => requestParties(runtime, workOrder.serviceRequestId)),
+  };
+  await everyCheck([...people].map((userId) => () => requireOneIndependent(runtime, userId, job)));
+}
+
+interface JobFacts {
+  readonly technician: () => ReturnType<typeof technicianRowOf>;
+  readonly parties: () => ReturnType<typeof requestParties>;
+}
+
+/** One read, at the first use; every later use gets the same answer, a failure as well. */
+function once<T>(read: () => Promise<T>): () => Promise<T> {
+  let answer: Promise<T> | undefined;
+  return () => (answer ??= read());
 }
 
 /** Makes every check: a tie one of them finds counts, also when another could not read its fact. */
@@ -124,11 +139,13 @@ function requireNotOnList(answer: unknown, id: string): void {
 async function requireOneIndependent(
   runtime: ServiceRuntime,
   userId: string,
-  workOrder: WorkOrder,
+  job: JobFacts,
 ): Promise<void> {
   const { technicians, propertyAccess: people } = runtime;
   const company = async (): Promise<void> => {
-    const { contractorId } = await requireIndependentOf(runtime, userId, workOrder);
+    const row = await job.technician();
+    requireNotTechnician(row, userId);
+    const { contractorId } = row;
     await everyCheck([
       async () => {
         const colleague = await readOf(
@@ -146,7 +163,7 @@ async function requireOneIndependent(
     ]);
   };
   const household = async (): Promise<void> => {
-    const parties = await requestParties(runtime, workOrder.serviceRequestId);
+    const parties = await job.parties();
     if (parties === null || parties.requesterUserId === userId) throw notParticipant();
     requireNotOnList(
       await readOf(people && (() => people.propertyIdsOfUser(userId))),

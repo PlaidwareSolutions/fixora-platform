@@ -68,7 +68,13 @@ describe('OD-SVC-003-02: one rule for the staff close and its staff list (lesson
       /await requireIndependentOfJob\(runtime, actor, workOrder, input\.alsoDecidedBy\)/,
     );
     expect(functionBody(code('./ended-assignment-close.ts'), 'requireIndependentOfJob')).toMatch(
-      /await requireIndependentOf\(runtime, userId, workOrder\)/,
+      /requireNotTechnician\(row, userId\)/,
+    );
+  });
+
+  test('the technician of the job is compared in one place, for every staff command', () => {
+    expect(functionBody(code('./runtime.ts'), 'requireIndependentOf')).toMatch(
+      /requireNotTechnician\(await technicianRowOf\(runtime, workOrder\), userId\)/,
     );
   });
 

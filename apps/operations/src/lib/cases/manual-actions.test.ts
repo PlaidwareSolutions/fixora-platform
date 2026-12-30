@@ -309,16 +309,16 @@ describe('the next step after a refused action (G-OPS-006-4)', () => {
       ['WORK_ORDER_STAFF_CLOSE', 'SERVICE_ACTOR_NOT_PERMITTED'],
       ['CREDENTIAL_VERIFY', 'SUPPLY_SELF_APPROVAL_REFUSED'],
     ] as const) {
-      expect(outcomeNextStep(kind, code), code).toMatch(/Ask another staff member/);
-      expect(outcomeNextStep(kind, code), code).not.toContain('assignment has ended');
+      expect(outcomeNextStep(kind, code), code).toBe(
+        'Ask another staff member to propose it again, and others to authorize and execute it. None of them may have a connection to the job or to the company.',
+      );
     }
   });
 
   it('a path to go on with the work after the assignment ended: the staff close is the way out', () => {
-    const text = outcomeNextStep('REJECTION_PATH_CONFIRM', 'SERVICE_ACTOR_NOT_PERMITTED');
-    expect(text).toMatch(/^If the technician’s assignment has ended, nobody can confirm/);
-    expect(text).toContain('“Close the work order (assignment ended)”');
-    expect(text).toContain('Ask another staff member');
+    expect(outcomeNextStep('REJECTION_PATH_CONFIRM', 'SERVICE_ACTOR_NOT_PERMITTED')).toBe(
+      'If the technician chose to go on with the work and their assignment has ended, nobody can confirm that: propose “Close the work order (assignment ended)” instead. In every other case, ask another staff member to propose it again, and others to authorize and execute it. None of them may have a connection to the job or to the company.',
+    );
   });
 
   it('a company that could not be read: propose it again later, not another person', () => {

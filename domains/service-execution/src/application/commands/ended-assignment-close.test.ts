@@ -283,6 +283,15 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     }
   });
 
+  test('the technician and the request of the job are read once, however many people are behind it', async () => {
+    const others = ['00000000-0000-4000-8000-00000000d001', '00000000-0000-4000-8000-00000000d002'];
+    const { code, log } = await run(stage(), { alsoDecidedBy: others });
+    expect(code).toBe('OK');
+    const times = (read: string) => log.filter((entry) => entry === read).length;
+    expect([times('owner'), times('request')]).toEqual([1, 1]);
+    expect([times('access'), times('companies'), times('colleague')]).toEqual([3, 3, 3]);
+  });
+
   test('never a system actor, nor a malformed one: the caller error, before any read', async () => {
     for (const actor of [
       { type: 'system', id: '00000000-0000-4000-8000-00000000a0aa' },
