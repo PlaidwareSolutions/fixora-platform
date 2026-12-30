@@ -18,7 +18,7 @@ import { useClaimDeps, useClaimList } from '../../lib/claims/use-claim-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
-import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { CheckedField, NOT_AN_IDENTIFIER, OPENS_BELOW } from '../checked-field';
 import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
@@ -54,6 +54,7 @@ function OpenById() {
         value={value}
         invalid={value !== '' && !valid}
         error={NOT_AN_IDENTIFIER}
+        hint={OPENS_BELOW}
         onChange={setValue}
       />
       {valid ? (
