@@ -1,0 +1,24 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+
+/** Refunds that the provider's list shows and that Fixora never asked for (FIX-COM-005 box 4). */
+export type FoundRefund = NonNullable<StaffPaymentResponse['found_refunds']>[number];
+
+export const foundRefundsOf = (payment: StaffPaymentResponse): readonly FoundRefund[] =>
+  payment.found_refunds ?? [];
+
+/** The states in which the server records a refund at all; in every other one, a dispute included, it refuses. */
+export const canRecordFound = (payment: Pick<StaffPaymentResponse, 'state'>): boolean =>
+  payment.state === 'CAPTURED' || payment.state === 'PARTIALLY_REFUNDED';
+
+/**
+ * The request to ask about for the whole list, when no refund on the page offers that: Fixora never asked for a
+ * refund of this payment, so it is the charge.
+ */
+export const listRequestApart = (
+  payment: StaffPaymentResponse,
+): StaffPaymentResponse['intents'][number] | undefined =>
+  payment.intents.find(
+    (intent) =>
+      intent.operation_id === payment.refund_list_operation_id &&
+      !payment.refunds.some((refund) => refund.id === intent.refund_id),
+  );

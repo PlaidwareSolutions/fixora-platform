@@ -41,7 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
-  tellOfChargedHold,
+  tellOfKnownPayment,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -485,7 +485,7 @@ async function decide(
       (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
       // told when it was received, or now that the hold is known
       kept.fact.reconciliationItemId ??
-      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
+      (await tellOfKnownPayment(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
@@ -497,7 +497,8 @@ async function decide(
         ? await lockPayoutRelease(payouts, tx, ask.operationId)
         : undefined;
     if (release === undefined || payouts === undefined) {
-      return awaiting('NO_INTENT');
+      // an item that names the payment says it already
+      return awaiting('NO_INTENT', kept.fact.reconciliationItemId);
     }
     const applied = await applyPayoutFact(payouts, tx, release, fact, {
       source,

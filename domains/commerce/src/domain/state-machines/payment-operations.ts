@@ -1376,6 +1376,44 @@ export function takeBackRefund(
 }
 
 /**
+ * A refund that Fixora never asked for (FIX-COM-005 box 4, test money): the provider's whole list shows it as
+ * paid, one person asked for that list and another one confirms exactly this refund. It is recorded as given back,
+ * so it counts against what can still be refunded. Together never more than was charged, and never the whole charge
+ * in one step (OD-COM-003-01): then nothing is recorded and a person keeps the item. The caller proves the list
+ * under the request's and the payment's lock.
+ */
+export function recordFoundRefund(
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly amount: Money;
+    readonly providerReference: string;
+    readonly readByUserId: string;
+    readonly confirmedByUserId: string;
+  },
+): PaymentResult {
+  const operation = 'recordFoundRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertMove(payment, operation);
+  if (input.readByUserId === input.confirmedByUserId) throw precondition('SECOND_PERSON_NEEDED');
+  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+  if (input.refunds.some((r) => r.providerReference === input.providerReference)) {
+    throw precondition('PROVIDER_REFERENCE_MISMATCH');
+  }
+  const paid = input.refunds.filter((r) => r.status === 'COMPLETED');
+  const after = add(refundTotal(payment, paid), amount);
+  const captured = capturedAmount(payment, input.captures);
+  if (compare(after, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  const full = equals(after, captured);
+  if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+  return payment.state === 'PARTIALLY_REFUNDED' && !full ? keep(payment) : move(payment, operation);
+}
+
+/**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
  * reach the captured amount, and otherwise does not move (the completion only). A `DISPUTED` payment whose

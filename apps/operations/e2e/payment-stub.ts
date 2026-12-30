@@ -360,6 +360,8 @@ export class PaymentStub {
   arrivedAfterAll = false;
   /** What the next question about the whole list of refunds finds. */
   refundListMatches = true;
+  /** What a look at the list finds that Fixora never asked for. */
+  refundInList: ReturnType<typeof usd> | undefined;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   /** What the server says about the kept hold of payment 1; the proposal follows from the decisions. */
@@ -555,7 +557,7 @@ export class PaymentStub {
       const extra = sent.filter((f) => !allowed.includes(f));
       const confirmsRead =
         name.endsWith('-reconcile') &&
-        (fields.action === 'CONFIRM' || fields.action === 'CONFIRM_NOT_TAKEN');
+        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND'].includes(String(fields.action));
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -883,10 +885,40 @@ export class PaymentStub {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
     if (fields.action === 'READ' && payment.refund_list_operation_id === intent.operation_id) {
-      if (this.refundListMatches) delete payment.refund_list_operation_id;
+      if (this.refundInList !== undefined) {
+        payment.found_refunds = [
+          {
+            id: uuid(9870 + this.counter),
+            operation_id: intent.operation_id,
+            amount: this.refundInList,
+            read_at: AT,
+            read_by_user_id: ME_ID,
+          },
+        ];
+      } else if (this.refundListMatches) delete payment.refund_list_operation_id;
       return this.waiting({ payment });
     }
     if (fields.action === 'CONFIRM_NOT_TAKEN') return this.endUnarrived(payment, intent, fields);
+    if (fields.action === 'RECORD_FOUND_REFUND') {
+      const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
+      if (one === undefined) return refused('READ_REPLACED');
+      if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      delete payment.found_refunds;
+      payment.refunds = [
+        ...payment.refunds,
+        {
+          id: uuid(9890 + this.counter),
+          payment_id: payment.id,
+          amount: one.amount,
+          status: 'COMPLETED',
+          requested_at: AT,
+          completed_at: AT,
+        },
+      ];
+      payment.state = 'PARTIALLY_REFUNDED';
+      payment.version += 1;
+      return ok({ payment, result: 'APPLIED' });
+    }
     const waits =
       (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
       (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
