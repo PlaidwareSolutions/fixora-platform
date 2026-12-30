@@ -53,6 +53,9 @@ export const withRefused = (
   }),
 });
 
+/** G-FUL-002-3: without it a customer could be told that nobody is available. */
+const OWN_TIE = ' This may be because of your own connection to the job. Ask another staff member.';
+
 /** How many are listed, and how many of them can take the job: said when the list arrives. */
 export function howMany(list: TechniciansForRequestResponse): string {
   const counted = (answer: TechnicianChoice['eligible_now']): number =>
@@ -62,7 +65,13 @@ export function howMany(list: TechniciansForRequestResponse): string {
   // "nobody" only when everybody was read and each answer is a clear no
   const all = list.next_after === null && !list.limit_reached;
   const none = unknown === 0 && all ? 'nobody' : 'none confirmed so far';
-  return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? none : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}`;
+  // the rules exclude everybody: then it may be the reader who has a tie, and others can still be sent
+  const byRule =
+    list.technicians.length > 0 &&
+    list.technicians.every(
+      (one) => one.eligible_now === 'NO' && one.reason_codes.includes('POLICY'),
+    );
+  return `Listed${list.next_after === null ? '' : ' so far'}: ${String(list.technicians.length)}. Can take the job now: ${yes === 0 ? none : String(yes)}.${unknown === 0 ? '' : ` Not known right now: ${String(unknown)}.`}${byRule ? OWN_TIE : ''}`;
 }
 
 /** Why nobody can take the job: each reason of the list, with how many technicians it holds for. */

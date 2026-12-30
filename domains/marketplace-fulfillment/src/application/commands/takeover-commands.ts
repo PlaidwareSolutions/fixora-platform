@@ -9,6 +9,7 @@ import {
   toServiceRequestDto,
 } from '../../domain/aggregates/dto.js';
 import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
   cancelAppointment,
@@ -25,13 +26,16 @@ import {
   type CommandResult,
   type FulfillmentRuntime,
   type UserActor,
+  actorNotPermitted,
   claimOperation,
+  deciders,
   handOver,
   observed,
   readId,
   requestInvalid,
   userActor,
 } from './runtime.js';
+import { tiesOfAll } from './staff-independence.js';
 
 /**
  * `TakeOverServiceRequest` (FIX-FUL-008; founder round 17, GAP-2: "a new staff transition from
@@ -43,7 +47,8 @@ import {
  * one attempt and one audit row are written; the events go through the outbox
  * (`MANUAL_DISPATCH_REQUIRED` naming the ended assignment and its reason, `APPOINTMENT_CANCELLED` per
  * visit). A visit already under way (`EN_ROUTE`, `ARRIVED`) is refused and nothing is written
- * (OD-FUL-008-01): `EndVisitUnderWay` is the staff command for it.
+ * (OD-FUL-008-01): `EndVisitUnderWay` is the staff command for it. A person who is not independent of the job
+ * is refused, as there (G-FUL-002-2).
  */
 
 /** The closed first code of the takeover's decision: why the request is back with a person. */
@@ -58,6 +63,8 @@ export interface TakeOverServiceRequestInput {
   readonly expectedVersion: unknown;
   /** A closed, upper-case reason code (recorded; never free text). */
   readonly reasonCode: string;
+  /** Who proposed and who approved it, when it is an approved manual action; the actor is checked anyway. */
+  readonly alsoDecidedBy?: readonly string[];
 }
 
 export interface TakeOverServiceRequestResult {
@@ -213,6 +220,7 @@ export async function takeOverServiceRequest(
   if (!isCode(input.reasonCode) || !STAFF_TAKEOVER_REASONS.includes(input.reasonCode)) {
     throw requestInvalid(['reasonCode']);
   }
+  const people = deciders(actor, input.alsoDecidedBy);
   return observed(runtime, operation, requestId, async () => {
     if (
       !(await claimOperation(
@@ -244,6 +252,14 @@ export async function takeOverServiceRequest(
     );
     // OD-FUL-008-01: a visit under way needs the checks of `EndVisitUnderWay`; refused before any write
     if (visits.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
+    // G-FUL-002-2: nobody is at the home yet, so a check that cannot be made always waits
+    const ties = tiesOfAll({ parties: runtime.jobParties, logger: runtime.logger }, people);
+    const independence = [
+      await ties.household(request),
+      await ties.company(active.technicianId),
+    ] as const;
+    if (independence.includes('TIED')) throw actorNotPermitted();
+    if (independence.includes('NOT_KNOWN')) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
 
     const ended = await handBackToDispatch(runtime, tx, {
       operation,
