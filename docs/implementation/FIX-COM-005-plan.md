@@ -200,6 +200,15 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | Yes, and **built 2026-12-28**, last part of this file (W-10): `RetryDeclinedCapture` charges it once the work reads completed |
 | A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`): P "G-COM-005-9: a stuck payout never disappears" |
 
+**Money can already be out (2026-12-30).** In these four cases the table above does not hold: the money is not blocked, because it can have left before Fixora learns of it. Each is accepted for test money only, each blocks live keys, and none of them is solved. They are for the owner to answer, one by one, and this box stays open until then.
+
+| Case, by area | Register | What can already be out |
+| --- | --- | --- |
+| Payouts: the provider reports a payout as failed, staff send it again, and then the first one is reported paid | G-COM-002-20 | Both payouts. A person is told only afterwards, and nothing takes one back |
+| Refunds: the provider pays out a refund that it had declined, after a new one went out | G-COM-005-13, point 1 (Z-63) | Both refunds. The check before the new one cannot rule it out |
+| Disputes: a dispute that matches no payment | G-COM-005-7 | The company's payout. Staff see a warning and an item, and nothing stops the payout |
+| Payouts: a refund is reported paid, or a dispute arrives, after the company's payout or a refund went out | G-COM-005-6 for a dispute; for a refund OD-W6-06 | The payout or the refund. Nothing takes it back, and who bears the loss is not decided |
+
 **Found by this reading, and repaired here.** The code let staff close the last alert of a hold whose answer and report disagree, of a hold or charge whose id was already used, and of a charge that only a report or a status read called declined. The payment then waited for good, a new card was refused, and no list showed it. `isLastSignOfStuckRequest` now holds these alerts back (`REQUEST_STUCK`). No state, event, permission or migration changes, and nothing new is sent. Recommended option taken under the part-owner's standing instruction.
 
 | Rule, broken by hand once | Test that failed |
