@@ -53,7 +53,10 @@ export function WorkbenchBody({
               <When iso={technician.status_changed_at} />
             </Fact>
             <Fact label="Company">
-              <Link href={`/ops/credentials/companies/${technician.contractor_id}`}>
+              <Link
+                href={`/ops/credentials/companies/${technician.contractor_id}`}
+                aria-label={`Open company ${shortRef(technician.contractor_id)}`}
+              >
                 {shortRef(technician.contractor_id)}
               </Link>
             </Fact>
