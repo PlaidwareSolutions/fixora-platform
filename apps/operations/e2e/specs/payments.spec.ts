@@ -9,6 +9,7 @@ import {
   signInWithEmailCode,
   stub,
   test,
+  holdReads,
 } from '../fixtures';
 import {
   PAYMENTS_ME,
@@ -50,6 +51,7 @@ async function enter(page: Page, ps: PaymentStub, path: string, me: MeAnswer = P
   stubs.handler = ps.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
+  return { stubs };
 }
 
 const paymentPath = (n: number): string => `/ops/payments/${paymentId(n)}`;
@@ -183,6 +185,69 @@ test('of many reports nobody could read, some are shown, of how many, and every 
   // the button is gone: a keyboard user goes on at the line that says that all are shown
   await expect(form.getByText('73 of 73 reports shown.')).toBeFocused();
   await axe(page);
+  noViolations(ps);
+});
+
+test('the last reports arrive while the person writes the reason: they stay in the field', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.looseItems = [stubItem(2, { kind: 'UNREADABLE_PROVIDER_EVENT', version: 73 })];
+  ps.unreadable = Array.from({ length: 73 }, (_, n) => ({
+    event_id: `evt_${String(n + 1)}`,
+    event_type: 'refund.updated',
+    provider_account: 'acct_test1',
+    payee_organization_id: null,
+  }));
+  await enter(page, ps, '/ops/payments');
+  const form = panel(page, LOOSE);
+  await form.getByRole('button', { name: 'Show every report' }).click();
+  await expect(form).toContainText('50 of 73 reports shown.');
+  const letGo = await holdReads(page, 'unreadable-events');
+  await form.getByRole('button', { name: 'Show more reports' }).click();
+  const reason = form.getByLabel('Reason (required)');
+  await reason.pressSequentially('Looked up');
+  letGo();
+  await expect(form).toContainText('73 of 73 reports shown.');
+  await expect(form.getByRole('button', { name: /^Show/ })).toHaveCount(0);
+  await expect(reason).toBeFocused();
+  await page.keyboard.type(' both');
+  await expect(reason).toHaveValue('Looked up both');
+  noViolations(ps);
+});
+
+test('with more reports to come, and after a refused read, the keyboard goes on at the button', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = new PaymentStub();
+  ps.looseItems = [stubItem(2, { kind: 'UNREADABLE_PROVIDER_EVENT', version: 73 })];
+  ps.unreadable = Array.from({ length: 73 }, (_, n) => ({
+    event_id: `evt_${String(n + 1)}`,
+    event_type: 'refund.updated',
+    provider_account: 'acct_test1',
+    payee_organization_id: null,
+  }));
+  const { stubs } = await enter(page, ps, '/ops/payments');
+  const form = panel(page, LOOSE);
+  const every = form.getByRole('button', { name: 'Show every report' });
+  const more = form.getByRole('button', { name: 'Show more reports' });
+  let refuse = true;
+  stubs.handler = (request) =>
+    refuse && request.path.endsWith('/unreadable-events')
+      ? { status: 403, body: { error: { code: 'POLICY_DENIED', message: 'x' } } }
+      : ps.handler(request);
+  await every.press('Enter');
+  await expect(form.locator('[data-refusal]')).toBeVisible();
+  await expect(form).toContainText('10 of 73 reports shown.');
+  await expect(every).toBeFocused();
+  refuse = false;
+  await page.keyboard.press('Enter');
+  await expect(form).toContainText('50 of 73 reports shown.');
+  await expect(more).toBeFocused();
+  // the next key press reads the rest, without a way back to the button
+  await page.keyboard.press('Enter');
+  await expect(form.getByText('73 of 73 reports shown.')).toBeFocused();
   noViolations(ps);
 });
 
