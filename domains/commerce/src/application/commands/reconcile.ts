@@ -625,19 +625,39 @@ async function releaseReportedSince(
   );
 }
 
-/** Every open item of the payment, or all but the one of a kept hold. The case always has one, from its read. */
+/**
+ * The open items that end when two people settled the hold of this request: every one of the payment, or all but
+ * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
+ * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation.
+ */
 async function openItemsOf(
   runtime: CommerceRuntime,
   tx: Transaction,
-  paymentId: string,
+  { actor, payment, intent }: ConfirmReadInput,
   butKeptHold = false,
 ): Promise<readonly [string, ...string[]]> {
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  const [first, ...others] = items
-    .filter((item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM))
-    .map((item) => item.id);
-  if (first === undefined) throw notApplicable('RESOLVED');
-  return [first, ...others];
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const open = items.filter(
+    (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
+  );
+  if (open.length === 0) throw notApplicable('RESOLVED');
+  const holds = await holdsOf(runtime, tx, payment);
+  const settledHold = holdOfRequest(holds, intent);
+  const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
+  const kept = new Set<string>();
+  for (const hold of holds) {
+    if (hold === settledHold) continue;
+    for (const item of await openItemsAboutHold(runtime, tx, payment, hold)) {
+      if (!own.some(({ id }) => id === item.id)) kept.add(item.id);
+    }
+  }
+  const [first, ...others] = open.map(({ id }) => id).filter((id) => !kept.has(id));
+  if (first !== undefined) return [first, ...others];
+  return [
+    await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+      actor: personActor(actor),
+    }),
+  ];
 }
 
 /** Whether a report that came since the read began says something else than the read. */
@@ -826,7 +846,7 @@ async function confirmHoldChargedByTwo(
     fact.ask.kind === 'RECORDED' && (await isNumberOfOtherCharge(runtime, tx, intent))
       ? fact.ask.amount
       : undefined;
-  const items = await openItemsOf(runtime, tx, payment.id);
+  const items = await openItemsOf(runtime, tx, input);
   const confirmed = confirmReportedCharge(payment, {
     authorizations: await runtime.payments.listAuthorizations(tx, payment.id),
     captures: await runtime.payments.listCaptures(tx, payment.id),
@@ -981,7 +1001,7 @@ async function endPayment(
     readByUserId === null
       ? await itemsToSettle(runtime, tx, intent, actor)
       : // a payment that ends without a charge does not decide what is owed for work that was started
-        await openItemsOf(runtime, tx, payment.id, payment.state === 'CAPTURE_PENDING');
+        await openItemsOf(runtime, tx, input, payment.state === 'CAPTURE_PENDING');
   await runtime.payments.savePayment(tx, ended.change);
   await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   return settled(

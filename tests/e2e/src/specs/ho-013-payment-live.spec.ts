@@ -164,7 +164,6 @@ const raiseSaid = async (job: Job): Promise<unknown> =>
 
 /** The card holds the first price; the provider's reference of that hold. */
 async function holdFirstPrice(page: Page, job: Job): Promise<string> {
-  await cardFormStandIn(page, card());
   await signIn(page, job.owner);
   await page.goto(paymentPage(job));
   await openCardForm(page, job);
@@ -207,9 +206,9 @@ const paymentPage = (job: Job): string => `${WEB_ORIGIN}/service/${job.requestId
 const card = (): string => `pm_standin_${randomUUID()}`;
 const title = (page: Page) => page.getByTestId('payment-status-title');
 
-async function openCardForm(page: Page, job: Job): Promise<string> {
+async function openCardForm(page: Page, job: Job, button = 'payment-start'): Promise<string> {
   const handle = await answerNextPayment({ answer: 'card-form', account: job.account });
-  await page.getByTestId('payment-start').click();
+  await page.getByTestId(button).click();
   const entry = page.getByTestId('payment-entry');
   await expect(entry).toHaveAttribute('data-entry', 'provider');
   await expect(entry).toHaveAttribute('data-phase', 'ready');
@@ -323,11 +322,12 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     expect(await holdsAsked(method)).toHaveLength(1);
   });
 
-  test('H-5: a new total that the homeowner approved is held only when they ask and the provider agrees; a decline keeps the first hold, and two taps ask once', async ({
+  test('H-5: a new total that the homeowner approved is held only when they ask and the provider agrees; after a decline the first hold stays, another card is offered and not the declined one, and two taps ask once', async ({
     page,
     checkAccessibility,
   }) => {
     const job = await pricedJob();
+    const form = await cardFormStandIn(page, card());
     const hold = await holdFirstPrice(page, job);
     expect(await raiseSaid(job)).toBeNull();
     await expect(page.getByTestId('payment-raise')).toHaveCount(0);
@@ -353,14 +353,18 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     });
     expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
 
-    // G-HO-013-H5-1: the bank will not raise it, so a new hold is offered, and what the bank may show is said
+    // G-HO-013-H5-1: the bank will not raise it, so a new hold is offered, and what the bank may show is said.
+    // The card was declined for this total, so only another card or support is offered
     await expect(page.getByTestId('payment-raise-text')).toContainText(
       'Your bank may show both holds for a short time.',
     );
-    await expect(page.getByTestId('payment-raise-other-card')).toBeVisible();
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByTestId('payment-support')).toBeVisible();
+    const other = card();
+    form.use(other);
+    await openCardForm(page, job, 'payment-raise-other-card');
     await answerNextPayment({ answer: 'new-hold', amount_minor: NEW_TOTAL });
-    await expect(ask).toHaveText('Use the card of your earlier hold');
-    await ask.evaluate((button: HTMLElement) => {
+    await page.getByTestId('payment-entry-confirm').evaluate((button: HTMLElement) => {
       button.click();
       button.click();
     });
@@ -375,15 +379,16 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     expect(now.state).toBe('AUTHORIZED');
     expect(now.capture ?? null).toBeNull();
     expect(now.authorizations.map((one) => one.amount)).toEqual([usd(PRICE), usd(NEW_TOTAL)]);
-    // the refused raise and the new hold on the same card: the two taps asked once
+    // the refused raise, and one new hold on the other card: the two taps asked once
     expect(await raisesAsked(hold)).toEqual([String(NEW_TOTAL)]);
-    expect(await newHoldsAsked(hold)).toEqual([{ amount: String(NEW_TOTAL), method: null }]);
+    expect(await newHoldsAsked(hold)).toEqual([{ amount: String(NEW_TOTAL), method: other }]);
   });
 
   test('H-5: when the answer about the new total is lost, the page shows the first hold only and offers no second request, also after a reload', async ({
     page,
   }) => {
     const job = await pricedJob();
+    await cardFormStandIn(page, card());
     const hold = await holdFirstPrice(page, job);
     await approveNewTotal(page, job);
     await page.goto(paymentPage(job));
