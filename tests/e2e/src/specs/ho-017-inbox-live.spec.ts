@@ -116,10 +116,16 @@ test('AC-1: each homeowner sees exactly their own delivered notices, in the serv
   );
   await expect(page.locator(`[data-id="${theirs.notification_id}"]`)).toHaveCount(0);
   await expect(page.locator(`[data-id="${withheld.notification_id}"]`)).toHaveCount(0);
-  // the words are the server's, verbatim
+  // the template holds only the neutral text: the signed-in inbox says what happened
   const firstShown = real.notifications[0];
   if (firstShown === undefined) throw new Error('no notice');
-  await expect(items.first().locator('.notice-body')).toHaveText(firstShown.body);
+  expect(firstShown.body).toBe('You have an update in Fixora.');
+  await expect(items.first().locator('h2')).toHaveText(
+    'Your technician recorded the work as complete',
+  );
+  await expect(items.first().locator('.notice-body')).toHaveText(
+    'Press Open to see what was done.',
+  );
   await expect(page.getByTestId('notifications-link')).toHaveAttribute(
     'data-unread',
     String(await unread(owner)),

@@ -47,6 +47,7 @@ describe('FIX-HO-017 D-3: what the inbox reads', () => {
     expect(read.items).toEqual([
       {
         id: N1,
+        kind: 'WORK_COMPLETED',
         related: { type: 'WORK_ORDER', id: REC },
         subject: 'Work completed',
         body: 'You have an update in Fixora.',
@@ -56,6 +57,7 @@ describe('FIX-HO-017 D-3: what the inbox reads', () => {
       },
       {
         id: N2,
+        kind: 'WORK_COMPLETED',
         related: { type: 'WORK_ORDER', id: REC },
         subject: null,
         body: 'You have an update in Fixora.',
@@ -64,8 +66,15 @@ describe('FIX-HO-017 D-3: what the inbox reads', () => {
         version: 2,
       },
     ]);
-    // the type and topic are not copied: nothing on the screen depends on them
-    expect(JSON.stringify(read)).not.toMatch(/WORK_COMPLETED|service_updates/);
+    // the topic is not copied: nothing on the screen depends on it
+    expect(JSON.stringify(read)).not.toMatch(/service_updates/);
+  });
+
+  it('a notice whose kind is missing or not a code makes the page unreadable', () => {
+    for (const kind of [undefined, null, 7, 'work completed'])
+      expect(parseInboxPage(inboxPage([inboxItem(N1, { notification_type: kind })])).kind).toBe(
+        'unreadable',
+      );
   });
 
   it('a notice with no record is read with none', () => {

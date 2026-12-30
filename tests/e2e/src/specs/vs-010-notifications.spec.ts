@@ -68,8 +68,17 @@ interface Job {
   readonly technician: TestPrincipal;
   readonly tab: Tab;
 }
+/** What the signed-in inbox says while the template holds only the neutral text. */
+const SHOWN: Readonly<Record<string, readonly [heading: string, body: string]>> = {
+  TECHNICIAN_ASSIGNED: [
+    'A technician was assigned to your request',
+    'Press Open to see your request and what happens next.',
+  ],
+  APPOINTMENT_SCHEDULED: ['A time was set for your visit', 'Press Open to see the day and time.'],
+};
 interface InboxNotice {
   readonly id: string;
+  readonly notification_type: string;
   readonly subject: string | null;
   readonly body: string;
 }
@@ -222,7 +231,7 @@ test.describe
 
   /**
    * Homeowner: the inbox screen, opened again, shows exactly the delivered notices: the server's
-   * order, the server's words, the server's unread count.
+   * order, what each kind of notice says, the server's unread count.
    */
   const inboxShowsDelivered = async () => {
     const real = data<{ notifications: InboxNotice[] }>(
@@ -241,8 +250,15 @@ test.describe
     expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-id')))).toEqual(
       real.map((n) => n.id),
     );
-    await expect(items.locator('h2')).toHaveText(real.map((n) => n.subject ?? ''));
-    await expect(items.locator('.notice-body')).toHaveText(real.map((n) => n.body));
+    // what leaves the server stays free of content; the screen names what happened
+    for (const n of real)
+      expect([n.subject, n.body]).toEqual([
+        'An update from Fixora',
+        'You have an update in Fixora.',
+      ]);
+    const shown = real.map((n) => SHOWN[n.notification_type] ?? ['no words', 'no words']);
+    await expect(items.locator('h2')).toHaveText(shown.map(([heading]) => heading));
+    await expect(items.locator('.notice-body')).toHaveText(shown.map(([, body]) => body));
     await expect(page.getByTestId('notifications-link')).toHaveAttribute(
       'data-unread',
       String(delivered.length),

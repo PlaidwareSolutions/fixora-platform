@@ -99,9 +99,23 @@ describe('FIX-HO-017 D-3, D-4: the inbox', () => {
 
   it('a notice without a subject is headed "Notice"', () => {
     const html = renderToStaticMarkup(
-      <InboxList {...props({ items: items(inboxItem(N1, { subject: null })) })} />,
+      <InboxList
+        {...props({ items: items(inboxItem(N1, { subject: null, body: 'Own words.' })) })}
+      />,
     );
     expect(html).toContain(`<h2 id="notice-${N1}" tabindex="-1">Notice</h2>`);
+  });
+
+  it('a notice with only the neutral text says what happened, in its heading and its buttons', () => {
+    const html = renderToStaticMarkup(
+      <InboxList
+        {...props({ items: items(inboxItem(N1, { subject: 'An update from Fixora' })) })}
+      />,
+    );
+    expect(html).toContain('>Your technician recorded the work as complete</h2>');
+    expect(html).toContain('aria-label="Open: Your technician recorded the work as complete"');
+    expect(html).toContain('Press Open to see what was done.');
+    expect(html).not.toContain('You have an update in Fixora.');
   });
 
   it('an empty inbox says so; a stale list says it may be out of date', () => {

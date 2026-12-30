@@ -16,7 +16,7 @@ export const MAX_PAGE = 50;
 
 type Raw = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const RECORD_TYPE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const isRecord = (value: unknown): value is Raw =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const own = (from: Raw, key: string): unknown => (Object.hasOwn(from, key) ? from[key] : undefined);
@@ -33,6 +33,8 @@ export interface RelatedRecord {
 
 export interface InboxItem {
   readonly id: string;
+  /** The server's code of what the notice is about, for the inbox's own words (`words.ts`). */
+  readonly kind: string;
   readonly related: RelatedRecord | null;
   /** The template's one-line subject, or null when the template has none. */
   readonly subject: string | null;
@@ -57,13 +59,14 @@ function readRelated(raw: unknown): RelatedRecord | null | undefined {
   if (!isRecord(raw)) return undefined;
   const type = own(raw, 'type');
   const id = own(raw, 'id');
-  if (typeof type !== 'string' || !RECORD_TYPE.test(type) || !isId(id)) return undefined;
+  if (typeof type !== 'string' || !CODE.test(type) || !isId(id)) return undefined;
   return Object.freeze({ type, id });
 }
 
 function readItem(raw: unknown): InboxItem | undefined {
   if (!isRecord(raw)) return undefined;
   const id = own(raw, 'id');
+  const kind = own(raw, 'notification_type');
   const related = readRelated(own(raw, 'related_record'));
   const rawSubject = own(raw, 'subject');
   const subject = rawSubject === null ? null : serverHeldText(rawSubject, MAX_SUBJECT);
@@ -73,6 +76,8 @@ function readItem(raw: unknown): InboxItem | undefined {
   const version = own(raw, 'version');
   if (
     !isId(id) ||
+    typeof kind !== 'string' ||
+    !CODE.test(kind) ||
     related === undefined ||
     subject === undefined ||
     body === undefined ||
@@ -82,7 +87,7 @@ function readItem(raw: unknown): InboxItem | undefined {
   ) {
     return undefined;
   }
-  return Object.freeze({ id, related, subject, body, deliveredAt, readAt, version });
+  return Object.freeze({ id, kind, related, subject, body, deliveredAt, readAt, version });
 }
 
 /** `listNotifications`'s `data`: the page, or unreadable when any part cannot be read whole. */
