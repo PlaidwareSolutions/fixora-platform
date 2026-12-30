@@ -161,10 +161,12 @@ describe('the buttons on the page', () => {
         }),
         state: 'DISPUTED',
       });
-    expect(actions(beside(PERSON_ID))).not.toContain(`refund-confirm-${REFUND_ID}`);
-    const theirs = beside(READ_ID);
-    expect(actions(theirs)).toContain(`refund-confirm-${REFUND_ID}`);
-    expect(theirs).toContain('the payment stays disputed');
+    // D-9: the page is the same for everybody and says who cannot record it
+    const markup = beside(PERSON_ID);
+    expect(actions(markup)).toContain(`refund-confirm-${REFUND_ID}`);
+    expect(markup).toContain('Whoever asked the provider cannot confirm it');
+    expect(markup).toBe(beside(READ_ID));
+    expect(markup).toContain('the payment stays disputed');
     expect(page(closed('DECLINED', PAID))).not.toContain('stays disputed');
   });
 
