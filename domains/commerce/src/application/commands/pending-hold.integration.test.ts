@@ -649,6 +649,25 @@ describe('a hold, a charge or a release that the provider answered with "pending
         expect(await stateOf(of.id)).toBe(waiting);
       });
 
+      test.each([
+        ['one of them stands after all', () => other.hold],
+        ['a third one, which nobody looked at, stands', () => `pi_${randomUUID().slice(0, 12)}`],
+      ] as const)(
+        'both are settled, and then it is reported that %s: nobody asks for a new hold until a person has looked',
+        async (_what, hold) => {
+          const [first, second] = await order();
+          await settle(first);
+          await settle(second);
+          await reported({ ...other, hold: hold() });
+          expect((await openItems(of.id)).length).toBeGreaterThan(0);
+          await appRejection(
+            operation === 'authorize'
+              ? newPayment(of.job).then((id) => askHold(of.job, id))
+              : askNewHold(of.job, of.id),
+          );
+        },
+      );
+
       test('one of them was charged: two people record that', async () => {
         const [first] = await order();
         await sees(first, ...charged(first, of.amount));
