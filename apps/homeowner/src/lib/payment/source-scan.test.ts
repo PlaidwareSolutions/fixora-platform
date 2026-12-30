@@ -109,8 +109,9 @@ describe('FIX-HO-013 source scans', () => {
     expect(entrySend).not.toContain('idempotencyKey');
     // H-5: the raise is sent once in the module, with the derived key and no amount
     expect(commands.split("'adjustAuthorizationV2'")).toHaveLength(2);
+    expect(commands).toContain('? { expected_version: target.version, scope_version_id: seen }');
     expect(commands).toContain(
-      'body: { expected_version: target.version, scope_version_id: seen },',
+      'idempotencyKey: reference === undefined ? raiseKey(target, seen) : intent.idempotencyKey,',
     );
     expect(commands).not.toMatch(/capturePayment|refundPayment/);
     expect(commands).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
@@ -207,14 +208,14 @@ describe('FIX-HO-013 source scans', () => {
     // the only two places an entry opens
     expect(screen.match(/setEntering\(\{/g)).toHaveLength(2);
     expect(screen).toContain(
-      "if (answer.kind === 'provider') setEntering({ target, entry: answer });",
+      "if (answer.kind === 'provider') setEntering({ target, entry: answer, purpose });",
     );
     const fallback = screen.slice(
       screen.indexOf("if (result.kind === 'not_configured') {"),
       screen.indexOf("if (result.kind === 'try_again') {"),
     );
     expect(fallback).toContain("if (fallbackKindFor(settings.appEnv) === 'fixture') {");
-    expect(fallback).toContain("setEntering({ target, entry: { kind: 'fixture' } });");
+    expect(fallback).toContain("setEntering({ target, entry: { kind: 'fixture' }, purpose });");
     const entry = named('lib/payment/entry.ts');
     expect(entry).toContain("return appEnv === 'production' ? 'unavailable' : 'ask';");
     expect(entry).toContain("return appEnv === 'development' ? 'fixture' : 'unavailable';");

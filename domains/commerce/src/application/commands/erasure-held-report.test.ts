@@ -74,6 +74,8 @@ const COMMERCE_TABLES = [
   ['commerce.not_taken_reads', 'commerce-not-taken-read'],
   ['commerce.not_taken_confirmations', 'commerce-not-taken-confirmation'],
   ['commerce.payout_outcome_reviews', 'commerce-payout-outcome-review'],
+  ['commerce.payee_status_readings', 'commerce-payee-status-reading'],
+  ['commerce.payee_status_items', 'commerce-payee-status-item'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

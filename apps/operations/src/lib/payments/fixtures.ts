@@ -39,6 +39,7 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
     fee_splits: [],
     hold_release: null,
     hold_release_request: null,
+    replaced_hold_releases: [],
     unfinished_work_charge: null,
     charge_difference: null,
     charge_in_doubt: false,

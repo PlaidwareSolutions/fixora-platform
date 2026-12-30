@@ -107,7 +107,7 @@ export type CommandResult =
   /** 403: the server refused this person (the non-participant answer, no reason). */
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   /** The device was offline before the send: nothing was sent (the only "nothing was sent" answer). */
   | { readonly kind: 'offline' }
   /**
@@ -129,6 +129,8 @@ const NOT_AVAILABLE: ReadonlySet<string> = new Set([
 export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
   if (outcome.ok) return { kind: 'accepted', data: outcome.data };
   const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
+  // G-COM-002-7: the company cannot be paid yet; Fixora told a person before it answered
+  if (code === 'COMMERCE_PAYEE_NOT_READY') return { kind: 'not_available', about: 'company' };
   if (code !== undefined && NOT_AVAILABLE.has(code)) return { kind: 'not_available' };
   switch (outcome.state) {
     case 'session_expired':
@@ -203,17 +205,29 @@ export function raiseKey({ paymentId, version }: Target, seen: SeenScope): strin
   return `${paymentId.slice(0, -12)}${tail.toString(16).padStart(12, '0')}`.toLowerCase();
 }
 
+/** The command book's payload of a raise: another scope or another card is another request (G-HO-013-H5-1). */
+export const raisePayload = (target: Target, seen: SeenScope, reference?: string): string =>
+  reference === undefined
+    ? `${String(target.version)}:${seen}`
+    : authorizePayload(target, seen, reference);
+
 export function sendRaise(
   api: Pick<ApiClient, 'call'>,
   target: Target,
   seen: SeenScope,
   intent: Intent,
+  /** The provider's opaque reference of another card, entered on its own page; absent: the same card. */
+  reference?: string,
 ): Promise<ApiResult<unknown>> {
   return api.call('adjustAuthorizationV2', {
     params: { paymentId: target.paymentId },
     // no amount is sent: Fixora holds the price the person approved
-    body: { expected_version: target.version, scope_version_id: seen },
-    idempotencyKey: raiseKey(target, seen),
+    body:
+      reference === undefined
+        ? { expected_version: target.version, scope_version_id: seen }
+        : authorizeBody(target, seen, reference),
+    // with another card the reference is part of the request, so it has the key of its own intent
+    idempotencyKey: reference === undefined ? raiseKey(target, seen) : intent.idempotencyKey,
     correlationId: intent.correlationId,
   });
 }
@@ -225,15 +239,18 @@ const RAISE_CHANGED: ReadonlySet<string> = new Set([
   'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
 ]);
 
-/** Asks for the hold to be raised to the approved price. Nothing is sent while offline. */
+/** Asks for a hold of the approved price: a raise or a new hold. Nothing is sent while offline. */
 export async function attemptRaise(
   deps: CommandDeps & { readonly reread: () => Promise<void> },
   target: Target,
   seen: SeenScope,
+  reference?: string,
 ): Promise<CommandResult> {
   if (!deps.online()) return { kind: 'offline' };
-  const outcome = await deps.run(raiseStep(target), `${String(target.version)}:${seen}`, (intent) =>
-    sendRaise(deps.api, target, seen, intent),
+  const outcome = await deps.run(
+    raiseStep(target),
+    raisePayload(target, seen, reference),
+    (intent) => sendRaise(deps.api, target, seen, intent, reference),
   );
   if (!outcome.ok && outcome.failure.kind === 'api') {
     const { code, correlationId } = outcome.failure;
@@ -273,7 +290,7 @@ export type EntryRequestResult =
   | { readonly kind: 'step_up' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available' }
+  | { readonly kind: 'not_available'; readonly about?: 'company' }
   | { readonly kind: 'offline' }
   /** The card provider could not be reached, or the answer was lost: nothing was authorized. */
   | { readonly kind: 'try_again'; readonly reference?: string };
@@ -294,6 +311,10 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
     return { kind: 'try_again', reference: outcome.failure.correlationId };
   }
   if (code === 'COMMERCE_PAYMENT_ENTRY_HELD') return { kind: 'not_available' };
+  // another card for a new hold: what this page offered is out of date (G-HO-013-H5-1)
+  if (code === 'COMMERCE_PRECONDITION_NOT_MET' || code === 'COMMERCE_AMOUNT_NOT_ALLOWED') {
+    return { kind: 'conflict' };
+  }
   const settled = settleCommand(outcome);
   if (settled.kind === 'unsettled') {
     return settled.reference === undefined
@@ -313,7 +334,8 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
 export type Unsettled =
   | { readonly step: 'create'; readonly after: string | null }
   | { readonly step: 'authorize'; readonly target: Target; readonly reference: string }
-  | { readonly step: 'raise'; readonly target: Target };
+  /** `reference`: the other card that was entered for it. */
+  | { readonly step: 'raise'; readonly target: Target; readonly reference?: string };
 
 /** Whether the server's read still shows what it showed before the unsettled send. */
 export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): boolean {
@@ -337,6 +359,9 @@ export const COMMAND_WORDS = Object.freeze({
   refused: 'You do not have access to pay for this work. Nothing was sent.',
   notAvailable:
     'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
+  /** G-COM-002-7; this wording waits for approval (OD-W6-12). */
+  companyNotReady:
+    'Fixora cannot take the payment for this work yet. Nothing was charged, and the work itself is not affected. The reason is not your card. A person at Fixora has been told. Please try again later.',
   offline:
     'This needs a connection, and nothing was sent. Connect, then try again; it is never authorized twice.',
   unsettledAuthorize:
@@ -362,11 +387,11 @@ export const COMMAND_WORDS = Object.freeze({
   keptPriceChanged:
     'The price has changed since you entered your card. Check the new price on this page before you send.',
   raiseSent:
-    'Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it.',
+    'Fixora asked the card provider to hold the total. This page shows its answer once Fixora has it.',
   raiseOffline: 'This needs a connection, and nothing was sent. Connect, then try again.',
   raiseUnsettled:
-    'Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the new total, ask again; the same request is never sent twice.',
+    'Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the total, ask again; the same request is never sent twice.',
   raiseStepUp:
-    'For your security, holding a new total needs a sign-in from the last 15 minutes. Sign in again, then ask once more.',
-  raiseResend: 'Hold the new total',
+    'For your security, this needs a sign-in from the last 15 minutes. Sign in again, then ask once more.',
+  raiseResend: 'Ask for the hold',
 });

@@ -3865,8 +3865,8 @@
     "/api/v1/payments/{paymentId}/adjust-authorization/v2": {
       "post": {
         "operationId": "adjustAuthorizationV2",
-        "summary": "Raise the hold to the approved price",
-        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
+        "summary": "Hold the approved price again: raise the hold, or make a new one",
+        "description": "AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. Where the hold cannot be raised, was declined to be raised or ran out, and always with payment_method_reference (another card), a new hold is asked for in its place, and the earlier one is freed by itself once the new one stands (ADR-0023 RH-11, RH-12): the bank may show both for a short time, and only the new one is ever charged. A new hold of the same total, once the earlier one ran out, needs a company whose account the provider calls active (COMMERCE_PAYEE_NOT_READY); a higher total never waits for that (G-COM-002-7). The status read says before the request which of the two it will be (hold_replacement). The payment stays AUTHORIZED; the provider is asked after the commit. Refused once anything said that the hold was charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). The payer only, with a recent sign-in. Permission payment.authorize. The body names the approved scope version the payer read with its price; when another one stands, the answer is VERSION_CONFLICT and nothing is asked (G-COM-005-33).",
         "security": [
           {
             "bearerAuth": []
@@ -3966,6 +3966,7 @@
           "COMMERCE_IDEMPOTENCY_MISMATCH",
           "COMMERCE_INVALID_STATE_TRANSITION",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
@@ -3991,7 +3992,7 @@
       "post": {
         "operationId": "preparePaymentEntry",
         "summary": "Prepare the card entry of my payment",
-        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
+        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment, or of an AUTHORIZED one that needs a new hold (hold_replacement or hold_raise of the status read; the refusals of adjustAuthorization apply), asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
         "security": [
           {
             "bearerAuth": []
@@ -4077,13 +4078,16 @@
           "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
           "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
           "COMMERCE_PARTIES_UNAVAILABLE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_ENTRY_HELD",
           "COMMERCE_PAYMENT_ENTRY_UNAVAILABLE",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
           "COMMERCE_PROVIDER_NOT_CONFIGURED",
           "COMMERCE_REQUEST_INVALID",
           "COMMERCE_WRITE_CONFLICT",
@@ -4327,6 +4331,7 @@
           "COMMERCE_IDEMPOTENCY_MISMATCH",
           "COMMERCE_INVALID_STATE_TRANSITION",
           "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYEE_NOT_READY",
           "COMMERCE_PAYMENT_METHOD_NOT_READY",
           "COMMERCE_PORT_UNAVAILABLE",
           "COMMERCE_PRECONDITION_NOT_MET",
@@ -30866,7 +30871,7 @@
       "post": {
         "operationId": "assignTechnician",
         "summary": "Assign a technician (manual dispatch)",
-        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the technician is refused (OD-SEC-H-S1-01, G-FUL-002-2). Permission dispatch.assign.",
+        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member who is not independent of the job or of the technician is refused, as for endVisitUnderWay (OD-SEC-H-S1-01, G-FUL-002-2, G-FUL-002-3). Permission dispatch.assign.",
         "security": [
           {
             "bearerAuth": []
@@ -31003,7 +31008,7 @@
       "post": {
         "operationId": "takeOverServiceRequest",
         "summary": "Take over an assigned or scheduled request (staff)",
-        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. A person who is not independent of the job is refused, as for endVisitUnderWay: 403 FULFILLMENT_ACTOR_NOT_PERMITTED; when that cannot be read, 503 FULFILLMENT_PORT_UNAVAILABLE (G-FUL-002-3). Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -31111,6 +31116,7 @@
           "FULFILLMENT_IDEMPOTENCY_MISMATCH",
           "FULFILLMENT_INVALID_STATE_TRANSITION",
           "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
@@ -61166,7 +61172,7 @@
         }
       },
       "AdjustAuthorizationRequest": {
-        "description": "The payer asks for the hold to be raised to the approved price: the version read, and the approved scope version the payer read with it. No amount.",
+        "description": "The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount.",
         "type": "object",
         "required": [
           "expected_version",
@@ -61182,6 +61188,10 @@
             "description": "As in AuthorizePaymentV2Request.",
             "type": "string",
             "format": "uuid"
+          },
+          "payment_method_reference": {
+            "type": "string",
+            "pattern": "^[\\\\x21-\\\\x7e]{1,255}$"
           }
         }
       },
@@ -62226,7 +62236,7 @@
         }
       },
       "PaymentAuthorization": {
-        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.",
+        "description": "A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one.",
         "type": "object",
         "required": [
           "id",
@@ -62255,6 +62265,13 @@
           "authorized_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "replaces_hold": {
+            "description": "Present on a new hold that took the place of the one before it (ADR-0023 RH-11): the bank may show both for a short time. Absent on a raise, which is the same hold.",
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         }
       },
@@ -62985,6 +63002,7 @@
               "version",
               "state_changed_at",
               "hold_raise",
+              "hold_replacement",
               "hold_release"
             ],
             "additionalProperties": false,
@@ -63028,6 +63046,40 @@
                   "CHECKING",
                   null
                 ]
+              },
+              "hold_replacement": {
+                "description": "G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. Null: no new hold is needed, or it cannot be asked now.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "reason",
+                  "standing",
+                  "both_holds_may_show"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "NEW_TOTAL",
+                      "HOLD_RAN_OUT"
+                    ]
+                  },
+                  "standing": {
+                    "type": "string",
+                    "enum": [
+                      "NEEDED",
+                      "WAITING",
+                      "NOT_RAISED",
+                      "CHECKING"
+                    ]
+                  },
+                  "both_holds_may_show": {
+                    "type": "boolean"
+                  }
+                }
               },
               "hold_release": {
                 "description": "G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole card hold is freed. PENDING: Fixora asked the provider to free it; `state` still reads AUTHORIZED. RELEASED: the hold is gone; `state` then reads CREATED, because nothing is held. Null: no release. While it is not null, `state` alone does not say what may be done: no charge, raise or new payment is possible, nothing was charged and no fee was taken. A client that does not know a value must offer no action.",
@@ -63323,6 +63375,7 @@
           "requests",
           "hold_release",
           "hold_release_request",
+          "replaced_hold_releases",
           "unfinished_work_charge",
           "charge_difference",
           "charge_in_doubt",
@@ -63638,6 +63691,101 @@
               }
             }
           },
+          "replaced_hold_releases": {
+            "description": "Each hold that a new one took the place of, oldest first, and what became of freeing it (ADR-0023 RH-12). Fixora asks by itself, so it names no person. It is not among `requests` or `intents`.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "operation_id",
+                "amount",
+                "asked_at",
+                "resolution",
+                "resolved_at",
+                "reconciliation_item_id",
+                "provider_read",
+                "provider_answer",
+                "freed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "operation_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/PositiveMoney"
+                },
+                "asked_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "resolution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "APPLIED",
+                    "RECONCILIATION",
+                    null
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "reconciliation_item_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "provider_read": {
+                  "description": "What the latest staff-asked read found once the provider had refused the request: DECLINED says that the hold is gone; null when none was made. It is not a result until a person confirms it by its id.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "id",
+                    "found",
+                    "read_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "found": {
+                      "type": "string",
+                      "enum": [
+                        "SUCCEEDED",
+                        "DECLINED",
+                        "NOTHING"
+                      ]
+                    },
+                    "read_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "provider_answer": {
+                  "$ref": "#/components/schemas/ProviderAnswer"
+                },
+                "freed": {
+                  "description": "The provider confirmed that this hold is gone, in its answer or in a report after it had refused the request. Never while it also says that the hold was charged.",
+                  "type": "boolean"
+                }
+              }
+            }
+          },
           "payer_user_id": {
             "type": "string",
             "format": "uuid"
@@ -63726,6 +63874,13 @@
                     "AdjustAuthorization",
                     "CapturePayment",
                     "RefundPayment"
+                  ]
+                },
+                "replaces_hold": {
+                  "description": "Present on an AdjustAuthorization that asked for a new hold in place of the earlier one, not for a raise (ADR-0023 RH-11).",
+                  "type": "boolean",
+                  "enum": [
+                    true
                   ]
                 },
                 "amount": {

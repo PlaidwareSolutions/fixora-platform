@@ -313,7 +313,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       // a user is the actor of the audited script; the route's staff key is the HTTP matrix's. The
       // command's own rule: nobody dispatches themself (OD-SEC-H-S1-01)
       expect: {
-        requester: 'ok',
+        requester: NOT_PERMITTED,
         otherHomeowner: 'ok',
         otherTech: 'ok',
         noRowUser: 'ok',
@@ -368,7 +368,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
           }),
         );
       },
-      expect: ALL_USERS,
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED, offeredTech: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {

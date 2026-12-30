@@ -164,9 +164,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       ...responseSchemas(op).flatMap((schema) => propertyNames(schema)),
     ];
     expect(names.filter((name) => CARD_DATA.test(name))).toEqual([]);
-    // the one provider-originated input is the opaque method reference, on authorize only
+    // the one provider-originated input is the opaque method reference: for a first hold, or a new one
     expect(names.includes('payment_method_reference')).toBe(
-      id === 'authorizePayment' || id === 'authorizePaymentV2',
+      ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2'].includes(id),
     );
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
@@ -489,6 +489,48 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
     expect(advances).toHaveLength(before);
     expect(byId('getPayment').afterReplay).toBeUndefined();
     expect(byId('createPayment').afterReplay).toBeUndefined();
+  });
+});
+
+describe('G-COM-002-7: whether the company can be paid is asked before a hold', () => {
+  const PAYEE_NOT_READY = 'COMMERCE_PAYEE_NOT_READY';
+  // both hold requests name the scope the payer saw; the retired first versions hold nothing, so they ask nothing
+  const HOLDS = ['adjustAuthorizationV2', 'authorizePaymentV2'];
+
+  test('by the two requests that can make a hold, and by neither retired one', async () => {
+    const questions: unknown[] = [];
+    const stub = stubCommerceRoutes();
+    const routes = commerceRoutes({
+      ...stub,
+      application: {
+        ...stub.application,
+        payeeStatus: {
+          askBeforeFirstHold: (input: unknown) => {
+            questions.push(input);
+            return Promise.resolve();
+          },
+        },
+      } as unknown as typeof stub.application,
+    });
+    const paymentId = '00000000-0000-4000-8000-000000000001';
+    const userId = '00000000-0000-4000-8000-000000000003';
+    const request = {
+      params: { paymentId },
+      actor: { kind: 'user', id: userId },
+    } as never;
+    for (const id of HOLDS) {
+      questions.length = 0;
+      const route = routes.find((one) => one.operationId === id);
+      expect(route?.beforeTransaction, id).toBeDefined();
+      await route?.beforeTransaction?.(request);
+      expect(questions, id).toMatchObject([{ actor: { userId }, paymentId }]);
+      expect(route?.errors, id).toContainEqual(expect.objectContaining({ code: PAYEE_NOT_READY }));
+    }
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      const route = routes.find((one) => one.operationId === id);
+      expect(route, id).toBeDefined();
+      expect(route?.beforeTransaction, id).toBeUndefined();
+    }
   });
 });
 

@@ -285,7 +285,7 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 ### 11.2 Open
 
 - OD-COM-003-02: an equal or lower price offers nothing and stays undecided.
-- G-HO-013-H5-1: no way to another card after repeated declines. Blocks live keys.
+- G-HO-013-H5-1: no way to another card after repeated declines. Blocks live keys. Part (i) is section 12.
 - G-HO-013-H5-2: Stripe's incremental authorization is not confirmed for Fixora's pricing. Blocks live keys.
 - The new sentences are drafts on the OD-W6-12 list.
 
@@ -297,7 +297,33 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 - **Broken by hand, each caught and restored:** an earlier request offers nothing; any earlier raise counts whatever its version; an open item still reads "waiting"; the shared function without the earlier-request rule; a failed read of the price as "nothing"; no provider check; a random key; an unknown word passed over; a refused raise not read as a change; a button while the answer is unclear.
 - **Found by the browser test:** the client library sends a uuid as the key and nothing else, so the key is a uuid made from the payment's id and version.
 
-## 12. The price on the page is the price that is held (G-COM-005-33, 2026-12-29)
+## 12. A new hold in place of the old one (G-HO-013-H5-1, part (i), 2026-12-29)
+
+**Sources:** ADR-0023 RH-11 to RH-15, ADR-0021 (the amendment of 2026-12-29), Commerce specification (the amendment of the same date). Accepted by the engineering lead; the recommended option under the part-owner's standing instruction; test money only.
+
+### 12.1 Decisions
+
+| # | Topic | Decision | Rejected |
+| --- | --- | --- | --- |
+| NH-1 | **Order** | The new hold first, the old one freed after it is confirmed | Freeing first: nothing held in between |
+| NH-2 | **Which way** | The server chooses: a raise where the account can do it; a new hold otherwise, after a declined raise, and always with another card | The page choosing |
+| NH-3 | **The card** | The same one, read by the adapter from the old hold; or another, entered as for a first hold | Storing a card reference |
+| NH-4 | **Freeing the old hold** | `ReleaseReplacedHold`, internal, once for each hold, recorded with the new hold and sent by the regular check | A send inside the answer's transaction |
+| NH-5 | **The page** | Says before the press that the bank may show both holds for a short time. Nothing says the extra work is covered until it is held | Saying it afterwards |
+| NH-6 | **A hold that ran out** | The same path, also for an unchanged price | A dead end with support only |
+| NH-7 | **No card holds it** | The old hold stays, a person has an item, a card can be entered later | Charging the old total: an owner's rule (OD-COM-001-01) |
+
+### 12.2 Tests
+
+- **Real PostgreSQL, scripted provider** (`replacement-hold.integration.test.ts`): the path on the same card and on another one, declines, lost and unclear answers, two sends at once, a job that ends while both stand, a release that fails, news that the old hold was charged, a hold that ran out.
+- **Adapter** (`platform/payments-stripe`): the card read from the old hold, the request, the search after a lost answer.
+- **Pages** (`lib/payment`, `components/payment`; Operations `lib/payments`), and in the browser `ho-013-payment-live.spec.ts` and `ho-013-payment-states.spec.ts`.
+
+### 12.3 Open
+
+What the register names under G-HO-013-H5-1 as still open.
+
+## 13. The price on the page is the price that is held (G-COM-005-33, 2026-12-29)
 
 | # | Decision | Rejected |
 | --- | --- | --- |

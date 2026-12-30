@@ -556,9 +556,13 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
     );
     const many = (text: string) => sql(text, [[...ids, ...payoutIds] as unknown as string]);
     return JSON.stringify({
-      // plan D-4: the scripted provider's call count of every method (no denial may call it)
+      // plan D-4: the scripted provider's call count of every method (no denial may call it), but for the
+      // question whether a company's account is active: it moves nothing, and it comes before the
+      // transaction in which the command finds that this staff member belongs to the company (G-COM-002-7)
       providerCalls: Object.fromEntries(
-        Object.entries(fake.scripts).map(([method, script]) => [method, script.callCount]),
+        Object.entries(fake.scripts)
+          .filter(([method]) => method !== 'getPayeeStatus')
+          .map(([method, script]) => [method, script.callCount]),
       ),
       payments,
       children,
@@ -1427,6 +1431,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (40 routes x 16 actor ki
           verifier: createTestWebhookVerifier({ secret }),
           database: a().database,
           recorder,
+          payeeChanged: () => Promise.resolve(),
         }),
       ),
       logger,

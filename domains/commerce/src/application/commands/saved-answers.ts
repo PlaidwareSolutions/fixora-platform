@@ -52,6 +52,7 @@ export const SAVED_ANSWERS_SETTINGS = Object.freeze({
 const PAYMENT_CALLS = [
   'authorize',
   'adjustAuthorization',
+  'replaceAuthorization',
   'capture',
   'refund',
   'releaseAuthorization',

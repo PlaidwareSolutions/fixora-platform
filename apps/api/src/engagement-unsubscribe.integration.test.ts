@@ -262,10 +262,12 @@ describe('FIX-ENG-007 Part B: the unsubscribe routes over the real pipeline', ()
     const promotional = await seed('PROMOTIONAL');
     const service = await seed('TRANSACTIONAL');
     const good = token(promotional.notificationId);
+    // About one signature in 1,000 already ends in 'AA': the forged one has to differ from it.
+    const forged = `${good.slice(0, -2)}${good.endsWith('AA') ? 'BB' : 'AA'}`;
     const rows = await written();
     const refusals = [
       await post({ token: 'not-a-token' }),
-      await post({ token: `${good.slice(0, -2)}AA` }),
+      await post({ token: forged }),
       await post({ token: token(promotional.notificationId, { ring: OTHER }) }),
       await post({
         token: token(promotional.notificationId, { at: new Date(Date.now() - 7_200_000) }),

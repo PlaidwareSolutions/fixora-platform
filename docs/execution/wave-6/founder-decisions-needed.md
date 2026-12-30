@@ -375,6 +375,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Dispatch and diagnostic fees, and payment for work done so far, may need a charge that differs from the approved price. The direction does not answer this question; it makes the answer necessary (C-5). The placeholder below stands.
 
+**A second case, 2026-12-29 (G-HO-013-H5-1).** Dana approved $125.00, and later $185.50 with extra work. No card of hers holds the new total; the $125.00 is still held. May staff charge the $125.00, and who then carries the $60.50: Dana later, the company, or Fixora? A payment is charged once, so Fixora could not collect the rest. **Now (fails closed):** nothing is charged, the old hold stays until the bank lets it go, a person has an item, and Dana can enter another card at any time. **Recommendation (engineering, labelled):** staff may order the charge of the old total, with a reason, only while no request for a new hold is open or unclear, and the difference stays in sight as an open item. How it is paid is the owner's rule. **Not built.**
+
 - **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
 - **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
 - **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
@@ -532,8 +534,15 @@ Not a founder decision. OD-W6-21 option A has a person run the provider's hosted
 - **Question.** Which settings does a company's account get? Stripe takes them once, when the account is created.
 - **Options.** (A) Express dashboard; Stripe carries losses and takes its card fee from the company. (B) The same with Stripe's full dashboard. (C) Stripe carries losses and bills the card fee to Fixora, which contradicts OD-W6-05.
 - **Recommendation (engineering).** A. In A and B a company can still give refunds and answer disputes on Stripe's own page.
-- **Before it is switched on.** Commerce must read the account's status at the provider and take only `ACTIVE`. The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
+- **Before it is switched on.** Commerce reads the account's status at the provider and takes only `ACTIVE` (built, see below). The manual payout schedule is built (ADR-0021, amendment "Stripe never pays a company out by itself"): a company gets no sign-up page until Stripe has confirmed it. Counsel and Stripe's written answers of P2-O4 are still owed before live money.
 - **Placeholder until decided (fails closed).** No company account is opened.
+
+**The account's status is read, 2026-12-29 (on its branch; ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active").** Recommended option taken under the part-owner's standing instruction. A company is charged for and paid out only on the provider's own recent answer `ACTIVE`. Payouts, card entry and first holds are covered. Refunds, releases of holds, charges and raises never wait for it. Proven against the scripted provider only.
+
+- **Waits for approval:** the sentence the homeowner reads when a payment cannot start yet, and the text staff read on the item `PAYEE_NOT_READY`.
+- **Still open, proposed:** tell staff **before** a homeowner is stopped, when a company without an active account has a job with an approved price. It needs a rule for companies that take jobs before payments are switched on. Until then a person is told at the first stopped payment.
+- **Open before live keys:** should a first hold that is sent again ask for the account's status again? Today only a new request asks. A hold request the provider did not take may go out again later with the same key, and the provider does not decline it while charges are still enabled for the company. Owner: the lead.
+- **Before it is switched on:** subscribe the endpoint to `account.updated` and see one arrive.
 
 ### G-COM-002-11 A started onboarding cannot be given a new hosted address, and an unclear onboarding call has no staff close (lead item; raised by the FIX-COM-002 Part 11 plan, P11-4)
 
@@ -1388,6 +1397,17 @@ Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 
 Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Since 2026-12-29 this is every job with approved extra work that costs more**, because raises are switched off (G-HO-013-H5-2): the page says that nothing confirms the new total, and shows support; staff get an item that the provider did not take the request, one for every press, because the page still offers a button that cannot work now; nobody can charge the old or the new total. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
+
+**Part (i) built, 2026-12-29 (test money only; ADR-0023 RH-11 to RH-15; the paragraph above says what was before).** A new hold for the full new total is asked for, on the same card or on another one, and the old hold is freed once the new one is confirmed. The same way serves a hold that ran out. When every card declines, the old hold stays, a person has an item, and Dana can come back and enter a card later.
+
+**Still open:**
+- **Part (ii), the charge of the old total when no card holds the new one:** an owner's rule, the second case of OD-COM-001-01. Not built.
+- **A replaced hold that is said to be charged:** the new hold is then not charged, a person has an item, and no command ends that state yet.
+- **A late report about a new hold that was declined:** it is kept with the request, and nobody is told of it by itself.
+- **Freeing the earlier hold is asked for once by itself.** After a refusal a person looks (RH-13); one more try by itself is not built. The items that such a case leaves say when nothing is left to do, and a person closes them (OD-W6-25 A).
+- **A new hold that the provider made for another amount than asked:** a person has an item, and no command ends that state yet.
+- **Not seen in the sandbox:** the same card after a hold that the provider ended by itself (seven days). When no card can be read, nothing is sent and a card is entered. The rest is proven on a connected test account.
+- **The new sentences** wait for approval like the other payment sentences.
 
 ### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
 
