@@ -93,6 +93,39 @@ function withoutPayment(item: OpenItem, mayClose: boolean, mayOnboard: boolean):
     : `${NO_PAYMENT} Your account can see it, but not close it.`;
 }
 
+/**
+ * Which record at the provider an item's report is about, and the reported amount, so staff can find it
+ * there (G-COM-004-9). A reference may name the company's account at the provider before the record.
+ */
+export function ProviderRecord({ item }: { readonly item: OpenItem }) {
+  // an API of the version before this one does not send the field
+  const record = item.provider_record as OpenItem['provider_record'] | undefined;
+  if (record === null || record === undefined) return null;
+  const { reference, amount, occurred_at: at } = record;
+  const cut = reference?.indexOf('/') ?? -1;
+  return (
+    <span className="hint" data-provider-record={item.id}>
+      {reference === null ? (
+        'The provider’s report names no record'
+      ) : cut < 1 ? (
+        <>
+          Look up at the provider: <code>{reference}</code>
+        </>
+      ) : (
+        <>
+          Look up at the provider: <code>{reference.slice(cut + 1)}</code>, in the company account{' '}
+          <code>{reference.slice(0, cut)}</code>
+        </>
+      )}
+      . {amount === null ? 'It names no amount.' : `Reported amount: ${amountText(amount)}.`}{' '}
+      Reported for {when(at)}.
+      {reference === null
+        ? ` Search at the provider by ${amount === null ? 'the time' : 'the amount and the time'}.`
+        : ''}
+    </span>
+  );
+}
+
 export function ItemTable({
   data,
   mayClose = false,
@@ -135,7 +168,8 @@ export function ItemTable({
               )}
               {item.payment_id === null && item.payout_id === null
                 ? withoutPayment(item, mayClose, mayOnboard)
-                : null}
+                : null}{' '}
+              <ProviderRecord item={item} />
             </Cell>
           </tr>
         ))}
@@ -255,6 +289,9 @@ export function CloseUnmatchedForm({
       </p>
       {/* a report that came since is another version of the item: what was read is then dropped */}
       <UnreadableReports key={item.version} context={context} item={item} />
+      <p>
+        <ProviderRecord item={item} />
+      </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
@@ -456,7 +493,10 @@ export function PaymentList() {
       ? settled
       : undefined;
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
+  const readFailed =
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined);
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
+  const around = { ...shell, staleLists: actionsOff, readFailed, readingAgain: items.busy };
   return (
     <>
       <PageHead
@@ -479,17 +519,19 @@ export function PaymentList() {
       <section aria-labelledby="open-items-title" data-section="open-items">
         <h2 id="open-items-title">Open items</h2>
         {state.phase === 'loading' ? <Loading>Reading the open items.</Loading> : null}
-        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
+        {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} reads="unsaid" /> : null}
         {state.phase === 'ready' ? (
           <>
-            {state.stale === undefined ? null : <PaymentNotice refusal={state.stale} />}
+            {state.stale === undefined ? null : (
+              <PaymentNotice refusal={state.stale} reads="unsaid" />
+            )}
             <ItemTable data={state.data} mayClose={mayClose} mayOnboard={mayOnboard} />
           </>
         ) : null}
       </section>
       <div data-section="actions">
         {done}
-        {notice}
+        <ShellContext.Provider value={around}>{notice}</ShellContext.Provider>
         {panels}
         {settledCompany === undefined ? null : (
           <p data-testid="company-settled">
@@ -499,9 +541,7 @@ export function PaymentList() {
           </p>
         )}
         {deps === undefined ? null : (
-          <ShellContext.Provider
-            value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
-          >
+          <ShellContext.Provider value={around}>
             {companies.length === 0 ? null : (
               <section
                 className="card deeds"

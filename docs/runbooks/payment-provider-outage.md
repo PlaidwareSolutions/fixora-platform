@@ -33,9 +33,9 @@ request again on its own.
 | --- | --- |
 | 503 `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE`; log `commerce: a payment entry was not made` | the card form could not be opened; no money moved |
 | Open item `PROVIDER_NOT_APPLIED` | the provider did not take the request: it was too busy (429), it could not be reached, or it refused |
-| Open item `PROVIDER_OUTCOME_UNKNOWN` | **nobody knows** whether the money moved: a timeout, a connection lost after sending, or an answer Fixora cannot read |
+| Open item `PROVIDER_OUTCOME_UNKNOWN` | **nobody knows** whether the money moved: a timeout, a connection lost after sending, an answer Fixora cannot read, or a wrong or withdrawn key ("First five minutes", step 1) |
 | Open item `PROVIDER_CALL_NOT_SENT` | the request was held back or never went out |
-| Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A lasting `PROVIDER_REJECTED` points at a wrong or withdrawn key |
+| Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A wrong or withdrawn key shows here as `PROVIDER_OUTCOME_UNKNOWN`, as an outage does: a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key. No record: press **Check with the provider** once; an older record: check its time |
 | Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
 | Operations app, Job failures: a `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
 | `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
@@ -46,8 +46,12 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 
 ## First five minutes
 
-1. Is it the provider (status page, every request failing) or Fixora (one payment, or
-   `PROVIDER_REJECTED` everywhere)?
+1. Is it the provider (its status page says so, every request fails), one payment, or the key? **A wrong
+   or withdrawn key also makes every request fail as unclear**, exactly as an outage does. If the status
+   page is fine, press **Check with the provider** on a payment. Then look in the Operations app, Job
+   failures, for `commerce-staff-provider-reads` with `PROVIDER_REJECTED`: it points at the key (step 2 of
+   "Steps"). The worker's own checks do not open this record, so without that press its absence
+   proves nothing. An older record: check its time.
 2. Check that `/health/ready` is 200 and that `fixora-worker` runs: its jobs find the unfinished requests.
 3. Note the UTC start time.
 4. Tell the staff who handle payments the one rule above. Close no item yet: closing one can let staff
@@ -122,9 +126,10 @@ the check, not about one payment (only `PROVIDER_REFUSED` can come from one), an
 
 | Job type | What it means | What to do |
 | --- | --- | --- |
-| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, steps 1 and 2 above. Refused: a wrong or withdrawn key, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
+| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, or the key is wrong or withdrawn (this check cannot tell them apart; a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key), steps 1 and 2 above. Refused: a key that may not do this, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
 | `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
 | `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
+| `commerce-staff-provider-reads` | the provider refused a question that somebody's request made Fixora ask (`PROVIDER_REJECTED`; a wrong key or account too, although the page then says that the answer is not known), or a step that is switched off here, such as company sign-up or payouts: nothing was asked; or it answered something Fixora cannot read (`PROVIDER_INVALID_RESPONSE`). It opens at the first one, not after five, and "Attempts" always shows 1 | Refused: ask for the same thing about another payment of another company. If that is refused too, the key is wrong or withdrawn: tell the engineering lead. If it works, only the first payment, or that company's account, is refused: look at it at the provider. Unreadable: the provider, or something between Fixora and the provider, answered in a form Fixora cannot read; tell the engineering lead. The record closes at the next question the provider answers, also one about another payment |
 
 The code `CHECK_OUT_OF_TIME` means that the check ran, but its time was over before it was done, every time.
 

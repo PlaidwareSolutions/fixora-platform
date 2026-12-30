@@ -16,9 +16,11 @@ import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
 /**
  * `GetReconciliationStatus` (Commerce section 8; FIX-OPSW-008 S-1): the open reconciliation items,
  * oldest first, so a person can find what waits. An item names a payment, a payout, both or neither
- * (G-COM-004-9). Never the provider's reference nor who resolved an item; the provider's event ids only
- * where the item is about events nobody could read, because a person must look them up (G-COM-006-3). The route
- * authorised `payment.staff-read`.
+ * (G-COM-004-9). An item that a report of the provider opened names the provider's record and the
+ * reported amount, so a person can find it there (G-COM-002-5). The provider's event ids are named only
+ * where the item is about events nobody could read, because a person must look them up (G-COM-006-3). These
+ * staff lists are the only answers that name a record or an event at the provider; the card entry names the
+ * company's account. Never who resolved an item. The route authorised `payment.staff-read`.
  */
 
 /** An engineering bound on one answer. */
@@ -62,6 +64,12 @@ export interface ListedReconciliationItemDto {
   readonly unreadable_events: readonly UnreadableProviderEventDto[];
   /** How many such events the item holds. */
   readonly unreadable_events_total: number;
+  /** The provider's record its report is about; null when no report opened the item (G-COM-004-9). */
+  readonly provider_record: {
+    readonly reference: string | null;
+    readonly amount: MoneyWire | null;
+    readonly occurred_at: string;
+  } | null;
 }
 
 export interface ReconciliationItemsDto {
@@ -88,7 +96,7 @@ export async function listReconciliationItems(
     );
     return Object.freeze({
       items: Object.freeze(
-        listed.map(({ item, payeeOrganizationId }) =>
+        listed.map(({ item, payeeOrganizationId, providerRecord }) =>
           Object.freeze({
             id: item.id,
             kind: item.kind,
@@ -99,6 +107,14 @@ export async function listReconciliationItems(
             payment_id: item.paymentId,
             payout_id: item.payoutId,
             payee_organization_id: payeeOrganizationId,
+            provider_record:
+              providerRecord === null
+                ? null
+                : Object.freeze({
+                    reference: providerRecord.reference,
+                    amount: providerRecord.amount === null ? null : toWire(providerRecord.amount),
+                    occurred_at: providerRecord.occurredAt.toISOString(),
+                  }),
             unreadable_events: Object.freeze(
               events.filter((event) => event.reconciliationItemId === item.id).map(toEvent),
             ),

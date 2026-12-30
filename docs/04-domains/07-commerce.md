@@ -1306,6 +1306,13 @@ FAILED -> PAID
 - **The payout.** Once staff asked for a check of such a payment, its payout is refused with `DISPUTE_RECORDED` unless the latest check says that nothing was given back. Without a check, closing the item lets it go as before (G-COM-005-4). While no item about the dispute is open, one item (`SWEEP_ADVANCE_FAILED`) names the payout that waits; it cannot be closed (`PAYOUT_STUCK`) until a check lets the payout go.
 - **Section 8.** Staff see `dispute_return` for such a payment, and `recorded_charge`: whether two people recorded the charge, so no payout follows. The payer is told nothing of the dispute; while it leaves open what is owed, or gave money back, a refund that did not go through is shown without the words that Fixora still owes it.
 
+# Amendment 2026-12-29: staff find the provider's record, and a refused key is seen (G-COM-002-5, G-COM-004-9; sections 8 and 14)
+
+Plan: `docs/implementation/G-COM-002-5-plan.md`. Test money only; no permission and no table is added.
+
+- **Section 8 (`GetReconciliationStatus`, already listed; its answer).** Each open item also carries `provider_record`: the provider's reference, the reported amount and its time, or null when no report of the provider opened the item. This list and `ListUnreadableProviderEvents` (G-COM-006-3: an event's id, type and account) are the only answers that name something at the provider's side for a report; the card entry names the company's account. The route of this one needs `payment.staff-read`. No answer to a homeowner or a company, no log line and no audit row holds it.
+- **Section 14.** A read of the provider that the API makes and that fails is counted by the read and its stable error code (`payment_provider.read_failures`). A wrong key, and an account the key may not use, count as `PROVIDER_REJECTED` here, although the caller gets the unclear code (ADR-0021 SC-8). `PROVIDER_REJECTED` and `PROVIDER_INVALID_RESPONSE` open one record under Job failures, `commerce-staff-provider-reads`; the next read the provider answers closes it. It changes no payment, payout or request.
+
 # Amendment 2026-12-29: the company's account must be active at the provider (G-COM-002-7; sections 7, 9, 11, 15 and 16)
 
 Recorded as "recommended option taken under the part-owner's standing instruction", with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". In force for test money. The text above is unchanged except where it says so.

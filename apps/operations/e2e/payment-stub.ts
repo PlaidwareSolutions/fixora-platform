@@ -1,5 +1,6 @@
 import type {
   KeptHoldOptionsResponse,
+  ReconciliationItemListResponse,
   RecoverCustomerRecordResponse,
   PayeeOnboardingAddressResponse,
   RecoverPayeeAccountResponse,
@@ -290,6 +291,11 @@ export class PaymentStub {
   looseItems: StubItem[] = [];
   /** The reports of a loose item nobody could read (G-COM-006-3): the list shows ten of them. */
   unreadable: UnreadableProviderEventListResponse['events'] = [];
+  /** What the provider's report behind an item is about, by the item's id (G-COM-004-9). */
+  readonly providerRecords = new Map<
+    string,
+    ReconciliationItemListResponse['items'][number]['provider_record']
+  >();
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
@@ -418,6 +424,7 @@ export class PaymentStub {
               unreadable_events_total: this.unreadable.length,
             }
           : { unreadable_events: [], unreadable_events_total: 0 }),
+        provider_record: this.providerRecords.get(item.id) ?? null,
       });
       return ok({
         items: [

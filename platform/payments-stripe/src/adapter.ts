@@ -55,6 +55,7 @@ import {
   type StripeClient,
   type StripeFetch,
   createStripeClient,
+  accessRefused,
   failure,
   meaningOf,
 } from './transport.js';
@@ -474,7 +475,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
   const rethrow =
     (operation: string) =>
     (meaning: Meaning): never => {
-      throw failure(meaning.kind === 'FAILURE' ? meaning.code : 'PROVIDER_REJECTED', operation);
+      if (meaning.kind !== 'FAILURE') throw failure('PROVIDER_REJECTED', operation);
+      if (meaning.accessRefused === true) throw accessRefused(operation);
+      throw failure(meaning.code, operation);
     };
 
   /**
@@ -594,6 +597,41 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       after = last;
     }
     throw failure('PROVIDER_OUTCOME_UNKNOWN', operation);
+  }
+
+  /**
+   * Whether Stripe took Fixora's fee from this charge (SC-3 item 5, amendment 2026-12-29). Stripe
+   * refuses a refund that asks for a fee the charge does not have (test mode run of 2026-12-29), and a
+   * fee may be zero. The fee of a charge never changes, so a repeat sends the same request. Nothing has
+   * changed at Stripe yet: a read whose outcome is unclear leaves the refund provably not sent.
+   */
+  async function feeWasTaken(
+    captured: CompositeReference,
+    operation: string,
+    context: ProviderCallContext,
+  ): Promise<boolean> {
+    const on = { stripeAccount: captured.account, timeout: STRIPE_FOLLOW_UP_TIMEOUT_MS };
+    const read = await attempt(
+      operation,
+      context,
+      () =>
+        captured.kind === 'pi'
+          ? stripe.paymentIntents.retrieve(captured.objectId, { expand: ['latest_charge'] }, on)
+          : stripe.charges.retrieve(captured.objectId, {}, on),
+      (meaning): never => {
+        if (meaning.kind === 'FAILURE' && meaning.code === 'PROVIDER_OUTCOME_UNKNOWN') {
+          throw failure('PROVIDER_UNAVAILABLE', operation);
+        }
+        return rethrow(operation)(meaning);
+      },
+    );
+    if (!read.ok) throw failure('PROVIDER_UNAVAILABLE', operation);
+    const charge =
+      captured.kind === 'pi' ? asObject(read.value.latest_charge, operation) : read.value;
+    const fee = charge.application_fee_amount;
+    if (fee === null) return false;
+    if (typeof fee !== 'number') throw failure('PROVIDER_INVALID_RESPONSE', operation);
+    return fee > 0;
   }
 
   const gateway: PaymentGateway = Object.freeze({
@@ -804,7 +842,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             hold.objectId,
             {
               amount_to_capture: amount.value,
-              application_fee_amount: fee,
+              // a fee of zero is no fee: the charge then has none to give back on a refund
+              ...(fee === 0 ? {} : { application_fee_amount: fee }),
               expand: ['latest_charge.balance_transaction'],
             },
             {
@@ -837,6 +876,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const captured = parseComposite(input.captureReference, CHARGE_OR_INTENT);
       const amount = toStripeAmount(input.amount);
       if (captured === null || amount === null) throw failure('PROVIDER_REJECTED', operation);
+      const withFee = await feeWasTaken(captured, operation, context);
       const refund = await send(operation, context, () =>
         stripe.refunds.create(
           {
@@ -846,7 +886,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             amount: amount.value,
             // OD-W6-06 (in part, 2026-12-01): every refund returns Fixora's fee in proportion;
             // Stripe computes the returned share, Fixora never does (SC-3 item 5)
-            refund_application_fee: true,
+            ...(withFee ? { refund_application_fee: true } : {}),
             metadata: metadataOf(input.operationId),
           },
           {

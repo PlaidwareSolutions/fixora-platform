@@ -605,7 +605,33 @@ describe('the lists and the notice', () => {
       payee_organization_id: string | null;
     }[],
     unreadable_events_total: 0,
+    provider_record: null,
   };
+
+  it('names the record to look up at the provider and the reported amount, only when a report did', () => {
+    const shown = (provider_record: unknown) =>
+      show(() => (
+        <ItemTable
+          data={{ items: [{ ...row, provider_record: provider_record as null }], truncated: false }}
+        />
+      )).replace(/<!-- -->/g, '');
+    const at = '2026-12-20T09:30:00.000Z';
+    const full = shown({ reference: 'acct_a1/re_b2', amount: usd(1250), occurred_at: at });
+    expect(full).toContain('<code>re_b2</code>, in the company account <code>acct_a1</code>');
+    expect(full).toContain('Reported amount: $12.50. Reported for 2026-12-20 09:30 UTC.');
+    expect(shown({ reference: 'plain', amount: null, occurred_at: at })).toContain(
+      'Look up at the provider: <code>plain</code>. It names no amount.',
+    );
+    const nameless = shown({ reference: null, amount: null, occurred_at: at });
+    expect(nameless).toContain('names no record');
+    expect(nameless).toContain('Search at the provider by the time.');
+    expect(shown({ reference: null, amount: usd(1250), occurred_at: at })).toContain(
+      'Search at the provider by the amount and the time.',
+    );
+    expect(full).not.toContain('Search at the provider');
+    // no report, or an API that does not send the field yet
+    for (const none of [null, undefined]) expect(shown(none)).not.toContain('at the provider');
+  });
 
   it('links each item to its payment and payout, and says when it has neither', () => {
     const markup = show(() => (
@@ -780,6 +806,7 @@ describe('a lost customer record or company account (section 4c)', () => {
     payee_organization_id: COMPANY_ID,
     unreadable_events: [],
     unreadable_events_total: 0,
+    provider_record: null,
   });
   const company = (kind: string, mayOnboard: boolean, mayClose: boolean) =>
     show((context) => (

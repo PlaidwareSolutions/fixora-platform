@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { composeCommerceApplication } from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { money } from '@fixora/money';
+import { PROVIDER_REJECTED } from '@fixora/platform-adapters';
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger } from '@fixora/platform-observability';
@@ -11,6 +12,7 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   fail,
+  scriptedFailure,
   succeed,
 } from '@fixora/platform-payments/testing';
 import {
@@ -1234,6 +1236,23 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     }
     expect(await fingerprint(s)).toBe(before);
 
+    // G-COM-002-5: a read that the provider refuses (a wrong key) shows on the list of failed jobs
+    const alerts = () =>
+      sql<{ status: string; last_error_code: string }>(
+        `SELECT status, last_error_code FROM platform.job_failures WHERE job_type = 'commerce-staff-provider-reads'`,
+      );
+    fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'));
+    const refusedRead = await post(
+      'reconcilePayment',
+      path,
+      person('staff').principal,
+      body('READ', s.version, 'the key was refused'),
+    );
+    expect(refusedRead.status, JSON.stringify(refusedRead.body)).toBe(202);
+    expect(await until(alerts, (found) => found[0]?.status === 'open')).toEqual([
+      { status: 'open', last_error_code: 'PROVIDER_REJECTED' },
+    ]);
+
     fake.scripts.getPaymentStatus.script(
       succeed({
         found: true,
@@ -1264,6 +1283,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
           [s.operationId],
         ),
       (found) => found[0]?.state === 'SUCCEEDED' && found[0].settled_by !== null,
+    );
+    expect((await until(alerts, (found) => found[0]?.status !== 'open'))[0]?.status).toBe(
+      'resolved',
     );
     const pending = await staffView(s.paymentId);
     // a read-settled fact needs a person (ADR-0019 PC-5a option B): still pending
@@ -1309,6 +1331,11 @@ describe('FIX-COM-005 the Commerce authorization matrix (38 routes x 16 actor ki
     );
     const staffId = person('staff').userId;
     expect(audit).toEqual([
+      expect.objectContaining({
+        action: 'payment.reconcile.read',
+        actor_id: staffId,
+        reason: 'the key was refused',
+      }),
       expect.objectContaining({
         action: 'payment.reconcile.read',
         actor_id: staffId,

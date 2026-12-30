@@ -1264,6 +1264,29 @@ describe('G-COM-002-11: recoverPayeeAccount (ADR-0019, amendment 2026-12-24, par
   });
 });
 
+describe('G-COM-004-9: the record at the provider that a staff item is about', () => {
+  test('only the staff list of open items publishes it, and it needs the staff payment read', () => {
+    const publishing = Object.values(document.paths)
+      .flatMap((item) => Object.values(item))
+      .filter((op) => typeof op.operationId === 'string')
+      .filter((op) => JSON.stringify(op.responses).includes('application/json'))
+      .filter((op) =>
+        Object.values(op.responses as Record<string, { content?: Record<string, Schema> }>)
+          .flatMap((response) => {
+            const schema = response.content?.['application/json']?.schema as Schema | undefined;
+            return schema === undefined ? [] : propertyNames(schema);
+          })
+          .includes('provider_record'),
+      )
+      .map((op) => op.operationId);
+    expect(publishing).toEqual(['listReconciliationItems']);
+    const route = commerceRoutes({ application: {} as never }).find(
+      (r) => r.operationId === 'listReconciliationItems',
+    );
+    expect(route?.access?.permission.key).toBe('payment.staff-read');
+  });
+});
+
 describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const asked: unknown[][] = [];

@@ -300,6 +300,23 @@ describe('the suite finds what it is for', () => {
     ).toContain('listRefunds: SEVERAL');
   });
 
+  test('refunds in another order pass; the statuses of two refunds exchanged do not', async () => {
+    const amount = PORT_SUITE_AMOUNTS.refund;
+    const list = (first: string, second: string) =>
+      gatewayWith({
+        listRefunds: () =>
+          Promise.resolve({
+            complete: true,
+            refunds: [
+              { providerReference: 're_2', status: second, amount },
+              { providerReference: references.refund, status: first, amount },
+            ],
+          }),
+      });
+    expect(await failing(list('SUCCEEDED', 'PENDING'))).not.toContain('listRefunds: SEVERAL');
+    expect(await failing(list('PENDING', 'SUCCEEDED'))).toContain('listRefunds: SEVERAL');
+  });
+
   test('a search that names one of two records, or a record of another call', async () => {
     const answers = (records: unknown) =>
       gatewayWith({ findCustomerReferences: () => Promise.resolve(records) });
