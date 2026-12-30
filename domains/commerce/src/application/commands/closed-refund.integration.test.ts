@@ -241,8 +241,38 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     expect(read?.found).toBe('SUCCEEDED');
     return String(read?.id);
   }
+  /** The same, and the provider keeps no other refund of the charge. */
+  async function seenPaidAlone(of: Asked): Promise<string> {
+    fake.scripts.listRefunds.script(
+      succeed({
+        complete: true,
+        refunds: [{ providerReference: of.reference, status: 'SUCCEEDED', amount: FIFTY }],
+      }),
+    );
+    return seenPaid(of);
+  }
   const confirm = (of: Asked, readId: string, over: Over = {}) =>
     reconcile(of, 'CONFIRM', { ...over, readId });
+
+  /**
+   * G-COM-005-20: something said otherwise. Nobody confirms it while the provider's list of refunds was not read,
+   * nor whoever asked; another person does.
+   */
+  async function settledByTwo(of: Asked): Promise<void> {
+    const alone = await seenPaid(of);
+    for (const actor of [STAFF, OTHER_STAFF]) {
+      expect(await refused(of, () => confirm(of, alone, { actor }))).toEqual(
+        notApplicable('NOTHING_TO_CONFIRM'),
+      );
+    }
+    const readId = await seenPaidAlone(of);
+    expect(await refused(of, () => confirm(of, readId))).toEqual(
+      notApplicable('SECOND_PERSON_NEEDED'),
+    );
+    await confirm(of, readId, { actor: OTHER_STAFF });
+    expect((await refundOf(of))?.status).toBe('COMPLETED');
+    expect(completions()).toHaveLength(1);
+  }
 
   /** A refused step records nothing. */
   async function refused(of: Asked, step: () => Promise<unknown>) {
@@ -652,10 +682,9 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       await confirm(of, await seenPaid(of));
       appended.length = 0;
       const readId = await seenPaid(second);
-      expect(await refused(second, () => confirm(second, readId))).toEqual({
-        code: 'COMMERCE_PRECONDITION_NOT_MET',
-        details: { precondition: 'PROVIDER_REFERENCE_MISMATCH', reconciliation_required: true },
-      });
+      expect(await refused(second, () => confirm(second, readId, { actor: OTHER_STAFF }))).toEqual(
+        notApplicable('NOTHING_TO_CONFIRM'),
+      );
     });
   });
 
@@ -684,13 +713,10 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
     test.each([
       ['another amount', { amount: usd(4_000n) }],
       ['another refund', { reference: 're_another_one' }],
-    ] as const)('a report that %s was paid stops it for good', async (_name, over) => {
+    ] as const)('a report that %s was paid: two people settle it', async (_name, over) => {
       const of = await declined();
       await report(of, 'CONFIRMED', over);
-      const readId = await seenPaid(of);
-      expect(await refused(of, () => confirm(of, readId))).toEqual(
-        notApplicable('REPORT_DISAGREES'),
-      );
+      await settledByTwo(of);
     });
 
     test('a payment that moved meanwhile is a stale version', async () => {
@@ -809,17 +835,8 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
           }),
       ],
     ] as const)(
-      'another amount or refund stops the confirmation, whoever asks for it: %s',
-      async (_name, attempt) => {
-        const of = await attempt();
-        const readId = await seenPaid(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
-        expect(await refused(of, () => confirm(of, readId))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
-      },
+      'another amount or refund: one person cannot confirm it, two people can: %s',
+      async (_name, attempt) => settledByTwo(await attempt()),
     );
 
     test.each(['SUCCEEDED', 'PENDING'] as const)(
@@ -842,16 +859,13 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       ['that settled the call: its record still names the amount', false],
       ['that contradicts what settled it: nobody can tell the amount', true],
     ] as const)(
-      'an answer saved before its amount was kept, %s, stops the confirmation',
+      'an answer saved before its amount was kept, %s: two people settle it',
       async (_name, settles) => {
         const of = await answeredLate((asked) => answer('SUCCEEDED', asked.reference, FORTY), {
           settles,
         });
         await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
-        const readId = await seenPaid(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await settledByTwo(of);
       },
     );
 

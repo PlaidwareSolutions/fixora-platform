@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { money } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isAccessRefused, isProviderFailure } from '@fixora/platform-adapters';
 import {
   type CaptureInput,
   type CreateCustomerReferenceInput,
@@ -1266,6 +1266,40 @@ describe('only an answer from Stripe itself counts as a refusal (G-COM-002-2)', 
           status,
           'PROVIDER_OUTCOME_UNKNOWN',
         ]);
+      }
+    },
+  );
+
+  /** What a failure says besides its code: that the key or the account was refused (G-COM-002-5). */
+  const refusalOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'answered',
+      (caught: unknown) => [isProviderFailure(caught) && caught.code, isAccessRefused(caught)],
+    );
+  const wrongAccount = { error: { type: 'invalid_request_error', code: 'account_invalid' } };
+  const reads: typeof calls = [
+    [
+      'getPaymentStatus',
+      (p) =>
+        p.gateway.getPaymentStatus(
+          { subject: 'CAPTURE', providerReference: CAPTURE.authorizationReference },
+          CONTEXT,
+        ),
+    ],
+    ['getPayeeStatus', (p) => p.payouts.getPayeeStatus({ payeeReference: 'acct_1' }, CONTEXT)],
+  ];
+  test.each([...reads, ...calls])(
+    '%s: a wrong key and a wrong account stay unclear, and are marked as refused; nothing else is',
+    async (_call, run) => {
+      const answered = (status: number, body: unknown, requestId: string | null = null) =>
+        refusalOf(run(ports([{ status, body, requestId }])));
+      expect(await answered(401, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      expect(await answered(403, wrongAccount)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', true]);
+      for (const status of [400, 402, 404, 429, 500, 503]) {
+        expect(await answered(status, stripes)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
+      }
+      for (const body of [{ error: { type: 'forbidden' } }, { error: 'blocked' }, undefined]) {
+        expect(await answered(403, body)).toEqual(['PROVIDER_OUTCOME_UNKNOWN', false]);
       }
     },
   );

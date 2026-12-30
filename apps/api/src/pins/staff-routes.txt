@@ -151,6 +151,7 @@ listTechnicianActivationReview
 listTechniciansForRequest
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUnreadableProviderEvents
 listUsers
 listVisitsForStaff
 listWorkOrdersForServiceRequestAsStaff
