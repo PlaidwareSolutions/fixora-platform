@@ -273,6 +273,9 @@ export function takeOver(
   );
 }
 
+/** Where the key of a try is kept. */
+export const contactIntent = (scope: string): string => `${scope}:record-contact`;
+
 /**
  * The one question to the customer in the app (G-ID-009-4). It carries no words: the customer's page holds
  * them. The server refuses a second one while the first is open, so a lost answer keeps no key.
@@ -300,7 +303,7 @@ export function recordContact(
   outcome: ContactOutcome,
 ): Promise<DispatchResult<HomeownerContactsResponse>> {
   const body = contactBody(channel, outcome);
-  return submit(deps, `${scope}:record-contact`, body, (intent) =>
+  return submit(deps, contactIntent(scope), body, (intent) =>
     deps.api.call('recordHomeownerContact', { params: { requestId }, body, ...keyed(intent) }),
   );
 }

@@ -40,6 +40,74 @@ export type AuditEventListResponse = {
   readonly next_after: string | null;
 };
 
+/** A support contact (FIX-MGMT-008 Part 2). With placeholder true it is an example: a number kept for fiction and an address no mail can reach. */
+export type SupportContact = {
+  readonly phone: string;
+  readonly email: string;
+  readonly hours: string;
+  readonly placeholder: boolean;
+};
+
+export type SupportContactResponse = {
+  readonly support_contact: {
+    readonly phone: string;
+    readonly email: string;
+    readonly hours: string;
+    readonly placeholder: boolean;
+  } | null;
+};
+
+/** A change of a business setting and how far it is (FIX-MGMT-008 Part 2). */
+export type BusinessSettingChangeResponse = {
+  readonly business_setting_change_id: string;
+  readonly setting_key: string;
+  readonly kind: "change" | "rollback";
+  readonly base_version: number;
+  readonly value: SupportContact;
+  readonly restores_version: number | null;
+  readonly status: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVATED" | "DECLINED";
+  readonly drafted_by: string;
+  readonly drafted_at: string;
+  readonly approved_by: string | null;
+  readonly approved_at: string | null;
+  readonly applied_version: number | null;
+  readonly version: number;
+};
+
+/** A value of a setting that is or was in use. */
+export type BusinessSettingVersion = {
+  readonly version: number;
+  readonly value: SupportContact;
+  readonly in_use_since: string;
+} | null;
+
+export type BusinessSettingResponse = {
+  readonly setting_key: string;
+  readonly description: string;
+  readonly current: BusinessSettingVersion;
+  readonly previous: BusinessSettingVersion;
+  readonly open_changes: readonly BusinessSettingChangeResponse[];
+  readonly placeholders_permitted: boolean;
+};
+
+export type BusinessSettingListResponse = {
+  readonly business_settings: readonly BusinessSettingResponse[];
+};
+
+/** A new value (kind change, with value) or the value of the version before the one in use (kind rollback, without value), with a reason. */
+export type DraftBusinessSettingChangeRequest = {
+  readonly kind: "change" | "rollback";
+  readonly expected_version?: number;
+  readonly value?: SupportContact;
+  readonly reason: string;
+};
+
+/** One step of a change: its version as read, and a reason. */
+export type StepBusinessSettingChangeRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** One rollout rule (FIX-PLAT-007 D-3; FIX-PLAT-010): the first rule whose every named attribute equals the request context wins; enabled false turns the flag off for the target; enabled true turns it on, for every subject or, with percentage, for the subjects whose stable bucket is below it. A rule naming another attribute or field is refused. */
 export type FeatureFlagRule = {
   readonly target: {
@@ -3124,9 +3192,23 @@ export type PaymentVersionRequest = {
   readonly expected_version: number;
 };
 
+/** The payer asks that the approved price is held (FIX-COM-003 D-7; ADR-0023 RH-11): the version read, the approved scope version the payer read with it, and, only when the payer entered another card, the provider's opaque reference of it. Never card data; never an amount. */
+export type AdjustAuthorizationRequest = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly payment_method_reference?: string;
+};
+
 /** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
 export type AuthorizePaymentRequest = {
   readonly expected_version: number;
+  readonly payment_method_reference: string;
+};
+
+/** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
+export type AuthorizePaymentV2Request = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
   readonly payment_method_reference: string;
 };
 
@@ -3361,13 +3443,14 @@ export type ResolveUnmatchedReconciliationItemResponse = {
   };
 };
 
-/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
+/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number, and so is a new hold in place of an earlier one. */
 export type PaymentAuthorization = {
   readonly id: string;
   readonly sequence_number: number;
   readonly scope_version_id: string;
   readonly amount: PositiveMoney;
   readonly authorized_at: string;
+  readonly replaces_hold?: true;
 };
 
 /** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
@@ -3378,7 +3461,7 @@ export type PaymentRequestStatus = {
   readonly status: "WAITING" | "RESOLVED";
 };
 
-/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
+/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. amount is what was asked for, and once the refund is COMPLETED what was given back. */
 export type RefundResponse = {
   readonly id: string;
   readonly payment_id: string;
@@ -3387,7 +3470,12 @@ export type RefundResponse = {
   readonly requested_at: string;
   readonly completed_at: string | null;
   readonly failed_at?: string;
+  readonly asked_amount?: PositiveMoney;
   readonly not_paid?: "OWED" | "CLOSED";
+  readonly in_question?: boolean;
+  readonly covered?: boolean;
+  readonly given_back?: boolean;
+  readonly still_owed_amount?: PositiveMoney;
 };
 
 /** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
@@ -3410,6 +3498,7 @@ export type PaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3503,6 +3592,7 @@ export type StaffPayoutResponse = {
   readonly way_out: "SEND_SAME_AGAIN" | null;
   readonly stuck_step: "START_NEW" | "ASK_PROVIDER" | "CONFIRM_FOUND" | null;
   readonly unmatched_dispute_open: boolean;
+  readonly set_up_by_user_ids?: readonly string[];
 };
 
 /** The payment of a work order the caller's request created, or null: the one that is held or was charged for the job, else the newest that failed. */
@@ -3515,6 +3605,11 @@ export type PaymentStatusResponse = {
     readonly version: number;
     readonly state_changed_at: string;
     readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
+    readonly hold_replacement: {
+      readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
+      readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
+      readonly both_holds_may_show: boolean;
+    } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;
 };
@@ -3586,6 +3681,7 @@ export type StaffPaymentResponse = {
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
+  readonly charge_in_doubt: boolean;
   readonly dispute_return: DisputeReturn;
   readonly recorded_charge: boolean;
   readonly reported_charge: {
@@ -3612,6 +3708,21 @@ export type StaffPaymentResponse = {
     } | null;
     readonly provider_answer: ProviderAnswer;
   } | null;
+  readonly replaced_hold_releases: ReadonlyArray<{
+    readonly operation_id: string;
+    readonly amount: PositiveMoney;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
+    readonly provider_answer: ProviderAnswer;
+    readonly freed: boolean;
+  }>;
   readonly payer_user_id: string;
   readonly payee_organization_id: string;
   readonly fee_splits: ReadonlyArray<{
@@ -3627,6 +3738,7 @@ export type StaffPaymentResponse = {
   readonly intents: ReadonlyArray<{
     readonly operation_id: string;
     readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly replaces_hold?: true;
     readonly amount: PositiveMoney;
     readonly asked_by_user_id: string;
     readonly asked_at: string;
@@ -3650,10 +3762,20 @@ export type StaffPaymentResponse = {
       } | null;
     } | null;
     readonly not_taken_at: string | null;
+    readonly not_taken_by_user_id?: string | null;
+    readonly refund_shown: {
+      readonly amount: PositiveMoney;
+      readonly needs_second_person: boolean;
+      readonly read_by_user_id: string | null;
+    } | null;
+    readonly refund_failed?: {
+      readonly read_by_user_id: string;
+    };
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly about: "CUSTOMER_RECORD" | "PAYOUT" | "PAYMENT";
+    readonly refund_id?: string | null;
     readonly about_dispute: boolean;
     readonly id: string;
     readonly kind: string;
@@ -3710,8 +3832,33 @@ export type ReconciliationItemListResponse = {
     readonly payment_id: string | null;
     readonly payout_id: string | null;
     readonly payee_organization_id: string | null;
+    readonly unreadable_events: readonly UnreadableProviderEvent[];
+    readonly unreadable_events_total: number;
+    readonly provider_record: {
+      readonly reference: string | null;
+      readonly amount: {
+        readonly amount_minor: number;
+        readonly currency: string;
+      } | null;
+      readonly occurred_at: string;
+    } | null;
   }>;
   readonly truncated: boolean;
+};
+
+/** An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none. */
+export type UnreadableProviderEvent = {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly provider_account: string;
+  readonly payee_organization_id: string | null;
+};
+
+/** One page of the events an item of kind UNREADABLE_PROVIDER_EVENT holds, oldest first (G-COM-006-3). next_after is null on the last page. */
+export type UnreadableProviderEventListResponse = {
+  readonly events: readonly UnreadableProviderEvent[];
+  readonly total: number;
+  readonly next_after: string | null;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -5590,6 +5737,42 @@ export interface OperationTypes {
     readonly body: RevealAuditEventRequest;
     readonly data: RevealedAuditEventResponse;
   };
+  readonly listBusinessSettings: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: BusinessSettingListResponse;
+  };
+  readonly draftBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; };
+    readonly query: undefined;
+    readonly body: DraftBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly activateBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly approveBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly declineBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
+  readonly validateBusinessSettingChange: {
+    readonly params: { readonly settingKey: string; readonly changeId: string; };
+    readonly query: undefined;
+    readonly body: StepBusinessSettingChangeRequest;
+    readonly data: BusinessSettingChangeResponse;
+  };
   readonly listClaims: {
     readonly params: undefined;
     readonly query: { readonly work_order_id?: string; readonly status?: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED"; };
@@ -6562,6 +6745,12 @@ export interface OperationTypes {
     readonly body: ResolveReconciliationItemRequest;
     readonly data: ResolveUnmatchedReconciliationItemResponse;
   };
+  readonly listUnreadableProviderEvents: {
+    readonly params: { readonly reconciliationItemId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnreadableProviderEventListResponse;
+  };
   readonly listRefusedCompletions: {
     readonly params: undefined;
     readonly query: { readonly after?: string; };
@@ -7132,10 +7321,22 @@ export interface OperationTypes {
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly adjustAuthorizationV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AdjustAuthorizationRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly authorizePayment: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly authorizePaymentV2: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AuthorizePaymentV2Request;
     readonly data: PaymentCommandResponse;
   };
   readonly preparePaymentEntry: {
@@ -7365,6 +7566,12 @@ export interface OperationTypes {
     readonly query: { readonly postal_code: string; };
     readonly body: undefined;
     readonly data: ServiceabilityResponse;
+  };
+  readonly getSupportContact: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SupportContactResponse;
   };
   readonly listMyAppointments: {
     readonly params: undefined;

@@ -106,9 +106,11 @@ const panelOf = (markup: string, action: string): string => {
   return markup.slice(from, markup.indexOf('</section>', from));
 };
 const enabledConfirms = (markup: string): number =>
-  [...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm<\/button>/g)].filter(
-    (m) => m[1] === undefined,
-  ).length;
+  [
+    ...markup.matchAll(
+      /<button type="button"( disabled="")? aria-label="[^"]*">Review and confirm<\/button>/g,
+    ),
+  ].filter((m) => m[1] === undefined).length;
 
 describe('the actions offered per request state (D-4; AC-1)', () => {
   it.each([

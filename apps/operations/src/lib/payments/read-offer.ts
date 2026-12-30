@@ -159,6 +159,7 @@ export function readInWords(
   const { found } = intent.provider_read;
   if (subject !== undefined) return FOUND[subject][found];
   if (intent.command === 'CapturePayment') return FOUND.charge[found];
-  if (intent.command === 'ReleaseAuthorization') return FOUND.release[found];
+  if (intent.command === 'ReleaseAuthorization' || intent.command === 'ReleaseReplacedHold')
+    return FOUND.release[found];
   return intent.command === 'AuthorizePayment' ? FOUND.hold[found] : undefined;
 }

@@ -92,9 +92,9 @@ Every option needs the payee before the authorization, and the port of Part 1 ha
 
 1. **The payee on the customer reference.** `createCustomerReference` gains `payeeReference`: the customer is created on that connected account.
 2. **Composite references.** The adapter returns references that name the account, for example `acct_…/pi_…`. They are opaque to Fixora (`ProviderReference`, 1 to 255 visible ASCII characters), so `authorize`, `capture`, `refund` and the status reads need no new field. A webhook names the same composite (`event.account` plus the object id), so criterion 12 and PC-9 hold.
-3. **The platform fee on the capture.** `CaptureInput` gains `platformFee: Money`, computed by Commerce from the active `commerce.platform-fee` version. The adapter sends it as `application_fee_amount` and never computes it.
+3. **The platform fee on the capture.** `CaptureInput` gains `platformFee: Money`, computed by Commerce from the active `commerce.platform-fee` version. The adapter sends it as `application_fee_amount` and never computes it. (Since 2026-12-29 a fee of zero is not sent; see the amendment "a charge without a fee".)
 4. **The card fee in the capture's answer.** The capture answer gains `processingFee: Money | null`, Stripe's fee from the charge's balance transaction (`fee_details` of type `stripe_fee`, verify). A missing fee is `null` and is read later. A missing fee never makes the capture unclear: the capture's amount still decides that (G-COM-002-6).
-5. **Refunds return the platform fee in proportion (OD-W6-06, decided in part by the owner on 2026-12-01).** A full refund returns all of Fixora's fee; a partial refund returns the same share of it as the share of the charge refunded. The adapter sends every refund with `refund_application_fee` set, which asks Stripe to refund the application fee in proportion to the amount refunded (verify, including Stripe's rounding, in the sandbox run). Fixora computes no returned fee of its own: the refund's answer carries the fee Stripe actually returned (`platformFeeReturned: Money | null`, from the application-fee refund), and Commerce records that amount. As drafted before the decision, `RefundInput` would have carried a required choice with no default and refunds were refused until OD-W6-06 decided it; that refusal is withdrawn.
+5. **Refunds return the platform fee in proportion (OD-W6-06, decided in part by the owner on 2026-12-01).** A full refund returns all of Fixora's fee; a partial refund returns the same share of it as the share of the charge refunded. The adapter sends every refund with `refund_application_fee` set, which asks Stripe to refund the application fee in proportion to the amount refunded (verify, including Stripe's rounding, in the sandbox run). Fixora computes no returned fee of its own: the refund's answer carries the fee Stripe actually returned (`platformFeeReturned: Money | null`, from the application-fee refund), and Commerce records that amount. As drafted before the decision, `RefundInput` would have carried a required choice with no default and refunds were refused until OD-W6-06 decided it; that refusal is withdrawn. (Since 2026-12-29 the fee is asked back only when the charge has one; see the amendment "a charge without a fee".)
 6. **The normalised webhook payload** gains, for `subject: DISPUTE`, a `stage` (`OPENED`, `UPDATED`, `FUNDS_WITHDRAWN`, `FUNDS_REINSTATED`, `CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`) and the disputed charge's reference. This is G-COM-004-7's remedy.
 
 The scripted fake and its port suite change with the port, so the fake and the adapter keep passing one suite (FIX-COM-006 acceptance).
@@ -139,11 +139,11 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 
 **Not mapped yet:**
 - `payment_intent.canceled`, a hold released or expired (**mapped since: see the note of 2026-12-24 and the amendment of 2026-12-25 below**). A hold that lapses (7 days, card-not-present) is still a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
-- `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
+- `account.updated`, payee status (**mapped since 2026-12-29 as a reason to ask, never as a fact: see the amendment "a company is charged for and paid out only while Stripe says its account is active"**).
 
 **Note, 2026-12-24 (G-COM-005-8, test money).** A `charge.dispute.updated` whose status is `won`, `lost` or `warning_closed` is read as the matching closing stage (`CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`). Any other status stays `UPDATED`. Which events follow a win, in what order and with what status, is not yet checked in the Stripe sandbox. That run must come before live keys.
 
-The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content (*since 2026-12-29 a person is told: see the amendment "an event that cannot be read reaches a person"*).
 
 **Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
 
@@ -167,7 +167,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - `RESTRICTED` when Stripe gives a disabled reason;
   - `PENDING` otherwise.
   - Since 2026-12-29 also `AUTOMATIC_PAYOUTS`, and a company that has not signed up is `PENDING` (see the amendment "Stripe never pays a company out by itself").
-  The status is read at payout evaluation (G-COM-002-7's remedy).
+  Commerce asks before a first hold, before a staff decision about a payout and again just before a payout is sent (G-COM-002-7; amendment of 2026-12-29).
 - **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
   - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
   - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it, or a person's confirmed read does (ADR-0019 PC-5, amendment 2026-12-24).
@@ -219,6 +219,13 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
   - Opening Production takes these reviewed changes in the payment code: `PRODUCTION_PAYMENT_APPROVAL` names a decision record in `docs/01-business/founder-decisions/`, `LIVE_KEY_ENVIRONMENTS` lists Production, and the webhook check takes live events (SC-5). A test key stays refused there also then.
   - It takes a further change in the deployment rules (`scripts/railway/rules.mjs`): `PRODUCTION_ADAPTERS_OFF` holds `PAYMENT_PROVIDER` at `unselected`, and `PRODUCTION_SEALED_ALLOWED` names no payment secret. Neither changes here.
   - The table goes by the `APP_ENV` a service runs with (register G-COM-006-4).
+- **Amendment 2026-12-29 (second): no live payment while a payment case is unproven.** In force with the independent approval of the pull request that adds it. Nothing is switched on, and no lock above is lifted or replaced.
+  - `platform/payments-stripe/src/unproven-cases.json` lists the cases of the shared port suite that were never reached in Stripe's test mode: the five answers to `adjustAuthorization` (G-HO-013-H5-2) and `capture: DECLINED` (G-COM-005-11).
+  - While it lists one, a live key is refused in every environment, also where `LIVE_KEY_ENVIRONMENTS` names it, and Production may select no provider, also with a `PRODUCTION_PAYMENT_APPROVAL`.
+  - The deployment rules refuse a payment provider and every payment key in the Production manifest for the same reason (`checkProduction`), and the release gate RG-21 stays open.
+  - A test holds the list to the suite and to what the test-mode run calls out of reach: an unknown case, a case that can be reached and a missing one each fail.
+  - **Limits.** The list is written by hand from the runs, and its test uses a stand-in, not Stripe. It names only what was not reached at all. Cases shown with an answer changed on our side are not on it (plan, second run). An empty list opens nothing by itself.
+  - Going live without a listed case being proven, for example without raises, needs a reviewed change of this rule with its own decision record.
 - **Each environment has its own test-mode account or sandbox,** with its own keys and webhook secret (evidence criterion 8).
 
 - **Note, 2026-12-02 (FIX-HO-013 Part 2; no rule above changes): the browser side.** The publishable key is served by the API on the card-entry answer (`PaymentEntry.client_key`, lead decision 2026-12-02; homeowner-web holds no Stripe variable), for hosted fields only, and is never stored, logged or audited by Commerce. The homeowner app loads Stripe's browser library from Stripe's own origin, never bundled, in `apps/homeowner/src/lib/payment/entry.ts` only (`ARCH_VENDOR_SDK_SINGLE_MODULE`), and opens it with that key, the payee's connected account (SC-2 option A) and the SetupIntent's client secret. The content security policy names these origins on `/service/:id/payment` only, and never in Production while SC-10 keeps it test-free of any provider: `script-src https://js.stripe.com https://*.js.stripe.com`; `frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com`; `connect-src https://api.stripe.com`. A change to that list is a change to this note (FIX-SEC-002; FIX-HO-013 invariant 4). The library's address and calls are unverified against the live library until the first Staging smoke (FIX-HO-013 plan section 9.2).
@@ -283,7 +290,8 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **One exception: a lock timeout.** A `429` with code `lock_timeout` and no request id is `PROVIDER_UNAVAILABLE`. Stripe writes that it does not process such a request, "which means they're not assigned a request ID" (<https://docs.stripe.com/rate-limits>, "Object lock timeouts", read 2026-12-24). So a missing request id alone does not show that something in between answered. Every other answer without one stays unclear.
 - **No route or no network** (`EHOSTUNREACH`, `ENETUNREACH`) counts as "not sent" only when the connect itself failed. On a connection already in use the request may have gone out, so the result is `PROVIDER_OUTCOME_UNKNOWN`.
 - **Effect on holds, raises, charges, refunds, payouts, customers and onboarding:** some answers that were "refused" or "not sent" become unclear, and an unclear answer goes to a person. Nothing that was unclear becomes clear.
-- **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear.
+- **To verify in the sandbox run:** that Stripe's `401` answers and its rate-limit `429` answers carry the request id. If one does not, it is treated as unclear. (Answered for the `401` on 2026-12-29: see the amendment "a charge without a fee, and refusals without a request id". The `429` was not seen.)
+- **Note, 2026-12-29 (G-COM-002-5, test money): a wrong key.** Stripe refuses a wrong key (`401`) and an account the key may not use (`403`) without a request id (seen in the sandbox), so by this rule both stay `PROVIDER_OUTCOME_UNKNOWN`. The adapter marks such a failure when the error has one of Stripe's types (v2: a code). The mark holds nothing of the answer and changes no outcome; only the API's watch of its reads uses it, to show staff a refusal that waiting does not mend.
 
 ## Amendment 2026-12-25 (engineering lead under delegated authority; in force when the pull request that adds it has its independent approval; test money): what is done outside Fixora, on Stripe's dashboard or by Stripe (SC-6; FIX-COM-004 box 11)
 
@@ -378,7 +386,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 
 - **What people see today.** No screen shows this status. The company app has no payment sign-up yet (OD-W6-21 B is not built), and staff see only whether a new setup address was made. A screen that shows `PENDING` says that the company still has to finish its details with Stripe, never that it is restricted.
 - **Limits.**
-  - Commerce still counts a company as ready once its account is recorded, **for a payment as well as for a payout**: the card entry, a hold and a payout all go by the recorded account (G-COM-002-7). It does not read this status yet. That read must be built for both before onboarding is switched on; it then takes `ACTIVE` only.
+  - Commerce reads this status since the amendment "a company is charged for and paid out only while Stripe says its account is active" below, for a payment as well as for a payout, and takes `ACTIVE` only (G-COM-002-7).
   - Somebody can change the schedule later on Stripe's side. The status shows it when it is read; nothing watches it. The platform's Stripe settings must not let a company change its schedule or pay itself out.
   - A restricted key needs the permission to write balance settings (SC-10).
 - **Seen in the sandbox, 2026-12-29 (test money).** With the adapter's own code, through the smoke run:
@@ -388,6 +396,42 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
   - With requests written by hand: a charge of 200.00 with a fee of 20.00 for Fixora. Stripe took its own fee of 6.10 from the company, which kept 173.90 (OD-W6-05). A payout of 50.00 asked for by hand was paid within 10 seconds; one above the balance was refused (`balance_insufficient`).
   - No payout happened by itself **while it was watched, which was minutes only**. A longer look belongs before live keys.
 
+## Amendment 2026-12-29: a company is charged for and paid out only while Stripe says its account is active (SC-6, SC-7; G-COM-002-7)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. It replaces the earlier rule that a recorded account is enough. **Nothing is switched on:** onboarding and payouts stay withheld.
+
+**Example.** A company began its sign-up at Stripe and never finished it. Before, a homeowner could enter a card for its work, and the payment failed at Stripe. Now Fixora asks Stripe first, asks for no card, says that nothing was charged, and tells a person at Fixora.
+
+- **What counts.** Only Stripe's own answer `ACTIVE` from `getPayeeStatus`. Commerce stores each answer with the time it was asked. The answer that was asked for last counts, for 15 minutes (an engineering setting). A question without an answer stores nothing, so a short outage is bridged by a recent answer and a long one stops new money.
+- **When Stripe is asked**, always outside a transaction:
+  - before the card entry and before a first hold;
+  - before staff evaluate, release, retry, repeat or start again a payout;
+  - **again just before a payout is sent.** Here a stored answer is never enough;
+  - in the job on the `payments` queue, for a company whose waiting payout lacks only this answer: at most once per company and run. The payout is evaluated right after the answer, in its own transaction, and is at most held for a person;
+  - when a new setup address is asked for, and after `account.updated`.
+- **How long is waited.** Before a first hold, a staff decision and a send, the question gets 3 seconds (an engineering setting), so that a Stripe that hangs does not use up the time of the request. After that a recent stored answer decides; just before a payout is sent there is then no answer. The two background questions, in the job and after `account.updated`, keep the adapter's own limit.
+- **When the answer is not `ACTIVE`, or there is none.** A first hold is refused before anything is saved, so the homeowner can try again later. A payout is not eligible. A payout request that was about to be sent ends when Stripe says that the account is not active. With no answer it ends too, but only when no call of it was ever recorded, so nothing can have been sent. Staff then start it again with a new request, which makes every check once more. A request that was tried before is never ended as unsent for a missing answer (recommended option taken under the part-owner's standing instruction).
+- **Who is told.** One open item per company (`PAYEE_NOT_READY`), opened when something was really stopped. For a payment it is open before the homeowner reads the refusal. Closing it does not make the account active, and nobody at Fixora can set the status by hand.
+- **Never stopped by this rule,** also for a restricted company or when Stripe does not answer: refunds, the release of a hold, the charge of a held amount, a raise, a hold that replaces one for approved extra work under way, status reads, disputes, and every answer or report that arrives. Stripe's own answer decides there.
+- **`account.updated` (SC-6)** is mapped as a reason to ask, never as a statement. Only the account's id is taken from it, and Commerce asks Stripe after the receipt is stored. A lost event costs time only, because Commerce asks again before anything depends on the answer.
+- **Seen in the sandbox (2026-12-29):** Stripe sends `account.updated` for an account created through Accounts v2. Eleven real events of a test company that finished its sign-up were given to Fixora's verifier. At the pinned webhook version `2026-11-18.endive` all eleven are read as a reason to ask about that account. At the account's default version they are refused, as designed. During the sign-up the account first had a requirement past due, then a verification pending, then no open reason, with charges and payouts on. **Not seen:** delivery to a real endpoint, because none exists yet. The endpoint must be subscribed to the event and use the pinned version.
+- **Limits.** Between the answer and the hold a few moments pass, and a stored answer can be up to 15 minutes old. Stripe may then decline the hold; it does not when charges are still enabled. A hold request that Stripe did not take (it was not reached, or it was busy) may be sent again later with the same key, and the company is not asked about again before that: the rule is checked when the request is made, and Stripe's own answer decides after that. Whether such a request should ask about the company again is open before live keys (register, G-COM-002-7). Nobody is warned before a homeowner is stopped (register, G-COM-002-7).
+
+## Amendment 2026-12-29: an event that cannot be read reaches a person (changes SC-6; G-COM-006-3)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction; not a separate answer. Nothing is switched on.
+
+**Example.** Stripe starts to use a refund status that Fixora does not know. Before, each such event was refused, Stripe repeated it for days, and nobody at Fixora heard of it. Now Fixora takes the event, changes nothing, and tells a person which event to look up at Stripe.
+
+- **Which events.** Only an event that passed every check of SC-5 and SC-10: the signature, its time, test mode, the pinned version, an event id and a connected account. It is unreadable when its type is not mapped, or when its object cannot be read exactly (an unknown status, a malformed id, the key of another operation).
+- **Still refused, with nothing stored:** everything else, as before. Also an unreadable event whose id or type has a form that may not be stored.
+- **What is kept.** The event's id, its type and its account. Never its content, an amount or anything about a person.
+- **What follows.** The answer is 2xx, so Stripe stops repeating it and does not switch the endpoint off. Commerce opens one item for staff, or adds the event to the open one. **No money moves and no state changes**, and nothing is concluded from the event.
+- **None is lost.** Every such event is kept with the open item, once, however many come, and each one moves the item's version, so nobody closes the item on a list that lacks one. The staff list shows at most 10 of one type and 50 in all, one of each type before a second of any, says of how many, and every one can be read page by page. Staff also see which company Fixora holds the account for, if it holds one.
+- **A defect of Fixora's own code is not an unreadable event.** Only the rules' own `WEBHOOK_PAYLOAD_INVALID` is taken as one. Any other error is refused, so Stripe sends the event again and a repair or a rollback takes it. A `created` that no date can hold is refused with the rest of the envelope.
+- **After a fix.** The receipt of an unreadable event is not the receipt of the event itself. Once the code can read it, a resend from Stripe's Dashboard is taken like any other report (`docs/runbooks/payment-webhook-resend.md`).
+- **Limits.** Until a person has looked, Fixora does not know what the event said. An unreadable dispute stops no payout; the text of the item says so. An event of another API version is still refused, because that is a wrong setting of the endpoint, not an event.
+
 ## Amendment 2026-12-29: proof that a request never arrived (changes SC-4 "start again" for a hold, a raise, a charge and a refund; G-COM-002-16)
 
 **Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction; not a separate answer.
@@ -395,7 +439,7 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **What it changes: this weakens SC-4.** SC-4 lets a person start again only when a bound read shows the old object as over. When the read finds nothing, it asks for one of two outside proofs: the 30-day event list shows no event about Fixora's id, or Stripe confirms it in writing. For these four requests neither is asked for any more. In their place stand the object's own list, or the hold itself, read once the 23 hours are over in which Fixora may send the request, and two people. The rest of SC-4 stays: **key expiry alone is never the condition**, and an unclear call is never sent again.
 - **Why the object was taken as enough.** A hold or a refund that exists is in Stripe's list of the customer's PaymentIntents, or of the charge's refunds. These lists have no delay, unlike the search (ADR-0019, S10). What is given up is a second, independent source, and the longer wait.
 - **A first hold.** The customer's list since the request was made is read to its end, and each entry is compared by the Fixora id in its metadata. Only a complete list without it proves it. A list that was not read to its end, or a failed read, proves nothing.
-- **A refund.** The same for the charge's list of refunds. **Besides, every refund in that list must be one that Fixora knows**, with its amount and its state. A refund that names no request of Fixora may be this one, so one unknown entry stops it, and every further refund of the charge.
+- **A refund.** The same for the charge's list of refunds. A refund of the request that failed or was cancelled, or one that Fixora recorded for another refund, proves it too (since the pull request for G-COM-005-17): it gave nothing back for this request. **Besides, every refund in that list must be one that Fixora knows**, with its amount and its state. A refund that names no request of Fixora may be this one, so one unknown entry stops it, and every further refund of the charge.
 - **A charge.** The PaymentIntent still waits to be captured. This also holds when its last try was declined and an earlier one got no answer (G-COM-005-12 d): one PaymentIntent is captured at most once, so it answers for every try.
 - **A raise.** The PaymentIntent still waits to be captured, and still holds its earlier amount. A PaymentIntent that is captured, or holds any other amount, proves nothing.
 - **When the hold is gone.** For a raise, a PaymentIntent that is `canceled` is enough as well: it ran out or was cancelled, and Stripe never cancels one that was captured. Whether the raise arrived does not matter then, because nothing is held and nothing can be charged. Two people end it as above, unless anything ever said that the hold was charged. The payment ends with it, and the homeowner enters a card again. For a charge whose hold is gone, the way of ADR-0019 PC-5 stays (a person confirms the read).
@@ -424,3 +468,36 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | A refund that fails later | First `succeeded`; about a minute later `refund.failed`, without an idempotency key (G-COM-005-37) |
 
 **Not proven by it:** anything on a connected account, because Connect was not switched on yet; and a card refused at the capture (Z-66).
+
+## Amendment 2026-12-29: a second hold on the same card (SC-4, SC-6, SC-7; ADR-0023 RH-11; G-HO-013-H5-1)
+
+**Status: in force for test money only, with the independent approval of the pull request that adds it; looked at again before live keys.** Recommended option taken under the part-owner's standing instruction; not a separate answer.
+
+- **A port operation of its own, `replaceAuthorization`,** with its own key and its own subject, `AUTHORIZATION_REPLACEMENT`. A replacement can so never be read as a first hold or as a raise.
+- **The card.** Fixora stores no card reference. Without another card, the adapter reads the old PaymentIntent and takes its `payment_method` and `customer`. The read moves nothing. When the old intent does not show them, nothing is sent (`PROVIDER_REJECTED`). With another card, the homeowner enters it as for a first hold.
+- **The new PaymentIntent** is asked for as a first hold is (SC-2, SC-6): full amount, manual capture, off session, Fixora's id in the metadata.
+- **A lost answer** is looked for as a first hold is: in the customer's whole list of PaymentIntents since the request. That is proof in both directions, which a raise does not have.
+- **Evidence (sandbox, 2026-12-29, platform account, version `2026-10-28.endive`).** A card saved with a SetupIntent was held twice at the same time: 5000, then 6500, both `requires_capture`. The intent shows the card and the customer. The first was cancelled, the second stayed as it was, and 6500 was captured. A hold can be captured for 7.0 days. A card that is declined later answers 402 `card_error`, `card_declined`.
+- **The same on the connected account (sandbox, same day).** Two holds of 5000 and 6500 stood at once; the first was freed, and the second was charged with a fee of 650. A cancelled hold still showed its card and its customer, and a new hold with that card was made.
+- **A declined hold shows no card,** only its last error does. The card is read from the hold that stood, never from a declined one, and never from an error.
+- **Not seen:** a hold that Stripe ended by itself after 7 days. Its documentation says that it is then cancelled too. When no card can be read, nothing is sent and the homeowner enters a card.
+- **Evidence on a connected account (sandbox, 2026-12-29, active test account).** Status, customer, card entry and card; hold 5000; the raise refused before anything was sent; charge 4500 with a fee of 500; refund 900 with 100 of the fee returned; a release, and a second release answered as already ended; the release of the charged hold declined; the read by operation id after about 20 seconds. All as this ADR expects. With raises switched on, the hold itself is refused on the connected account too, so they stay withheld.
+- **The webhook endpoint** is created with exactly the version `2026-11-18.endive`; with it, every subscribed type is read. The smoke run now uses that version and fails when a subscribed type is refused.
+
+## Amendment 2026-12-29: a charge without a fee, and refusals without a request id (SC-3 items 3 and 5; SC-8)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead; not a separate answer of the owner. Source: the first run of the port suite in Stripe's test mode (FIX-COM-006 plan, P2-10).
+
+**A charge without a fee**
+
+- **What the run showed.** Five refunds of charges that had no application fee were refused: HTTP 400, `invalid_request_error`, without a code. Each asked for the fee back. Refunds of the same kind of charge that did not ask for it were taken, and so was the smoke run's refund of a charge with a fee. Stripe's documentation does not state the rule. The second run of the same day asked for it directly and was refused the same way; refunds of a charge without a fee and of one taken with a fee of zero succeeded.
+- **Why it matters.** `commerce.platform-fee` allows a rate of 0, and a small amount can round down to a fee of 0. Every refund of such a charge would have been refused.
+- **The rule.** A capture sends no `application_fee_amount` when the fee is 0. Before a refund the adapter reads the charge once, and sets `refund_application_fee` only when the charge has a fee. The owner's decision is unchanged: where there is a fee, every refund returns it in proportion.
+- **When that read fails.** The refund has not been sent, so an unclear read is `PROVIDER_UNAVAILABLE`, not `PROVIDER_OUTCOME_UNKNOWN`. A charge that does not say whether it has a fee is `PROVIDER_INVALID_RESPONSE`. A refused read keeps its own row of SC-8. The fee of a charge does not change, so a repeat under the same key sends the same request.
+- **Rejected.** Sending the refund again without the option after a refusal: the same key with another body is an error at Stripe, and another key could refund twice. Passing the fee from Commerce: a port change for something the charge itself says.
+
+**Refusals without a request id**
+
+- **What the run showed.** A company Stripe does not know (`403`, `account_invalid`) and a wrong key (`401`) were kept as `PROVIDER_OUTCOME_UNKNOWN`. Both came without a request id, as the second run recorded.
+- **The mapping does not change.** Without the id Fixora cannot prove that Stripe itself answered. For a call that changes something, "unclear" is then the safe answer (amendment of 2026-12-24).
+- **What follows.** A withdrawn or wrong key does not show as `PROVIDER_REJECTED`. Whatever watches for a refused key must look at unclear answers too.

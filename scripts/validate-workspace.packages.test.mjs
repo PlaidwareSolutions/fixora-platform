@@ -54,6 +54,7 @@ const CANONICAL_PACKAGES = [
   'platform/audit',
   'platform/auth',
   'platform/auth-stytch',
+  'platform/business-settings',
   'platform/config',
   'platform/database',
   'platform/errors',

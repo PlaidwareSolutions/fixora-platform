@@ -45,15 +45,11 @@ describe('the entry page', () => {
   });
 });
 
-it('the support page marks its undecided contact words', () => {
+it('the support page shows no contact before it is read, and the rest of the page at once', () => {
   const html = render(testServices().services, <SupportPage />);
-  // a number kept for fiction and an address no mail can reach, and neither can be called or written to
-  expect(html).toMatch(/\(\d{3}\) 555-01\d\d/);
-  expect(html).toContain('@fixora.example');
-  expect(html).not.toMatch(/tel:|mailto:/);
-  expect(html).toMatch(
-    /Contact us<\/h2>[\s\S]*not open yet\. <small[^>]*>\(Placeholder\)<\/small><\/p><\/section>/,
-  );
+  expect(html).toContain('Getting our contact details.');
+  expect(html).toContain('What you can do now');
+  expect(html).not.toMatch(/555|@fixora|tel:|mailto:/);
 });
 
 describe('a state that takes the whole page', () => {

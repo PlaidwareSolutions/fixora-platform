@@ -38,6 +38,7 @@ import {
   publishedCase,
   setUpDiagnosisActors,
 } from './test-support/diagnosis-actors.js';
+import { scopeSeenFor } from './test-support/commerce-payouts.js';
 import { ADDRESS } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -317,6 +318,13 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   };
   const refused = (result: CallResult, status: number, code: string): void => {
     expect([result.status, result.code], JSON.stringify(result.body)).toEqual([status, code]);
+  };
+  /** A release refused because the payout is not eligible, and not because of the person who asks. */
+  const notEligible = (result: CallResult): void => {
+    refused(result, 409, 'COMMERCE_INVALID_STATE_TRANSITION');
+    expect(result.body).toMatchObject({
+      error: { details: { aggregate: 'Payout', from: 'NOT_ELIGIBLE' } },
+    });
   };
   const ok = (result: CallResult, status = 200): void => {
     expect([result.status, result.code], JSON.stringify(result.body)).toEqual([status, undefined]);
@@ -802,11 +810,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     act(
       `${job.name}: homeowner lets Fixora hold the price`,
       homeowner1(),
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${job.paymentId}/authorize`,
+      `/payments/${job.paymentId}/authorize/v2`,
       {
         expected_version: (await paymentOf(job)).version,
+        scope_version_id: await scopeSeenFor(a(), job.paymentId),
         payment_method_reference: reference('pm'),
       },
     );
@@ -1063,6 +1072,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
           verifier: createTestWebhookVerifier({ secret: WEBHOOK_SECRET }),
           database: a().database,
           recorder: commerce().providerWebhooks.recorder,
+          payeeChanged: commerce().payeeStatus.askAfterReport,
         }),
       ),
       logger: createLogger({
@@ -1148,6 +1158,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await technician(companyB, 'technician-B2');
     await setCoverage([ZIP_COVERED]);
     expect(roster.size).toBe(4);
+    // whoever sets a company up releases none of its payouts (OD-COM-002-06): another staff member does it
+    const { principal, userId } = await world.staffUser();
+    const setupPerson: Who = { principal, userId, name: 'setup person (staff)' };
     for (const company of [companyA, companyB]) {
       const account = reference('acct');
       accounts.set(company.id, account);
@@ -1164,7 +1177,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ok(
         await act(
           'staff set up a company to be paid',
-          engineer(),
+          setupPerson,
           'startPayeeOnboarding',
           'POST',
           `/manage/payees/${company.id}/onboarding`,
@@ -1200,10 +1213,13 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       act(
         'A: homeowner lets Fixora raise the hold',
         homeowner1(),
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${A.paymentId}/adjust-authorization`,
-        { expected_version: (await paymentOf(A)).version },
+        `/payments/${A.paymentId}/adjust-authorization/v2`,
+        {
+          expected_version: (await paymentOf(A)).version,
+          scope_version_id: await scopeSeenFor(a(), A.paymentId),
+        },
       );
     const asked = await onWorkOrder(
       A,
@@ -1325,7 +1341,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     expect(byHand.data).toMatchObject({
       eligibility: { eligible: false, reasons: ['CLAIM_OPEN'] },
     });
-    expect((await onPayout(A, 'releasePayout', '/release')).status).toBe(409);
+    notEligible(await onPayout(A, 'releasePayout', '/release'));
 
     await withdraw(first);
     await until('the worker to lift the first hold', async () => (await openHolds()).length === 1);
@@ -1481,7 +1497,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     const payouts = fake.scripts.createPayout.callCount;
     await evaluated();
     expect((await payoutOf(B)).state).toBe('NOT_ELIGIBLE');
-    expect((await onPayout(B, 'releasePayout', '/release')).status).toBe(409);
+    notEligible(await onPayout(B, 'releasePayout', '/release'));
     expect(fake.scripts.createPayout.callCount).toBe(payouts);
   });
 
@@ -2050,16 +2066,20 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ['createPayment', 'POST', `/work-orders/${D.workOrderId}/payments`, {}],
       ['preparePaymentEntry', 'POST', `/payments/${D.paymentId}/payment-entry`, {}],
       [
-        'authorizePayment',
+        'authorizePaymentV2',
         'POST',
-        `/payments/${D.paymentId}/authorize`,
-        { expected_version: 1, payment_method_reference: 'pm_vs007_refused' },
+        `/payments/${D.paymentId}/authorize/v2`,
+        {
+          expected_version: 1,
+          scope_version_id: await scopeSeenFor(a(), D.paymentId),
+          payment_method_reference: 'pm_vs007_refused',
+        },
       ],
       [
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${D.paymentId}/adjust-authorization`,
-        { expected_version: 1 },
+        `/payments/${D.paymentId}/adjust-authorization/v2`,
+        { expected_version: 1, scope_version_id: await scopeSeenFor(a(), D.paymentId) },
       ],
       [
         'capturePaymentV2',
@@ -2130,8 +2150,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
 
   const MONEY_STEPS: Readonly<Record<string, string>> = {
     createPayment: 'payment.create',
-    authorizePayment: 'payment.authorize',
-    adjustAuthorization: 'payment.authorization.adjust',
+    authorizePaymentV2: 'payment.authorize',
+    adjustAuthorizationV2: 'payment.authorization.adjust',
     capturePaymentV2: 'payment.capture',
     retryDeclinedCapture: 'payment.capture.retry',
     refundPayment: 'payment.refund',

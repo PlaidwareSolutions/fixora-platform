@@ -425,7 +425,7 @@ raised hold, the charge, refunds). Linked from the request page under the work c
 `docs/implementation/FIX-HO-013-plan.md` (IN PROGRESS: no provider is composed yet).
 
 - **Server truth only:** the status comes from `getPaymentStatus` and `getPayment`; the 202 of
-  `authorizePayment` is shown as "asked the card provider", never as authorized. A return from the
+  `authorizePaymentV2` is shown as "asked the card provider", never as authorized. A return from the
   provider's page (any query on the address) is removed from the address and only makes the page
   read Fixora again (`src/lib/payment/provider-return.ts`). The query is never remembered for after
   sign-in (`keepsQuery` in `src/lib/routes.ts`, used by `Protected`) and the page is served
@@ -435,7 +435,7 @@ raised hold, the charge, refunds). Linked from the request page under the work c
   the entry is a development fixture with no card field (`src/lib/payment/entry.ts`); staging and
   production offer nothing and say card entry is not available. The Stripe wiring is hand-off H-2 of the plan.
 - **Sent once, never offline:** `src/lib/payment/commands.ts` is the only caller of `createPayment`
-  and `authorizePayment`, through the command book (one idempotency key per step and payload); both
+  and `authorizePaymentV2`, through the command book (one idempotency key per step and payload); both
   are critical mutations; the page is a critical page; the service worker stores no page. Only the
   offline pre-check says "nothing was sent"; a lost answer is "could not confirm", the page reads
   Fixora again (every 5 s while unchanged), and the resend reuses the entered reference and its key.

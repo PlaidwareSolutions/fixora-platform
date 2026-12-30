@@ -139,6 +139,20 @@ export const COMMERCE_PAYMENT_ENTRY_HELD = defineError({
   owner: OWNER,
 });
 
+/**
+ * G-COM-002-7: the provider does not say, or did not say recently, that the company of the job may take
+ * payments. Nothing was asked of the card provider and nothing was charged; a person at Fixora has an
+ * item about the company before this is answered.
+ */
+export const COMMERCE_PAYEE_NOT_READY = defineError({
+  code: 'COMMERCE_PAYEE_NOT_READY',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A payment for this company cannot be taken yet. Nothing was charged.',
+  owner: OWNER,
+});
+
 /** FIX-COM-002 Part 11 (G-COM-002-7): the company named is not a contractor company. */
 export const COMMERCE_PAYEE_NOT_FOUND = defineError({
   code: 'COMMERCE_PAYEE_NOT_FOUND',
@@ -258,6 +272,7 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
   COMMERCE_PAYMENT_ENTRY_UNAVAILABLE,
   COMMERCE_PAYMENT_ENTRY_HELD,
+  COMMERCE_PAYEE_NOT_READY,
   COMMERCE_PAYEE_NOT_FOUND,
   COMMERCE_PAYEE_ALREADY_ONBOARDED,
   COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE,

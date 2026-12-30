@@ -18,7 +18,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
   // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two); the review rounds:
   // an item's operation (record and find, two) and an applied confirmation of an operation (one)
-  test('the walk covers the eleven repositories and every method', () => {
+  test('the walk covers the thirteen repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'checkFailureRepository',
       'consumedFactRepository',
@@ -26,11 +26,13 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
       'intentRepository',
       'keptHoldRepository',
       'operationRepository',
+      'payeeStatusRepository',
       'paymentRepository',
       'payoutOutcomeReviewRepository',
       'payoutRepository',
       'providerEventRepository',
       'reconciliationRepository',
+      'unreadableEventRepository',
     ]);
     // FIX-COM-002 Part 2 review MINOR-1: the operation of an unlinked item (one)
     // FIX-COM-004 Part 3: the provider sweep's facts (list, load, record, awaiting: four) and the
@@ -81,7 +83,13 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-13: a staff check of a refund kept, the checks of one, the newest report nobody could place (three)
     // G-COM-002-16: a read of a request that never arrived kept, the newest one, and its confirmation (three)
     // FIX-COM-005 box 4: the reads of a payout with contradicting reports, and who confirmed them (three)
-    expect(entries).toHaveLength(140);
+    // G-COM-002-7: the answers about a company's account and the item about one (seven)
+    // G-COM-006-3: the events nobody could read and the item that holds them (six)
+    // G-COM-005-17: what two people settled about a refund, the check it names, and the names of other refunds
+    // (three)
+    // G-COM-005-37: a refund's record taken back, the newest report that it failed, and the items about another
+    // refund of the same request (three)
+    expect(entries).toHaveLength(159);
   });
 
   test.each(entries)('$name', async ({ call }) => {

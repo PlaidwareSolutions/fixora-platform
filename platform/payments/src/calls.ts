@@ -399,6 +399,8 @@ function invoke(
       return providers.gateway.authorize(call.input, context);
     case 'adjustAuthorization':
       return providers.gateway.adjustAuthorization(call.input, context);
+    case 'replaceAuthorization':
+      return providers.gateway.replaceAuthorization(call.input, context);
     case 'releaseAuthorization':
       return providers.gateway.releaseAuthorization(call.input, context);
     case 'capture':

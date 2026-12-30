@@ -550,6 +550,50 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect(await fingerprint(offering.requestId)).toBe(offeringPrint);
   });
 
+  test('G-FUL-002-3: a person who is not independent of the job is refused, also when they only proposed or approved it; nothing is written', async () => {
+    const visit = await scheduled();
+    const colleague = world.technician();
+    world.parties.companyOf.set(colleague.technicianId, world.companyOf(visit.technicianId));
+    const member = randomUUID();
+    world.parties.companiesOf.set(member, [world.companyOf(visit.technicianId)]);
+    const neighbour = randomUUID();
+    const { propertyId, requesterUserId } = await world.loadRequest(visit.requestId);
+    world.parties.homesOf.set(neighbour, [propertyId]);
+    const before = await fingerprint(visit.requestId);
+    const by = async (actor: string, alsoDecidedBy?: readonly string[]) =>
+      inTx(async (tx) =>
+        app.commands.takeOverServiceRequest(tx, {
+          actor: user(actor),
+          operationId: randomUUID(),
+          requestId: visit.requestId,
+          expectedVersion: await versionOf(visit.requestId),
+          reasonCode: 'SCHEDULE_AT_RISK',
+          ...(alsoDecidedBy === undefined ? {} : { alsoDecidedBy }),
+        }),
+      );
+    for (const tied of [colleague.userId, member, visit.userId, neighbour, requesterUserId]) {
+      expect((await appRejection(by(tied))).code).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+      expect((await appRejection(by(STAFF, [randomUUID(), tied]))).code).toBe(
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
+      );
+    }
+    for (const fact of [
+      'technician',
+      'organizationIdsOfUser',
+      'isTechnicianOfContractor',
+      'propertyIdsOfUser',
+    ] as const) {
+      world.parties.down.add(fact);
+      try {
+        expect((await appRejection(by(STAFF))).code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
+      } finally {
+        world.parties.down.clear();
+      }
+    }
+    expect(await fingerprint(visit.requestId)).toBe(before);
+    expect((await by(STAFF, [randomUUID()])).data.request.state).toBe('MANUAL_DISPATCH');
+  });
+
   test('a second takeover with a new key is refused (no edge out of MANUAL_DISPATCH); a replay of the same operation answers the same and writes nothing', async () => {
     const visit = await scheduled();
     const operationId = randomUUID();

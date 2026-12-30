@@ -29,9 +29,10 @@ export const TEST_MARKER =
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9-]+\.sql$/;
 const QUALIFIED_NAME = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
-// A signature: no argument, or argument types such as `(text)` or `(text, uuid)` (FIX-ID-003).
+// A signature: no argument, or argument types such as `(text)`, `(text, uuid)` (FIX-ID-003) or
+// `(text,uuid)`, as PostgreSQL itself writes one.
 const QUALIFIED_FUNCTION =
-  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, [a-z][a-z0-9_ ]*)*)?\)$/;
+  /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, ?[a-z][a-z0-9_ ]*)*)?\)$/;
 
 /**
  * The tables the bundled migration set creates, sorted by name, one per line, for the `tables` of a
@@ -58,6 +59,9 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.payee_amounts',
   'commerce.payee_onboarding_intents',
   'commerce.payee_provider_references',
+  'commerce.payee_setup_people',
+  'commerce.payee_status_items',
+  'commerce.payee_status_readings',
   'commerce.payment_authorizations',
   'commerce.payment_captures',
   'commerce.payments',
@@ -79,7 +83,10 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.reconciliation_item_operations',
   'commerce.reconciliation_items',
   'commerce.refund_checks',
+  'commerce.refund_confirmations',
+  'commerce.refund_take_backs',
   'commerce.refunds',
+  'commerce.unreadable_provider_events',
   'commerce.work_order_service_facts',
   'diagnosis.ai_analyses',
   'diagnosis.ai_hypotheses',
@@ -226,6 +233,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.slas',
   'operations.timeline_entries',
   'platform.audit_events',
+  'platform.business_setting_changes',
+  'platform.business_settings',
   'platform.event_redeliveries',
   'platform.feature_flag_rollouts',
   'platform.feature_flags',
@@ -306,11 +315,14 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.disputes_guard()',
   'commerce.false_charge_reviews_guard()',
   'commerce.kept_hold_decisions_guard()',
+  'commerce.lock_payee_people(uuid,text)',
   'commerce.payee_onboarding_intents_guard()',
+  'commerce.payee_setup_by_another_person()',
   'commerce.payments_beside_live_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',
   'commerce.payout_outcome_reviews_guard()',
+  'commerce.payout_release_by_another_person()',
   'commerce.payout_release_intents_guard()',
   'commerce.payout_release_repeats_guard()',
   'commerce.payouts_guard()',
@@ -430,6 +442,9 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'operations.reject_delete()',
   'operations.runbook_references_guard()',
   'platform.audit_events_append_only()',
+  'platform.business_setting_changes_guard()',
+  'platform.business_setting_value_valid(text,jsonb)',
+  'platform.business_settings_guard()',
   'platform.feature_flag_rollouts_guard()',
   'platform.feature_flag_rules_valid(jsonb)',
   'platform.feature_flags_guard()',

@@ -1316,6 +1316,7 @@ test('the customer asked to close (G-FUL-002-1, Q7a): each try is recorded, the 
     'No visit is booked and no technician is on it now',
     'Nothing is charged',
     'does not touch a hold on the customer’s card',
+    'if it cannot, a person at Fixora is told',
     'cannot be undone',
   ]) {
     await expect(page.getByTestId('close-asked-statement')).toContainText(told);
@@ -1326,6 +1327,11 @@ test('the customer asked to close (G-FUL-002-1, Q7a): each try is recorded, the 
   await confirm(page, 'close-asked');
   await decided(page, 'The request is closed, because the customer asked.');
   await expect(page.locator(':focus')).toContainText('The request is closed');
+  await decided(page, 'A hold on their card is freed by itself when no work had started');
+  await decided(
+    page,
+    'closed in the manual actions of its case, by someone who has no part in the job',
+  );
   await expect(page.getByTestId('request-state')).toHaveText('Cancelled');
   await expect(close).toHaveCount(0);
   await expect(record).toHaveCount(0);
@@ -1419,7 +1425,9 @@ test('the close refused: started work, finished work and a tie to the job each s
   noViolations(ds);
 });
 
-test('a try whose answer was lost is written once, and the page shows it', async ({ page }) => {
+test('a try whose answer was lost is written once and shown; the next real one of the same kind is another', async ({
+  page,
+}) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ds = new DispatchStub();
   ds.serviceRequests = [serviceRequest(1)];
@@ -1436,13 +1444,22 @@ test('a try whose answer was lost is written once, and the page shows it', async
   await scope.getByLabel('How you tried').selectOption('PHONE');
   await scope.getByLabel('What came of it').selectOption('NOT_REACHED');
   await confirm(page, 'record-contact');
-  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1);
-  lose = false;
-  await confirm(page, 'record-contact');
-  await decided(page, 'nothing was done twice');
-  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1);
+  // the page read again shows it: said, and nothing stays chosen that would ask for this one again
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
+  await decided(page, 'The answer to your request was lost.');
+  await decided(page, 'shows this try: Phone call. Not reached.');
+  await expect(refusal(page)).toHaveCount(0);
+  await expect(scope.getByLabel('How you tried')).toHaveValue('');
+  await expect(scope.getByLabel('What came of it')).toHaveValue('');
+  const sent = ds.requestsTo(/\/homeowner-contacts$/);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   expect(ds.find(requestId(1))?.contacts).toHaveLength(1);
+
+  // an hour later, the same way and the same outcome: a second try, not the first one again
+  lose = false;
+  await recordTry(page, 'Phone call', 'Not reached');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
+  expect(ds.find(requestId(1))?.contacts).toHaveLength(2);
   noViolations(ds);
 });
 
@@ -1508,3 +1525,87 @@ test('the question refused: a colleague asked first, and words nobody approved y
   await expect(page.getByTestId('app-question')).toContainText('No answer yet.');
   noViolations(ds);
 });
+
+test('a try that never reached the server: it stays chosen, and is sent again under the same key', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1)];
+  const { stubs } = await enter(page, ds, workbench(1));
+  let lose = true;
+  const keys: (string | undefined)[] = [];
+  stubs.handler = (request) => {
+    if (!request.path.endsWith('/homeowner-contacts')) return ds.handler(request);
+    keys.push(request.headers['idempotency-key']);
+    return lose
+      ? { status: 500, body: { error: { code: 'INTERNAL_UNEXPECTED', message: 'x' } } }
+      : ds.handler(request);
+  };
+  const scope = panel(page, 'record-contact');
+  await scope.getByLabel('How you tried').selectOption('PHONE');
+  await scope.getByLabel('What came of it').selectOption('NOT_REACHED');
+  await confirm(page, 'record-contact');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('tries-none')).toBeVisible();
+  await expect(scope.getByLabel('How you tried')).toHaveValue('PHONE');
+  lose = false;
+  await confirm(page, 'record-contact');
+  await decided(page, 'Recorded: Phone call. Not reached.');
+  await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(1);
+  expect(new Set(keys).size).toBe(1);
+  noViolations(ds);
+});
+
+for (const [id, answer] of [
+  ['record-contact', 'done'],
+  ['record-contact', 'lost'],
+  ['close-asked', 'refused'],
+] as const) {
+  test(`${id}: a person who went on to another field before the answer (${answer}) is not moved`, async ({
+    page,
+  }) => {
+    if (answer !== 'done') expectConsoleErrors(REFUSED_STATUS);
+    const ds = new DispatchStub();
+    ds.serviceRequests = [serviceRequest(1, { contacts: askedToClose() })];
+    ds.tied = answer === 'refused';
+    const { stubs } = await enter(page, ds, workbench(1));
+    await page.setViewportSize({ width: 1280, height: 500 });
+    stubs.handler = (request) => {
+      const made = ds.handler(request);
+      if (request.method !== 'POST') return made;
+      return answer === 'lost'
+        ? {
+            status: 500,
+            body: { error: { code: 'INTERNAL_UNEXPECTED', message: 'x' } },
+            delayMs: 300,
+          }
+        : made === undefined
+          ? made
+          : { ...made, delayMs: 700 };
+    };
+    if (id === 'record-contact') {
+      await panel(page, id).getByLabel('How you tried').selectOption('PHONE');
+      await panel(page, id).getByLabel('What came of it').selectOption('NOT_REACHED');
+    }
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await panel(page, id)
+      .getByRole('button', { name: /^Confirm: / })
+      .press('Enter');
+    const other = page.getByLabel('Technician reference');
+    await other.fill('0000');
+    const top = () => other.evaluate((el) => el.getBoundingClientRect().top);
+    // the browser has brought the field into view by now
+    await page.waitForTimeout(100);
+    const before = await top();
+    if (answer === 'refused') await expect(refusal(page)).toBeVisible();
+    else await decided(page, answer === 'done' ? 'Recorded: Phone call' : 'shows this try');
+    if (answer !== 'refused')
+      await expect(page.getByTestId('tries').getByRole('listitem')).toHaveCount(2);
+    await page.waitForTimeout(300);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    await expect(other).toBeFocused();
+    await expect(other).toHaveValue('0000');
+    noViolations(ds);
+  });
+}

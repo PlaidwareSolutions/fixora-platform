@@ -5,14 +5,22 @@ import { describe, expect, it } from 'vitest';
 
 import { PAY, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
-import { HOLD_RAISES, type PaymentView, PAYMENT_STATES, parsePayment } from './read';
+import {
+  HOLD_RAISES,
+  NEW_HOLD_REASONS,
+  type PaymentView,
+  PAYMENT_STATES,
+  parsePayment,
+} from './read';
 import {
   PAYMENT_POLL,
+  NEW_HOLD_WORDS,
   RAISE_COPY,
   STATUS_COPY,
   copyKey,
   offerOf,
   paymentWordingShown,
+  raiseCopyOf,
   refreshDelay,
   besideOwed,
   differenceWords,
@@ -33,7 +41,7 @@ const data = (payment: PaymentView | null, priced = true, workMoves = true): Ser
   kind: 'payment',
   workOrderId: WO,
   workMoves,
-  scope: { text: 'x', price: priced && price !== undefined ? price : null },
+  scope: { id: WO, text: 'x', price: priced && price !== undefined ? price : null },
   payment,
   raise: null,
   earlier: [],
@@ -53,7 +61,7 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     const contract = spec.components.schemas.PaymentResponse?.properties.state.enum ?? [];
     expect([...PAYMENT_STATES].sort()).toEqual([...contract].sort());
     expect(Object.keys(STATUS_COPY).sort()).toEqual(
-      [...contract, 'checking', 'chargeChecking'].sort(),
+      [...contract, 'checking', 'chargeChecking', 'refundChecking'].sort(),
     );
   });
 
@@ -77,6 +85,11 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
       copyKey(view({ state: 'CAPTURE_PENDING', requests: [request] }));
     expect(charging('WAITING')).toBe('CAPTURE_PENDING');
     expect(charging('RESOLVED')).toBe('chargeChecking');
+    // G-COM-005-24: "Nothing has been charged" is not said once something said otherwise
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550], inDoubt: true }))).toBe(
+      'chargeChecking',
+    );
+    expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550] }))).toBe('AUTHORIZED');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
@@ -200,15 +213,20 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
         schemas: {
           PaymentStatusResponse: {
             properties: {
-              payment: { properties: { hold_raise: { enum: (string | null)[] } } };
+              payment: {
+                properties: {
+                  hold_raise: { enum: (string | null)[] };
+                  hold_replacement: { properties: { reason: { enum: string[] } } };
+                };
+              };
             };
           };
         };
       };
     };
-    const contract =
-      spec.components.schemas.PaymentStatusResponse.properties.payment.properties.hold_raise.enum;
-    expect([...HOLD_RAISES, null]).toEqual(contract);
+    const { properties } = spec.components.schemas.PaymentStatusResponse.properties.payment;
+    expect([...HOLD_RAISES, null]).toEqual(properties.hold_raise.enum);
+    expect([...NEW_HOLD_REASONS]).toEqual(properties.hold_replacement.properties.reason.enum);
     expect(Object.keys(RAISE_COPY)).toEqual([...HOLD_RAISES]);
   });
 
@@ -229,6 +247,45 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
     // only an open item means that a person was told; an outcome never learned is not "did not hold"
     expect(HOLD_RAISES.filter((k) => /person/i.test(RAISE_COPY[k].text))).toEqual(['CHECKING']);
     expect(RAISE_COPY.NOT_RAISED.text).toContain('no confirmation');
+  });
+
+  describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
+    const copy = (
+      standing: (typeof HOLD_RAISES)[number],
+      reason: (typeof NEW_HOLD_REASONS)[number] = 'NEW_TOTAL',
+      bothMayShow = true,
+    ) => raiseCopyOf({ standing, paymentId: PAY, version: 2, newHold: { reason, bothMayShow } });
+
+    it('that two holds may show is said wherever a button is, and afterwards; never once the earlier one ran out', () => {
+      for (const standing of HOLD_RAISES) {
+        const { text, ask, askText = '', otherCard } = copy(standing);
+        const twoHolds =
+          standing === 'CHECKING'
+            ? 'your bank may show more than one hold'
+            : NEW_HOLD_WORDS.twoHolds;
+        expect(`${text} ${askText}`, standing).toContain(twoHolds);
+        const asks = standing === 'NEEDED' || standing === 'NOT_RAISED';
+        expect([ask !== undefined, otherCard !== undefined], standing).toEqual([asks, asks]);
+        const ranOut = copy(standing, 'HOLD_RAN_OUT', false);
+        expect(`${ranOut.text} ${ranOut.askText ?? ''}`).not.toContain('both');
+      }
+    });
+
+    it('a hold that ran out is never called held; no outcome but the open check names a person', () => {
+      for (const reason of NEW_HOLD_REASONS) {
+        for (const standing of HOLD_RAISES) {
+          expect(copy(standing, reason, false).text).not.toMatch(/still holds|earlier hold stays/);
+        }
+      }
+      expect(HOLD_RAISES.filter((k) => /person/i.test(copy(k).text))).toEqual(['CHECKING']);
+      expect(copy('NOT_RAISED').text).toContain('no confirmation');
+    });
+
+    it('where the hold can be raised, the words stay as they were', () => {
+      for (const standing of HOLD_RAISES) {
+        expect(raiseCopyOf({ standing, paymentId: PAY, version: 2 })).toBe(RAISE_COPY[standing]);
+      }
+    });
   });
 });
 
@@ -310,6 +367,13 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
       earlier: [view(o)],
     });
     expect(refreshDelay(with_({ state: 'REFUNDED' }))).toBeUndefined();
+    // G-COM-005-37: a refund that is being checked can still change
+    const checked = {
+      state: 'REFUNDED',
+      refunds: [{ minor: 1, completed: true, inQuestion: true }],
+    };
+    expect(refreshDelay(with_(checked))).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay(ended(checked))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(with_({ state: 'CAPTURE_PENDING' }))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(with_({ state: 'CAPTURE_PENDING', requests: ['WAITING'] }))).toBe(
       PAYMENT_POLL.waitingMs,
