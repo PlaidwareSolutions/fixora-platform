@@ -136,6 +136,19 @@ describe('the appointment detail (FIX-TECH-004)', () => {
         form: 'reschedule',
       }),
     ).not.toContain('The job is in');
+    // the same clock at the start and another one at the end: only one of the two changed in between
+    expect(
+      html({
+        phase: 'ready',
+        appointment: appt({
+          allowed: ['RESCHEDULE'],
+          timeZone: 'America/Regina',
+          startsAt: '2030-03-10T07:00:00Z',
+          endsAt: '2030-03-10T09:00:00Z',
+        }),
+        form: 'reschedule',
+      }),
+    ).toContain('The job is in');
     expect(out).toContain('type="datetime-local"');
     expect(out).toContain('nothing changes until it confirms');
   });

@@ -553,8 +553,8 @@ function RescheduleForm({
 }: {
   /** The zone of the job's area, as the server states it. */
   readonly zone: Zone;
-  /** The start of the window the appointment has now. */
-  readonly current: string | null;
+  /** The window the appointment has now, shown to compare the clocks until another one is typed. */
+  readonly current: { readonly startsAt: string | null; readonly endsAt: string | null };
   readonly onSubmit: (payload: { starts_at: string; ends_at: string }) => void;
   readonly onCancel: () => void;
   readonly focusRef?: Ref<HTMLElement> | undefined;
@@ -584,7 +584,17 @@ function RescheduleForm({
       document.removeEventListener('visibilitychange', back);
     };
   }, [followZone]);
-  const moment = instantOfLocal(start) ?? current;
+  // both ends: one of the two clocks may change between them
+  const jobReadsOtherwise = [
+    instantOfLocal(start) ?? current.startsAt,
+    instantOfLocal(end) ?? current.endsAt,
+  ].some((moment) => moment !== null && !readsTheSame(moment, zone, here));
+  /** The person changes the times, so they have seen the notice; a new change of the zone says it again. */
+  const edited = (): void => {
+    if (followZone()) return;
+    setZoneMoved(false);
+    setProblem((said) => (said === ZONE_MOVED_AT_SEND ? undefined : said));
+  };
   return (
     <section
       className="state"
@@ -598,7 +608,7 @@ function RescheduleForm({
       <p>
         Enter the times in <span data-testid="reschedule-zone">{here.label}</span>, the time zone of
         this device.
-        {zone.local && moment !== null && !readsTheSame(moment, zone, here)
+        {zone.local && jobReadsOtherwise
           ? ` The job is in ${zone.label}; the form says what your window is there.`
           : ''}{' '}
         Fixora decides whether the window is acceptable; nothing changes until it confirms.
@@ -632,7 +642,7 @@ function RescheduleForm({
             type="datetime-local"
             value={start}
             onChange={(e) => {
-              followZone();
+              edited();
               setStart(e.target.value);
             }}
             aria-describedby={
@@ -648,7 +658,7 @@ function RescheduleForm({
             type="datetime-local"
             value={end}
             onChange={(e) => {
-              followZone();
+              edited();
               setEnd(e.target.value);
             }}
             aria-describedby={
@@ -877,7 +887,7 @@ function DetailContent({
       {detail.phase === 'ready' && detail.form === 'reschedule' ? (
         <RescheduleForm
           zone={zoneOf(detail.appointment.timeZone)}
-          current={detail.appointment.startsAt}
+          current={detail.appointment}
           onSubmit={handlers.submitReschedule}
           onCancel={handlers.closeForm}
           focusRef={focusRef}

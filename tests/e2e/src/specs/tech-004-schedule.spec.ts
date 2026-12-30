@@ -565,6 +565,10 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       await expect(zone).toHaveText('Eastern Time (America/New_York)');
       await expect(moved).toContainText('Check them');
       await expect(page.getByLabel('New end')).toBeFocused();
+      // the person changes a time: the notice was read and goes away
+      await page.getByLabel('New end').fill('2030-02-01T13:00');
+      await expect(moved).toHaveText('');
+      await expect(zone).toHaveText('Eastern Time (America/New_York)');
       // and where the page did not notice before the send
       await travel('America/Denver');
       await page.getByTestId('send-reschedule').click();
@@ -574,6 +578,9 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       expect(posts).toEqual([]);
       expect(await storedIntents(page)).toBeNull();
       await checkAccessibility();
+      await page.getByLabel('New end').fill('2030-02-01T12:00');
+      await expect(page.getByTestId('reschedule-problem')).toHaveCount(0);
+      await expect(moved).toHaveText('');
       // the person has seen the zone: now it is sent, read in that zone
       await page.getByTestId('send-reschedule').click();
       await expect.poll(() => posts.length).toBe(1);
