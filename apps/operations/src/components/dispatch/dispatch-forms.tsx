@@ -2,7 +2,7 @@
 
 import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { MatchingResponse } from '@fixora/api-client';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import { DISPATCH_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -34,6 +34,7 @@ import {
   escalate,
   generateCandidates,
   offerJob,
+  contactIntent,
   recordContact,
   startMatching,
   takeOver,
@@ -412,8 +413,16 @@ const AFTER_TRY: Readonly<Record<ContactOutcome, string>> = Object.freeze({
 });
 
 /** One try to reach the customer (G-FUL-002-1, Q7a): two choices, never a number or a note. */
-function RecordContactDecision({ context }: { readonly context: DispatchContext }) {
-  const { deps, scope, requestId } = context;
+function RecordContactDecision({
+  context,
+  contacts,
+}: {
+  readonly context: DispatchContext;
+  readonly contacts: readonly CustomerContact[] | undefined;
+}) {
+  const { deps, scope, requestId, onNotice, onDone } = context;
+  // how many tries were on record when one was sent whose answer was lost
+  const lost = `${scope}:contact-lost`;
   const [channel, setChannel] = useDraft(`${scope}:contact-channel`);
   const [outcome, setOutcome] = useDraft(`${scope}:contact-outcome`);
   const chosen = isChannel(channel) && isOutcome(outcome) ? { channel, outcome } : undefined;
@@ -421,6 +430,28 @@ function RecordContactDecision({ context }: { readonly context: DispatchContext 
     chosen === undefined
       ? ''
       : `${contactLabel(CONTACT_CHANNELS, chosen.channel)}. ${contactLabel(CONTACT_OUTCOMES, chosen.outcome)}.`;
+  // The answer was lost, and the page read again shows the try: it is over. With the choices and the
+  // key kept, the next real try with the same way and outcome would be answered as this one.
+  const before = deps.drafts.get(lost);
+  const landed =
+    before !== undefined &&
+    chosen !== undefined &&
+    contacts
+      ?.slice(Number(before))
+      .some((one) => one.channel === chosen.channel && one.outcome === chosen.outcome) === true;
+  useEffect(() => {
+    if (!landed) return;
+    deps.drafts.delete(lost);
+    deps.drafts.forgetIntent(contactIntent(scope));
+    setChannel('');
+    setOutcome('');
+    onNotice(undefined);
+    onDone(
+      `The answer to your request was lost. The page was read again and shows this try: ${said} ${AFTER_TRY[chosen.outcome]}`,
+    );
+    // once for each time it is seen: what it does ends it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed]);
   return (
     <Decision
       context={context}
@@ -436,7 +467,12 @@ function RecordContactDecision({ context }: { readonly context: DispatchContext 
           : recordContact(deps, scope, requestId, chosen.channel, chosen.outcome)
       }
       done={() => `Recorded: ${said} ${chosen === undefined ? '' : AFTER_TRY[chosen.outcome]}`}
+      refused={(refusal) => {
+        if (refusal.effect === 'retry' && contacts !== undefined && before === undefined)
+          deps.drafts.set(lost, String(contacts.length));
+      }}
       learned={() => {
+        deps.drafts.delete(lost);
         // the next try is another one: nothing stays chosen that would record this one twice
         setChannel('');
         setOutcome('');
@@ -452,7 +488,11 @@ function RecordContactDecision({ context }: { readonly context: DispatchContext 
         options={CONTACT_CHANNELS}
         empty="Choose how you tried"
         hint="Fixora keeps the way only, never a number or an address."
-        onChange={setChannel}
+        onChange={(value) => {
+          // another try than the one that was sent
+          deps.drafts.delete(lost);
+          setChannel(value);
+        }}
       />
       <CodeSelect
         id="contact-outcome"
@@ -461,7 +501,10 @@ function RecordContactDecision({ context }: { readonly context: DispatchContext 
         options={CONTACT_OUTCOMES}
         empty="Choose what came of it"
         hint="Record a wish to close only when the customer told you so."
-        onChange={setOutcome}
+        onChange={(value) => {
+          deps.drafts.delete(lost);
+          setOutcome(value);
+        }}
       />
     </Decision>
   );
@@ -501,11 +544,11 @@ function CloseAskedDecision({
       id="close-asked"
       reportAs="close_asked"
       title={CLOSE_ASKED_TITLE}
-      statement={`This closes the request at version ${String(version)}, with the reason that the customer asked. No visit is booked and no technician is on it now. Nothing is charged. This step does not touch a hold on the customer’s card: when no work had started, Fixora frees the hold afterwards by itself. The customer’s page of the request will say that Fixora closed it, and why. An old work order, if there is one, stays open until it is closed too. It needs a sign-in within the last 15 minutes. It cannot be undone: if the customer changes their mind, they send a new request.`}
+      statement={`This closes the request at version ${String(version)}, with the reason that the customer asked. No visit is booked and no technician is on it now. Nothing is charged. This step does not touch a hold on the customer’s card: when no work had started, Fixora frees the hold afterwards by itself, and if it cannot, a person at Fixora is told. The customer’s page of the request will say that Fixora closed it, and why. An old work order, if there is one, stays open until it is closed too. It needs a sign-in within the last 15 minutes. It cannot be undone: if the customer changes their mind, they send a new request.`}
       valid={wish === 'asked_to_close'}
       send={() => closeBecauseAsked(deps, scope, requestId, version)}
       done={() =>
-        'The request is closed, because the customer asked. The customer’s page of the request says so. If a work order of it is still open below, look for it under “Work orders whose assignment ended” on the Service exceptions page.'
+        'The request is closed, because the customer asked. The customer’s page of the request says so. A hold on their card is freed by itself when no work had started, and if that does not work, a person at Fixora is told. If a work order of it is still open below, it is closed in the manual actions of its case, by someone who has no part in the job.'
       }
     >
       <p data-testid="customer-wish" data-wish={wish}>
@@ -611,7 +654,7 @@ export function DispatchDecision({
     case 'assign':
       return <AssignDecision context={context} candidates={candidates} />;
     case 'record_contact':
-      return <RecordContactDecision context={context} />;
+      return <RecordContactDecision context={context} contacts={contacts} />;
     case 'close_asked':
       return <CloseAskedDecision context={context} version={version} contacts={contacts} />;
     case 'take_over':

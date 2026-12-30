@@ -272,6 +272,9 @@ export function takeOver(
   );
 }
 
+/** Where the key of a try is kept. */
+export const contactIntent = (scope: string): string => `${scope}:record-contact`;
+
 /**
  * One try to reach the customer (G-FUL-002-1, Q7a). Its key is kept after a lost answer, as for an
  * offer: a second run would write a second try, so the next press asks for the same one again.
@@ -284,7 +287,7 @@ export function recordContact(
   outcome: ContactOutcome,
 ): Promise<DispatchResult<HomeownerContactsResponse>> {
   const body = contactBody(channel, outcome);
-  return submit(deps, `${scope}:record-contact`, body, (intent) =>
+  return submit(deps, contactIntent(scope), body, (intent) =>
     deps.api.call('recordHomeownerContact', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
