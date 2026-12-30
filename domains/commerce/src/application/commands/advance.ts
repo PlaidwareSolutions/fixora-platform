@@ -113,7 +113,7 @@ import {
 import {
   countFailedRefundAgain,
   failCountedRefundAgain,
-  noDisputeOfRefund,
+  disputeStopsRefund,
   noOutsideRecordOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
@@ -537,7 +537,8 @@ export async function closeItem(
 
 /**
  * FR-10: a refund that was recorded without a request, and that is said to have failed, always has an open alert under
- * the request that was asked about when it was found. What settles another doubt of the payment, a hold that was
+ * the request that was asked about when it was found. So has one whose record was taken back and that is called paid
+ * once more (G-COM-005-42). What settles another doubt of the payment, a hold that was
  * said to be charged for one, closes the alerts about that; it says nothing about this refund, and nothing else
  * would show it. The caller holds the payment's lock.
  */
@@ -549,7 +550,11 @@ async function keepFoundRefundsShown(
 ): Promise<void> {
   const payment = await runtime.payments.loadPayment(tx, paymentId);
   if (payment === undefined) return;
-  for (const { operationId } of await foundRefundsSaidFailed(runtime, tx, payment)) {
+  const inDoubt = [
+    ...(await foundRefundsSaidFailed(runtime, tx, payment)),
+    ...(await runtime.providerEvents.listPaidOnceMore(tx, paymentId)),
+  ];
+  for (const { operationId } of inDoubt) {
     const intent = await runtime.intents.loadIntent(tx, operationId);
     // an open one is found, and no second one is opened
     if (intent !== undefined) {
@@ -1819,8 +1824,10 @@ export function intentStillOpen(
 
 /** Why a refund is not sent: the fixed codes of its audit row. */
 export type RefundBlock =
-  /** A dispute of the payment was reported. */
+  /** A dispute of the payment stops every refund. */
   | 'DISPUTE'
+  /** The refund itself could leave, but whoever asked for it had dealt with the dispute. */
+  | 'SAME_PERSON'
   /** The refund it replaces is not known to have failed any more. */
   | 'REPLACED_REFUND_IN_DOUBT'
   /** A record that money was given back another way waits for a second person (G-COM-005-40). */
@@ -2972,9 +2979,8 @@ async function advanceInContext(
         await requireRepeatWindow(runtime, tx, operationId);
         await noChargeSinceFirstTry(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        if (!(await noDisputeOfRefund(runtime, tx, operationId, sentAgainBy))) {
-          throw new RefundRetryBlocked('DISPUTE');
-        }
+        const stop = await disputeStopsRefund(runtime, tx, operationId, sentAgainBy);
+        if (stop !== undefined) throw new RefundRetryBlocked(stop);
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
         }
@@ -3018,7 +3024,7 @@ async function advanceInContext(
         }
         const waits =
           sent instanceof RefundRetryBlocked &&
-          sent.by === 'DISPUTE' &&
+          (sent.by === 'DISPUTE' || sent.by === 'SAME_PERSON') &&
           (await triedRefundWaits(runtime, tx, intent));
         if (sent instanceof RefundRetryBlocked && !waits) {
           await runtime.audit(tx, {
