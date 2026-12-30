@@ -1,6 +1,6 @@
 # FIX-ID-010 - Customer & Identity: consent to voice input for homeowners and technicians
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 12 - Low-Typing Input (label reading and voice)
 **Sequence:** 04 of 09 (`docs/execution/wave-12/execution-sequence.md`)
 **Priority:** P1
@@ -10,7 +10,9 @@
 **Dependencies:** FIX-ID-002, FIX-ID-004, FIX-ID-005; OD-W12-06, OD-W12-07
 **Required reading:** Customer & Identity Domain Specification (`docs/04-domains/01-customer-identity.md`), the consent state machine; FD-14 and its amendments; the counsel brief, biometric and audio recording questions (`docs/01-business/founder-decisions/counsel-brief-2026-11.md`); the FIX-ID-001 to FIX-ID-006 records; `docs/execution/wave-12/outline.md`; `docs/execution/wave-12/founder-decisions-needed.md`; `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`
 
-> Added on 2026-12-23 at the owner's request. READY for planning: it has no plan, and its body is a draft the plan may correct. Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: HIGH proposed (consent).
+> DONE means built and closed: no composition names a current wording, so nobody can grant the consent and voice input is not offered. It opens in a later reviewed change with counsel's wording (OD-W12-06).
+
+> Added on 2026-12-23 at the owner's request. Planned and corrected on 2026-12-29 (`docs/implementation/FIX-ID-010-plan.md`). Sections marked "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented here. Review tier: HIGH (consent).
 
 ## Business Objective
 
@@ -54,9 +56,9 @@ The withdrawal and the renewed grant follow the plan's D-5 and D-6. Typing is th
 
 ## Acceptance Criteria
 
-- [ ] Grant, withdraw and re-grant work for a homeowner and for a technician, each with its history and event.
-- [ ] No decision in OD-W12-06 means the type cannot be granted and voice input is not offered.
-- [ ] Export and account deletion cover the new consent.
+- [x] Grant, withdraw and re-grant work for a homeowner and for a technician, each with its history and event.
+- [x] No decision in OD-W12-06 means the type cannot be granted and voice input is not offered.
+- [x] Export and account deletion cover the new consent.
 
 ## Tests
 

@@ -212,6 +212,7 @@ getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
 getUser
+getVoiceInputConsent
 getWaitlistDemand
 getWebhookDelivery
 getWebhookDeliveryV2
