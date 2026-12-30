@@ -67,6 +67,7 @@ export interface PaymentOptions {
     readonly undecided?: boolean;
     readonly otherCharged?: boolean;
   };
+  readonly inDoubt?: boolean;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
   readonly workOrderId?: string;
@@ -122,6 +123,7 @@ export function paymentBody(o: PaymentOptions = {}) {
             dispute_undecided: o.difference.undecided ?? false,
             other_payment_charged: o.difference.otherCharged ?? false,
           },
+    charge_in_doubt: o.inDoubt ?? false,
     dispute_return:
       o.bankReturn === undefined
         ? null

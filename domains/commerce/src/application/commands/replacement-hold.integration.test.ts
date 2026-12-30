@@ -151,7 +151,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
   async function report(
     data: Pick<
       Parameters<typeof paymentWebhookData>[0],
-      'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId'
+      'subject' | 'outcome' | 'providerReference' | 'amount' | 'operationId' | 'dispute'
     >,
   ) {
     const verified = await verifiedPaymentWebhook(
@@ -532,19 +532,94 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       expect((await status()).state).not.toBe('CAPTURED');
     });
 
-    test('a charge of the hold is reported before the new one is sent: no second hold', async () => {
-      fake.scripts.replaceAuthorization.script(made());
-      const asked = followUpOf(await ask());
-      await report({
+    const chargeReported = (reference: string, amount: Money) =>
+      report({
         subject: 'CAPTURE',
         outcome: 'CONFIRMED',
-        providerReference: OLD,
-        amount: job.price,
+        providerReference: reference,
+        amount,
         operationId: null,
       });
+    const disputeReported = (reference: string, amount: Money) =>
+      report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${randomUUID().slice(0, 12)}`,
+        dispute: { stage: 'OPENED', disputedReference: reference },
+        amount,
+        operationId: null,
+      });
+    const NEWS = [
+      ['a report', chargeReported],
+      ['a dispute', disputeReported],
+    ] as const;
+
+    test.each(NEWS)(
+      'G-COM-005-24: %s of a charge before the new hold is asked for: it is refused, with the same card and with another',
+      async (_name, tell) => {
+        await tell(OLD, job.price);
+        for (const card of [undefined, 'pm_other']) {
+          expect(await refusal(ask(card))).toMatchObject({ precondition: 'CHARGE_REPORTED' });
+        }
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+      },
+    );
+
+    test.each(NEWS)(
+      '%s of a charge between the question and the send: no second hold, and a person has it',
+      async (_name, tell) => {
+        fake.scripts.replaceAuthorization.script(made());
+        const asked = followUpOf(await ask());
+        await tell(OLD, job.price);
+        await app.providerCalls.advance(asked);
+        expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
+        expect(await amounts()).toHaveLength(1);
+        expect(await itemsOf()).toEqual(['PROVIDER_CALL_NOT_SENT:OPEN']);
+      },
+    );
+
+    /** Whether the report waited while someone else held the payment. */
+    const waitsForThePayment = async (tell: () => Promise<unknown>) => {
+      let told: Promise<unknown> = Promise.resolve();
+      const progress = { ended: false };
+      await inTx(async (tx) => {
+        await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [id]);
+        const end = () => {
+          progress.ended = true;
+        };
+        told = tell();
+        told.then(end, end);
+        const waits = async () => {
+          await tx.query('SELECT pg_stat_clear_snapshot()');
+          const { rows } = await tx.query(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+          );
+          return rows.length > 0;
+        };
+        while (!progress.ended && !(await waits())) {
+          await new Promise((next) => setTimeout(next, 10));
+        }
+        expect(progress.ended).toBe(false);
+      });
+      await told;
+    };
+
+    test('a dispute waits for the payment, so no new hold passes it unseen', async () => {
+      const asked = followUpOf(await ask());
+      await waitsForThePayment(() => disputeReported(OLD, job.price));
       await app.providerCalls.advance(asked);
       expect(fake.scripts.replaceAuthorization.callCount).toBe(0);
-      expect(await amounts()).toHaveLength(1);
+    });
+
+    test.each([
+      ['the new hold', () => NEW],
+      ['the earlier hold', () => OLD],
+    ])('a dispute of %s waits for the payment too: no charge passes it', async (_name, which) => {
+      await askAndSend(made());
+      const asked = followUpOf(await charge());
+      await waitsForThePayment(() => disputeReported(which(), NEW_TOTAL));
+      await app.providerCalls.advance(asked);
+      expect(fake.scripts.capture.callCount).toBe(0);
     });
 
     test('RH-15: the job ends while both holds stand: both are freed, with no charge', async () => {

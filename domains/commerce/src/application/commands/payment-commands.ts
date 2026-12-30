@@ -33,7 +33,7 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
-import { isEndedPaymentCharged, isReplacedHoldInDoubt } from './ended-payments.js';
+import { isEndedPaymentCharged, isEverSaidCharged } from './ended-payments.js';
 import {
   refundsThatTookNothing,
   requestInTheWay,
@@ -431,8 +431,8 @@ export interface CapturePaymentInput extends PaymentCommandInput {
 }
 
 /**
- * ADR-0023 RH-14: no charge while a new hold for the payment may still be made, or once anything says that a
- * hold of it was charged that a new one took the place of.
+ * ADR-0023 RH-14: no charge while a new hold for the payment may still be made. (Once anything says that a
+ * hold of it was charged, also one that a new hold took the place of, the caller refused it already.)
  */
 async function requireOneHold(
   runtime: CommerceRuntime,
@@ -445,7 +445,6 @@ async function requireOneHold(
     const reason = await requestInTheWay(runtime, tx, intent);
     if (reason !== undefined) throw precondition(reason);
   }
-  if (await isReplacedHoldInDoubt(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
 }
 
 /**
@@ -471,6 +470,10 @@ export async function capturePaymentCommand(
     const fee = await feePolicyOf(runtime, payment, actor);
     // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
     if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
+    // G-COM-005-24: this hold was said to be charged. A report locks the payment too: it is seen here, or
+    // comes after this ask, and then the claim of the call sees it
+    await runtime.payments.lockPayment(tx, paymentId);
+    if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     await requireOneHold(runtime, tx, payment);
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);

@@ -15,7 +15,6 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { isCaptureAttempt, releaseSaidCharged } from './capture-attempts.js';
 import { isEverSaidCharged } from './ended-payments.js';
 import { type JobEnd, chargeTookNothing, readReleaseStanding } from './hold-release.js';
-import { KEPT_HOLD_ITEM } from './kept-hold-end.js';
 import {
   isHoldReportedCharged,
   namedHolds,
@@ -52,17 +51,16 @@ export async function isSaidChargedAfterTheEnd(
 }
 
 /**
- * Whether the hold of an ended job, on which nobody can decide any more, was said to be charged, while Fixora
- * never charged it: every request to charge it certainly took nothing, and no request of the hold is unclear.
+ * Whether the hold of a payment was said to be charged, while Fixora never charged it: every request to charge
+ * it certainly took nothing, and no request of the hold is unclear. The job may have ended, or go on
+ * (G-COM-005-24): no command charges such a hold, so either way the provider's record and two people settle it.
  */
-export async function isKeptHoldSaidCharged(
+export async function isHeldSaidCharged(
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment | undefined,
 ): Promise<boolean> {
   if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
-  if (!items.some((item) => item.kind === KEPT_HOLD_ITEM && item.status === 'OPEN')) return false;
   if (!(await isEverSaidCharged(runtime, tx, payment))) return false;
   for (const intent of await runtime.intents.listIntentsForPayment(tx, payment.id)) {
     if (isCaptureAttempt(intent) && !(await chargeTookNothing(tx, intent))) return false;
@@ -181,14 +179,14 @@ async function releaseReadNeedsTwo(
   );
 }
 
-/** An ended payment or a kept hold: a person may ask the provider what became of the hold. */
+/** An ended payment, or one whose hold stands: a person may ask the provider what became of the hold. */
 export const isReportToCheck = async (
   runtime: CommerceRuntime,
   tx: Transaction,
   payment: Payment | undefined,
 ): Promise<boolean> =>
   (await isSaidChargedAfterTheEnd(runtime, tx, payment)) ||
-  (await isKeptHoldSaidCharged(runtime, tx, payment));
+  (await isHeldSaidCharged(runtime, tx, payment));
 
 /**
  * Every hold of the payment that Fixora knows by the provider's reference: the recorded ones, or, when it

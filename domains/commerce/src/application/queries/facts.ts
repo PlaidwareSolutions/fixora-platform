@@ -15,6 +15,7 @@ import {
   isReplacedHoldFreed,
   isReplacedHoldRelease,
 } from '../commands/capture-attempts.js';
+import { isEverSaidCharged } from '../commands/ended-payments.js';
 import { refundsThatTookNothing } from '../commands/earlier-requests.js';
 import { areDisputesCounted, disputeReturnOf } from '../commands/given-back.js';
 import { isReportToCheck, readStandingOf } from '../commands/false-charge.js';
@@ -57,6 +58,8 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
+    chargeInDoubt:
+      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
     recordedChargeJob,
     disputesCounted,
     disputeReturn: disputesCounted

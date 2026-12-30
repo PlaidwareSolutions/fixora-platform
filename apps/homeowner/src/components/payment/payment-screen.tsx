@@ -478,7 +478,8 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           {data.earlier.map((payment) => (
             <PastPaymentSection key={payment.id} payment={payment} />
           ))}
-          {data.raise === null ? null : (
+          {/* a hold that may have been charged is not raised (G-COM-005-24) */}
+          {data.raise === null || data.payment?.chargeInDoubt === true ? null : (
             <HoldRaiseSection
               raise={data.raise}
               offered={

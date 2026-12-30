@@ -415,6 +415,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
 - **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
 
+### G-SEC-005-10 Access stops the certificate check of a staff host (owner; raised by the Staging run of 2026-12-29)
+
+- **Status: OPEN.** Met on Staging on 2026-12-29 and passed by hand. It is expected again at every renewal, first from about 2027-02-27.
+- **Question.** May the Access application leave one path public, `/.well-known/acme-challenge/*`, on the staff hosts, so that Railway can renew their certificates by itself?
+- **Why.** With the proxy on, Access answers the certificate authority's check and Railway's certificate fails. ADR-0015 allows named staff only, so an open path is the owner's to approve.
+- **Blocks.** Nothing today.
+- **Options.** (A) A public path override for that path only, tested on one Staging host first. (B) A dated manual step at each renewal: proxy off, retry, proxy on, gate checked again. Comparison, steps and test: `docs/runbooks/staff-edge-access.md`, "The certificate of a staff host".
+- **Engineering recommendation.** A, if the test proves it; B if it does not.
+- **Placeholder until decided (fails closed).** B: no path is open.
+
 ### G-MGMT-001-1 No permission key means "may use Management" (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-03, OD-0012-3)
 
 - **Question.** The Management gate admits a person whose effective permissions hold an entry key (ADR-0012 R19: navigation from permissions, never role names). No Management key exists. Should one be seeded?
