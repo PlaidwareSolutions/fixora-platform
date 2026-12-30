@@ -227,9 +227,8 @@ export async function requireRequestCreator(
  * a rule relies on may not be the work order's own technician. The decision reads the work order's
  * OWN technician row (Supply's affiliation, whatever its status: an INACTIVE, SUSPENDED or REJECTED
  * row is still the same person) and refuses with the non-participant answer when its user is the
- * actor: as the person confirming the path after a rejection, recording the homeowner's sign-off,
- * outcome or closure, and as the homeowner deciding a change to work they will do themselves
- * (OD-SVC-005-01, fail closed). A row Supply does not know cannot be proved independent: refused.
+ * actor: as the homeowner signing off, as the homeowner reporting a problem, and as the homeowner
+ * deciding a change to work they will do themselves (OD-SVC-005-01, fail closed). A row Supply does not know cannot be proved independent: refused.
  * The Fulfillment self-dispatch rule is the precedent. A failed read is the retryable port error,
  * never a pass (S6).
  */

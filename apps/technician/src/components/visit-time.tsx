@@ -24,7 +24,15 @@ import {
   settleSchedule,
   windowFor,
 } from '../lib/visit-time';
-import { type Zone, UTC_ZONE, clockIn, dayIn, localDateKey, zoneOf } from '../lib/zoned-time';
+import {
+  type Zone,
+  clockIn,
+  dayIn,
+  deviceZone,
+  localDateKey,
+  zoneOf,
+  zoneSentence,
+} from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -495,13 +503,9 @@ function VisitForm({
   useHoldsUnsent('/jobs/[requestId]/visit-time', unsentStage(date, start));
   const dateRef = useRef<HTMLSelectElement>(null);
   const timeRef = useRef<HTMLSelectElement>(null);
-  const zoneNote = zone.local ? (
+  const zoneNote = (
     <p className="notice" data-testid="visit-zone">
-      Times are in {zone.label}, the time zone of this job's area.
-    </p>
-  ) : (
-    <p className="notice" data-testid="visit-zone">
-      Times are in UTC: Fixora did not state this area's time zone.
+      {zoneSentence(zone)}
     </p>
   );
   const notes = (
@@ -871,7 +875,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   const jobRef = useRef<JobView | undefined>(undefined);
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored send. */
   const ownerRef = useRef<string | undefined>(undefined);
-  const zoneRef = useRef<Zone>(UTC_ZONE);
+  const zoneRef = useRef<Zone>(deviceZone());
   const formRef = useRef<Extract<Visit, { phase: 'form' }> | undefined>(undefined);
   /** A refusal that returns the person to the choice: shown as the form's notice on the next load. */
   const noticeRef = useRef<ScheduleSettled | undefined>(undefined);

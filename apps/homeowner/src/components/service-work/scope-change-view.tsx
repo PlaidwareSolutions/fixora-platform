@@ -267,15 +267,14 @@ export function ChangeDetails(props: ChangeDetailsProps) {
   const { view, changePrices, stale, answered, onRetry, scopeHref, ...controls } = props;
   return (
     <>
-      {/* the card still says that the change waits: not until the newest state is read */}
-      {answered && !stale ? null : (
-        <WorkStatusCard
-          outcome={view.outcome}
-          stale={stale}
-          onRetry={onRetry}
-          scopeHref={scopeHref}
-        />
-      )}
+      {/* the state read last still says that the change waits: not said until the newest is read */}
+      <WorkStatusCard
+        outcome={view.outcome}
+        stale={stale}
+        overtaken={answered}
+        onRetry={onRetry}
+        scopeHref={scopeHref}
+      />
       {view.pending === null || changePrices === null ? (
         <p data-testid="change-none">{DECISION_WORDS.none}</p>
       ) : (

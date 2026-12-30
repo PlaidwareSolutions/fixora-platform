@@ -28,20 +28,9 @@ import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
+import { clockHere, whenHere } from '../lib/time';
 import { StateView } from './state-view';
 
-const WHEN = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
-export const when = (iso: string): string => {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
-};
 /** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised, never reinterpreted. */
 const tradeText = (code: string): string => {
   const text = code.replace(/[_-]+/g, ' ').toLowerCase();
@@ -101,7 +90,7 @@ export function OfferCard({
             <dt>{phase === 'open' ? 'Open until' : 'Was open until'}</dt>
             <dd>
               <time dateTime={offer.expiresAt} data-testid="offer-expiry">
-                {when(offer.expiresAt)}
+                {whenHere(offer.expiresAt)}
               </time>
               {left === '' ? null : <span data-testid="offer-remaining"> ({left})</span>}
             </dd>
@@ -119,7 +108,7 @@ export function OfferCard({
               <ul className="plain">
                 {offer.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="offer-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
+                    {whenHere(w.startsAt)} to {whenHere(w.endsAt)}
                   </li>
                 ))}
               </ul>
@@ -169,8 +158,6 @@ interface Polled {
   readonly correlationId: string;
 }
 
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
 /** When the screen last had a good answer, and a visible notice when the latest poll failed. */
 function Freshness({
   updatedAt,
@@ -181,10 +168,10 @@ function Freshness({
 }) {
   return (
     <>
-      <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+      <p data-testid="last-updated">Last updated {clockHere(updatedAt)}</p>
       {failedAt === null ? null : (
         <p className="notice" role="status" data-testid="refresh-failed">
-          Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+          Could not refresh at {clockHere(failedAt)}. Showing the last answer.
         </p>
       )}
     </>

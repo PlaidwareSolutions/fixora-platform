@@ -423,6 +423,22 @@ describe(
       await closeOldWork(j);
     });
 
+    test('G-ID-009-4: composed as in Production nobody can be asked in the app, as the words are not approved', async () => {
+      const j = await visitEnded(await job());
+      const before = await request(j.requestId);
+      expect(
+        brief(
+          await call(
+            'askHomeowner',
+            'POST',
+            `/manage/service-requests/${j.requestId}/homeowner-question`,
+            staff.principal,
+          ),
+        ),
+      ).toEqual([409, REFUSED, 'QUESTION_WORDING_NOT_SET']);
+      expect(await request(j.requestId)).toEqual(before);
+    });
+
     test('a homeowner who asked for it: only after that talk is recorded, and not after a later "go on"', async () => {
       const j = await visitEnded(await job());
       expect(brief(await close(j, 'HOMEOWNER_ASKED'))).toEqual([
