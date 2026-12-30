@@ -212,7 +212,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setUnsettled(undefined);
     if (result.kind === 'conflict') setNotice({ kind: 'conflict' });
     else if (result.kind === 'refused') setNotice({ kind: 'refused' });
-    else if (result.kind === 'not_available') setNotice({ kind: 'not_available' });
+    else if (result.kind === 'not_available') setNotice(result);
     else if (result.kind === 'offline') setNotice({ kind: 'offline' });
     else if (result.kind === 'unsettled') {
       // MAJOR-1: it may have reached Fixora: never "nothing was sent"; read Fixora again now
@@ -263,7 +263,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       });
       return;
     }
-    setNotice({ kind: result.kind });
+    setNotice(result);
     // the payment changed meanwhile: show what Fixora holds
     if (result.kind === 'conflict') retry();
   }

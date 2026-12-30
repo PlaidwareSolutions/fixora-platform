@@ -663,7 +663,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 - **Stripe is not switched on for onboarding.** The adapter withholds `onboardPayee` until the connected-account configuration is decided (asked of the owner on 2026-12-02). Until then the route answers `COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE` in a Stripe deployment.
 - **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port had no operation for it. Built 2026-12-25 for test money: G-COM-002-11 (a).
 - **An unclear onboarding call has no staff close** (the company stays held): register G-COM-002-11, as G-COM-002-9 for the payer's customer reference.
-- **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines.
+- **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines. **Built 2026-12-29** (P3-D4 replaced: only the provider's own recent answer `ACTIVE` counts; ADR-0021, amendment of that date).
 - No contractor screen (the owner's statement 3). FIX-COM-002 stays IN PROGRESS.
 
 ---
@@ -902,7 +902,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A declined refund cannot be sent again. It reaches a person | OD-COM-003-03 | #795 |
 | A refund recorded as declined, which the provider shows as paid, cannot be recorded as paid | G-COM-005-13 (registered in #795) | #821 |
 | A read that fails gives a warning and a count, but no alert | G-COM-002-5 | G-COM-002-31 for the worker's own reads; nobody for a staff `READ` |
-| A payee the provider restricts later is not seen until its payout is declined | G-COM-002-7 | Nobody |
+| ~~A payee the provider restricts later is not seen until its payout is declined~~ Read since 2026-12-29 (ADR-0021, amendment of that date; Commerce specification, amendment of that date) | G-COM-002-7 | Nobody |
 | An onboarding item is not announced | G-COM-004-9 | On `main` (#772) |
 
 **Settled since the first version:** after a stop, a refund whose own answer says it was made gets a conflict item beside the "declined" one (G-COM-002-17, #815: `second-request`, "refund: a report that settled the call, then "succeeded" and a stop"); a homeowner may enter a card again when the provider did not take the hold (G-COM-002-2, #787); staff may try a declined charge again (#770); a staff refund works once a refund rule is active (#809).

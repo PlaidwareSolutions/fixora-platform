@@ -22,7 +22,7 @@ import {
   createTestWebhookVerifier,
   signTestWebhook,
 } from '@fixora/platform-webhooks/testing';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
@@ -66,6 +66,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   let base = '';
   const delivered: PaymentWebhookFact[] = [];
   const acknowledged: unknown[] = [];
+  const changedPayees: unknown[] = [];
   const adm = (): DatabaseTestAdmin => {
     if (admin === undefined) throw new Error('admin not initialised');
     return admin;
@@ -102,6 +103,13 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
           // G-COM-006-3: observed after the receipt commits, by type and id only
           acknowledged: (event) => acknowledged.push(event),
           // the owning domain's record, in the receipt's transaction (FIX-COM-004 builds Commerce's)
+          payeeChanged: async (change) => {
+            // the receipt is committed by then, so a step that is lost is not delivered again
+            const marked = await adm().rows(
+              "SELECT 1 FROM platform.idempotency_records WHERE operation = 'webhook:payments.acme' AND idempotency_key = 'evt_payee_1'",
+            );
+            changedPayees.push({ ...change, receiptCommitted: marked.length === 1 });
+          },
           recorder: {
             record: async (transaction, delivery) => {
               delivered.push(delivery);
@@ -247,6 +255,23 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
     expect(malformed.status).toBe(400);
   });
 
+  test('a changed account is only asked about, once, after its receipt committed (G-COM-002-7)', async () => {
+    const text = body('evt_payee_1', { payee_changed: 'acct_1' });
+    expect((await deliver(text)).status).toBe(202);
+    await vi.waitFor(() => {
+      expect(changedPayees).toEqual([
+        { provider: 'acme', payeeReference: 'acct_1', receiptCommitted: true },
+      ]);
+    });
+    expect(await (await deliver(text)).json()).toMatchObject({ data: { duplicate: true } });
+    expect(changedPayees).toHaveLength(1);
+    expect(await rows('evt_payee_1')).toEqual([]);
+    expect(delivered.filter((d) => d.eventId === 'evt_payee_1')).toEqual([]);
+    // what the report says about the account is never taken: such a payload is refused
+    const more = body('evt_payee_bad', { payee_changed: 'acct_1', status: 'ACTIVE' });
+    expect((await deliver(more)).status).toBe(400);
+  });
+
   test('a confirmed payload without the amount reaches the record as an UNKNOWN fact', async () => {
     expect((await deliver(body('evt_ambiguous', { ...capture, amount: null }))).status).toBe(202);
     expect((await rows('evt_ambiguous'))[0]?.outcome).toBe('UNKNOWN');
@@ -287,6 +312,7 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database,
+          payeeChanged: () => Promise.resolve(),
           recorder: { record: () => Promise.resolve('RECORDED') },
         }),
       ),
@@ -394,6 +420,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database: counted,
+          payeeChanged: () => Promise.resolve(),
           recorder: {
             record: (_tx, delivery) =>
               delivery.eventId === 'evt_throw'
@@ -415,6 +442,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
           database: { transaction: () => Promise.reject(new Error('settlement down')) } as never,
+          payeeChanged: () => Promise.resolve(),
           recorder: { record: () => Promise.resolve('RECORDED') },
         }),
       ),
