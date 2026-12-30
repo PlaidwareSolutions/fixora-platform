@@ -1947,21 +1947,38 @@ export function checkEmailSendBudget(entries, caps) {
 }
 
 /**
- * FIX-HO-023 D-1: the homeowner app offers the photo of a label only where the API reads one. The app
- * cannot know it by itself, so the two switches are held together here.
+ * FIX-HO-023 D-1, FIX-TECH-023 D-1: an app offers the photo of a label only where the API reads one. The
+ * apps cannot know it by themselves, so the switches are held together here. The technician app also
+ * answers every page with an error while it is on outside development, because the server reads no
+ * technician's photo there.
  */
 export function checkLabelPhoto(manifest) {
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   const variablesOf = (name) => services.find((service) => service?.name === name)?.variables ?? {};
-  if ((variablesOf('homeowner-web').PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
-  if ((variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none') return [];
-  return [
-    finding(
-      'RAILWAY_VARIABLE_INVALID',
-      'homeowner-web',
-      'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
-    ),
-  ];
+  const reads = (variablesOf('fixora-api').LABEL_READING_PROVIDER ?? 'none') !== 'none';
+  return ['homeowner-web', 'technician-web'].flatMap((name) => {
+    if ((variablesOf(name).PUBLIC_LABEL_PHOTO ?? 'off') === 'off') return [];
+    const findings = [];
+    if (!reads) {
+      findings.push(
+        finding(
+          'RAILWAY_VARIABLE_INVALID',
+          name,
+          'PUBLIC_LABEL_PHOTO is on while LABEL_READING_PROVIDER of fixora-api is none: the app would offer what the API refuses',
+        ),
+      );
+    }
+    if (name === 'technician-web' && manifest?.environment?.name !== 'development') {
+      findings.push(
+        finding(
+          'RAILWAY_VARIABLE_INVALID',
+          name,
+          'PUBLIC_LABEL_PHOTO is on outside development: the app answers every page with an error and the API reads no photo of a technician (OD-W12-04)',
+        ),
+      );
+    }
+    return findings;
+  });
 }
 
 /**

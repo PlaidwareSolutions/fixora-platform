@@ -144,11 +144,21 @@ function ContactSetting({
             <p className="help">Since {whenText(current.in_use_since)}.</p>
           </>
         )}
+        {/* only examples can be entered here, so where none is accepted there is nothing to offer */}
+        {change === undefined && mayWrite && !setting.placeholders_permitted ? (
+          <p className="notice" data-testid="contact-examples-only">
+            A contact cannot be set here yet: this page can only enter examples, and the live
+            service does not accept them.
+          </p>
+        ) : null}
         {change !== undefined || context === undefined || !mayWrite ? null : (
           <Changes label="Changes to the contact">
             {/* a version in use gives a new form: a typed one is kept in the draft store */}
-            <SetContactForm key={version} context={context} one={one} version={version} />
-            {previous === null ? null : (
+            {setting.placeholders_permitted ? (
+              <SetContactForm key={version} context={context} one={one} version={version} />
+            ) : null}
+            {previous === null ||
+            (previous.value.placeholder && !setting.placeholders_permitted) ? null : (
               <GoBackForm context={context} one={one} version={version} previous={previous.value} />
             )}
           </Changes>
