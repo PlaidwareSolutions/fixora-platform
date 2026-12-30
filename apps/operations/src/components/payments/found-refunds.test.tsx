@@ -114,6 +114,35 @@ describe('a refund that Fixora never asked for', () => {
     expect(page(failed({ refunds: [] }))).not.toContain('failed-found-refund-');
   });
 
+  it('is not offered while a record of money given back another way waits: that is settled first (G-COM-005-40)', () => {
+    const record = (standing: 'WAITING' | 'WITHDRAWN') => ({
+      ...withFound('CAPTURED'),
+      refunds: [
+        refund({
+          outside_records: [
+            {
+              id: REFUND_ID,
+              amount: usd(2000),
+              given_back_on: '2026-12-20',
+              reference: 'TEST-REF 17',
+              standing,
+              proposed_by_user_id: PERSON_ID,
+              proposed_at: '2026-12-20T10:00:00.000Z',
+              confirmed_by_user_id: null,
+              confirmed_at: null,
+              withdrawn_by_user_id: null,
+              withdrawn_at: null,
+            },
+          ],
+        }),
+      ],
+    });
+    const waits = page(record('WAITING'));
+    expect(waits).not.toContain(`data-action="found-refund-${READ_ID}"`);
+    expect(waits).toContain('Settle that first');
+    expect(page(record('WITHDRAWN'))).toContain(`data-action="found-refund-${READ_ID}"`);
+  });
+
   it('offers the look at the list from the charge only when no refund on the page offers it', () => {
     const charge = intent({ command: 'CapturePayment' });
     const asked = { refund_list_operation_id: OPERATION_ID };

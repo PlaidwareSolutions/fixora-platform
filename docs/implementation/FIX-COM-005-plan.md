@@ -723,6 +723,7 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 | RF-13 | Who may ask for the money again after two people settled a refund is one rule for both commands, OD-COM-002-05. It is not part of this change: it comes with the next one of this requirement, which keeps on the request who confirmed it. **Deadline:** before live keys | One rule in one place, not half of it here |
 | RF-14 | An answer "paid" is not recorded once the provider reported that this very refund failed (`applyEstablished`): two people settle it | A repeat under the same id gives the first answer back unchanged (sandbox, 2026-12-29), so it may be older than the report. It was recorded as paid when the report named only the provider's refund and not our request |
 | RF-15 | A refund that was answered as paid or pending, was never recorded, and failed afterwards is ended by two people with `CONFIRM_NOT_TAKEN`. The answer proves nothing then; a report that it was paid still does, and refuses it | It counted for good, with no command to end it |
+| RF-16 | A repeated report that a refund failed opens no new item once two people settled that it took nothing, nor when it was received before the read that shows the refund as paid. RF-14 also holds for a kept report "paid" | It tells nobody anything new, and an open item stops every further refund |
 
 **What the staff page does.** It names the refund that is in question, asks the provider with one press, and offers the confirmation only to a colleague of whoever asked.
 
@@ -734,6 +735,35 @@ Tests: RS = `refund-shown.integration.test.ts`; in the browser `refunds.spec.ts`
 - What the real provider does on a connected account (Z-63).
 
 Tests: `refund-failed.integration.test.ts`; in the browser `refunds.spec.ts`; the homeowner's words in `payment-view.test.tsx`.
+
+## A refund given back another way than to the card (G-COM-005-40, 2026-12-29, its own pull request)
+
+**Test money only.** The recommended option, taken under the part-owner's standing instruction. Which way is allowed (for example a bank transfer or a check), and who does it, is an owner's rule and stays open; it is settled before live keys.
+
+**Why.** The card provider can end up not returning a refund to the card. Sending it again does not help then, and the customer is still owed the money. Until now Fixora had no way to record that people gave it back.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| RO-1 | Fixora moves no money and asks no provider. It records what people did: the day, the amount, a reference and a reason | It must never look like a second way to pay out |
+| RO-2 | One person writes it down, another one confirms exactly that record. It counts from the confirmation on, and never before. The database refuses the same person twice | Whoever says that the money went out does not also settle that it did |
+| RO-3 | Only for a refund that was really sent, did not go through, and is still owed (`REFUND_NEVER_SENT`, `REFUND_NOT_OWED`), and never for more than is left of it (`MORE_THAN_OWED`). Commands look at that at both steps; the database holds the refund's own amount as the limit | Nothing is given back twice |
+| RO-4 | It hangs on the refund that did not go through. That refund stays `REQUESTED`, the payment keeps its state, and no event is published | The provider returned nothing, and the record of the provider's refunds stays true |
+| RO-5 | It counts against the charge for good, together with every other refund, whatever becomes of its refund. What is left is given back with a new refund, or recorded in the same way | Together never more than was charged, as far as Fixora can hold it. Not when the provider pays the refund out after all: then the customer can have more, and a person is told (RO-9) |
+| RO-6 | It is money the customer has: it lowers what is still owed, closes the refund's item once all of it is given back, and holds the company's payout as a refund does | One set of rules for money that went back |
+| RO-7 | Both steps make every check of `RefundPayment`: never the payer or a member of the paid company, no dispute that is not settled, no other refund without an answer, every earlier refund checked at the provider, a sign-in with two factors within 15 minutes. Whoever may not ask for the refund again (OD-COM-002-05) may not write one down | Otherwise it would be a way around them |
+| RO-8 | A newer record takes the place of one that nobody confirmed (`OUTSIDE_RECORD_REPLACED`), or it is withdrawn (RO-13); a confirmed one is never changed or taken back | A typing mistake is put right by writing it down again, before it counts |
+| RO-9 | "Paid after all" at the provider later records nothing by itself: it opens an item, and people settle it | Only a person can judge what is right then |
+| RO-10 | The customer reads the amount and the day, and what is still owed. Staff also read the reference and both people | The customer must be able to check it |
+| RO-11 | No way of paying back is asked for or named, and the page tells staff to use only one that was approved (Placeholder) | The rule is the owner's |
+| RO-12 | While a record waits for the second person, no refund of that payment is asked for, sent again or sent, whatever its amount (`OUTSIDE_RECORD_WAITING`). It is looked at under the payment's lock, and once more just before a send. And no record is written while a refund of the payment is on its way (`EARLIER_REQUEST_UNDECIDED`) | Fixora cannot tell which money a refund would be, so people first settle the record |
+| RO-13 | A record that waits can be withdrawn, with a reason, by whoever wrote it or by another person who may refund: also once its refund is not owed any more. The row stays and reads "withdrawn". A record is decided once: the database holds one decision for it | A wrong record must not hold refunds for ever, and nothing disappears |
+| RO-14 | A record that nobody confirmed stays on the page once its refund is not owed any more, and says that it is not counted and that staff check what the customer got. Both refund forms name the record that waits, and name money that was given back another way | It must not vanish while a question is left |
+| RO-15 | The customer reads that another refund is for the rest, once one is; only a refund that staff closed with a part left names the way to ask | Nothing is left to ask then |
+| RO-16 | A refund that Fixora never asked for is not recorded while a record waits (`OUTSIDE_RECORD_WAITING`), and what was given back another way counts in its limit | Both can be the same money, and together never more than was charged |
+
+**Open, by area.** Which way is allowed and who does it. A confirmed record that turns out to be wrong has no command yet; the commerce lead settles it. A refund of which a part was given back another way still counts as a whole against the charge when a further one is asked for: too strict, never too loose (register G-COM-005-40). What becomes of Fixora's fee is G-COM-005-41.
+
+Tests: RO = `refund-outside.integration.test.ts`, `refund-cover.test.ts`, `machines.test.ts`; the pages `refund-offer.test.ts`, `refunds.test.tsx`, `payment-view.test.tsx`; in the browser `refunds.spec.ts`.
 
 ## Whoever sets up a company's account does not pay it (2026-12-29, its own pull request)
 

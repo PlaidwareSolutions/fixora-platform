@@ -224,12 +224,48 @@ export interface Refund {
    * request that could be sent again. Left out for every other one.
    */
   readonly isTakenOut?: true;
+  /** Money of it that was given back another way (G-COM-005-40), oldest first; left out when there is none. */
+  readonly outside?: readonly RefundOutsideRecord[];
   /** Set exactly while `FAILED` (FIX-COM-005): the provider declined it and another replaced it. */
   readonly failedAt: Date | null;
   /** The failed refund this one was asked in place of. */
   readonly replacesRefundId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/**
+ * Money of a refund that the provider did not pay out and that staff gave back another way (G-COM-005-40). One
+ * staff member writes it down; it counts only once another one confirmed exactly this record. A wrong one is
+ * withdrawn instead. It is decided once.
+ */
+export interface RefundOutsideRecord {
+  readonly id: string;
+  readonly amount: Money;
+  /** The day the customer got it, `YYYY-MM-DD`. */
+  readonly givenBackOn: string;
+  /** What staff find that payment by. CONFIDENTIAL: for staff only, never logged. */
+  readonly reference: string;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+  readonly confirmedByUserId: string | null;
+  readonly confirmedAt: Date | null;
+  readonly withdrawnByUserId: string | null;
+  readonly withdrawnAt: Date | null;
+}
+
+export type NewRefundOutsideRecord = Omit<
+  RefundOutsideRecord,
+  'confirmedByUserId' | 'confirmedAt' | 'withdrawnByUserId' | 'withdrawnAt'
+> & { readonly refundId: string };
+
+export interface RefundOutsideDecision {
+  readonly recordId: string;
+  readonly refundId: string;
+  readonly proposedByUserId: string;
+  readonly outcome: 'CONFIRMED' | 'WITHDRAWN';
+  readonly decidedByUserId: string;
+  readonly decidedAt: Date;
 }
 
 export interface NewRefund {
@@ -595,6 +631,23 @@ export interface PaymentRepository {
     expectedVersion: number,
     input: FoundRefundTakeBack,
   ): Promise<UnderVersion<'refund', Refund>>;
+  /** G-COM-005-40: one person writes down that money was given back outside the provider. It counts for nothing yet. */
+  recordRefundOutside(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewRefundOutsideRecord,
+  ): Promise<number>;
+  /**
+   * Another person confirms it, or somebody withdraws it. The database refuses a second decision, a confirmation by
+   * whoever wrote it down, and one of more than the refund.
+   */
+  decideRefundOutside(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundOutsideDecision,
+  ): Promise<number>;
   /** FIX-COM-005: a requested refund the provider declined, in the transaction that replaces it. */
   failRefund(
     tx: Transaction,

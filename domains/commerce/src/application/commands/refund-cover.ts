@@ -55,6 +55,8 @@ interface Line {
   /** `TAKEN_OUT`: it counted as paid until it was taken back, and was never owed itself (G-COM-005-42). */
   readonly standing: 'UNPAID' | 'WITHDRAWN' | 'MOVED' | 'TAKEN_OUT';
   readonly gives: bigint;
+  /** What two people recorded as given back for it outside the provider, and since when (G-COM-005-40). */
+  readonly outside: readonly { readonly at: Date; readonly amount: bigint }[];
 }
 
 const standingOf = (last: Refund, isUnpaid: boolean): Line['standing'] => {
@@ -87,6 +89,9 @@ function linesOf({ refunds, notPaid }: RefundsNow, paidOnly: boolean): readonly 
         isSentAgain: declined.length > 0 || replaced.has(last.id),
         standing: standingOf(last, isUnpaid),
         gives: gives === null ? 0n : refundedAmount(gives).amountMinor,
+        outside: (last.outside ?? []).flatMap((o) =>
+          o.confirmedAt === null ? [] : [{ at: o.confirmedAt, amount: o.amount.amountMinor }],
+        ),
       };
     })
     .sort((a, b) => a.askedAt.getTime() - b.askedAt.getTime());
@@ -143,8 +148,22 @@ function allocate(
       }
     }
   };
+  // in the order in which it happened: one that was asked for afterwards is for what was left then
+  const outside = lines
+    .filter((l) => l.standing !== 'MOVED')
+    .flatMap((line) => line.outside.map((o) => ({ line, ...o })))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  /** Everything that happened until then, in the order in which it did. */
+  const settle = (until?: Date): void => {
+    while (outside[0] !== undefined && (until === undefined || outside[0].at < until)) {
+      giveBack(outside[0].at);
+      take(outside[0].line, outside[0].amount);
+      outside.shift();
+    }
+    giveBack(until);
+  };
   for (const later of lines) {
-    giveBack(later.askedAt);
+    settle(later.askedAt);
     let { gives, amount: place } = later;
     // one that was not paid either, or was withdrawn once it was given back, only passes the place on
     const passesOn = later.standing === 'UNPAID' || later.standing === 'WITHDRAWN';
@@ -187,7 +206,7 @@ function allocate(
     }
     if (later.last.isFound === true) free.set(later, gives);
   }
-  giveBack();
+  settle();
   let rest = asking;
   for (const line of lines) if (line.standing === 'UNPAID') rest -= take(line, rest);
   return left;
@@ -207,7 +226,8 @@ function allocate(
  * - or it was asked for in place of an earlier one that turned out to be paid after all.
  *
  * A refund that failed after it was recorded as paid (G-COM-005-37) is owed since two people took the record back.
- * One that was asked for before that was asked for beside it, not in its place.
+ * One that was asked for before that was asked for beside it, not in its place. What two people recorded as given
+ * back for it outside the provider (G-COM-005-40) is owed no more from then on.
  *
  * One that Fixora never asked for and that was taken back (G-COM-005-42) gives nothing: exactly what it covered is
  * owed again. What was asked for while it counted was asked for beside that, not in its place. But another one that

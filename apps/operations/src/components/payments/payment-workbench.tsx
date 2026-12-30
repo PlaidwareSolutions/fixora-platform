@@ -46,6 +46,7 @@ import { isBeyondReading, isNumberUsed, readOffer } from '../../lib/payments/rea
 import {
   isRefundJudged,
   isWithBank,
+  outsideOffer,
   refundInWords,
   refundItemText,
   refundOffer,
@@ -73,6 +74,7 @@ import { NeedsAnotherPerson, type PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
 import { ReadActions } from './read-actions';
 import { RefundActions, RefundListForm } from './refund-actions';
+import { RefundOutsideActions } from './refund-outside';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -344,8 +346,15 @@ export function PaymentBody({
   const found = foundRefundsOf(payment);
   const failedFound = failedFoundRefundsOf(payment);
   const listApart = listRequestApart(payment);
+  // G-COM-005-40: the provider did not pay it, and staff may have given the money back another way
+  const outside = payment.refunds.flatMap((refund) => {
+    const offer = outsideOffer(payment, refund);
+    if (offer === undefined || (held !== undefined && offer.waiting === undefined)) return [];
+    return [{ refund, offer: held === undefined ? offer : { ...offer, owed: undefined } }];
+  });
   const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
-  const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
+  const refundSteps =
+    count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw])) + outside.length;
   const refundReads = count(
     refunds.flatMap(({ offer }) => [
       offer.check,
@@ -486,6 +495,17 @@ export function PaymentBody({
             mayReconcile={holds('ask')}
           />
         ))}
+        {holds('refundAgain')
+          ? outside.map(({ refund, offer }) => (
+              <RefundOutsideActions
+                key={`given-back:${refund.id}:${String(payment.version)}`}
+                context={context}
+                payment={payment}
+                refund={refund}
+                offer={offer}
+              />
+            ))
+          : null}
         {unsettled !== null && holds('ask') ? (
           <CheckChargeForm
             key={`check-charge:${String(payment.version)}`}

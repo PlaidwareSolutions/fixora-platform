@@ -113,6 +113,8 @@ export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undef
   return isSomeLeft(capture.amount, [
     aside ?? byBank.amount,
     ...asked.map((refund) => refund.amount),
+    // two people recorded that this went back another way (G-COM-005-40)
+    ...payment.refunds.flatMap(({ given_back_outside: given = [] }) => given.map((g) => g.amount)),
   ])
     ? 'refund'
     : undefined;

@@ -31,6 +31,7 @@ import {
   endRefusedRelease,
   confirmReportedCharge,
   endUnchargedPayment,
+  outsideTotal,
   recordFoundRefund,
   takeBackRefund,
   endUntakenAuthorization,
@@ -97,7 +98,7 @@ import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
 import { reasonText } from './reason-text.js';
-import { isDisputeOnlyReported } from './refund-attempts.js';
+import { isDisputeOnlyReported, requireNoOutsideRecord } from './refund-attempts.js';
 import {
   isRefundListAsked,
   isRefundListInDoubt,
@@ -1342,7 +1343,8 @@ async function requireRequestToSend(
   if (await runtime.reconciliation.closedDisputeItem(tx, payment.id, userId)) {
     throw precondition('SECOND_PERSON_NEEDED');
   }
-  // the claim would send nothing for either reason, and nobody would be told why
+  // the claim would send nothing for any of these reasons, and nobody would be told why
+  await requireNoOutsideRecord(runtime, tx, payment);
   const { operationId } = intent;
   await requireNoEarlierRequest(runtime, tx, 'refund', payment, operationId);
   const by = { askedBy: intent.askedByUserId, except: operationId };
@@ -1514,9 +1516,13 @@ async function confirmFoundRefund(
   ) {
     throw notApplicable('OTHER_REQUEST_UNDECIDED');
   }
+  // the money that a colleague wrote down as given back another way may be this very refund (G-COM-005-40)
+  await requireNoOutsideRecord(runtime, tx, payment);
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const recorded = recordFoundRefund(payment, {
     captures: await runtime.payments.listCaptures(tx, paymentId),
-    refunds: await runtime.payments.listRefunds(tx, paymentId),
+    refunds,
+    outside: outsideTotal(payment.currency, refunds),
     amount: found.amount,
     providerReference,
     readByUserId: found.readByUserId,

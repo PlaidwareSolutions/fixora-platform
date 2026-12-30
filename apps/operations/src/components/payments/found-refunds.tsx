@@ -10,6 +10,7 @@ import {
 } from '../../lib/payments/found-refund';
 import { amountText, readAmount } from '../../lib/payments/money';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
+import { settleFirst } from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
@@ -42,6 +43,16 @@ export function FoundRefundActions(props: Props) {
         The provider also shows a refund of {amountText(found.amount)} that Fixora never asked for.
         It may have been made in place of the one that failed. First take back the record of the one
         that failed, above. Then this one can be recorded here.
+      </p>
+    );
+  }
+  // the server refuses it as well (`OUTSIDE_RECORD_WAITING`): both may be the same money
+  const first = settleFirst(payment);
+  if (canRecordFound(payment) && first !== undefined) {
+    return (
+      <p data-testid={`found-refund-waits-${found.id}`}>
+        The provider shows a refund of {amountText(found.amount)} that Fixora never asked for. It
+        can be recorded later. {first}
       </p>
     );
   }

@@ -260,6 +260,81 @@ export function withdrawRefund(
   );
 }
 
+/** Money of a refund that the provider did not pay out, which staff gave back another way (G-COM-005-40). */
+export interface GivenBackOutside {
+  readonly amount: Money;
+  /** `YYYY-MM-DD`. */
+  readonly givenBackOn: string;
+  readonly reference: string;
+  readonly reason: string;
+}
+
+/** Writes it down; another staff member confirms it, and no money moves. */
+export function proposeRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  version: number,
+  { amount, givenBackOn, reference, reason }: GivenBackOutside,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = {
+    expected_version: version,
+    amount: amountToSend(amount),
+    given_back_on: givenBackOn,
+    reference,
+    reason,
+  };
+  return submit(deps, `${paymentScope(paymentId)}:given-back:${refundId}`, body, (intent) =>
+    deps.api.call('proposeRefundOutside', {
+      params: { paymentId, refundId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Confirms exactly the record that was shown. */
+export function confirmRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  recordId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:given-back-confirm:${recordId}`, body, (intent) =>
+    deps.api.call('confirmRefundOutside', {
+      params: { paymentId, refundId, recordId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Takes back exactly the record that was shown, which nobody confirmed yet. */
+export function withdrawRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  recordId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(
+    deps,
+    `${paymentScope(paymentId)}:given-back-withdraw:${recordId}`,
+    body,
+    (intent) =>
+      deps.api.call('withdrawRefundOutside', {
+        params: { paymentId, refundId, recordId },
+        body,
+        ...keyed(intent),
+      }),
+  );
+}
+
 /** What staff may decide about a kept hold now, and the proposal that waits (FIX-COM-005). */
 export const readKeptHold = (
   deps: PaymentDeps,

@@ -48,6 +48,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'refunds.amount_minor': 'positive',
   'refund_confirmations.amount_minor': 'positive',
   'found_refunds.amount_minor': 'positive',
+  'refund_outside_records.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
   'dispute_check_returns.amount_minor': 'non-negative',
   'payouts.amount_minor': 'positive',
@@ -161,6 +162,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refund_looks',
         // G-COM-005-42 (migration 0192)
         'found_refund_take_backs',
+        // G-COM-005-40
+        'refund_outside_records',
+        'refund_outside_decisions',
         // OD-COM-002-06 (migration 0185)
         'payee_setup_people',
       ].sort(),
@@ -445,7 +449,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
     // paid (0190), CONFIDENTIAL
     // G-COM-005-42: who took such a record back (0192), CONFIDENTIAL
-    expect(comments).toHaveLength(49);
+    // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
+    expect(comments).toHaveLength(51);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -532,6 +537,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refund_take_backs.read_by_user_id',
         'found_refund_take_backs.recorded_by_user_id',
         'found_refund_take_backs.confirmed_by_user_id',
+        'refund_outside_records.reference',
+        'refund_outside_records.proposed_by_user_id',
+        'refund_outside_decisions.proposed_by_user_id',
+        'refund_outside_decisions.decided_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -1056,6 +1065,27 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'completed_at',
         'taken_back_at',
         'confirmed_at',
+      ],
+      refund_outside_records: [
+        'id',
+        'refund_id',
+        'payment_id',
+        'currency',
+        'amount_minor',
+        'given_back_on',
+        'reference',
+        'proposed_by_user_id',
+        'proposed_at',
+        'created_at',
+      ],
+      refund_outside_decisions: [
+        'record_id',
+        'refund_id',
+        'proposed_by_user_id',
+        'outcome',
+        'decided_by_user_id',
+        'decided_at',
+        'created_at',
       ],
       refund_take_backs: [
         'provider_read_id',

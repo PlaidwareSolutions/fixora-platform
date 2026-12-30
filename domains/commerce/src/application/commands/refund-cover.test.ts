@@ -333,4 +333,82 @@ describe('RS-14: what is still owed for refunds that were not paid', () => {
     expect(isRefundCovered(A, now)).toBe(false);
     expect(isRefundCovered(A, now, { asking: 4_500n })).toBe(true);
   });
+
+  describe('given back another way than by the provider (RO-3)', () => {
+    /** Confirmed at minute `on`, or still waiting for a second person. */
+    const outside = (...records: readonly (readonly [minor: number, on: number | null])[]) => ({
+      outside: records.map(([minor, on], index) => ({
+        id: `o${String(index)}`,
+        amount: money(BigInt(minor), 'USD'),
+        givenBackOn: '2026-12-01',
+        reference: 'test',
+        proposedByUserId: 'one',
+        proposedAt: at(0),
+        confirmedByUserId: on === null ? null : 'two',
+        confirmedAt: on === null ? null : at(on),
+        withdrawnByUserId: null,
+        withdrawnAt: null,
+      })),
+    });
+
+    test('it is owed less from the confirmation on, not from the first person’s word', () => {
+      expect(owed([refund('a', 1, 4_000, outside([4_000, null]))], { a: 'OWED' })).toEqual({
+        a: 4_000,
+      });
+      expect(owed([refund('a', 1, 4_000, outside([1_500, 5]))], { a: 'OWED' })).toEqual({
+        a: 2_500,
+      });
+      const whole = [refund('a', 1, 4_000, outside([1_500, 5], [2_500, 6]))];
+      expect(owed(whole, { a: 'OWED' })).toEqual({ a: 0 });
+      expect(owed(whole, { a: 'CLOSED' }, { paidOnly: true })).toEqual({ a: 0 });
+    });
+
+    test('a refund asked for afterwards is for the rest; one asked for before stands beside it', () => {
+      const after = [refund('a', 1, 4_000, outside([2_000, 5])), refund('b', 6, 2_000)];
+      expect(owed(after, { a: 'OWED', b: 'OWED' })).toEqual({ a: 0, b: 2_000 });
+      const before = [refund('a', 1, 4_000, outside([2_000, 5])), refund('b', 3, 2_000)];
+      expect(owed(before, { a: 'OWED', b: 'OWED' })).toEqual({ a: 2_000, b: 2_000 });
+    });
+
+    test('the rest is given back by the refund that is asked for now', () => {
+      const rest = [refund('a', 1, 4_000, outside([2_500, 5]))];
+      expect(owed(rest, { a: 'OWED' }, { asking: 1_500n })).toEqual({ a: 0 });
+      expect(owed(rest, { a: 'OWED' }, { asking: 1_000n })).toEqual({ a: 500 });
+    });
+
+    test('one that took the place of an earlier refund: neither is owed once it is given back', () => {
+      const both = [refund('a', 1, 2_500), refund('b', 3, 4_500, outside([4_500, 5]))];
+      expect(owed(both, { a: 'CLOSED', b: 'CLOSED' })).toEqual({ a: 0, b: 0 });
+    });
+
+    test('G-COM-005-42: beside one made by hand that failed later: exactly what that one covered is owed again', () => {
+      const taken = (recorded: number, until: number, minor: number) =>
+        refund('f', recorded, minor, {
+          isFound: true,
+          status: 'FAILED',
+          failedAt: at(until),
+          isTakenOut: true,
+        });
+      const part = (...records: readonly (readonly [minor: number, on: number])[]) =>
+        refund('a', 1, 4_500, outside(...records));
+      // the part before it, the part after it was taken back, and both
+      expect(owed([part([1_500, 2]), taken(3, 5, 3_000)], { a: 'OWED' })).toEqual({ a: 3_000 });
+      expect(owed([part([1_500, 6]), taken(3, 5, 4_500)], { a: 'OWED' })).toEqual({ a: 3_000 });
+      const all = [part([1_500, 2], [3_000, 6]), taken(3, 5, 3_000)];
+      expect(owed(all, { a: 'OWED' })).toEqual({ a: 0 });
+      // what was asked for since is for the rest
+      const rest = refund('c', 8, 2_000, { paid: 8 });
+      expect(owed([part([1_500, 2], [1_000, 6]), taken(3, 5, 3_000), rest], { a: 'OWED' })).toEqual(
+        { a: 0 },
+      );
+    });
+
+    test('paid after all: what went out another way covers no other refund', () => {
+      const late = [
+        refund('a', 1, 4_000, { paid: 7, ...outside([4_000, 5]) }),
+        refund('b', 6, 3_000),
+      ];
+      expect(owed(late, { b: 'OWED' })).toEqual({ b: 3_000 });
+    });
+  });
 });

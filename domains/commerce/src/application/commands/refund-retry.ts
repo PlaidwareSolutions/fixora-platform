@@ -3,7 +3,10 @@ import { AppError } from '@fixora/platform-errors';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
-import { retryDeclinedRefund } from '../../domain/state-machines/payment-operations.js';
+import {
+  outsideTotal,
+  retryDeclinedRefund,
+} from '../../domain/state-machines/payment-operations.js';
 import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import { closeItem } from './advance.js';
 import {
@@ -25,6 +28,7 @@ import {
   isDisputeOnlyReported,
   readRefundStanding,
   refundsNotCounted,
+  requireNoOutsideRecord,
 } from './refund-attempts.js';
 import {
   type CommandResult,
@@ -95,6 +99,7 @@ export async function retryDeclinedRefundCommand(
     if (await dealtWithRefusedDispute(runtime, tx, payment, actor.userId)) {
       throw precondition('SECOND_PERSON_NEEDED');
     }
+    await requireNoOutsideRecord(runtime, tx, payment);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     // G-COM-002-23, as RefundPayment: one that ended without reaching the provider does not count
     // RS-16: nor does another declined one that others give back
@@ -119,6 +124,7 @@ export async function retryDeclinedRefundCommand(
       stillOwed: amountsStillOwed({ refunds, notPaid }).get(refundId) ?? null,
       requestedAt: runtime.clock(),
       ...(await returnedOf(runtime, tx, payment)),
+      outside: outsideTotal(payment.currency, refunds),
     });
     // G-COM-002-14: another refund of this payment may still be paid; this one was proven declined
     // The guard comes before the item is closed below: a closed item counts as a person's check, so a
