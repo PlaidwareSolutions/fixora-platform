@@ -70,7 +70,7 @@ STANDARD, as FIX-VS-006: tests and documents only, but the exit proof of a P0 ro
 
 ## 6. Part 2 (not built here)
 
-- **2a, local browser run:** homeowner, technician, contractor and Operations screens on the local stack. The local test server composes no payment provider today; it would need the scripted one and a stand-in for the card form. After P-2.
+- **2a, local browser run:** homeowner, technician, contractor and Operations screens on the local stack. The local test server composes no payment provider today; it would need the scripted one and a stand-in for the card form. After P-2. **Built 2026-12-30: section 11.**
 - **2b, Staging:** the provider's test account and sealed test keys at the owner's cue, `PAYMENT_PROVIDER` switched on for Staging (all manifests say `unselected`), active test rule versions, the named fallback person, and the go-live gaps that must be closed before a provider is selected (G-COM-006-1 and G-COM-006-3).
 - **Paid pilot (W6-C5):** carried by FIX-PROD-007 in Wave 11. See section 8.
 
@@ -124,8 +124,8 @@ Read on `main` `ca8906cba`, joined with `2a9f95abd`. Tests and documents only; n
 | Box | Proven in the repository | Can still be built without Staging | Needs Staging, the provider's test mode or a person |
 | --- | --- | --- | --- |
 | 1 CI run | Ticked: tests 1 to 9 | Nothing | Nothing |
-| 2 Browser run on Staging | The same steps on the server, tests 1, 2 and 6. In a local browser on the real server: the homeowner's hold and its raise (`ho-013-payment-live.spec.ts`, FIX-HO-013) | The rest of Part 2a in a local browser: the refund, and one job through all four applications. The screen (G-HO-013-1, #868) and the local server's scripted provider (#879) are on `main` | The run itself: Staging access, the test account and its sealed keys |
-| 3 Forced failure ends in the fallback through commands only | The half of CI: tests 7, 8, 8a, 8b, 8c and 9. Timeout (hold, charge, refund, payout), declined charge, declined refund, payout refused, payout reported failed | The same run on the staff screens in a local browser, with Part 2a | A declined test card and a failed test payout on Staging; the named fallback person (OD-W6-08) |
+| 2 Browser run on Staging | The same steps on the server, tests 1, 2 and 6. In a local browser on the real server: the homeowner's hold and its raise (`ho-013-payment-live.spec.ts`, FIX-HO-013) | Nothing: Part 2a is built (section 11). Earlier text, superseded: the rest of Part 2a in a local browser: the refund, and one job through all four applications. The screen (G-HO-013-1, #868) and the local server's scripted provider (#879) are on `main` | The run itself: Staging access, the test account and its sealed keys |
+| 3 Forced failure ends in the fallback through commands only | The half of CI: tests 7, 8, 8a, 8b, 8c and 9. Timeout (hold, charge, refund, payout), declined charge, declined refund, payout refused, payout reported failed | Nothing: built with Part 2a (section 11). Earlier text, superseded: the same run on the staff screens in a local browser, with Part 2a | A declined test card and a failed test payout on Staging; the named fallback person (OD-W6-08) |
 | 4 Scan of both runs | The half of CI: test 12, over the whole suite with the forced failures, whose provider errors carry made-up keys and a card number. FIX-COM-005's own scans: `commerce-matrix`, `commerce-events` | Nothing | The same scan over the logs, events and audit rows of the Staging run |
 | 5 Completion record | The text below, prepared and not claimed | Nothing | Box 2 (it closes W5-C6) and the owner's answer to OD-W11-12 for the pilot's evidence |
 
@@ -156,3 +156,29 @@ The last row is the rule of FIX-COM-006 (a report about a call that was not sett
 | F4 | The second try of a refund is audited as an ordinary refund | 11 |
 
 The evidence table (test 13) has 287 steps.
+
+## 11. Part 2a, the local browser run (2026-12-30)
+
+Built on `main` `93e0ec7bb`. Tests, the test server and documents only; no product code changed. The requirement stays IN PROGRESS, and **no box is ticked by it**: boxes 2 and 3 name the Staging run (P-4).
+
+`tests/e2e/src/specs/vs-007-payment-payout.spec.ts`, two journeys. A homeowner, a technician, the company's administrator and a staff member each work in their own application and session, on the real routes, Commerce, webhook route and PostgreSQL.
+
+| Journey | What the screens show |
+| --- | --- |
+| 1. One job through the four applications | The homeowner lets Fixora hold the confirmed price; the technician completes the work; staff charge it once. The payout waits for a person. **Forced failure:** the provider refuses it; staff see "Failed", the company is told to contact support, and nothing is sent again by itself. Staff send it again; it reads as sent, and as paid only after the provider's report. The company sees one payout of 109.95 USD, the technician the same state and no amount |
+| 2. A lost answer, then the refund | **Forced failure:** the answer to the charge never comes. Staff find it in the list, ask the provider and confirm its answer; the card is charged once. The refund is given in two parts, and the homeowner sees each |
+
+**Stand-ins:** the provider behind the server and its card form in the browser; the staff identity provider's backend; the visit up to the arrival, and the technician's steps up to the after-work photo, through the routes (their screens are the proof of FIX-VS-005 and FIX-VS-006); the worker's schedule (its consumer runs in process, each payout job is run once on request); test versions of the rules. No card, no provider and no money are involved.
+
+**Not covered:** the raise of the hold after a scope change in this journey (it is in `ho-013-payment-live.spec.ts`); a timeout of the payout; a payout reported failed after it was sent (both in CI, test 8a); Staging.
+
+**Found while building it:** a staff page that is left before the server answered keeps the request as unanswered and offers no new refund. That is by design (FIX-OPSW-008 D-15), and the run waits for the page's answer as a person should.
+
+**Hand breaks** (each once, the applications rebuilt, the file restored)
+
+| Break | Rule changed | Journey red |
+| --- | --- | --- |
+| P1 | The homeowner's page names a part refund as a full charge | 2 |
+| P2 | The provider's report that a payout was paid leaves it as sent | 1 |
+
+**Evidence:** both journeys passed twice before the breaks on a developer's Mac, once alone and once with the browser specs that share the test server (FIX-HO-013, FIX-CON-010, FIX-TECH-013, FIX-VS-005, 006, 008, 009 and 010): 91 of 91.
