@@ -84,6 +84,8 @@ interface PaymentState {
   undecidedCharge?: boolean;
   /** What the bank gave back of a recorded charge, or that nobody knows it yet. */
   bankReturn?: number | 'undecided';
+  /** `charge_in_doubt`: held, and something said that this hold was charged. */
+  inDoubt?: boolean;
   /** The recorded charge is not the ordinary one (G-COM-005-16); absent: null. */
   difference?:
     | {
@@ -173,6 +175,7 @@ function paymentBody(p: PaymentState) {
             undecided: p.bankReturn === 'undecided',
             amount: usd(p.bankReturn === 'undecided' ? 0 : p.bankReturn),
           },
+    charge_in_doubt: p.inDoubt ?? false,
     charge_difference:
       p.difference === undefined
         ? null
@@ -1083,6 +1086,29 @@ test('G-COM-005-16: charged more than authorized: the three amounts, and the pag
   };
   await page.reload();
   await expect(difference).toContainText('Fixora does not charge the rest by itself.');
+  await expect(page.getByTestId('payment-offer')).toHaveCount(0);
+  await checkAccessibility();
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('G-COM-005-24: held, and something said that the hold was charged: the page no longer says that nothing was charged', async ({
+  page,
+  checkAccessibility,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const held: PaymentState = { ...created(PAY), state: 'AUTHORIZED', version: 3, holds: [18550] };
+  const stub = await install(page, { payment: held });
+  await page.goto(PAGE);
+  const section = page.getByTestId('payment-status');
+  await expect(section).toContainText('Nothing has been charged');
+  stub.payment = { ...held, inDoubt: true };
+  await page.reload();
+  await expect(section).toContainText('A person at Fixora is checking this payment');
+  await expect(section).toContainText('Fixora has recorded no charge of your card');
+  await expect(section).not.toContainText('Nothing has been charged');
+  await expect(section).toContainText('Amount held, as Fixora recorded it');
+  await expect(page.getByTestId('payment-raise')).toHaveCount(0);
   await expect(page.getByTestId('payment-offer')).toHaveCount(0);
   await checkAccessibility();
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
