@@ -118,7 +118,9 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002, FIX-COM-004 and FIX-COM-005 are not DONE, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** still IN PROGRESS. FIX-COM-002 and FIX-COM-004 are DONE; FIX-COM-005 is not, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+
+**Brought up to date 2026-12-30.** The read and its answer are the same as on 2026-12-24. The company's report has a new version (`/payouts/v2`, FIX-CON-010) with two lists about unfinished jobs and waiting pay; a technician's list has neither.
 
 **Added here.** Tests only: the payout of a disputed, failed and resent job, followed over HTTP on both reads, and the browser test of a status the app does not know. The app needed no change.
 
@@ -128,7 +130,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 | --- | --- | --- |
 | 1. Server-confirmed status of the technician's own completed jobs | Commerce `queries/earnings.ts`; Service Execution `queries/completed-work.ts`; the adapter in `apps/api/src/composition/commerce.ts`; `apps/technician` `lib/earnings.ts`, `components/earnings.tsx` | `earnings.integration.test.ts` (every state), `completed-work.integration.test.ts`, `technician-earnings.integration.test.ts`, `payout-reads.integration.test.ts` (payouts the system created); browser `tech-013-earnings.spec.ts` (unmocked) and `tech-013-earnings-states.spec.ts` |
 | 2. Amounts hidden | No amount is selected, answered or in the published schema (D-2) | `earnings.integration.test.ts` D-2, `technician-earnings.contract.test.ts`, `payout-reads.integration.test.ts`, `earnings.test.tsx` |
-| 3. Another technician's or company's job never reachable | The payee filter in `PAYOUT_STATUSES_SQL`; the adapter's company and `ACTIVE` filters; `technician.self.earnings.read` | `technician-earnings.integration.test.ts`, `earnings.integration.test.ts`, `authorization-matrix`, `payout-reads.integration.test.ts` |
+| 3. Another technician's or company's job never reachable | The payee filter in `PAYOUT_STATUSES_SQL`; the adapter's company and `ACTIVE` filters; `technician.self.earnings.read` | `technician-earnings.integration.test.ts`, `earnings.integration.test.ts`, `authorization-matrix`, `payout-reads.integration.test.ts`; another technician refused in `vs-007-payment-payout.integration.test.ts` |
 
 ### 6.2 Against the dispute changes of 2026-12-24 (#740, #744)
 
@@ -143,7 +145,11 @@ It answers "Not shown: `FAILED` on a created payout" of section 5. The provider 
 
 ### 6.3 Results
 
-All on current `main`, after the merge of the dispute changes.
+The results of the completing run come first, taken on the final commit. Until then this section holds the earlier run only.
+
+**Earlier, 2026-12-24:**
+
+All on the `main` of that day, after the merge of the dispute changes.
 
 | Check | Result |
 | --- | --- |
@@ -165,8 +171,8 @@ All on current `main`, after the merge of the dispute changes.
 
 ### 6.5 Not proved, or for someone else
 
-- **Dependencies:** FIX-COM-002, FIX-COM-004 and FIX-COM-005 DONE.
-- **Staging and real Stripe:** no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so no real payout has been read.
+- **Dependencies:** FIX-COM-005 DONE (FIX-COM-002 and FIX-COM-004 are).
+- **No real payout has been read.** Every payout in these tests comes from the scripted stand-in for the provider. Nothing here was shown on Staging or with Stripe. As written on 2026-12-24: no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so there was none to read.
 - **Owner:** an amount for a technician needs a decision that makes a technician a payee (OD-W6-20).
 - **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists reads "No payout recorded yet".
 - `origin/req/FIX-TECH-013-created-payout` is fully merged (#742); nothing is left on it.
