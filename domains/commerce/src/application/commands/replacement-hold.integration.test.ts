@@ -974,7 +974,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       });
 
       /** The holds of the payment that a person can ask about now, or that something says were charged. */
-      const inDoubt = (asked = holdsToCheck) =>
+      const inDoubt = (asked: typeof holdsSaidCharged = holdsToCheck) =>
         inTx(async (tx) => {
           const runtime = runtimeFor(handle.db(), world, fake.providers);
           const payment = await runtime.payments.loadPayment(tx, id);
