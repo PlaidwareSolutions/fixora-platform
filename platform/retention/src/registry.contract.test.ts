@@ -507,6 +507,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-not-taken-read-hold',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.not_taken_read_holds',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-not-taken-confirmation',
         'deferred',
         '@fixora/domain-commerce',
@@ -1586,6 +1593,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-false-charge-review',
         'commerce-refund-check',
         'commerce-not-taken-read',
+        'commerce-not-taken-read-hold',
         'commerce-not-taken-confirmation',
         'commerce-payout-outcome-review',
         'commerce-payee-status-reading',
