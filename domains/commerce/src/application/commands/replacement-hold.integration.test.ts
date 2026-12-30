@@ -927,6 +927,16 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
           card_not_accepted: 'EARLIER_CARD',
         },
       });
+      // the last request counts: another card, and it was not accepted either
+      world.now = new Date(world.now.getTime() + 1_000);
+      fake.scripts.replaceAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'replaceAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask('pm_other')));
+      expect((await status()).hold_replacement).toMatchObject({
+        standing: 'NOT_RAISED',
+        card_not_accepted: 'ENTERED_CARD',
+      });
       // the same card once more is a new hold, never the refused raise
       await askAndSend(made());
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
