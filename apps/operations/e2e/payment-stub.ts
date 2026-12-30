@@ -377,6 +377,8 @@ export class PaymentStub {
   readFinds: 'PAID' | 'FAILED' | 'NOTHING' = 'PAID';
   /** How many payouts that name no request the same list shows (G-COM-005-19). */
   unnamedPayouts = 0;
+  /** Until when that list settles nothing, because the last attempt is too recent. */
+  tooEarlyUntil: string | undefined;
   /** A report arrives before the finding is confirmed. */
   reportSinceRead = false;
   /** Another request of the payout may have paid too. */
@@ -557,7 +559,9 @@ export class PaymentStub {
       const extra = sent.filter((f) => !allowed.includes(f));
       const confirmsRead =
         name.endsWith('-reconcile') &&
-        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND'].includes(String(fields.action));
+        ['CONFIRM', 'CONFIRM_NOT_TAKEN', 'RECORD_FOUND_REFUND', 'TAKE_BACK_FOUND_REFUND'].includes(
+          String(fields.action),
+        );
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -903,6 +907,7 @@ export class PaymentStub {
       const one = payment.found_refunds?.find((f) => f.id === fields.provider_read_id);
       if (one === undefined) return refused('READ_REPLACED');
       if (one.read_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      if (payment.failed_found_refunds !== undefined) return refused('RECORDED_REFUND_FAILED');
       delete payment.found_refunds;
       payment.refunds = [
         ...payment.refunds,
@@ -916,6 +921,22 @@ export class PaymentStub {
         },
       ];
       payment.state = 'PARTIALLY_REFUNDED';
+      payment.version += 1;
+      return ok({ payment, result: 'APPLIED' });
+    }
+    if (fields.action === 'TAKE_BACK_FOUND_REFUND') {
+      const look = payment.failed_found_refunds?.find((f) => f.id === fields.provider_read_id);
+      if (look === undefined) return refused('READ_REPLACED');
+      if ([look.read_by_user_id, look.recorded_by_user_id].includes(ME_ID)) {
+        return refused('SECOND_PERSON_NEEDED');
+      }
+      delete payment.failed_found_refunds;
+      payment.refunds = payment.refunds.map((r) =>
+        r.id === look.refund_id
+          ? { ...r, status: 'REQUESTED', completed_at: null, failed_at: AT, taken_back: true }
+          : r,
+      );
+      payment.state = 'CAPTURED';
       payment.version += 1;
       return ok({ payment, result: 'APPLIED' });
     }
@@ -1710,6 +1731,7 @@ export class PaymentStub {
           read_at: AT,
           read_by_user_id: ME_ID,
           ...(this.unnamedPayouts > 0 && { unnamed_payouts: this.unnamedPayouts }),
+          ...(this.tooEarlyUntil !== undefined && { too_early_until: this.tooEarlyUntil }),
         },
         outcome_step: found === 'NOTHING' ? 'ASK_PROVIDER' : 'CONFIRM_FOUND',
       });

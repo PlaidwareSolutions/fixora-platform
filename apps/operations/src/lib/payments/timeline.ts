@@ -88,7 +88,10 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
       entries.push({
         id: `refund-ended-${refund.id}`,
         at: refund.failed_at,
-        text: `The refund of ${amountText(refund.amount)} was given up: it was sent again or withdrawn.`,
+        text:
+          refund.taken_back === true
+            ? `The record of a refund of ${amountText(refund.amount)} was taken back: it failed at the provider.`
+            : `The refund of ${amountText(refund.amount)} was given up: it was sent again or withdrawn.`,
       });
     }
   }

@@ -126,3 +126,11 @@ No new number and no new gate; no price or threshold is set or approved. The sam
 **CI (amends D-9, open point 1).** `scripts/release-gates/register-current.test.mjs` runs the existing check over this repository, in `pnpm workspace:test`. It fails on an unregistered line, a stale entry, a checklist row that disagrees, or an unsound register. Open gates do not fail it. The reason for the change: the register fell behind four times, found by hand each time. The cost: a pull request that adds or rewords such a line must update the register too.
 
 **Still true:** the search sees only the words and forms of section 5. The second acceptance criterion stays unticked for the lead to judge.
+
+## Note 2026-12-29 (third): the question to a waiting customer
+
+| Line | What it is | Registered as |
+| --- | --- | --- |
+| `keep-looking.tsx`: three texts marked "(Placeholder)" | The question staff can put to a customer in the app, and what the page says after the answer (G-ID-009-4). The server refuses to ask where no placeholder is accepted, as in Production | The new gate `RG-38`, the owner's: approve the words |
+
+The result is 38 gates open, 0 unregistered, 0 stale, 0 disagreements. The class is an engineering classification, not an owner decision.

@@ -491,16 +491,21 @@ test.describe
       });
       expect(locked.body.error?.code).toBe('SUPPLY_SKILLS_LOCKED');
 
-      // phase 4 (before the booking): the technician's own Availability page, one UTC window
+      // phase 4 (before the booking): the technician's own Availability page, one window, typed
+      // in the zone of the browser
       const { page } = technician;
       await page.goto(`${TECHNICIAN_WEB_ORIGIN}/availability`);
       await expect(page.getByRole('heading', { name: 'Availability', level: 1 })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Your windows' })).toBeVisible();
       await page.getByTestId('add-window').click();
-      const from = new Date(Date.now() - 3_600_000).toISOString().slice(0, 13);
-      const to = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 13);
-      await page.getByLabel('Window 1 starts (UTC)').fill(`${from}:00`);
-      await page.getByLabel('Window 1 ends (UTC)').fill(`${to}:00`);
+      const hourOnPage = (ms: number) =>
+        page.evaluate((at) => {
+          const d = new Date(at);
+          const two = (n: number) => String(n).padStart(2, '0');
+          return `${String(d.getFullYear())}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:00`;
+        }, ms);
+      await page.getByLabel('Window 1 starts').fill(await hourOnPage(Date.now() - 3_600_000));
+      await page.getByLabel('Window 1 ends').fill(await hourOnPage(Date.now() + 20 * 86_400_000));
       await page.getByRole('button', { name: 'Save availability' }).click();
       await expect(page.getByTestId('save-notice')).toContainText('Saved. Fixora confirmed it.');
       lastPost(technician.seen, new RegExp(`/technicians/${technician.id}/my-availability$`), 200);

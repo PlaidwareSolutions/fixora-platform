@@ -76,6 +76,11 @@ export const PRECONDITIONS = Object.freeze([
   'CONTACT_ATTEMPTS_TOO_RECENT',
   'CONTACT_RULE_NOT_SET',
   'HOMEOWNER_DID_NOT_ASK',
+  // G-ID-009-4: the question to the homeowner in the app
+  'QUESTION_OPEN',
+  'QUESTION_NOT_FOUND',
+  'QUESTION_OVER',
+  'QUESTION_WORDING_NOT_SET',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

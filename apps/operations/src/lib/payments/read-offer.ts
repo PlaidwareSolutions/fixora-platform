@@ -1,7 +1,13 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, isSameAmount } from './money';
-import { type PaymentIntent, type ProviderRequest, requestsOf, stateOf } from './offer';
+import {
+  type PaymentIntent,
+  type ProviderRequest,
+  requestsOf,
+  stateOf,
+  subjectOf as aboutOf,
+} from './offer';
 
 /**
  * When the page offers to read a charge or a hold at the provider and to confirm that read (FIX-OPSW-008;
@@ -99,7 +105,10 @@ const DOUBT: ReadonlySet<string> = new Set(['PROVIDER_ANSWER_CONFLICT', 'PROVIDE
  */
 export const isHoldInDoubt = (payment: StaffPaymentResponse): boolean =>
   payment.state === 'AUTHORIZATION_PENDING' &&
-  payment.reconciliation_items.some(({ kind }) => DOUBT.has(kind));
+  payment.reconciliation_items.some(
+    // one about the customer record says nothing about the hold
+    (item) => DOUBT.has(item.kind) && aboutOf(item) !== 'CUSTOMER_RECORD',
+  );
 
 /** The server says that no read at the provider settles this one, so nothing is offered (G-COM-005-29). */
 export const isBeyondReading = (payment: StaffPaymentResponse): boolean =>
@@ -268,14 +277,23 @@ export function reportedInWords(
   request: ProviderRequest,
 ): string | undefined {
   const reported = payment.reported_charge;
+  const next =
+    (reported?.holds_to_settle ?? 0) > 1
+      ? '. The next check asks about another hold of this request'
+      : '';
   if (reported?.shown === 'HELD') {
-    return 'The provider showed the hold still on the card and not charged';
+    return `The provider showed the hold still on the card and not charged${next}`;
   }
   if (reported?.shown === 'CHARGED' && isSecondCharge(payment)) {
     return `The provider showed that this hold was charged as well: ${amountText(reported.charged_amount)}. This payment already has a charge, so a second one cannot be recorded here. Tell the commerce lead now: the customer may have paid twice`;
   }
   if (reported?.shown === 'CHARGED') {
     return `The provider showed that this hold was charged: ${amountText(reported.charged_amount)}`;
+  }
+  if (reported?.holds_to_settle !== undefined && request.provider_read?.found === 'NOTHING') {
+    return next === ''
+      ? 'The provider did not show that this hold is gone. Cancel it at the provider or wait until it lapses, then ask again'
+      : `The provider did not show that the hold it was asked about is gone. Cancel that one at the provider or wait until it lapses${next}`;
   }
   return readInWords(request, 'reported');
 }
