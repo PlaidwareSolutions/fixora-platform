@@ -162,7 +162,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'found_refunds',
         'found_refund_records',
         'found_refund_looks',
-        // G-COM-005-42 (migration 0192)
+        // G-COM-005-42 (migration 0193)
         'found_refund_take_backs',
         // G-COM-005-40
         'refund_outside_records',
@@ -452,9 +452,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // OD-COM-002-06: who set up a company's account (0185), CONFIDENTIAL
     // FIX-COM-005 box 4: a refund that Fixora never asked for, its record, and a later look that did not show it as
     // paid (0190), CONFIDENTIAL
-    // G-COM-005-42: who took such a record back (0192), CONFIDENTIAL
+    // G-COM-005-42: who took such a record back (0193), CONFIDENTIAL
     // G-COM-005-40: money given back outside the provider, and who confirmed it, CONFIDENTIAL
-    expect(comments).toHaveLength(51);
+    // G-COM-005-41: the fee as the provider showed it beside a check (0192), CONFIDENTIAL
+    expect(comments).toHaveLength(52);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||

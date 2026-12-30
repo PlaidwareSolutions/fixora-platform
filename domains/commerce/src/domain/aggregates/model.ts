@@ -344,9 +344,11 @@ export interface RecordedFoundRefund {
 export interface PaidOnceMore {
   readonly refundId: string;
   readonly providerReference: string;
+  /** The request that was asked about when the refund was found: its alert is under that one. */
+  readonly operationId: string;
 }
 
-/** The newest look at the provider's list shows a refund recorded that way as failed (migration `0192`). */
+/** The newest look at the provider's list shows a refund recorded that way as failed (migration `0193`). */
 export interface FailedFoundLook {
   readonly id: string;
   readonly refundId: string;
@@ -547,6 +549,15 @@ export interface PaymentRepository {
    * `CAPTURE_PENDING`), oldest first, at most `limit` (1 to 1000), after `afterPaymentId`.
    */
   listHeldPayments(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly Payment[]>;
+  /**
+   * G-COM-002-27: the ordinary charges at `provider` that were not given back by refunds, for a job whose
+   * completion Commerce has not heard of and that no open `CHARGED_JOB_ENDED` item names, oldest first, at
+   * most `limit` (1 to 1000), after `afterPaymentId`. Not one that two people decided or recorded.
+   */
+  listChargesWithoutCompletion(
     tx: Transaction,
     input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
   ): Promise<readonly Payment[]>;
@@ -880,6 +891,8 @@ export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT'
 export interface ReconciliationItemAbout {
   readonly about: ReconciliationItemSubject;
   readonly refundId: string | null;
+  /** The item is about a request for a customer record, and one of this payer at this company is recorded. */
+  readonly recordHeld: boolean;
 }
 
 export interface NewReconciliationItem {
@@ -937,6 +950,8 @@ export interface ReconciliationRepository {
     readonly {
       readonly item: ReconciliationItem;
       readonly payeeOrganizationId: string | null;
+      /** The item is about a company's onboarding request, and the company's account is recorded. */
+      readonly recordHeld: boolean;
       readonly providerRecord: ReportedProviderRecord | null;
     }[]
   >;
@@ -1364,6 +1379,7 @@ export interface ProviderEventRepository {
         | 'REFUND'
         | 'CAPTURE'
         | 'AUTHORIZATION'
+        | 'AUTHORIZATION_ADJUSTMENT'
         | 'AUTHORIZATION_REPLACEMENT'
         | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
@@ -2197,6 +2213,8 @@ export interface KeptHoldRepository {
   recordedChargeJob(tx: Transaction, paymentId: string): Promise<RecordedChargeJob | null>;
   /** The request whose read two people confirmed when they took the payment's charge into the record; else `null`. */
   recordedChargeRequest(tx: Transaction, paymentId: string): Promise<string | null>;
+  /** The decision that the payment's charge was recorded for, by the fee of that charge; else `null`. */
+  chargedDecision(tx: Transaction, paymentId: string): Promise<string | null>;
   /** The payments with such a charge that is for the job itself, by id, for the regular check. */
   listRecordedCharges(
     tx: Transaction,

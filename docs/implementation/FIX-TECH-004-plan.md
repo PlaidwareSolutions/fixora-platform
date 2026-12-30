@@ -120,3 +120,15 @@ No server, contract or migration change. No external calendar sync (out of scope
 ## Note 2026-12-28 on H2 and D4 (OD-W4-09, recommendation A, built off)
 
 The contract now names the section: `customer_disclosure` on `getTechnicianAppointment`, with `address` and the optional `contact_name` and `contact_phone`, exactly the names this screen reads. They are no longer provisional, and the screen changes only in one sentence. The section is present only where the switch is on (Development and Staging, made-up homes) and only while the server's rules hold. Nothing fills the two contact fields. A second field, `customer_disclosure_status`, says that the address cannot be told now; the page then says so and keeps the time and the actions. An address may be as long as the contract allows (640 characters). Plan: `docs/implementation/customer-disclosure-plan.md`.
+
+## Dated note (2026-12-30): A1, D10 and H1 are replaced, a technician never counts UTC
+
+Owner's standing instruction of 2026-12-30 (screens as easy as possible) and the review of the staff screens' times: the technician app shows and takes the technician's own times in the zone of the technician's own device, with the zone named. The text above is kept as it was; it no longer holds in these points.
+
+- **A1.** Every time is in the zone of the device with its short name ("Sat, Jan 5, 9:00 AM CST"), except the times of a job or a visit whose area's zone the server states (FIX-TECH-020 D-16), which stay in that zone. No market zone is guessed: the zone of the device is said to be that.
+- **D10.** The availability list is typed in the zone of the device, named above the fields. A time in the hour the clocks jump over is refused with its own words; of an hour that comes twice the first is taken, and said. A time nobody changed goes back exactly as it came: with its seconds, as the second of two equal hours, and also when the device has changed its zone since. When the zone changes while the form is open, the form follows: untouched times are written anew, and the technician is asked to check the typed ones before anything is sent. This also closes the residual of m3.
+- **Reschedule.** The new arrival window is typed in the zone of the device. When the job's area has another clock time, the form says what the window is there. When the device changes its zone while the form is open, the form names the new one and asks to check the times; a window is never sent in a zone the form did not name.
+- **H1** stays open for the server: the list of appointments and the availability still carry no zone, so they are in the zone of the device.
+- A credential's expiry is a day, kept as its midnight in UTC: only that day is shown, read in UTC.
+
+What is sent and stored are instants, as before. Where a browser cannot tell the zone of its device (it answers `Etc/Unknown` or nothing), the times are shown and read in UTC and the screen says UTC. One set of rules serves the staff applications and this one: `packages/shared-types/src/local-time.ts`. The zone of the device is read in one module, `lib/zoned-time.ts`; the source scan holds that.

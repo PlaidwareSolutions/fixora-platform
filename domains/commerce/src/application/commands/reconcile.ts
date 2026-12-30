@@ -11,6 +11,7 @@ import {
 } from '@fixora/platform-payments';
 
 import type {
+  CustomerReferenceIntent,
   Payment,
   ProviderCallIntent,
   ReconciliationItem,
@@ -41,6 +42,7 @@ import { precondition } from '../../domain/state-machines/common.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
+import { listMoneyItems } from './customer-items.js';
 import { paymentFactsNow } from '../queries/one-moment.js';
 import {
   applyFact,
@@ -64,6 +66,7 @@ import {
   holdReadForGone,
   holdReportedSince,
   isHoldReportedCharged,
+  isHoldUnnamed,
   isNumberOfOtherCharge,
   isShownDoneOnly,
   itemsAboutRequest,
@@ -94,6 +97,7 @@ import {
 } from './false-charge.js';
 import { type PaymentHold, holdsOf, makesHold, referencesOf, releaseSaidCharged } from './holds.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
+import { isUndecidedCharge } from './ended-job-charge.js';
 import { isClosedBeforeNews, isStrayHoldReported } from './every-hold.js';
 import { KEPT_HOLD_ITEM, endOpenDecision } from './kept-hold-end.js';
 import { isReadLateEnough, isSaidToHaveArrived, notTakenStanding } from './not-taken.js';
@@ -107,11 +111,13 @@ import {
 import { isRefundUndecided } from './refund-found.js';
 import {
   foundRefundsSaidFailed,
+  lastAlertsOfFoundRefunds,
   isRecordedRefundSaidFailed,
   showsRecordedFailed,
 } from './refund-failed.js';
 import { closeRefundItem, coverOwedRefunds, takeOutRefund } from './refund-owed-again.js';
 import { refundShownPaid } from './refund-paid.js';
+import { wasRefundSaidPaid } from './refund-record.js';
 import {
   closingOfChargeItem,
   isLastSignOfEndedCharge,
@@ -119,9 +125,15 @@ import {
   isUndecidedHold,
 } from './stuck-requests.js';
 import { returnedOf } from './given-back.js';
+import {
+  isAnyReportedSince,
+  readOfHold,
+  severalHoldsOf,
+  unsettledHoldsOf,
+} from './several-holds.js';
 import { isSignOfHeldPayout, tellOfHeldPayouts } from './held-payouts.js';
 import { type JobEnd, chargeTookNothing, jobEndOf, readReleaseStanding } from './hold-release.js';
-import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
+import { type CustomerReferenceRuntime, endSpareCustomerAsk, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -362,6 +374,8 @@ async function confirmHoldEnded(
       actor: personActor(actor),
     });
   }
+  // no hold is left to charge: a newer proposal is over
+  await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
   return endPayment(runtime, tx, input, read, ended, readBy);
 }
 
@@ -375,11 +389,13 @@ async function setReportsAside(
   tx: Transaction,
   input: ConfirmReadInput,
   read: ClosedCallRead,
+  /** The hold that the read was about, when its request made more than one. */
+  of?: PaymentHold,
 ): Promise<string> {
   const { actor, payment, intent } = input;
   const kept = await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
   const holds = await holdsOf(runtime, tx, payment);
-  const hold = holdOfRequest(holds, intent);
+  const hold = of ?? holdOfRequest(holds, intent);
   // one that Fixora never recorded stands in the way for as long as it is on the card
   const stands =
     payment.state !== 'AUTH_FAILED' &&
@@ -465,9 +481,9 @@ async function confirmFalseCharge(
       readByUserId,
     );
   }
-  const open = (
-    await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
-  ).filter((item) => item.status === 'OPEN');
+  const open = (await listMoneyItems(runtime, tx, payment.id)).filter(
+    (item) => item.status === 'OPEN',
+  );
   const decidedByStaff = open.some((item) => item.kind === KEPT_HOLD_ITEM);
   const { jobEnd } = input;
   const goesOn = jobEnd === 'RUNNING' || jobEnd === 'COMPLETED_FIRST';
@@ -573,7 +589,7 @@ async function itemsOfDoubt(
     payment.state === 'VOID_PENDING' ||
     PAYMENT_STATES_CHARGED.includes(payment.state) ||
     (await isEverSaidCharged(runtime, tx, payment));
-  const all = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const all = await listMoneyItems(runtime, tx, payment.id);
   return (own ? await itemsAbout(runtime, tx, requests, all) : all).filter(
     (item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM,
   );
@@ -641,25 +657,25 @@ async function releaseReportedSince(
 /**
  * The open items that end when two people settled the hold of this request: every one of the payment, or all but
  * that of a kept hold, and never one that is only about another hold, such as one that Fixora could not free
- * (ADR-0023 RH-14). When every open one is about another hold, one is opened for this confirmation.
+ * (ADR-0023 RH-14). When no other is open, one is opened for this confirmation. What is settled already was refused
+ * before (`intentOf`). `of`: the hold that was settled, when its request made more than one (RH-16).
  */
 async function openItemsOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   { actor, payment, intent }: ConfirmReadInput,
-  butKeptHold = false,
+  { butKeptHold = false, of }: { readonly butKeptHold?: boolean; readonly of?: PaymentHold } = {},
 ): Promise<readonly [string, ...string[]]> {
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const items = await listMoneyItems(runtime, tx, payment.id);
   const open = items.filter(
     (item) => item.status === 'OPEN' && !(butKeptHold && item.kind === KEPT_HOLD_ITEM),
   );
-  if (open.length === 0) throw notApplicable('RESOLVED');
   const holds = await holdsOf(runtime, tx, payment);
-  const settledHold = holdOfRequest(holds, intent);
+  const settledHold = of ?? holdOfRequest(holds, intent);
   const own = await itemsAbout(runtime, tx, settledHold?.requests ?? [intent], open);
   const kept = new Set<string>();
   for (const hold of holds) {
-    if (hold === settledHold) continue;
+    if (hold.reference === settledHold?.reference) continue;
     for (const item of await openItemsAboutHold(runtime, tx, payment, hold)) {
       if (!own.some(({ id }) => id === item.id)) kept.add(item.id);
     }
@@ -829,6 +845,8 @@ async function confirmHoldChargedByTwo(
   tx: Transaction,
   input: ConfirmReadInput,
   read: ClosedCallRead,
+  /** The hold that the read was about, when its request made more than one. */
+  of?: PaymentHold,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, payment, intent } = input;
   if (PAYMENT_STATES_CHARGED.includes(payment.state)) {
@@ -842,8 +860,8 @@ async function confirmHoldChargedByTwo(
   await itemsNotJudgedBy(runtime, tx, intent, actor);
   const job = await recordedChargeFor(runtime, tx, payment, input.jobEnd);
   const holds = await holdsOf(runtime, tx, payment);
-  const charged = holdOfRequest(holds, intent);
-  const others = holds.filter((hold) => hold !== charged);
+  const charged = of ?? holdOfRequest(holds, intent);
+  const others = holds.filter((hold) => hold.reference !== charged?.reference);
   await requireNoOtherCharge(runtime, tx, others);
   const { fact, readByUserId } = await confirmChargeRead(runtime, tx, input, read, job);
   if (intent.resolution === null) {
@@ -859,7 +877,7 @@ async function confirmHoldChargedByTwo(
     fact.ask.kind === 'RECORDED' && (await isNumberOfOtherCharge(runtime, tx, intent))
       ? fact.ask.amount
       : undefined;
-  const items = await openItemsOf(runtime, tx, input);
+  const items = await openItemsOf(runtime, tx, input, of === undefined ? {} : { of });
   const confirmed = confirmReportedCharge(payment, {
     authorizations: await runtime.payments.listAuthorizations(tx, payment.id),
     captures: await runtime.payments.listCaptures(tx, payment.id),
@@ -897,7 +915,87 @@ async function confirmHoldChargedByTwo(
     provider_showed: 'CHARGED',
     charge_is_for: job,
   });
-  await keepItemOfNextHold(runtime, tx, await loadPayment(runtime, tx, payment.id), actor);
+  const after = await loadPayment(runtime, tx, payment.id);
+  await keepItemOfNextHold(runtime, tx, after, actor);
+  if (of !== undefined) await keepItemOfSeveral(runtime, tx, after, intent, actor);
+  return result;
+}
+
+/**
+ * One of several holds of a request was settled, and another one is not: a person keeps an open item about the
+ * request until it is (ADR-0023 RH-16). Answers whether one is left.
+ */
+async function keepItemOfSeveral(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  payment: Payment,
+  intent: ProviderCallIntent,
+  actor: UserActor,
+): Promise<boolean> {
+  if ((await unsettledHoldsOf(runtime, tx, payment, intent)).length === 0) return false;
+  const about = await itemsAboutRequest(runtime, tx, intent);
+  if (!about.some((item) => item.status === 'OPEN')) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
+  return true;
+}
+
+/**
+ * CONFIRM by another person of what a read showed about one of several holds of one request (ADR-0023 RH-16). The
+ * read counts only while it is newer than every report about any of these holds. A charge is recorded as every
+ * other that two people found. A hold that is gone settles only itself; once every one is settled the request ends:
+ * the payment of a first hold ends and a card may be entered again, and a payment with an earlier hold goes on with
+ * that one. When a hold of a first request was told of without its name, the homeowner's whole list comes next.
+ */
+async function confirmOneOfSeveral(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+  several: readonly PaymentHold[],
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  const about = await readOfHold(tx, intent, read.id);
+  const hold = several.find((one) => one.reference === about?.reference);
+  if (about === undefined || hold === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
+  const captures = await runtime.payments.listCaptures(tx, payment.id);
+  const recorded = captures.map((charge) => charge.providerReference);
+  const since = about.readAt;
+  if (await isAnyReportedSince(runtime, tx, payment, intent, several, since, recorded)) {
+    throw notApplicable('REPORT_DISAGREES');
+  }
+  if (about.charged) return confirmHoldChargedByTwo(runtime, tx, input, read, hold);
+  const readBy = await setReportsAside(runtime, tx, input, read, hold);
+  if (intent.resolution === null) {
+    // the call's own answer was lost: the request is closed with a person, never as applied
+    await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+      resolve: true,
+      actor: personActor(actor),
+    });
+  }
+  const extra = { read_by_user_id: readBy, provider_showed: 'GONE' };
+  if (await keepItemOfSeveral(runtime, tx, payment, intent, actor)) {
+    return settled(runtime, tx, input, read, [], extra);
+  }
+  if (payment.state === 'AUTHORIZATION_PENDING') {
+    if (
+      (await isHoldUnnamed(runtime, tx, payment, intent)) ||
+      (await isStrayHoldReported(runtime, tx, payment, intent))
+    ) {
+      return settled(runtime, tx, input, read, [], extra);
+    }
+    const ended = endUntakenAuthorization(payment, { basis: 'WRONG_HOLD_GONE' });
+    return endPayment(runtime, tx, input, read, ended, readBy, hold);
+  }
+  const items =
+    payment.state === 'AUTH_FAILED'
+      ? await itemsOfDoubt(runtime, tx, payment, hold.requests)
+      : (await itemsAboutRequest(runtime, tx, intent)).filter((item) => item.status === 'OPEN');
+  const ids = items.map((item) => item.id);
+  const result = await settled(runtime, tx, input, read, ids, extra);
+  await keepItemOfNextHold(runtime, tx, payment, actor);
   return result;
 }
 
@@ -1008,13 +1106,18 @@ async function endPayment(
   ended: PaymentResult,
   /** Who asked for the read, when a second person confirms it: it then settles every open item about the money. */
   readByUserId: string | null = null,
+  /** The hold that was settled last, when its request made more than one. */
+  of?: PaymentHold,
 ): Promise<CommandResult<PaymentCommandData>> {
   const { actor, intent, payment } = input;
   const items =
     readByUserId === null
       ? await itemsToSettle(runtime, tx, intent, actor)
       : // a payment that ends without a charge does not decide what is owed for work that was started
-        await openItemsOf(runtime, tx, input, payment.state === 'CAPTURE_PENDING');
+        await openItemsOf(runtime, tx, input, {
+          butKeptHold: payment.state === 'CAPTURE_PENDING',
+          ...(of === undefined ? {} : { of }),
+        });
   await runtime.payments.savePayment(tx, ended.change);
   await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   return settled(
@@ -1033,7 +1136,7 @@ async function settled(
   tx: Transaction,
   { actor, payment, intent, reason }: ConfirmReadInput,
   read: ClosedCallRead,
-  items: readonly [string, ...string[]],
+  items: readonly string[],
   extra: Readonly<Record<string, string | null>> = {},
 ): Promise<CommandResult<PaymentCommandData>> {
   const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
@@ -1048,7 +1151,7 @@ async function settled(
     extra: {
       ...extra,
       operation_id: intent.operationId,
-      reconciliation_item_id: items[0],
+      reconciliation_item_id: items[0] ?? null,
       closed_reconciliation_item_ids: closed.join(','),
       confirmed_by_user_id: actor.userId,
       provider_read: read.finding,
@@ -1165,6 +1268,72 @@ async function confirmRefundFailed(
 }
 
 /**
+ * CONFIRM of a refund that the provider answered with "pending" and whose own record now shows it as failed
+ * (G-COM-002-16). The request is closed as one the provider declined, as after a report that says so: the money
+ * is still owed, and an item stays open that says that.
+ */
+async function confirmPendingFailed(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { actor, payment, intent } = input;
+  const { operationId } = intent;
+  const { fact } = read;
+  if (fact === null) throw notApplicable('NOTHING_TO_CONFIRM');
+  // somebody said since, or before under another name, that the money moved
+  if (await wasRefundSaidPaid(runtime, tx, operationId)) throw notApplicable('REPORT_DISAGREES');
+  const about = (await itemsAboutRequest(runtime, tx, intent)).filter((i) => i.status === 'OPEN');
+  const told = await openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', {
+    resolve: true,
+    fact,
+    actor: personActor(actor),
+  });
+  const kept = told.kind === 'RECONCILIATION' ? told.reconciliationItemId : null;
+  const aboutOthers =
+    fact.providerReference === null
+      ? new Set<string>()
+      : await runtime.providerEvents.itemsAboutOtherRefunds(tx, {
+          operationId,
+          providerReference: fact.providerReference,
+        });
+  const closed = about.map((i) => i.id).filter((id) => id !== kept && !aboutOthers.has(id));
+  for (const id of closed) await closeItem(runtime, tx, id, actor.userId);
+  // nor one about the other refunds of the payment
+  if (await isRefundListInDoubt(runtime, tx, payment)) {
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: personActor(actor),
+    });
+  }
+  const after = await loadPayment(runtime, tx, payment.id);
+  await auditPayment(runtime, tx, {
+    actor,
+    action: 'payment.reconcile.confirm',
+    before: payment,
+    after,
+    reason: input.reason,
+    extra: {
+      operation_id: operationId,
+      refund_id: intent.refundId,
+      reconciliation_item_id: kept,
+      closed_reconciliation_item_ids: closed.join(','),
+      confirmed_by_user_id: actor.userId,
+      provider_read: read.finding,
+      provider_read_id: read.id,
+      provider_read_at: read.readAt.toISOString(),
+      result: 'APPLIED',
+    },
+  });
+  const facts = await readPaymentFacts(runtime, tx, payment.id);
+  return Object.freeze({
+    outcome: 'changed' as const,
+    aggregateId: payment.id,
+    data: Object.freeze({ payment: toPaymentDto(facts), result: 'APPLIED' as const }),
+  });
+}
+
+/**
  * CONFIRM of a refund or charge whose request ended without a result (G-COM-005-13, G-COM-005-12): what
  * the latest read found, applied by this person under the request's and the payment's locks. A closed
  * request keeps the resolution it was closed with; the refund or charge itself is recorded. A rule
@@ -1190,6 +1359,8 @@ async function confirmRead(
       throw notApplicable('READ_REPLACED');
     }
   }
+  const several = await severalHoldsOf(runtime, tx, payment, intent);
+  if (several.length > 0) return confirmOneOfSeveral(runtime, tx, input, read, several);
   if (makesHold(intent)) {
     const ended = payment.state === 'AUTH_FAILED';
     const wrong = await waitsForWrongHold(runtime, tx, payment, intent);
@@ -1218,6 +1389,9 @@ async function confirmRead(
     const recorded = refunds.find((r) => r.id === intent.refundId);
     if (recorded?.status === 'COMPLETED') {
       return confirmRefundFailed(runtime, tx, input, read, refunds, recorded);
+    }
+    if (intent.resolution === null && read.finding === 'DECLINED') {
+      return confirmPendingFailed(runtime, tx, input, read);
     }
   }
   const ofRefund =
@@ -1262,6 +1436,10 @@ async function confirmRead(
       : { refundRead: { id: read.id, readByUserId: readBy } }),
   });
   if (applied === 'ALREADY_APPLIED' || applied === 'DIFFERS') throw notApplicable('RESOLVED');
+  if (intent.providerOperation === 'capture') {
+    // this is the charge of the hold: a newer proposal, written while it was said to have taken nothing, is over
+    await endOpenDecision(runtime, tx, payment.id, intent.keptHoldDecisionId);
+  }
   if (intent.resolution === null) {
     await runtime.intents.resolveIntent(tx, operationId, {
       resolution: 'APPLIED',
@@ -1295,6 +1473,8 @@ async function confirmRead(
   }
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
+  // this charge is recorded, and another hold may still be said to be charged: the item closed above told of it too
+  if (intent.providerOperation === 'capture') await keepItemOfNextHold(runtime, tx, after, actor);
   await auditPayment(runtime, tx, {
     actor,
     action: 'payment.reconcile.confirm',
@@ -1462,7 +1642,9 @@ async function confirmNeverArrived(
     await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
   }
   const toldOfOther = await stillTellsOfOtherRequest(runtime, tx, payment);
-  const closed = (await itemsAboutRequest(runtime, tx, intent)).filter(
+  // read again: the item may have been opened just now
+  const named = (await runtime.intents.loadIntent(tx, operationId)) ?? intent;
+  const closed = (await itemsAboutRequest(runtime, tx, named)).filter(
     (i) => i.status === 'OPEN' && !toldOfOther.has(i.id),
   );
   for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
@@ -1892,7 +2074,8 @@ export async function reconcilePaymentCommand(
  * answer or webhook, or handed to a person), or an unlinked item (a conflict or an unknown fact about
  * an intent already applied). It moves no money and no state of the payment: the item's one move,
  * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
- * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
+ * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An older request
+ * for a customer record ends with its item, but not while it may still be answered (`ANSWER_EXPECTED`). An
  * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
  * finding 2): the release call may still be on its way. So is an item about the last release of a
  * payout still `RELEASE_PENDING` (`PAYOUT_STUCK`, G-COM-005-9), one that shows another captured
@@ -1950,6 +2133,33 @@ async function isRecordSaidFailed(
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const refund = refunds.find((r) => r.id === intent.refundId);
   return refund !== undefined && isRecordedRefundSaidFailed(runtime, tx, payment, refund, intent);
+}
+
+/**
+ * The payer has a customer reference already: nothing waits for this older request, so it ends with its item, but
+ * not while its answer may still come. `false`: the payer has none.
+ */
+async function endedAsSpare(
+  runtime: CustomerReferenceRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  payment: Payment,
+  ask: CustomerReferenceIntent,
+): Promise<boolean> {
+  const { payerUserId, provider, payeeOrganizationId } = ask;
+  const own = await runtime.profiles.loadProfileReference(
+    tx,
+    payerUserId,
+    provider,
+    payeeOrganizationId,
+  );
+  if (own === undefined) return false;
+  const recorded = own.providerCustomerReference;
+  const name = 'ResolveReconciliationItem';
+  if (!(await endSpareCustomerAsk(runtime, tx, actor, payment, ask, recorded, name))) {
+    throw notApplicable('ANSWER_EXPECTED');
+  }
+  return true;
 }
 
 export async function resolveReconciliationItemCommand(
@@ -2023,7 +2233,7 @@ export async function resolveReconciliationItemCommand(
         // would leave the payer held with nothing showing it
         const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
         if (ask?.paymentId === paymentId) {
-          if (ask.resolution === null) {
+          if (ask.resolution === null && !(await endedAsSpare(runtime, tx, actor, payment, ask))) {
             if (!(await mayEndUntaken(runtime, tx, itemId, ask.operationId))) {
               throw notApplicable('INTENT_OPEN');
             }
@@ -2033,17 +2243,25 @@ export async function resolveReconciliationItemCommand(
         }
       }
     }
-    // FR-10: a recorded refund without a request is said to have failed, or one whose record was taken back is
-    // said to be paid (G-COM-005-42), and this is the last alert about it
+    // FR-10: a recorded refund without a request is said to have failed, and this is the last alert about it. One
+    // about another refund, or about a hold, says nothing of this one. Or one whose record was taken back is said to
+    // be paid (G-COM-005-42), and this is the payment's last alert
+    const paidOnceMore =
+      request !== undefined &&
+      (await runtime.providerEvents.listPaidOnceMore(tx, paymentId)).length > 0;
     if (
       request !== undefined &&
-      ((await foundRefundsSaidFailed(runtime, tx, payment)).length > 0 ||
-        (await runtime.providerEvents.listPaidOnceMore(tx, paymentId)).length > 0)
+      (paidOnceMore || (await foundRefundsSaidFailed(runtime, tx, payment)).length > 0)
     ) {
       // two people who close the last two at the same moment
       await runtime.payments.lockPayment(tx, paymentId);
-      const open = await openConflicts(runtime, tx, intents);
-      if (open.length === 1 && open[0] === itemId) throw notApplicable('CONFIRMATION_WAITING');
+      const open = paidOnceMore ? await openConflicts(runtime, tx, intents) : [];
+      if (
+        (open.length === 1 && open[0] === itemId) ||
+        (await lastAlertsOfFoundRefunds(runtime, tx, payment)).has(itemId)
+      ) {
+        throw notApplicable('CONFIRMATION_WAITING');
+      }
     }
     const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
     if (item?.paymentId !== paymentId) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
@@ -2063,6 +2281,8 @@ export async function resolveReconciliationItemCommand(
     }
     // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
     if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
+    // G-COM-002-27: nobody decided yet who gets the charge of an ended job, and this item is all that says so
+    if (await isUndecidedCharge(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     // G-COM-005-34: a dispute check holds this payout back, and this item is all that shows it
     if (await isSignOfHeldPayout(runtime, tx, payment, item)) throw notApplicable('PAYOUT_STUCK');
     let ended: PaymentResult | undefined;

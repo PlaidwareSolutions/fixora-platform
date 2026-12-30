@@ -4978,8 +4978,15 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             const failed = [{ reference: po(), status: 'DECLINED' as const }];
             await listAs(s, operationId, failed, STAFF, false);
             expect(await found(s, operationId)).toBe('NOTHING ASK_PROVIDER');
+            const early = (await requestShown(s, operationId)).provider_read;
+            expect(Date.parse(early?.too_early_until ?? '')).toBeGreaterThan(
+              Date.parse(early?.read_at ?? ''),
+            );
             await listAs(s, operationId, failed);
             expect(await found(s, operationId)).toBe('FAILED CONFIRM_FOUND');
+            expect((await requestShown(s, operationId)).provider_read).not.toHaveProperty(
+              'too_early_until',
+            );
           });
 
           test('sent once more since the read: the list did not show what that made, so nothing is confirmed', async () => {

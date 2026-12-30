@@ -306,6 +306,8 @@ export interface ReconciliationItemDto {
   readonly refund_id: string | null;
   /** Whether it tells of a dispute that the provider reported, also when the rules refused that report. */
   readonly about_dispute: boolean;
+  /** About a request for a customer record, and the payer has one already: nothing waits for the request. */
+  readonly record_held: boolean;
   readonly id: string;
   readonly kind: string;
   readonly status: string;
@@ -351,8 +353,8 @@ export interface PaymentPayoutDto {
  * FIX-COM-005 box 4: the payment ended without a charge, or its hold was kept because the job ended, and
  * something said that this hold was charged. No card can be entered for the job, or nothing decided about it.
  * The same for a payment that waits, once a read showed something that needs a second person.
- * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because there is not
- * exactly one hold or its answer is still expected.
+ * `operation_id` is the request to ask the provider about; `null` when nobody can ask, because no single hold can
+ * be named or its answer is still expected.
  */
 export interface ReportedChargeDto {
   readonly operation_id: string | null;
@@ -362,6 +364,11 @@ export interface ReportedChargeDto {
   readonly shown: 'GONE' | 'HELD' | 'CHARGED' | null;
   /** What the provider charged, when it showed a charge: the confirmation records exactly this. */
   readonly charged_amount: MoneyWire | null;
+  /**
+   * How many of the holds that one request made are not settled yet: each is asked about by itself (ADR-0023 RH-16).
+   * Left out when the request made one hold.
+   */
+  readonly holds_to_settle?: number;
 }
 
 export interface StaffPaymentDto extends PaymentDto {
@@ -471,8 +478,9 @@ export interface PaymentFacts {
   /** What the charge is for, when two people took it into the record from the provider's (FIX-COM-005 box 4). */
   readonly recordedChargeJob: RecordedChargeJob | null;
   /**
-   * The decision whose charge two people recorded exactly as staff decided it, only its fee is not known
-   * (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was written.
+   * The decision whose charge was made: with its fee, or recorded by two people exactly as staff decided it, only
+   * its fee is not known (G-COM-005-21). It may have ended as one that took nothing, before a newer proposal was
+   * written.
    */
   readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
@@ -757,7 +765,7 @@ function unfinishedWorkCharge(facts: PaymentFacts): UnfinishedWorkChargeDto | nu
   const capture = facts.captures[0];
   // the job goes on, was completed or is paid otherwise: `charge_difference` tells of the charge
   if (facts.recordedChargeJob !== null && facts.recordedChargeJob !== 'ENDED') return null;
-  // the charge that staff decided was made as decided, and only its fee is not known (G-COM-005-21)
+  // the charge that staff decided was made as decided, also when it was first said to have taken nothing
   const asDecided =
     standingRelease(facts) !== undefined
       ? undefined
@@ -1017,6 +1025,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         Object.freeze({
           about: subjectOf(facts, item.id).about,
           refund_id: subjectOf(facts, item.id).refundId,
+          record_held: subjectOf(facts, item.id).recordHeld,
           about_dispute:
             item.providerEventId !== null && facts.disputeEvents.has(item.providerEventId),
           id: item.id,

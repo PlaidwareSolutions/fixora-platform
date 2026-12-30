@@ -32,7 +32,7 @@ import {
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -256,7 +256,7 @@ function TaskItem({ task }: { readonly task: TaskView }) {
         {task.description}
       </p>
       <p className="notice">
-        Recorded as done <time dateTime={task.completedAt}>{whenUtc(task.completedAt)}</time>
+        Recorded as done <time dateTime={task.completedAt}>{whenHere(task.completedAt)}</time>
       </p>
     </li>
   );

@@ -13,7 +13,12 @@ import {
   canChange,
   isUnderway,
 } from '../../lib/tracking/appointment-view';
-import { CANCEL_CLOSED, CANCEL_FREE, CANCEL_VISIT_ONLY } from '../../lib/tracking/cancel-words';
+import {
+  CANCEL_CLOSED,
+  CANCEL_FREE,
+  CANCEL_VISIT_ONLY,
+  VISIT_MEANS,
+} from '../../lib/tracking/cancel-words';
 import type { TechnicianRow } from '../../lib/tracking/technician';
 import { useStepFocus, windowLabel } from '../booking/booking-views';
 import { TryAgain } from '../try-again';
@@ -161,6 +166,7 @@ export function AppointmentPanelView({
   focusOnMount = false,
   onFocusTaken,
   yields = false,
+  cancelBelow = false,
 }: {
   readonly model: Model;
   readonly stale: boolean;
@@ -178,6 +184,8 @@ export function AppointmentPanelView({
   readonly onFocusTaken?: () => void;
   /** The person opened the form for the whole request: it has the focus. */
   readonly yields?: boolean;
+  /** The page's one "Cancel" below asks what to cancel: this card shows only the form it leads to. */
+  readonly cancelBelow?: boolean;
 }) {
   const copy = APPOINTMENT_COPY[model.outcome];
   // a poll can move the visit out of a state that can be changed: never strand the person in a form that is gone
@@ -238,7 +246,7 @@ export function AppointmentPanelView({
               Change the time
             </button>
           ) : null}{' '}
-          {hasCancel ? (
+          {hasCancel && !cancelBelow ? (
             <button
               className="secondary"
               type="button"
@@ -253,9 +261,9 @@ export function AppointmentPanelView({
           ) : null}
         </p>
       ) : null}
-      {mode === 'view' && hasCancel ? (
+      {mode === 'view' && hasCancel && !cancelBelow ? (
         <p id="cancel-means" className="help cancel-means" data-testid="cancel-means">
-          Cancelling the appointment ends this visit only. Your request stays open.
+          {VISIT_MEANS}
         </p>
       ) : null}
       {mode === 'reschedule' && hasReschedule ? (

@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 304 lines below, **26 are met, 262 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 314 lines below, **26 are met, 272 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -45,14 +45,14 @@ If the beta includes contractors doing real work, the contractor and job-wording
 - **Met:** the evidence was read in this repository and is named. **Blocking:** not true yet, or decided only in part. **Waived in writing:** the owner accepted a named risk in a decision record; none exists. **Not checked:** the reason is given.
 - **Adopted by the lead:** a working rule the lead adopted under the standing delegation, not decided by the owner, who may object. It is counted apart and is never "met".
 - Engineering never marks an item of the owner, counsel, the CPA, the broker or a supplier as met without that person's recorded decision.
-- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. CI does not fail on an open gate; it fails on a line nobody registered, an entry that is gone, or a disagreement with section 3.
+- `RG-` numbers are the gates found by `node scripts/release-gates/check.mjs`. It reads the code and settings, contacts nothing and fails while any gate is open, unknown or missing from section 3. CI does not fail on an open gate; it fails on a line nobody registered, an entry that is gone, or a disagreement with this list: a gate without its row in section 3, any other entry without its row in section 14, a refusal by environment called neutral, or a count that does not match its rows.
 - Steps 5 and 6 of the requirement, the pilot evidence and the owner's signature, are Part 2.
 
 ## 3. Gates found in the code and the Production settings
 
 Written from the gate check, which fails when this table and the code disagree. "Holds back" is an engineering reading of the source records; the owner decides which locks the pilot needs (OD-W11-13). If contractors do real work during the beta, the "Paid pilot" rows about contractors and job wording hold it back too.
 
-0 met, 36 blocking, 0 not checked.
+0 met, 38 blocking, 0 not checked.
 
 | ID | Gate (holds back) | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -93,6 +93,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-35 | Recording the result of a job is refused (Paid pilot) | Engineering | blocking | The API passes no list of results, so the job record falls back to none. The three results are decided (OD-SVC-002-02, 2026-12-24) and not built. Closing a job does not need a result |
 | RG-36 | No answer to a safety question stops a case (Beta and pilot) | Owner and counsel (which answers stop a case, OD-W2-04); then Engineering | blocking | Gap G-HO-004-1, line Z-97. A yes brings the case to a person first (amendment A-58); the policy is still told only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`) |
 | RG-37 | The assigned technician is not told the address of the job (Beta and pilot) | Counsel (OD-W4-09); then Engineering and the owner | blocking | Line Z-45. The recommended rule is built and off. `TECHNICIAN_CUSTOMER_DISCLOSURE` starts in Development and Staging only, on made-up homes, and the manifest check refuses it in Production |
+| RG-38 | The question to a waiting customer has no approved words (Paid pilot) | Owner | blocking | G-ID-009-4. "Do you still want us to keep looking?" and its answers are placeholders in `apps/homeowner/src/components/tracking/keep-looking.tsx`. The server refuses to ask where no placeholder is accepted, as in Production; staff then reach the customer another way. The page also says “Your request stays open”; read that sentence again when the rule for customers who cannot be reached is approved, because staff can then close while the question waits. |
 
 ## 4. Hand-offs from earlier waves
 
@@ -267,7 +268,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-6 met, 17 blocking, 0 not checked, 8 adopted by the lead.
+6 met, 18 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -353,7 +354,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 83 blocking, 6 not checked.
+6 met, 90 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -414,7 +415,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-55 | G-COM-002-14: a second hold, raise or refund can be sent while the first may still succeed | Engineering | blocking | "Blocks live keys" |
 | Z-56 | G-COM-004-9: an older `fixora-worker` refuses version 2 of the reconciliation event | Person with Railway access | not checked | Before version 2 is published in Production, see in Railway that only the new worker runs (`docs/implementation/G-COM-004-9-plan.md` section 6). GitHub's status is not enough there |
 | Z-57 | G-OPSW-008-6: two staff refunds of one payment can be asked for in the short time before the first is recorded | Owner; engineering | blocking | To decide before live keys; does not block test money |
-| Z-58 | G-COM-002-16: a hold, charge, raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys". Built 2026-12-29 for test money: two staff members end it. Still needed: the sandbox run, and an end for a request that Stripe answered with "pending" and never reports on |
+| Z-58 | G-COM-002-16: a hold, charge, raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys". Built 2026-12-29 for test money: two staff members end it. Built 2026-12-30 for test money: a raise or a refund that Stripe answered with "pending" can be asked about, and a person confirms what Stripe then shows. Still needed: the sandbox run, the same for a hold, a charge and a release (G-COM-005-44), and an owner's answer for a refund that stays "pending" for good |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | met | Built and merged (#815). What real Stripe does is not tested |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
 | Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Commands (test money) exist for "too busy" and "could not be reached", within 23 hours, and for a payout that Stripe refused or Fixora withheld, and for one that Stripe can show as paid or failed. A payout reported failed after a refused repeat may be retried when every attempt was answered; the register lists the kinds that still get stuck there, for example when that retry finds Stripe too busy (G-COM-005-19) |
@@ -429,12 +430,12 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-70 | G-COM-005-15: a hold of another amount than asked ends in no state | Engineering | blocking | "Blocks live keys". Built and merged for test money (#858). A wrong hold that was charged can be recorded and refunded since 2026-12-29 (Z-71). Two holds for one request, and a hold told of without its name, can be ended by two people since 2026-12-29. Still needed: the sandbox proof, and a way out for a hold that names no request (register) |
 | Z-71 | G-COM-005-16: a charge or a refund of another amount than asked has no way out | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29 for a charge: two people record what was charged, and what is above the approved price is owed back by a refund. Still needed: an owner's rule for the company's pay after such a charge (until then it waits), the wording, and the sandbox proof (Z-66). Residual: when the provider keeps a dispute of such a charge open, or its list does not show a dispute that was reported (`MISSING_DISPUTE`), the charge stays undecided. Then no refund goes, and a newer payment of the job is not charged, until the commerce lead decides |
 | Z-72 | G-COM-005-17: what the provider shows for a refund that was sent more than once and then refused, or made for another amount | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". The way out is built for test money (2026-12-29): two people settle it from the provider's own record. Still needed: to see in the sandbox run (Z-63) that the record looks as expected. Seen on 2026-12-29: a repeated request gives the first answer back unchanged, so an old "paid" can come after a report that the refund failed. Fixora no longer records it then |
-| Z-74 | G-HO-013-H5-1: a hold that the card provider will not raise has no way to another card | Engineering | blocking | "Blocks live keys". Part (i), a new hold in place of the old one, is built for test money (2026-12-29). Two staff members settle a replaced hold that is said to be charged, and a new hold of another amount. Left: the owner's rules for a new total no card holds (OD-COM-001-01) and for two charges of one job, and a way out for one request about which two new holds were named, one of them said to be charged |
+| Z-74 | G-HO-013-H5-1: a hold that the card provider will not raise has no way to another card | Engineering | blocking | "Blocks live keys". Part (i), a new hold in place of the old one, is built for test money (2026-12-29). Two staff members settle a replaced hold that is said to be charged, a new hold of another amount, and each hold of a request that named several. Left: the owner's rules for a new total no card holds (OD-COM-001-01) and for two charges of one job, and a way out when several holds are reported for a new request that was already ended as "it never arrived", one of them said to be charged. #1275 must be on `main` before live keys |
 | Z-75 | G-HO-013-H5-2: Stripe's incremental authorization on Fixora's pricing | Owner; engineering | blocking | "Blocks live keys". Written answer owed (ADR-0021), and one sandbox run. On the sandbox account it is not available (2026-12-29): raises are switched off in code, so a job with approved extra work cannot be paid until this or G-HO-013-H5-1 is solved |
 | Z-76 | G-COM-002-30: an answer from before migration 0152 that contradicted its record was never kept | Engineering | not checked | Before live keys: confirm that no real payout request is older than that migration |
 | Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". What real Stripe sends is not known |
 | Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". A dispute reported after the send cannot be stopped |
-| Z-79 | G-COM-002-27: a charge can land on a job that was taken back during the call, and nobody is told | Engineering | blocking | "Blocks live keys". An item must be opened. Until then staff must notice it, and need two partial refunds to give everything back. Not built |
+| Z-79 | G-COM-002-27: a charge for a job that was taken back or cancelled before its work was completed | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-30, its own pull request: staff get one item, also when the job ended after the charge, and it stays until the homeowner has everything back or the work reads completed. Giving everything back takes two refunds (OD-COM-003-01). Still needed: the approved wording, and the owner's rule for what a company is paid when work was started and not completed (also Z-100) |
 | Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". No money moves. Built on its branch, not merged: the second one is kept and a person is told, also after a stop. Still open: an answer that never reached Fixora's database; a record staff saw by looking and then did not confirm; a first answer that is kept but that no page shows (register) |
 | Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Since 2026-12-29 the server refuses it for test money (option B). One administrator role still holds both permissions |
 | Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: the read keeps the fee that the provider names on the charge, and the split follows the try for the charged amount that asked for exactly that fee. A fee that fits no such try, or no fee after tries at different rates: since 2026-12-30 two people record the charge with no fee, no payout follows, and the company's pay waits. Still needed: the sandbox proof that Stripe names it (Z-66) |
@@ -452,7 +453,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
 | Z-97 | G-HO-004-1: which answers to a safety question stop a case, and what the household is then told, is not decided | Owner and counsel (OD-W2-04); then Engineering | blocking | Blocks the beta; gate RG-36. Built 2026-12-28 (amendment A-58): a yes always reaches a person, first in the lists and with a notice on the staff home, and the reviewer reads the answers. Open: the list of answers that stop a case, the final questions and wording, and paging (Z-96) |
 | Z-98 | G-HO-CONSENT-1: a person whose photo, voice or privacy consent was given under an earlier wording is not asked again, and a second grant records no newer version | Engineering | blocking | Due before real consent wording is released. The version is recorded with a new consent and is in the consent history; renewing it needs a server change (`domains/customer-identity`). Not built |
-| Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Built for test money. Still needed: an end for a refund that is shown as pending and after that never clearly. Fails closed: no money goes out twice |
+| Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Built for test money. Built 2026-12-30 for test money: one that was shown as pending is asked for by the provider's own number. Still needed: an owner's answer for a refund that is never shown clearly. Fails closed: no money goes out twice |
 | Z-100 | G-COM-004-1: staff can charge a part of a card hold for a job that ended after work was started | Owner and counsel; then engineering | blocking | "Blocks live keys". Built for test money 2026-12-28: two people, a reason, a record of the job, never more than the hold or the approved price, once. Still needed: the approved words for the homeowner and the legal side; a message to the homeowner; how the company is paid for it (the payout stays refused); an open support line for objections; and the sandbox run of a charge below the hold, which must free the rest |
 | Z-101 | G-COM-005-33: a card hold could be made for a price that the payment page did not show | Engineering | blocking | "Blocks live keys". Built for test money 2026-12-29: a hold, and raising it, names the approved scope that the homeowner saw, and is refused when another one stands. Still needed: the approved wording |
 | Z-102 | G-COM-005-34: disputes of a payment that was partly refunded | Engineering | blocking | "Blocks live keys". Built 2026-12-29; done when its pull request merges |
@@ -462,7 +463,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 ## 14. Refusals that stay
 
-The gate check lists these apart and does not count them. The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 (registered 2026-12-26) and PR-12 (registered 2026-12-28, after its code) are of the same kind: a value marked as a sample is refused in Production. Their class is an engineering classification, not an owner decision. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
+The gate check lists these apart and does not count them. Every entry of its register that is not a gate has one row here, so nothing it finds is missing from this list; the `N-` lines matched a search word, and a person judged that none holds a release back. The check itself refuses an `N-` line only when the line, or the branch it opens, refuses by environment in words it knows (added 2026-12-29). The first two are the permanent refusals of `outline.md` section 5. The others were found by the new search. The lead has classed PR-01 to PR-10 as refusals that stay (PR-10 was added by FIX-DIAG-013 and confirmed on 2026-12-24); that is a lead classification, not an owner decision, and the outline's permanent list stays at two. PR-11 (registered 2026-12-26) and PR-12 (registered 2026-12-28, after its code) are of the same kind: a value marked as a sample is refused in Production. Their class is an engineering classification, not an owner decision. PR-10 does not settle the reading of real technicians' photos: in any environment other than Development that still needs its own approval, for privacy (OD-W12-04) and for whether the provider terms accepted under OD-W2-09 cover such photos, and it is not decided.
 
 | ID | Refusal | Kind |
 | --- | --- | --- |
@@ -482,3 +483,13 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
 | PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
 | PR-14 | The draft wording of the voice input consent can open nothing; nobody can give that consent until counsel's wording exists (OD-W12-06) | Protection |
+| OUT-01 | A policy with no approved, active version in the Production database refuses what it governs | Outside the repository (line Z-27) |
+| OUT-02 | Without an approved list of claim outcomes, complaint categories or incident reasons, the command that needs it refuses | Outside the repository |
+| OUT-03 | A notice without an active template is not sent, and a trial without approved variants does not start | Outside the repository |
+| N-01 | Development-only logging and runtime switches | Neutral |
+| N-02 | Lists of environment names, help texts and messages | Neutral |
+| N-03 | Empty values that mean empty | Neutral |
+| N-04 | Names that match a search word only | Neutral |
+| N-05 | Refusing defaults the deployed application replaces with the real reader | Neutral |
+| N-06 | Settings that are empty on purpose | Neutral |
+| N-07 | One person's approval of one technician's service profile: the ordinary rule before that step | Neutral |
