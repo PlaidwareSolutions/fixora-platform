@@ -21,7 +21,7 @@ import type { CommerceRuntime } from './runtime.js';
  * request ends once every one is settled: seen gone, or recorded as the charge of the payment.
  *
  * It serves every request for a new hold in place of an earlier one, and a first hold once something said that one
- * of its holds was charged. For a first hold without such a word the homeowner's whole list is read (`every-hold.ts`).
+ * of its holds was charged; also an open one that the provider answered with "pending" (G-COM-005-48). For a first hold without such a word the homeowner's whole list is read (`every-hold.ts`).
  */
 type Records = Pick<
   CommerceRuntime,
@@ -46,10 +46,9 @@ export async function severalHoldsOf(
   const call = await readPaymentCall(tx, intent.operationId);
   // the number had carried a request of another kind (G-COM-005-29)
   if (call?.operation !== intent.providerOperation) return [];
-  // it was answered with "pending", so every hold that something named for it is known, before and after the first
-  // one is settled, which closes the request (G-COM-005-48)
-  if (call.status === 'PENDING') return made;
-  if (intent.resolution === null && call.status !== 'UNKNOWN') return [];
+  // an open one that was answered is settled by that answer, but "pending" settles nothing (G-COM-005-48)
+  const waits = call.status === 'UNKNOWN' || call.status === 'PENDING';
+  if (intent.resolution === null && !waits) return [];
   if (intent.providerOperation === 'replaceAuthorization') return made;
   for (const hold of made) {
     const ever = { attempts: [], conflicts: [], ever: true };

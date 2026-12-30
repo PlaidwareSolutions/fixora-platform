@@ -939,18 +939,20 @@ Tests: `pending-hold.integration.test.ts`, `calls.integration.test.ts`, `adapter
 
 ## Two holds named for one request that was answered with "pending" (2026-12-30, G-COM-005-48, its own pull request)
 
-**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. It opens the step of ADR-0023 RH-16 for one more case. No migration, route, event, state or permission.
+**Tier HIGH, test money only.** Recommended option under the part-owner's standing instruction. It opens two steps that already exist for one more case: the look at the homeowner's whole list (G-COM-005-15) and the step for several holds (ADR-0023 RH-16). No migration, route, event, state or permission.
 
 | # | Decision | Why |
 | --- | --- | --- |
-| TH-1 | It serves a request for a first hold, or for a new one in place of an earlier one, that the provider answered with "pending" and for which two or more holds were named, by its answer or by a report about our request | Before this, nobody could ask about either hold, and the homeowner stayed blocked |
-| TH-2 | Each hold is asked about by its own reference, one at a time. **Two people settle each:** whoever looked never confirms. A look counts only while it is newer than every report about any of these holds | One that is gone says nothing about the other (RH-16) |
-| TH-3 | A hold that stands settles nothing, also with exactly the amount asked for. Staff cancel it on the provider's own page, and then it is seen as gone | Nobody can say which of two is the one Fixora asked for, and recording one would leave the other without an owner |
-| TH-4 | One that was charged is recorded by two people, as every other charge that Fixora did not ask for | RH-16 |
-| TH-5 | The request ends once every hold is settled: a first payment ends and a new card can be entered; with an earlier hold, that one stays. Settling the first hold closes the request, and the others are still asked about after that | The provider's "pending" stays in the record, so the rule does not depend on whether the request is open |
-| TH-6 | A new card is allowed when the newest look at every hold showed it gone. A report about one of them after that asks for a new look | `holdNewsAfterTheEnd`, `unsettledHoldsOf` |
+| TH-1 | It serves an open request for a first hold, or for a new one in place of an earlier one, that the provider answered with "pending" and for which two or more holds were named, by its answer or by a report about our request | Before this, nobody could ask about either hold, and the homeowner stayed blocked |
+| TH-2 | **A first hold:** one person looks at every hold of the homeowner, and another one confirms that nothing was taken, never before 23 hours after the request. Every named hold must be in the list and gone, and none in it may name nobody | The same step serves a first hold whose request is closed, so what a new card needs stays the same (`every-hold.ts`) |
+| TH-3 | **A new hold in place of an earlier one,** and a first hold once something said that one of its holds was charged: each hold is asked about by its own reference, one at a time, and **two people settle each**. A look counts only while it is newer than every report about any of these holds | One that is gone says nothing about the other (RH-16) |
+| TH-4 | A hold that stands settles nothing, also with exactly the amount asked for. Staff cancel it on the provider's own page, and then it is seen as gone | Nobody can say which of two is the one Fixora asked for, and recording one would leave the other without an owner |
+| TH-5 | One that was charged is recorded by two people, as every other charge that Fixora did not ask for | RH-16 |
+| TH-6 | The request ends once every hold is settled: a first payment ends and a new card can be entered; with an earlier hold, that one stays. A report after that stops a new card or a new hold until a person has looked | The rules after the end did not change |
 
-Tests: `pending-hold.integration.test.ts`, the group named G-COM-005-48. **Broken by hand, one at a time, and restored: six.** Tests caught four. The other two (any look counts as gone; an older look counts) are second guards in `goneAtTheEnd`: `unsettledHoldsOf` refuses those cases first.
+With one named hold nothing changes: that one is asked about by its reference (PH-1 to PH-11). One exception for a first hold: when a hold was also reported that names no request of Fixora, one person's confirmation was refused already (EH-8), and nothing else was offered. The look at all holds serves it now too. If that hold is in the homeowner's list it stops the end (EH-3); if not, it is of somebody else.
+
+Tests: `pending-hold.integration.test.ts`, the two groups named G-COM-005-48. BROKEN
 
 # Box 4: a hold or a charge about which the provider's words do not fit together (G-COM-005-29; 2026-12-29)
 
