@@ -28,6 +28,7 @@ export const RULES = Object.freeze({
   'config-off': 'a Production adapter or switch that is off',
   'config-missing': 'a setting Staging has and Production does not',
   'config-uncovered': 'a configuration that does not cover Production',
+  unproven: 'a payment case never reached in the test mode of the provider',
 });
 
 /** Characters after which a `/` starts a regular expression, not a division. */
@@ -361,6 +362,11 @@ export function detectMissing(file, production, staging) {
         rules: ['config-missing'],
       }));
   });
+}
+
+/** Every payment case still unproven, one finding each, so that one left over holds the gate open. */
+export function detectUnproven(file, names) {
+  return names.map((name) => ({ file, path: `cases[${name}]`, rules: ['unproven'] }));
 }
 
 /** The edge baseline: whether it covers Production, and each threshold decision still open. */

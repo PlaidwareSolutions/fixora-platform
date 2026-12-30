@@ -1000,7 +1000,7 @@
       "title": "No real payment is possible",
       "who": "Owner (live account, keys); CPA and counsel",
       "stage": "paid pilot",
-      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider.",
+      "why": "R-15, H-18; OD-W6-09. No environment may hold a live key, and Production may select no provider. It stays open while one payment case is unproven (FIX-COM-006 box 4).",
       "code": [
         {
           "file": "apps/homeowner/src/lib/payment/entry.ts",
@@ -1065,6 +1065,10 @@
         }
       ],
       "settings": [
+        {
+          "file": "platform/payments-stripe/src/unproven-cases.json",
+          "path": "cases[*]"
+        },
         {
           "file": "deploy/railway/production.json",
           "path": "services[*].variables.PAYMENT_PROVIDER"

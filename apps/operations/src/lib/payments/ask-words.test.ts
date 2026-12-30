@@ -52,6 +52,37 @@ describe('what asking about an open request does', () => {
     },
   );
 
+  it('a new hold is not sent again: the customer asks once more (ADR-0023 RH-11)', () => {
+    const said = askInWords(
+      intent({
+        command: 'AdjustAuthorization',
+        replaces_hold: true,
+        provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+      }),
+      () => 'yesterday',
+    );
+    expect(said).toMatchObject({ movesMoney: false, action: 'READ' });
+    expect(said.title).toContain('make a new hold on the card of $300.00');
+    expect(said.statement).toContain('also with another card');
+    expect(said.statement).not.toContain('raised');
+  });
+
+  it('freeing an earlier hold sent again: says that the newer one stays (ADR-0023 RH-12)', () => {
+    const { statement } = askInWords(
+      {
+        ...intent({
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+        command: 'ReleaseReplacedHold',
+      },
+      () => 'yesterday',
+    );
+    expect(statement).toContain(
+      'the earlier hold of $300.00 on the card is freed. The newer hold stays',
+    );
+    expect(statement).not.toContain('23 hours');
+  });
+
   it('a release of the hold sent again: says that the hold is freed, and names no time limit (G-COM-004-1)', () => {
     const { statement, title } = askInWords(
       {

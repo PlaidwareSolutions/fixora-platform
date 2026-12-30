@@ -63,6 +63,7 @@ const PM_ROW = '| PM-01 | seam | Permanent |\n';
 const checklist = (first = 'blocking', second = 'blocking') =>
   `| ID | What | State |\n| --- | --- | --- |\n| RG-01 | code | ${first} |\n| RG-02 | set | ${second} |\n${PM_ROW}`;
 
+const REAL = (path) => join(import.meta.dirname, '../..', path);
 let root;
 const put = (path, content) => {
   const file = join(root, path);
@@ -96,6 +97,7 @@ beforeEach(() => {
   put(CONFIG_PATHS.r2, { account: { id: 'account-value' } });
   put(CONFIG_PATHS.baseline, { environments: ['staging', 'production'] });
   put(`${CONFIG_PATHS.promotions}/approval.json`, {});
+  put(CONFIG_PATHS.unproven, { cases: [] });
   put(REGISTER_PATH, register());
   put(CHECKLIST_PATH, checklist());
 });
@@ -123,6 +125,64 @@ describe('the unfinished wording of the homeowner app, in this repository', () =
     const ours = ({ file }) => file?.startsWith('apps/homeowner/');
     const wording = unregistered.filter((x) => ours(x) && x.rules.includes('placeholder'));
     assert.deepEqual([wording, stale.filter(ours)], [[], []]);
+  });
+});
+
+describe('the unproven payment cases (FIX-COM-006 box 4)', () => {
+  const unproven = (...names) => ({ cases: names.map((name) => ({ case: name, gap: 'G-X-1' })) });
+  const onlyTheList = () => {
+    const entries = register();
+    entries.entries[2].settings.push({ file: CONFIG_PATHS.unproven, path: 'cases[*]' });
+    put(REGISTER_PATH, entries);
+    const set = railway({ PAYMENT_PROVIDER: 'real' });
+    set.services[0].region = 'somewhere';
+    put(CONFIG_PATHS.railway, set);
+  };
+
+  it('hold their gate open by themselves, down to the last one', () => {
+    onlyTheList();
+    put(CONFIG_PATHS.unproven, unproven('capture: DECLINED'));
+    const { code, open } = runJson();
+    assert.equal(code, 1);
+    assert.deepEqual(open.find(({ id }) => id === 'RG-02').found, [
+      { file: CONFIG_PATHS.unproven, path: 'cases[capture: DECLINED]', rules: ['unproven'] },
+    ]);
+    put(CONFIG_PATHS.unproven, unproven());
+    assert.deepEqual(ids(runJson().open), ['RG-01']);
+  });
+
+  it('block when no gate of the register names them', () => {
+    put(CONFIG_PATHS.unproven, unproven('capture: DECLINED'));
+    assert.deepEqual(
+      runJson().unregistered.map(({ path }) => path),
+      ['cases[capture: DECLINED]'],
+    );
+  });
+
+  it('stop the check when the list is missing or not sound: never "none left"', () => {
+    const twice = unproven('capture: DECLINED', 'capture: DECLINED');
+    for (const list of ['[]', '{}', { cases: {} }, { cases: ['capture'] }, twice, 'x']) {
+      put(CONFIG_PATHS.unproven, list);
+      assert.equal(run().code, 2, JSON.stringify(list));
+    }
+    rmSync(join(root, CONFIG_PATHS.unproven));
+    assert.equal(run().code, 2);
+  });
+
+  it('hold RG-21 open in this repository, every listed case, whatever else is lifted', () => {
+    const { entries } = JSON.parse(readFileSync(REAL(REGISTER_PATH), 'utf8'));
+    const site = entries
+      .find(({ id }) => id === 'RG-21')
+      .settings.find(({ file }) => file === CONFIG_PATHS.unproven);
+    assert.deepEqual(site, { file: CONFIG_PATHS.unproven, path: 'cases[*]' });
+    const out = [];
+    main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    const gate = JSON.parse(out.join('\n')).open.find(({ id }) => id === 'RG-21');
+    const { cases } = JSON.parse(readFileSync(REAL(CONFIG_PATHS.unproven), 'utf8'));
+    assert.deepEqual(
+      gate.found.filter(({ file }) => file === CONFIG_PATHS.unproven).map(({ path }) => path),
+      cases.map((one) => `cases[${one.case}]`),
+    );
   });
 });
 

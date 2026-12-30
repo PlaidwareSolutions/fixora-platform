@@ -10,7 +10,12 @@ import {
   replaceWithConflict,
   standingOf,
 } from './held-asks.js';
-import { type PayeeOnboardingRuntime, auditOnboarding, hostedOf } from './payee-onboarding.js';
+import {
+  type PayeeOnboardingRuntime,
+  auditOnboarding,
+  hostedOf,
+  recordSetupPerson,
+} from './payee-onboarding.js';
 import {
   type RecoverableAsk,
   type RecoveryInput,
@@ -89,6 +94,8 @@ async function recordAsk(
       resolution,
       ...(why === undefined ? {} : { reason: why }),
     });
+  // a repeat may answer the setup address, and a confirmation says which account is the company's
+  if (request.action !== 'LOOK') await recordSetupPerson(runtime, tx, actor, intent);
   await write(tx, request.action.toLowerCase(), null, request.reason);
 
   const locked = (inner: Transaction) =>

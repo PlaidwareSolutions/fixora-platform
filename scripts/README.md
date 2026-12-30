@@ -378,7 +378,8 @@ node scripts/release-gates/check.mjs [--json] [--root <dir>]   # 0 nothing block
 ```
 
 Lists every gate that still refuses Production and every placeholder still unset. It searches the
-source, `deploy/`, the edge baseline and the tools' environment lists (`detect.mjs`), and compares
+source, `deploy/`, the edge baseline, the unproven payment cases
+(`platform/payments-stripe/src/unproven-cases.json`) and the tools' environment lists (`detect.mjs`), and compares
 each find with `register.json` and with the paid-pilot checklist
 (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`). A find nobody registered, a register
 entry that matches nothing and a checklist row that disagrees all block. So does a wrong count in the
