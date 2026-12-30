@@ -69,7 +69,7 @@ For payouts and holds there is no third way (AL-6): a look that shows that all i
 
 **The findings, in the words that staff read.** The extra money came back to Fixora. The report was wrong: the provider's own record agrees with Fixora. It belongs to another job or payment, and it is recorded there. The card hold ended at the provider, and nothing was charged. It was settled with the customer or company it concerns. It was made for something else, and nobody's money is missing. **"We accept the loss" is not among them:** who bears a loss is an owner's question. Then the alert stays open.
 
-## 4. How many people the money work needs (for the owner)
+## 4. An operating need for the owner: how many people the money work needs
 
 - **Ordinary work: two.** Where nothing was ever in doubt no case needs a third (`alert-settlement.test.ts`, "stays one person's"). A lost answer that came later is ordinary.
 - **After a doubt: three.** The two who ended the alert have both judged it. When a payout, a refund or a charge has to be sent after that, a third colleague does it. The refusal says so and names the commerce lead when there is no third.
@@ -88,3 +88,9 @@ So at least three staff members with these permissions are needed before live mo
 One migration (provisional number 0197; the branch carries 0194): the table `commerce.item_settlements`, CONFIDENTIAL, kept like every Commerce record. One staff operation, `settleReconciliationItemOutside`, with the permission `payment.reconcile` and a sign-in within 15 minutes. Two optional fields that staff read: `outside` on an item, `waits_for_second_person` in the list. No event, state or permission is new. The page has no new screen: the steps are in the item's own place, and the second step says for everybody that another person is needed.
 
 **The rows of the audit of box 4 that this answers:** 1, 2b, 3b, 7b, 11, 15, 18 and 19. Not answered here: the regular comparison with the provider's full list of payouts (row 17), row 4, and the dispute rows.
+
+## 7. Broken by hand
+
+Twenty-four breaks, one at a time. Twenty-two make a test fail: one person closes on the payment, and in the list; one person is both; news ignored; a statement of somebody who left the staff; the confirmer's own part ignored, and each part by itself (who asked, who proposed, who confirmed a charge, a refund, a refund that Fixora never asked for, money given back another way); somebody else takes a statement back; the look at the provider without the newest report, and without the refund being paid; the first of the two not counted as having judged, in the code and in the database; the request that was another one; a statement without the checks, and without a loose report; a second statement beside one that waits.
+
+Two change nothing, because something else holds the same: whoever decided what to charge of a kept hold is also the one who asked for that charge; and a new report of the payment also opens an item, or gives the open one a new version, so the statement falls without the report itself.

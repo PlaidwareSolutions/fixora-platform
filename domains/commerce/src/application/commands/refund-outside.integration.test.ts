@@ -40,6 +40,7 @@ import {
   usd,
   type TestApplication,
   closeAlert,
+  confirmAlertAs,
 } from './application.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { certainlyBack } from './given-back.js';
@@ -908,6 +909,14 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refusal(of.paymentId, THIRD_STAFF, 1_000)).toHaveProperty('precondition');
     // what was given back another way is still told
     expect(await refundOf(of)).toMatchObject({ given_back_outside: [{ amount: wire(5_000) }] });
+    const alert = (await paymentOf(of.paymentId)).reconciliation_items.find(
+      (i) => i.status === 'OPEN',
+    );
+    if (alert === undefined) throw new Error('no alert');
+    // whoever confirmed that had a part in that money, so another person confirms how the alert ended
+    expect(
+      await appRejection(inTx((tx) => confirmAlertAs(app, tx, person(OTHER_STAFF), alert))),
+    ).toMatchObject({ details: { reason: 'OWN_ACT' } });
   });
 
   test('refused: the payer, a member of the company, a refund that was paid, never sent, or closed as not owed', async () => {

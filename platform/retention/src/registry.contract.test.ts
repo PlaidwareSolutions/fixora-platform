@@ -1619,6 +1619,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-kept-hold-charge',
         'commerce-kept-hold-decision',
         'commerce-false-charge-review',
+        'commerce-item-settlement',
         'commerce-refund-check',
         'commerce-not-taken-read',
         'commerce-not-taken-read-hold',

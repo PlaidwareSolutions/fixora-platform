@@ -537,6 +537,33 @@ export async function closeAlert(
   };
 }
 
+/** The colleague states how the alert ended, and this person confirms it, in one transaction. */
+export async function confirmAlertAs(
+  app: Pick<CommerceApplication, 'commands'>,
+  tx: Transaction,
+  actor: unknown,
+  item: { readonly id: string; readonly version: number },
+): Promise<void> {
+  const of = {
+    reconciliationItemId: item.id,
+    expectedVersion: item.version,
+    reason: 'looked at the provider',
+  };
+  const stated = await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor: { type: 'user', userId: SETTLER },
+    action: 'STATE',
+    finding: 'REPORT_WAS_WRONG',
+  });
+  const statementId = stated.data.reconciliation_item.statement?.id;
+  await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor,
+    action: 'CONFIRM',
+    statementId,
+  });
+}
+
 const isRefusedFor = (error: unknown, reason: string): boolean =>
   isAppError(error) && (error.details as { reason?: unknown } | undefined)?.reason === reason;
 

@@ -49,6 +49,7 @@ import {
   seedProfile,
   usd,
   type TestApplication as CommerceApplication,
+  confirmAlertAs,
 } from './application.test-support.js';
 import { certainlyBack, isGivenBack } from './given-back.js';
 
@@ -1133,6 +1134,14 @@ describe('a second refund of a payment', () => {
       expect(sent()).toBe(1);
       // until the list shows it as paid again
       await check(of, 'declined', [one]);
+      const alert = (await paymentOf(of.paymentId)).reconciliation_items.find(
+        (i) => i.status === 'OPEN',
+      );
+      if (alert === undefined) throw new Error('no alert');
+      // whoever recorded it had a part in that money, so another person confirms how the alert ended
+      expect(
+        await appRejection(inTx((tx) => confirmAlertAs(app, tx, person(OTHER_STAFF), alert))),
+      ).toMatchObject({ details: { reason: 'OWN_ACT' } });
       await closeItems(of.paymentId, OTHER_STAFF);
       expect(await inQuestion(of.paymentId)).toEqual([]);
       expect(await refusal(of.paymentId, STAFF, 1_000)).toEqual(SECOND_PERSON);
