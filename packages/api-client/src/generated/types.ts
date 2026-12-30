@@ -3584,6 +3584,7 @@ export type PaymentStatusResponse = {
       readonly reason: "NEW_TOTAL" | "HOLD_RAN_OUT";
       readonly standing: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING";
       readonly both_holds_may_show: boolean;
+      readonly card_not_accepted?: "EARLIER_CARD" | "ENTERED_CARD";
     } | null;
     readonly hold_release: "PENDING" | "RELEASED" | null;
   } | null;

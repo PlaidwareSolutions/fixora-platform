@@ -729,6 +729,18 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     expect(section('NEEDED')).not.toContain('payment-raise-other-card');
   });
 
+  it('a card that was not accepted: another card and support are offered, not the same card again', () => {
+    const html = section('NOT_RAISED', true, {
+      reason: 'NEW_TOTAL',
+      bothMayShow: true,
+      cardNotAccepted: 'EARLIER_CARD',
+    });
+    expect(html).toContain(NEW_HOLD_WORDS.notRaised.cardNotAccepted);
+    expect(html).toContain('payment-raise-other-card');
+    expect(html).toContain('data-testid="payment-support"');
+    expect(html).not.toContain('payment-raise-ask');
+  });
+
   it('G-HO-013-H5-1: a hold that ran out is not shown as held', () => {
     const newHold = { reason: 'HOLD_RAN_OUT', bothMayShow: false } as const;
     expect(section('NEEDED', true, newHold)).toContain('A new hold on your card');

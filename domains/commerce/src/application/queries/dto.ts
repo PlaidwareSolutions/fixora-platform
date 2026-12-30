@@ -369,6 +369,8 @@ export interface PaymentStatusDto {
       readonly reason: HoldReplacement['reason'];
       readonly standing: HoldRaise;
       readonly both_holds_may_show: boolean;
+      /** Which card the provider said no to at the last request for this total; left out otherwise. */
+      readonly card_not_accepted?: 'EARLIER_CARD' | 'ENTERED_CARD';
     } | null;
     readonly hold_release: HoldReleaseDto | null;
   } | null;

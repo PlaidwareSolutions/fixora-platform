@@ -213,6 +213,23 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
     await held();
   });
 
+  /** It never arrived: one person asks the provider after its time, and another one ends it. */
+  const endedByTwo = async (operationId: string, seen: object = { nothingTaken: true }) => {
+    await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
+    const nothing = succeed({ found: false, ...seen } as never);
+    fake.scripts.getPaymentStatus.script(nothing, nothing);
+    await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
+      resolverUserId: STAFF,
+    });
+    const read = (await staffView()).intents.find((i) => i.operation_id === operationId)?.not_taken
+      ?.read;
+    expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
+    expect(
+      await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
+    ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
+    await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+  };
+
   describe('the new total', () => {
     beforeEach(() => {
       approveChange(world, job, NEW_TOTAL);
@@ -379,19 +396,7 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       const { operationId } = await askAndSend(
         scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'replaceAuthorization'),
       );
-      await inTx((tx) => ageTestPaymentCall(tx, operationId, TOO_OLD));
-      const nothing = succeed({ found: false, nothingTaken: true } as never);
-      fake.scripts.getPaymentStatus.script(nothing, nothing);
-      await app.providerCalls.advance(followUpOf(await reconcile(operationId, 'READ')), {
-        resolverUserId: STAFF,
-      });
-      const read = (await staffView()).intents.find((i) => i.operation_id === operationId)
-        ?.not_taken?.read;
-      expect(read).toMatchObject({ nothing_taken: true, hold_gone: false });
-      expect(
-        await refusal(reconcile(operationId, 'CONFIRM_NOT_TAKEN', STAFF, read?.id)),
-      ).toMatchObject({ reason: 'SECOND_PERSON_NEEDED' });
-      await reconcile(operationId, 'CONFIRM_NOT_TAKEN', OTHER_STAFF, read?.id);
+      await endedByTwo(operationId);
       expect(await status()).toMatchObject({ state: 'AUTHORIZED', hold_raise: 'NOT_RAISED' });
       await askAndSend(made());
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
@@ -906,6 +911,38 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       await askAndSend(made());
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
       expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('the provider refuses the raise itself: the same raise is not offered again, and the page can say that the card was not accepted', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+      );
+      await app.providerCalls.advance(followUpOf(await ask()));
+      expect(await status()).toMatchObject({
+        hold_raise: 'NOT_RAISED',
+        hold_replacement: {
+          reason: 'NEW_TOTAL',
+          standing: 'NOT_RAISED',
+          both_holds_may_show: true,
+          card_not_accepted: 'EARLIER_CARD',
+        },
+      });
+      // the same card once more is a new hold, never the refused raise
+      await askAndSend(made());
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+      expect(await amounts()).toEqual([Number(job.price.amountMinor), 20_000]);
+    });
+
+    test('a raise that never arrived says nothing about the card: it is raised again', async () => {
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'adjustAuthorization'),
+      );
+      const first = followUpOf(await ask());
+      await app.providerCalls.advance(first);
+      // the hold still keeps the earlier amount
+      await endedByTwo(first.operationId, { holdStands: true, heldAmount: job.price });
+      const { hold_raise, hold_replacement } = await status();
+      expect([hold_raise, hold_replacement]).toEqual(['NOT_RAISED', null]);
     });
 
     test('another card is always a new hold: a hold cannot move to it', async () => {
