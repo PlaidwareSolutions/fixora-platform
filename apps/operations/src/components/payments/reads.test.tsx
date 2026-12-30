@@ -250,6 +250,55 @@ describe('reading a charge and a hold at the provider', () => {
       expect(twice).toContain('Tell the commerce lead now');
     });
 
+    describe('one request made several holds (ADR-0023 RH-16)', () => {
+      const request = { ...newer, resolution: 'RECONCILIATION', provider_read: read } as const;
+      const of = (
+        shown: 'GONE' | 'CHARGED' | 'HELD',
+        left: number,
+        overrides: Partial<StaffPaymentResponse> = {},
+      ) =>
+        payment({
+          intents: [first, request],
+          reported_charge: {
+            operation_id: 'newer',
+            read_by_user_id: 'somebody-else',
+            shown,
+            charged_amount: shown === 'CHARGED' ? usd(15000) : null,
+            holds_to_settle: left,
+          },
+          ...overrides,
+        });
+      const words = (data: StaffPaymentResponse) => reportedWords(data, request, '$300.00');
+
+      it('one is gone: the other one comes next, and after the last one the homeowner asks again', () => {
+        expect(words(of('GONE', 2)).effect).toContain('An item about it stays open');
+        expect(words(of('GONE', 2)).effect).not.toContain('The payment ends');
+        expect(words(of('GONE', 1)).effect).toContain('ask for the new hold again');
+        const html = page(of('GONE', 2));
+        expect(actions(html)).toContain('reported-confirm-newer');
+        expect(html).toContain('Check the next hold with the provider');
+      });
+
+      it('one is still on the card: the page says that the next check asks about another one', () => {
+        const next = 'The next check asks about another hold of this request';
+        expect(page(of('HELD', 2))).toContain(next);
+        expect(page(of('HELD', 1))).not.toContain(next);
+      });
+
+      it('a first request: the payment ends after the last one', () => {
+        const waits = { state: 'AUTHORIZATION_PENDING' } as const;
+        expect(words(of('GONE', 1, waits)).effect).toContain('the payment ends without a charge');
+      });
+
+      it('less was charged than approved: both amounts are on the page before anybody confirms', () => {
+        const { found, effect } = words(of('CHARGED', 2));
+        expect(found).toContain('$150.00');
+        expect(found).toContain('less than the approved $300.00');
+        expect(effect).toContain('it is checked next');
+        expect(page(of('CHARGED', 2))).toContain('less than the approved');
+      });
+    });
+
     it('a new hold of another amount that is gone does not end the payment', () => {
       const html = page(
         payment({

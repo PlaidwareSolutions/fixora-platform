@@ -183,7 +183,7 @@ function ChangeAvailability({
               ? 'The start is not a time that can be used.'
               : 'The end must be after the start.',
           )}
-          hint={`These are times of your computer (${ownZone()}). The technician may be in another time zone, and the technician app shows and takes these times in UTC. Add the time to the list, or empty both fields, before you confirm.`}
+          hint={`These are times of your computer (${ownZone()}). The technician app shows them in the time zone of the technician's own device, which may be another one. Add the time to the list, or empty both fields, before you confirm.`}
           onChange={typeInto(setEnd)}
         />
       </div>

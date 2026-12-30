@@ -7,6 +7,22 @@
 -- which only code of the version after both files numbers; without a number it is the older one, so the answer
 -- counts. Expand only: nullable columns, no row is changed. Only SQL valid on PostgreSQL 16 and 18.
 
+-- every table of this file is locked first, in the order in which the version that still runs takes them: a report
+-- locks its request, then opens an item, then writes its fact. So neither waits for the other in a circle
+LOCK TABLE
+  commerce.provider_call_intents,
+  commerce.reconciliation_items,
+  commerce.provider_event_facts,
+  commerce.not_taken_reads,
+  commerce.not_taken_confirmations,
+  commerce.dispute_checks,
+  commerce.payout_outcome_reviews,
+  commerce.false_charge_reviews,
+  commerce.refund_checks,
+  commerce.refund_take_backs,
+  commerce.found_refund_records
+  IN ACCESS EXCLUSIVE MODE;
+
 -- the start of a check is written by the code, which takes the number before it asks the provider
 ALTER TABLE commerce.not_taken_reads ADD COLUMN started_no bigint;
 ALTER TABLE commerce.dispute_checks ADD COLUMN started_no bigint;
