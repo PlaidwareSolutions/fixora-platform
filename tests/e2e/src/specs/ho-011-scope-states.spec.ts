@@ -260,6 +260,13 @@ test('every work-order state: its plain words on both pages, and the arrived car
       'href',
       `/service/${REQUEST}/scope`,
     );
+    if (state === 'SCOPE_CHANGE_PENDING') {
+      // what waits for the household comes before the list of the usual steps
+      const steps = await page.getByTestId('request-steps').boundingBox();
+      const change = await page.getByTestId('service-work-change-link').boundingBox();
+      expect(change).not.toBeNull();
+      expect((change?.y ?? 0) + (change?.height ?? 0)).toBeLessThanOrEqual(steps?.y ?? 0);
+    }
     await openScope(page);
     await expect(page.getByTestId('service-work-title')).toHaveText(TITLE[state] ?? '');
     // no answer, approval or sign-off control in any state

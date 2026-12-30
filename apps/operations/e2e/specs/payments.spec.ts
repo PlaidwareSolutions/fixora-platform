@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { withoutRandomIds } from '@fixora/test-utils/leak-check';
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import {
@@ -1657,7 +1658,9 @@ test('no report holds an amount, an identifier or a reason', async ({ page }) =>
   }
   // one exception was settled: asking for the refund settled none
   expect(text.match(/payment_exception_resolved/g)).toHaveLength(1);
-  expect(text).not.toMatch(/50\.29|5029|\$|0000\d{4}-0000|Checked/);
+  expect(text).not.toMatch(/50\.29|\$|0000\d{4}-0000|Checked/);
+  // a random correlation id can hold these four digits by chance; the stub's own ids are searched above
+  expect(withoutRandomIds(text)).not.toContain('5029');
 });
 
 test('the keyboard alone charges a payment: every control is reached, with a visible focus', async ({
