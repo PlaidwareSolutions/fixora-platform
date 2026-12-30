@@ -45,6 +45,7 @@ import {
   settleOpenCaptures,
   type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { payWaitingOf } from '../queries/contractor-payouts.js';
 import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 
 /**
@@ -1003,16 +1004,56 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       expect(await payWaits(of)).toEqual([of.job.workOrderId]);
     });
 
-    test('charges that were given back never take the place of one that waits: the list has a limit', async () => {
-      const { of } = await besideAnother();
-      const { payeeOrganizationId } = of.job;
+    /** A later charge beside another payment, of another job of the same company. */
+    async function laterOfSameCompany({ payeeOrganizationId }: Job) {
       const job = { ...seedJob(world), payeeOrganizationId };
       const parties = world.parties.get(job.serviceRequestId);
       if (parties === undefined) throw new Error('no parties');
       world.parties.set(job.serviceRequestId, { ...parties, payeeOrganizationId });
       await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
       world.now = new Date(world.now.getTime() + 60_000);
-      const { of: newer } = await besideAnother(job);
+      return { job, newer: (await besideAnother(job)).of };
+    }
+
+    test('charges that were given back never take the place of an older one whose refund failed, however many there are', async () => {
+      const { of } = await besideAnother();
+      const reference = `re_${randomUUID().slice(0, 12)}`;
+      const rest = usd(of.job.price.amountMinor - 700n);
+      await refund(of, usd(700n), 'PAID');
+      const { operationId } = await refund(of, rest, 'PAID', STAFF, reference);
+      for (let i = 0; i < 2; i += 1) {
+        const { job, newer } = await laterOfSameCompany(of.job);
+        await refund(newer, usd(700n), 'PAID');
+        await refund(newer, usd(job.price.amountMinor - 700n), 'PAID');
+      }
+      const waiting = async (limit: number) => {
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const rows = await inTx((tx) =>
+          payWaitingOf(runtime, tx, of.job.payeeOrganizationId, limit),
+        );
+        return rows.map((row) => row.work_order_id);
+      };
+      for (const limit of [1, 2, 3]) expect(await waiting(limit)).toEqual([]);
+      await report({
+        subject: 'REFUND',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amount: rest,
+        occurredAt: AT,
+        operationId,
+      });
+      expect((await paymentOf(of.id)).state).toBe('REFUNDED');
+      for (const limit of [1, 2, 3, 4]) expect(await waiting(limit)).toEqual([of.job.workOrderId]);
+      // the limit itself holds, and one that waits for certain comes first
+      const { job } = await laterOfSameCompany(of.job);
+      expect(await waiting(1)).toEqual([job.workOrderId]);
+      expect(await waiting(2)).toEqual([job.workOrderId, of.job.workOrderId]);
+    });
+
+    test('charges that were given back never take the place of one that waits: the list has a limit', async () => {
+      const { of } = await besideAnother();
+      const { payeeOrganizationId } = of.job;
+      const { job, newer } = await laterOfSameCompany(of.job);
       const first = async () => {
         const { keptHolds } = runtimeFor(db(), world, fake.providers);
         const rows = await inTx((tx) =>

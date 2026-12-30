@@ -487,7 +487,7 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
     );
   },
 
-  async listWaitingPayOfPayee(tx: Transaction, payeeOrganizationId, limit) {
+  async listWaitingPayOfPayee(tx: Transaction, payeeOrganizationId, limit, after) {
     const operation = 'listWaitingPayOfPayee';
     assertTransaction(tx, operation);
     assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
@@ -503,9 +503,13 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
         readonly beside_live: boolean;
         readonly work_order_id: string;
         readonly since: Date;
+        readonly reads_given_back: boolean;
       } & QueryRow
     >(
-      `SELECT p.id AS payment_id, p.beside_live, p.work_order_id, max(r.confirmed_at) AS since
+      `SELECT * FROM (
+       SELECT p.id AS payment_id, p.beside_live, p.work_order_id,
+              date_trunc('milliseconds', max(r.confirmed_at)) AS since,
+              p.beside_live AND NOT (p.state <> 'REFUNDED') AS reads_given_back
          FROM commerce.false_charge_reviews r
          JOIN commerce.payments p ON p.id = r.payment_id
         WHERE p.payee_organization_id = $1 AND r.result = 'CHARGED' AND r.confirmed_at IS NOT NULL
@@ -517,17 +521,27 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
                WHERE o.work_order_id = p.work_order_id AND NOT o.beside_live
                  AND o.state = ANY($3::text[]))))
           AND NOT EXISTS (SELECT 1 FROM commerce.platform_fees f WHERE f.payment_id = p.id)
-        GROUP BY p.id
+        GROUP BY p.id) w
+        WHERE $4::uuid IS NULL
+           OR (w.reads_given_back, $5::timestamptz, w.payment_id) > ($6::boolean, w.since, $4::uuid)
         -- one that reads as given back waits only when a refund of it failed since (G-COM-005-37), which the reader
         -- finds out: so it comes last, and never takes the place of one that waits for certain
-        ORDER BY (NOT p.beside_live OR p.state <> 'REFUNDED') DESC, since DESC, p.id LIMIT $2`,
-      [payeeOrganizationId, limit, [...PAYMENT_STATES_CHARGED]],
+        ORDER BY w.reads_given_back, w.since DESC, w.payment_id LIMIT $2`,
+      [
+        payeeOrganizationId,
+        limit,
+        [...PAYMENT_STATES_CHARGED],
+        after?.paymentId ?? null,
+        after?.since ?? null,
+        after?.readsGivenBack ?? null,
+      ],
     );
     return Object.freeze(
       rows.map((row) =>
         Object.freeze({
           paymentId: row.payment_id,
           besideLive: row.beside_live,
+          readsGivenBack: row.reads_given_back,
           workOrderId: row.work_order_id,
           since: row.since,
         }),

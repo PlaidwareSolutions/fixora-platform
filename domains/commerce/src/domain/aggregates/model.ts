@@ -1799,6 +1799,8 @@ export interface PayeeWaitingPay {
   readonly paymentId: string;
   /** The charge stands beside another payment of the job, which waits until it was given back. */
   readonly besideLive: boolean;
+  /** It reads as refunded in whole. Its last refund may have failed since. */
+  readonly readsGivenBack: boolean;
   readonly workOrderId: string;
   readonly since: Date;
 }
@@ -1896,12 +1898,14 @@ export interface KeptHoldRepository {
    * Jobs of this company whose pay waits because two people recorded a charge that is not the ordinary one, for a
    * job that goes on or was completed (G-COM-005-16), newest first, at most `limit`. A charge beside another
    * payment is there also when it was given back, after all the others: the reader asks whether the money is
-   * really back (`isGivenBack`), because a refund can fail after it was recorded as paid (G-COM-005-37).
+   * really back (`isGivenBack`), because a refund can fail after it was recorded as paid (G-COM-005-37). The next
+   * page starts after the last row of the one before.
    */
   listWaitingPayOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,
     limit: number,
+    after?: PayeeWaitingPay,
   ): Promise<readonly PayeeWaitingPay[]>;
 }
 
