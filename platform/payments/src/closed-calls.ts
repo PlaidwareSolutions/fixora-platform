@@ -70,7 +70,7 @@ import {
  * What a read established: the refund paid or the hold charged; the refund not paid or the hold
  * cancelled; or nothing that counts. For the request of a hold only `DECLINED` counts: the hold is gone. For
  * one to free it, `SUCCEEDED` says that the hold was charged instead. For a raise only `SUCCEEDED` counts: the hold
- * keeps the new amount.
+ * names this raise and keeps exactly its amount.
  */
 export const CLOSED_CALL_FINDINGS = Object.freeze(['SUCCEEDED', 'DECLINED', 'NOTHING'] as const);
 export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];

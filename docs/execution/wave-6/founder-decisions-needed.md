@@ -653,7 +653,7 @@ Not a founder decision. Example: staff refund $50 and Stripe's answer never arri
 - **Built 2026-12-29 (test money; recommended option under the standing instruction),** for a first hold, a raise, a charge and a refund. 23 hours after the first try, one person asks Stripe. If its own record shows that nothing arrived, another person confirms it with a reason. No money moves. Afterwards the homeowner can enter a card again, or the raise, charge or refund can be asked for again. It is refused when anything ever said that the money moved. A question no longer sends anything: sending again is an order of its own. A raise is also ended when Stripe shows its hold as gone and never charged; its payment ends with it, and the homeowner enters a card again.
 - **Differs from the remedy above:** the second person is the one who confirms, not the one who asks again. Two people have then looked, before anything can be asked for.
 - **Built 2026-12-30 (test money; same instruction):** a raise or a refund that Stripe answered with "pending" can be asked about. A refund is asked for by Stripe's own number, and a person confirms "paid" or "failed". For a raise the hold is read: when it names this raise and keeps the new amount, a person confirms the raise, also when its answer was lost. When the hold is gone and was never charged, two people end it. The page says since when a request is pending and when it was last asked about.
-- **Still open:** a raise or a refund that stays "pending" for good (an owner's question), and the sandbox run (Z-63). **It goes on blocking live keys until both are done.**
+- **Still open:** a refund that Stripe goes on showing as "pending", or never shows clearly (an owner's question: how long to wait, and whether two people may end it). A raise that stays "pending" ends with its hold, which runs out by itself. A hold, a charge or a release that was answered with "pending" (G-COM-005-44), and the sandbox run (Z-63). **It goes on blocking live keys until both are done.**
 
 ### G-COM-002-17 After a stop, a refund's only item still says "declined" although Stripe answered that it was made (lead item; raised by the review of pull request #803). **Blocks live keys.**
 
@@ -1656,6 +1656,10 @@ Area: refunds that somebody made by hand at the provider and that two people rec
 ### G-COM-005-43 The list of waiting pay reads every given-back charge of a company (lead item; raised by the review of #1240, 2026-12-30). **Before live keys.**
 
 For each charge beside another payment, the list asks one by one whether the homeowner really has the money back, and nothing limits how many a company can have. **To build,** once #1225 is on `main`, because it adds to that question: read the given-back state of a whole page in one go. Owner: the lead.
+
+### G-COM-005-44 A card hold, a charge or a release that Stripe answered with "pending" has no way out for staff (lead item; found while G-COM-002-16 was built, 2026-12-30). **Before live keys.**
+
+Area: first holds, new holds in place of another, charges and releases of a hold. **Now:** Stripe normally answers these at once, so "pending" is unusual for a card. If it happens and no report follows, staff see an item on the payment, and nobody can ask Stripe or end the request. No money goes out twice. **To build:** staff can ask Stripe about such a request and a person confirms what it shows, as for a refund and a raise since 2026-12-30. What ends one that stays "pending" for good is the same owner's question as for G-COM-002-16. Owner of the preparation: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

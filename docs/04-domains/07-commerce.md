@@ -991,7 +991,8 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 7: `CONFIRM_NOT_TAKEN`** also ends a raise that is pending, by two people, but only when its hold is gone and was never charged.
 - **An ended refund that was shown as pending once** and is then not found by Fixora's number is asked for once more by the provider's own number from that read (G-COM-002-33).
 - **Section 8.** Staff read `provider_read` for these requests too. The page says since when a request is pending and when it was last asked about.
-- **Not decided:** what follows when it stays "pending" for good. That is an owner's question.
+- **Not decided:** what follows when a refund stays "pending" for good. That is an owner's question. A raise ends with its hold.
+- **Not covered:** a first hold, a new hold in place of another, a charge and a release that were answered with "pending". Staff see an item, and nobody can ask or end them yet (G-COM-005-44).
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
 

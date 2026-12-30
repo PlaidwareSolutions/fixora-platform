@@ -887,7 +887,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | PE-8 | An ended refund that was shown as pending once is also asked for by that number | Otherwise "not found" would hold back every further refund for good |
 | PE-9 | A raise whose answer was lost is confirmed in the same way. When the hold names it, nobody can end it as never made, whatever amount is shown | Until now it waited until its hold ended |
 
-**Open, by area.** What follows when a request stays "pending" for good: an owner's question, before live keys. The sandbox run is part of Z-63.
+**What still waits.** A refund that the provider goes on showing as pending, or never shows clearly: an owner's question, before live keys. A first hold, a new hold, a charge and a release that were answered with "pending": nobody can ask or end them yet (G-COM-005-44; the last test of the file shows it). A raise ends at the latest with its hold. The sandbox run is part of Z-63.
 
 Tests: `pending-end.integration.test.ts`, `not-taken.integration.test.ts`, `read-offer.test.ts`, `refund-offer.test.ts`, `ask-words.test.ts`, `not-taken.test.ts`, `reads.test.tsx`.
 

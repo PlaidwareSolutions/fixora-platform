@@ -50,8 +50,8 @@ import type { CommerceRuntime } from './runtime.js';
  * - The hold of an ended payment that was said to be charged: `false-charge.ts`.
  * - A refund that the provider answered with "pending" and never reported on (G-COM-002-16). Its request is still
  *   open. It is read by the provider's own reference from that answer.
- * - A raise in the same position, or whose answer was lost. The hold is read: when it keeps the new amount, the
- *   raise was made.
+ * - A raise in the same position, or whose answer was lost. The hold is read: when it names this raise and keeps
+ *   exactly its amount, the raise was made.
  */
 
 /** The open items that tell a person about money the provider shows as moved. */
