@@ -52,6 +52,7 @@ import {
   type OperationsRoutesOptions,
   operationsRoutes,
 } from './operations.js';
+import { type BusinessSettingRoutesOptions, businessSettingRoutes } from './business-settings.js';
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type IntelligenceRoutesOptions, intelligenceRoutes } from './intelligence.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
@@ -119,6 +120,8 @@ export interface ApiDomains {
    * person and approved or declined by another), over the platform flag store, not a domain.
    */
   readonly featureFlags: FeatureFlagRoutesOptions;
+  /** FIX-MGMT-008 Part 2: the business settings and the public support contact. */
+  readonly businessSettings: BusinessSettingRoutesOptions;
   /**
    * G-PLAT-EVT-REDELIVER-1: the operator's audited re-delivery of one published event to one named
    * consumer (the request record and its read), over the platform outbox package, not a domain.
@@ -276,6 +279,7 @@ export function apiRoutes(
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
     ...featureFlagRoutes(domains.featureFlags),
+    ...businessSettingRoutes(domains.businessSettings),
     ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(
       domains.operations,

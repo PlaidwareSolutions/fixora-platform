@@ -441,6 +441,15 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
       after_summary: 'states, counts and the times a technician can work',
     },
   }),
+  // the support contact is the company's own, never a person's
+  'platform.business_setting_changes': none(CATALOGUE, {
+    drafted_by: STAFF,
+    validated_by: STAFF,
+    approved_by: STAFF,
+    closed_by: STAFF,
+    value: SETTING,
+  }),
+  'platform.business_settings': none(CATALOGUE, { value: SETTING }),
   'platform.event_redeliveries': none(TECHNICAL, { requested_by_user_id: STAFF }),
   'platform.feature_flag_rollouts': none(CATALOGUE, {
     proposed_by: STAFF,

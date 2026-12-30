@@ -75,7 +75,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-17 | Job sign-off, problem and feedback wording is interim (Paid pilot) | Counsel | blocking | No sign-off statement is served in Production, so a homeowner cannot sign off a job |
 | RG-18 | Warranty and maintenance screens are closed: interim wording (Paid pilot) | Counsel | blocking | `apps/homeowner/src/lib/records/` |
 | RG-19 | No approved terms of service, privacy or waitlist wording (Beta and pilot) | Counsel | blocking | The terms page itself says that its text is a draft and ends with "(Placeholder)". The approach is approved (`counsel-round-30.md`); no wording has come back |
-| RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/app/support/page.tsx`, `apps/contractor/src/app/support/page.tsx` |
+| RG-20 | The support pages have no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/components/support-contact.tsx`, `apps/contractor/src/components/support-contact.tsx` |
 | RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty, `PRODUCTION_PAYMENT_APPROVAL` is `null` (Production may select no provider, with any key), and the homeowner app offers no payment in Production |
 | RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `PRODUCTION_PAYOUTS` is withheld and no contractor payment sign-up is composed |
 | RG-23 | Price, payment and scope-change wording is placeholder text (Paid pilot) | Counsel | blocking | Homeowner and technician price and payment screens |
@@ -476,3 +476,4 @@ The gate check lists these apart and does not count them. The first two are the 
 | PR-10 | A technician's label photo is read as synthetic test data in Development only; reading real photos elsewhere is not decided and needs its own approval | Protection |
 | PR-11 | A sample minimum job price sets no minimum in Production | Protection |
 | PR-12 | A sample rule for a homeowner who cannot be reached closes no job in Production; the numbers of the rule are not decided | Protection |
+| PR-13 | A sample support contact is neither approved, used nor shown in Production; the real contact is not decided (RG-20) | Protection |
