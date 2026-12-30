@@ -43448,7 +43448,9 @@ components:
           description: 'As in AuthorizePaymentV2Request.'
           type: string
           format: uuid
-        payment_method_reference: { type: string, pattern: '^[\x21-\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     AuthorizePaymentRequest:
       description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
       type: object
@@ -43456,7 +43458,9 @@ components:
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
-        payment_method_reference: { type: string, pattern: '^[\x21-\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     AuthorizePaymentV2Request:
       description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
       type: object
@@ -43468,7 +43472,9 @@ components:
           description: 'The approved scope version the payer read, with its price (`current.id` of the scope read). When another one stands now, the answer is VERSION_CONFLICT and nothing is held: read the scope again.'
           type: string
           format: uuid
-        payment_method_reference: { type: string, pattern: '^[\x21-\x7e]{1,255}$' }
+        payment_method_reference:
+          description: "The provider's opaque reference, exactly as it gave it: 1 to 255 visible ASCII characters, no space. Anything else is refused."
+          type: string
     CapturePaymentRequest:
       description: 'A staff capture (G-COM-005-1): the version read and a reason recorded in the audit. No amount: the charge is the held price, read by the server.'
       type: object
