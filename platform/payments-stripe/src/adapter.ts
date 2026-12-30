@@ -1360,6 +1360,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = await send(operation, context, () =>
         stripe.accounts.retrieve(input.payeeReference),
       );
+      // an answer that does not name the account asked for says nothing about it
+      if (account.id !== input.payeeReference) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
       return Object.freeze({
         status: payeeStatus(account),
         occurredAt: answeredAt(account, clock),
