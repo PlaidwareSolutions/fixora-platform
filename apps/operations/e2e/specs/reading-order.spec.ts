@@ -95,7 +95,7 @@ test('an AI review says openly what the reviewer is not shown', async ({ page })
       'The model output and the property context are not available to a reviewer yet.',
     ),
   ).toBeVisible();
-  await expect(page.getByText('the wording is not final')).toBeVisible();
+  await expect(page.getByText('are not available to a reviewer yet')).toBeVisible();
 });
 
 test('the confirm step of Send to review is one box', async ({ page }) => {

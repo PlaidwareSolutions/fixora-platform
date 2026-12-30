@@ -87,6 +87,18 @@ export function createCustomerReferenceIntentRepository(): CustomerReferenceInte
       return toIntent(row);
     },
 
+    async lockAsks(tx: Transaction, payerUserId, provider, payeeOrganizationId) {
+      const operation = 'lockCustomerReferenceAsks';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payerUserId), operation, 'payerUserId', 'a lowercase uuid');
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      // no row exists to lock before the first ask; released when the transaction ends
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `commerce.customer-reference-ask:${provider}:${payeeOrganizationId}:${payerUserId}`,
+      ]);
+    },
+
     async loadOpenIntent(tx: Transaction, payerUserId, provider, payeeOrganizationId) {
       const operation = 'loadOpenCustomerReferenceIntent';
       assertTransaction(tx, operation);

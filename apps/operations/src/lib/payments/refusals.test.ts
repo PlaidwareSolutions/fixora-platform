@@ -208,7 +208,7 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
     expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
-      'you confirmed that the card was not charged, or that a stuck earlier try of this payout failed',
+      'you confirmed that the card was not charged, that an earlier refund paid nothing, or that a stuck earlier try of this payout failed',
     );
   });
 
